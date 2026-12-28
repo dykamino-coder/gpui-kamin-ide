@@ -25,14 +25,14 @@ const EXPLAIN_AFTER_S: u64 = 3;
 /// fa-triangle-exclamation
 const WARNING: &str = "\u{f071}";
 
-fn card(p: &Palette) -> gpui::Div {
+fn card(p: &'static Palette) -> gpui::Div {
     super::webview_body::panel_overlay()
         .overflow_hidden()
-        .bg(rgba(p.editor_bg))
+        .child(crate::backdrop::panel_ground(p))
 }
 
 /// Скелет загрузки панели: брендовый лоадер + подпись ожидания.
-pub fn skeleton(seconds: u64, attempts: u32, p: &Palette) -> AnyElement {
+pub fn skeleton(seconds: u64, attempts: u32, p: &'static Palette) -> AnyElement {
     let mut wrap = card(p).flex().flex_col().child(
         div()
             .relative()
@@ -60,7 +60,7 @@ pub fn skeleton(seconds: u64, attempts: u32, p: &Palette) -> AnyElement {
 }
 
 /// Терминальное состояние: бюджет resolve исчерпан.
-pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
+pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     error_card(
         "This panel didn't load",
         "The extension host may still be starting up.",
@@ -76,7 +76,7 @@ pub fn error_card(
     hint: &'static str,
     retry: ShellEvent,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
     notice_card(WARNING, title, hint, ("wv-retry", "Retry", retry), tx, p).into_any_element()
 }
@@ -89,7 +89,7 @@ pub fn notice_card(
     hint: impl Into<gpui::SharedString>,
     (id, label, press): (&'static str, &'static str, ShellEvent),
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> gpui::Div {
     let tx = tx.clone();
     let hover_bg = tint(rgba(p.text_primary), 0.12);

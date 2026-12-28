@@ -1,15 +1,15 @@
-/* The fonts of the interface and of code ship with the page (OFL, see fonts/).
+/* The fonts of the interface and of code ship with the page (OFL, the texts are beside).
    Asked for from elsewhere, they held the first paint of every page until the
    network answered. The same files are in the program (crates/shell/assets/fonts). */
 @font-face {
   font-family: 'Geist';
   font-weight: 100 900;
   font-display: swap;
-  src: url('./fonts/geist.woff2') format('woff2');
+  src: url('./geist.woff2') format('woff2');
 }
 @font-face {
   font-family: 'JetBrains Mono';
   font-weight: 100 800;
   font-display: swap;
-  src: url('./fonts/jetbrains-mono.woff2') format('woff2');
+  src: url('./jetbrains-mono.woff2') format('woff2');
 }

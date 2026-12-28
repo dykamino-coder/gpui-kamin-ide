@@ -45,19 +45,19 @@ export function ApiErrorsCard() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <i class="fa-solid fa-triangle-exclamation" style={{ color, fontSize: 16 }} />
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>API Errors</span>
+            <span style={{ fontSize: 13, fontWeight: 560, color: 'var(--text-primary)' }}>API Errors</span>
             {counts?.lastAt && (
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>last {timeAgo(counts.lastAt)}</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>last {timeAgo(counts.lastAt)}</span>
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <span title="Last 24h" style={{ fontSize: 13, fontWeight: 700, color }}>
+            <span title="Last 24h" style={{ fontSize: 13, fontWeight: 560, color }}>
               {counts ? last24h : '—'}
-              <span style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 4 }}>24h</span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 4 }}>24h</span>
             </span>
             <span title="Total" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {total}
-              <span style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 4 }}>total</span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 4 }}>total</span>
             </span>
           </div>
         </div>

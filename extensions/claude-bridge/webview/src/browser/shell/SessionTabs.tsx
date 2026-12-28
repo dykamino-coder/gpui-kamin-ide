@@ -36,14 +36,14 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
       onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)}
       onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id); onOpen?.() } }}>
-      <button class="ws-pin" aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
-        onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}><i class={'fas ' + (pinnedTabs.value.has(tab.id) ? 'fa-thumbtack' : 'fa-circle')} /></button>
+      <button class={'ws-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
+        onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}><i class="fas fa-thumbtack" /></button>
       <WaitingMark tab={tab} /><EngineIcon engine={tab.engine} /><span>{tab.sessionTitle || tab.label || tab.folderName || 'Session'}</span>
       <button aria-label="Close tab" onClick={e => { e.stopPropagation(); closeSession(tab.id) }}><i class="fas fa-xmark" /></button>
     </div>)}
     <button class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></button>
     {menu && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>
-      <div ref={menuRef} class="ws-session-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 180), top: menu.y }}>
+      <div ref={menuRef} class="ws-session-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 198), top: menu.y }}>
         <button role="menuitem" autoFocus onClick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</button>
         <button role="menuitem" onClick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</button>
         <button role="menuitem" onClick={() => { closeSession(menu.id); setMenu(null) }}>Close session</button>

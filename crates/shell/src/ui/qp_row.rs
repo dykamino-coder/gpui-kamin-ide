@@ -67,9 +67,7 @@ impl QpRows {
         if !it.separator {
             return row.child(self.item(it, i, self.active == Some(pos)));
         }
-        let heading = self
-            .menu
-            .heading(SharedString::from(it.label.clone()));
+        let heading = self.menu.heading(SharedString::from(it.label.clone()));
         row.when(pos > 0, |row| row.child(self.menu.rule()))
             .child(heading)
     }

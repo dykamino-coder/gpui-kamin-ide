@@ -115,14 +115,14 @@ export function NoTokenGateModal(): JSX.Element | null {
     } finally { setBusy(false) }
   }
 
-  const overlayStyle = 'position:fixed;inset:0;background:var(--bg-primary);z-index:9999;display:flex;align-items:center;justify-content:center;'
+  const overlayStyle = 'position:fixed;inset:0;background:var(--page-ground);z-index:9999;display:flex;align-items:center;justify-content:center;'
   const cardStyle = 'padding:32px;width:440px;max-width:92vw;'
   const labelStyle = 'font-size:13px;font-weight:500;color:var(--text-secondary);display:block;margin-bottom:6px;'
   const inputStyle = 'width:100%;height:38px;padding:0 12px;background:var(--bg-raised);border:1px solid var(--control-border);border-radius:10px;color:var(--text-primary);font-size:13.5px;outline:none;box-sizing:border-box;'
   const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:13px;'
 
   return (
-    <div style={overlayStyle}>
+    <div class="token-gate" style={overlayStyle}>
       <div style={cardStyle}>
         <h1 style="margin:0 0 6px;font-size:26px;font-weight:600;letter-spacing:-.024em;color:var(--text-primary)">Set up your bridge token</h1>
         <div style="color:var(--text-secondary);font-size:14.5px;margin-bottom:22px;line-height:1.5">

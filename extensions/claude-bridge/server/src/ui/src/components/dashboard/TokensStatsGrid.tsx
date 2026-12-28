@@ -40,12 +40,10 @@ function LazyCard({ subject }: { subject: string }) {
 }
 
 const headerStyle = {
-  fontSize: 12,
+  fontSize: 13,
   color: 'var(--text-secondary)',
-  fontWeight: 700,
+  fontWeight: 560,
   marginBottom: 4,
-  textTransform: 'uppercase' as const,
-  letterSpacing: '0.04em',
 }
 
 export function TokensStatsGrid() {

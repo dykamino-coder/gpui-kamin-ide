@@ -7,6 +7,7 @@ pub mod browser_pane;
 
 pub(crate) mod activate;
 pub(crate) mod card;
+pub(crate) mod colour_field;
 pub mod command_palette;
 pub mod context_menu;
 pub mod contributed_tree;

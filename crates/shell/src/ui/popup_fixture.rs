@@ -36,6 +36,7 @@ impl Render for Fixture {
                     icons: "",
                     pack_samples: &Default::default(),
                     look: &Default::default(),
+                    picked: (0, crate::backdrop::Hsv([0.0; 3])),
                     own_photo: None,
                     all: false,
                     find: None,

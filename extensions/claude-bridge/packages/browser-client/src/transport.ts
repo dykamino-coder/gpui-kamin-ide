@@ -209,7 +209,7 @@ export function createBridgeTransport(
         if (!p) return
         pending.delete(f.id)
         p.deadline.dispose()
-        p.reject(failure(p.channel, new Error('KaminIDE did not confirm delivery; the outcome is unknown'), p.shown))
+        p.reject(failure(p.channel, new Error('KaminADE did not confirm delivery; the outcome is unknown'), p.shown))
       } else if (f.kind === 'send' && typeof f.channel === 'string') {
         const args = Array.isArray(f.args) ? f.args : []
         publish('transport:undelivered', [f.channel, args])

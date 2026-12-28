@@ -9,6 +9,7 @@
   color-scheme: dark;
   --bg-primary: var(--kamin-sheet, #0c0c0e);
   --bg-raised: var(--kamin-raise, #17171a);
+  --bg-pop: var(--kamin-pop, #17171a);
   --bg-surface: var(--kamin-raise-2, #202024);
   --bg-overlay: var(--kamin-overlay, #34343a);
   --bg-sidebar: var(--kamin-sheet-2, #0f0f12);

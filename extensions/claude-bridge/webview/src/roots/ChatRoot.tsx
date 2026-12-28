@@ -33,8 +33,7 @@ import { DropOverlay } from '../components/overlays/DropOverlay'
 import { NoTokenGateModal } from '../components/overlays/NoTokenGateModal'
 import { SourceOfferModal } from '../components/customize/sources/SourceOfferModal'
 import { PluginHookApprovalModal } from '../components/customize/hooks/PluginHookApprovalModal'
-// The host's dock can have a different surface; the shared chat owns its panel.
-const COLUMN = 'display:flex;flex-direction:column;flex:1;min-width:0;height:100%;overflow:hidden;background:var(--bg-primary)'
+const COLUMN = 'display:flex;flex-direction:column;flex:1;min-width:0;height:100%;overflow:hidden;background:var(--page-ground)'
 
 // The scroll host lives for the whole tab. Keeping the viewer directly in its
 // children props retains the first rendered tree. This component returns the

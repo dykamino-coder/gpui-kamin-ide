@@ -67,7 +67,7 @@ test('parallel Agent calls never adopt a sibling transcript', { timeout: 30000 }
   })
   await fixture.waitForPeer(tab.conversationId)
   const send = frame => fixture.send(tab.conversationId, frame)
-  const panel = page.getByRole('region', { name: 'AGENTS', exact: true })
+  const panel = page.getByRole('region', { name: 'Agents', exact: true })
   const row = name => panel.getByRole('button').filter({ hasText: name })
   const timestamp = new Date().toISOString()
   const type = 'general-purpose'

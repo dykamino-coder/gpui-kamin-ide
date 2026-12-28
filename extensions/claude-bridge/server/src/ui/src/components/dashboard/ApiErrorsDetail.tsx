@@ -53,12 +53,12 @@ export function ApiErrorsDetail() {
             onClick={() => setTab(t)}
             style={{
               padding: '4px 12px',
-              borderRadius: 4,
+              borderRadius: 7,
               border: 'none',
               cursor: 'pointer',
-              fontSize: 12,
-              fontWeight: 600,
-              background: tab === t ? 'var(--bg-quaternary)' : 'transparent',
+              fontSize: 13,
+              fontWeight: 560,
+              background: tab === t ? 'var(--bg-hover)' : 'transparent',
               color: tab === t ? 'var(--text-primary)' : 'var(--text-muted)',
             }}
           >
@@ -82,10 +82,8 @@ export function ApiErrorsDetail() {
       <div style={{ marginTop: 18 }}>
         <div
           style={{
-            fontSize: 11,
+            fontSize: 12,
             color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
             marginBottom: 8,
           }}
         >
@@ -96,7 +94,7 @@ export function ApiErrorsDetail() {
         ) : recent === null ? (
           <div style={{ color: 'var(--text-muted)' }}>Loading…</div>
         ) : recent.length === 0 ? (
-          <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>None.</div>
+          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>None.</div>
         ) : (
           <div style={{ maxHeight: 300, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
             {recent.map((r, i) => (
@@ -108,14 +106,14 @@ export function ApiErrorsDetail() {
                   gap: 10,
                   padding: '6px 10px',
                   background: 'var(--bg-tertiary)',
-                  borderRadius: 4,
-                  fontSize: 11,
+                  borderRadius: 7,
+                  fontSize: 12,
                   fontFamily: 'var(--font-mono)',
                 }}
               >
                 <span style={{ color: 'var(--text-muted)' }}>{new Date(r.timestamp).toLocaleString()}</span>
                 <EngineBadge engine={asEngine(r.engine)} />
-                <span style={{ color: 'var(--accent-red)', fontWeight: 600 }}>{r.errorType}</span>
+                <span style={{ color: 'var(--accent-red)', fontWeight: 560 }}>{r.errorType}</span>
                 <span
                   style={{
                     color: 'var(--text-secondary)',

@@ -15,7 +15,7 @@ impl TaffyLayoutEngine {
                 "{:?}/{:?} size {:?} min {:?} max {:?}",
                 style.display, style.position, style.size, style.min_size, style.max_size
             ));
-            node = self.taffy.parent(at);
+            node = self.parent_in_pass(at);
         }
         steps
     }

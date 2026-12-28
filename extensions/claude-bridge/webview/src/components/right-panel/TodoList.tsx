@@ -4,6 +4,7 @@ import type { TodoItem } from '@kamin/bridge-client/transcript'
 import { activeTodos } from '../../signals/todos'
 import { EmptyState } from '../ui/EmptyState'
 import { StatusRow } from './StatusRow'
+import styles from './StatusRow.module.css'
 
 /** Mirrors PlanList visual style but reflects the LAST TodoWrite call.
  *  Whole list is overwritten on each TodoWrite, so we just render the
@@ -14,20 +15,10 @@ export function TodoList(): JSX.Element {
 
   return (
     <div style="display:flex;flex-direction:column;height:100%">
-      <header style="padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);font-size:var(--fs-sm);color:var(--text-secondary);display:flex;align-items:center;gap:var(--space-2);flex-shrink:0">
-        <i class={snap.allDone ? 'fas fa-check-double' : 'fas fa-list-ul'} style={`color:${snap.allDone ? 'var(--accent-green)' : 'var(--accent-primary)'};font-size:var(--fs-base)`} />
-        <span style="font-weight:600">
-          {snap.completed}/{snap.total}
-        </span>
-        <span style="color:var(--text-muted)">
-          {snap.allDone
-            ? 'all done'
-            : snap.inProgress > 0
-              ? `${snap.inProgress} in progress`
-              : 'pending'}
-        </span>
+      <header class={styles.head}>
+        {snap.completed} of {snap.total} done{snap.inProgress > 0 && ` · ${snap.inProgress} in progress`}
       </header>
-      <div style="flex:1;overflow-y:auto;padding:var(--space-2) var(--space-2) var(--space-7);display:flex;flex-direction:column;gap:var(--space-1)">
+      <div class={styles.list}>
         {todoRows(snap.items)}
       </div>
     </div>
@@ -48,7 +39,7 @@ function todoRows(items: TodoItem[]): JSX.Element[] {
 
 const TodoGroup = memo(function TodoGroup({ items }: { items: TodoItem[] }) {
   return (
-    <div style={`display:flex;flex-direction:column;gap:var(--space-1);flex:none;content-visibility:auto;contain-intrinsic-height:auto ${items.length * 40}px`}>
+    <div style={`display:flex;flex-direction:column;gap:1px;flex:none;content-visibility:auto;contain-intrinsic-height:auto ${items.length * 37}px`}>
       {items.map((item, i) => <TodoRow key={i} item={item} />)}
     </div>
   )

@@ -27,7 +27,7 @@ export const StatsCard = memo(function StatsCard({ data, range, onRange, loading
       <div style={{ padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <span
-            style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+            style={{ fontSize: 12, color: 'var(--text-muted)' }}
           >
             Stats
           </span>
@@ -38,13 +38,13 @@ export const StatsCard = memo(function StatsCard({ data, range, onRange, loading
                 onClick={() => onRange(r)}
                 style={{
                   padding: '4px 10px',
-                  borderRadius: 4,
+                  borderRadius: 7,
                   border: 'none',
                   cursor: 'pointer',
-                  background: r === range ? 'var(--bg-quaternary)' : 'transparent',
+                  background: r === range ? 'var(--bg-hover)' : 'transparent',
                   color: r === range ? 'var(--text-primary)' : 'var(--text-muted)',
-                  fontSize: 12,
-                  fontWeight: 600,
+                  fontSize: 13,
+                  fontWeight: 560,
                 }}
               >
                 {r === 'all' ? 'All' : r}
@@ -57,7 +57,7 @@ export const StatsCard = memo(function StatsCard({ data, range, onRange, loading
         {building == null && loading && !data && (
           <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>Loading…</div>
         )}
-        {error && !loading && <div style={{ padding: 12, color: 'var(--accent-red)', fontSize: 12 }}>{error}</div>}
+        {error && !loading && <div style={{ padding: 12, color: 'var(--accent-red)', fontSize: 13 }}>{error}</div>}
 
         {data && (
           <div style={{ opacity: loading ? 0.6 : 1 }}>
@@ -91,11 +91,9 @@ function ModelShares({ models }: { models: CardData['models'] }) {
     <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid var(--border-secondary)' }}>
       <div
         style={{
-          fontSize: 11,
+          fontSize: 12,
           color: 'var(--text-muted)',
-          textTransform: 'uppercase',
           marginBottom: 6,
-          letterSpacing: '0.05em',
         }}
       >
         Models
@@ -104,12 +102,12 @@ function ModelShares({ models }: { models: CardData['models'] }) {
         {models.map((m) => (
           <div
             key={`${m.engine ?? 'claude'}|${m.name}`}
-            style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 12, fontSize: 12 }}
+            style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 12, fontSize: 13 }}
           >
             <span
               style={{
                 color: 'var(--text-primary)',
-                fontWeight: 600,
+                fontWeight: 560,
                 display: 'flex',
                 gap: 6,
                 alignItems: 'center',
@@ -121,7 +119,7 @@ function ModelShares({ models }: { models: CardData['models'] }) {
             <span style={{ color: 'var(--text-muted)' }}>
               {compactNumber(m.in)} in · {compactNumber(m.out)} out
             </span>
-            <span style={{ color: 'var(--text-primary)', fontWeight: 700, minWidth: 50, textAlign: 'right' }}>
+            <span style={{ color: 'var(--text-primary)', fontWeight: 560, minWidth: 50, textAlign: 'right' }}>
               {m.pct.toFixed(1)}%
             </span>
           </div>
@@ -142,7 +140,7 @@ function EngineSplit({ engines }: { engines: CardData['engines'] }) {
         <div
           key={engine}
           title={`${engineLabel(engine)}: a chat continued on the other engine counts under both`}
-          style={{ display: 'grid', gridTemplateColumns: '70px 1fr', gap: 8, alignItems: 'center', fontSize: 12 }}
+          style={{ display: 'grid', gridTemplateColumns: '70px 1fr', gap: 8, alignItems: 'center', fontSize: 13 }}
         >
           <EngineBadge engine={engine} />
           <span style={{ color: 'var(--text-muted)' }}>
@@ -164,14 +162,13 @@ function Metric({ label, value }: { label: string; value: string }) {
         flexDirection: 'column',
         justifyContent: 'space-between',
         background: 'var(--bg-tertiary)',
-        border: '1px solid var(--border-secondary)',
-        borderRadius: 6,
+        borderRadius: 9,
         padding: '8px 10px',
         minHeight: 56,
       }}
     >
-      <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{label}</div>
-      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>{value}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{label}</div>
+      <div style={{ fontSize: 14, fontWeight: 560, color: 'var(--text-primary)' }}>{value}</div>
     </div>
   )
 }

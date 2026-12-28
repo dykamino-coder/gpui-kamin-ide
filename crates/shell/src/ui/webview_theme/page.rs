@@ -7,13 +7,16 @@ use kamin_theme::{Color, Palette};
 
 use super::ra;
 
-/// `--kamin-<name>` and its colour.
+/// `--kamin-<name>` and its colour. A page has no ground of its own, so what is
+/// raised in it is a veil, as in the panels; `pop` is for what lies over others.
 pub(super) fn page_colours(p: &Palette) -> Vec<(String, String)> {
-    let named: [(&str, Color); 26] = [
+    let veils = p.on_panel();
+    let named: [(&str, Color); 27] = [
         ("sheet", p.bg_primary),
         ("sheet-2", p.bg_sidebar),
-        ("raise", p.raise),
-        ("raise-2", p.bg_surface),
+        ("raise", veils.raise),
+        ("raise-2", veils.bg_surface),
+        ("pop", p.raise),
         ("overlay", p.bg_overlay),
         ("line", p.line),
         ("ring", p.ring),

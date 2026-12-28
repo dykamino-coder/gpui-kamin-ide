@@ -58,7 +58,7 @@ pub(crate) fn moves_window(el: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui
 }
 
 pub fn titlebar(
-    p: &Palette,
+    p: &'static Palette,
     state: TitlebarState,
     // `None` while no session is open: neither tabs nor "+"
     tabs: Option<AnyElement>,

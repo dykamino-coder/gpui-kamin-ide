@@ -158,6 +158,7 @@ mod tests {
     /// A 400×300 page tile drawn 1:1 at (100, 50).
     fn page(index: u32) -> PolychromeSprite {
         PolychromeSprite {
+            wash: Default::default(),
             pattern: gpui::Size::default(),
             corner_clip: Default::default(),
             order: 0,

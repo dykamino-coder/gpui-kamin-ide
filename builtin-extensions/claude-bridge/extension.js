@@ -50610,7 +50610,7 @@ async function lspDiagnostics(input, context3) {
     }
   ], context3?.signal, true);
   if (!combined.length && errors.length) return errorResult(errors.join("\n"));
-  if (!served) return errorResult(`Diagnostics are unavailable for ${file}: no enabled plugin language server reports them for this file type, and no KaminIDE extension has reported any. This does not mean the file has no errors.`);
+  if (!served) return errorResult(`Diagnostics are unavailable for ${file}: no enabled plugin language server reports them for this file type, and no KaminADE extension has reported any. This does not mean the file has no errors.`);
   if (combined.length === 0) return textResult(`No diagnostics for ${file}.`);
   const sev = ["Error", "Warning", "Info", "Hint"];
   return rowsResult(combined, context3, (d, index) => {
@@ -50684,7 +50684,7 @@ function rowsResult(values2, context3, format, errors = []) {
 function queryResult({ values: values2, errors, served }, file, what, format) {
   if (values2.length) return format(values2);
   if (errors.length) return errorResult(errors.join("\n"));
-  return served ? textResult(`No ${what} found for ${file}.`) : errorResult(`No language server provides ${what} for ${file}: no enabled plugin or KaminIDE extension serves this file type. Use Grep or Read instead.`);
+  return served ? textResult(`No ${what} found for ${file}.`) : errorResult(`No language server provides ${what} for ${file}: no enabled plugin or KaminADE extension serves this file type. Use Grep or Read instead.`);
 }
 async function hostQuery(kind, command, file, line, character, signal) {
   const uri = vscode4.Uri.file(file);
@@ -83026,7 +83026,7 @@ var ChatAdoption = class {
     this.disposed = true;
   }
   enqueue(tabId) {
-    this.queue = this.queue.then(() => this.adopt(tabId)).catch((error) => console.warn("[sessions] Could not give a chat its KaminIDE session", error));
+    this.queue = this.queue.then(() => this.adopt(tabId)).catch((error) => console.warn("[sessions] Could not give a chat its KaminADE session", error));
   }
   /** Gives a tab no session owns its session in the strip: the one already
    *  showing its conversation, else a new one in its folder's project. */

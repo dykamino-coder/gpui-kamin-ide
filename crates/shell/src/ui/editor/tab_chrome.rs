@@ -1,33 +1,49 @@
 //! Полоса редакторских вкладок: файлы и панели прокручиваются одинаково.
-use crate::colors::{rgba, tint};
+use crate::backdrop::{paint_cut, panel_wash};
 use crate::ui::pane::TAB_GAP;
-use gpui::{div, linear_color_stop, linear_gradient, prelude::*, px};
+use gpui::{Bounds, canvas, div, point, prelude::*, px, size};
 use kamin_theme::Palette;
 
 /// How far the tabs melt into the panel where the strip cuts them.
 const FADE: f32 = 26.0;
 
 /// The ends of a strip behind which there are more tabs.
-pub(crate) fn fades(scroll: &gpui::ScrollHandle, p: &Palette) -> impl Iterator<Item = gpui::Div> {
+pub(crate) fn fades(
+    scroll: &gpui::ScrollHandle,
+    p: &'static Palette,
+) -> impl Iterator<Item = gpui::Div> {
     let (before, all) = (-scroll.offset().x, scroll.max_offset().x);
-    let ground = rgba(p.bg_base);
-    let end = move |shown: bool, angle: f32| {
+    // The ground of the panel, a line of it more hidden than the one before.
+    let end = move |shown: bool, to_left: bool| {
         shown.then(|| {
+            let ground = canvas(
+                |_, _, _| {},
+                move |at, (), window, _| {
+                    for line in 0..FADE as usize {
+                        let x = px(line as f32);
+                        let part = Bounds::new(
+                            point(at.left() + x, at.top()),
+                            size(px(1.0), at.size.height),
+                        );
+                        let share = (line as f32 + 0.5) / FADE;
+                        let hidden = if to_left { 1.0 - share } else { share };
+                        window.with_element_opacity(Some(hidden), |window| {
+                            paint_cut(window, part, panel_wash(p), p);
+                        });
+                    }
+                },
+            );
             div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .w(px(FADE))
-                .bg(linear_gradient(
-                    angle,
-                    linear_color_stop(tint(ground, 0.0), 0.0),
-                    linear_color_stop(ground, 1.0),
-                ))
+                .child(ground.size_full())
         })
     };
     [
-        end(before > px(1.0), 270.0).map(|fade| fade.left_0()),
-        end(all - before > px(1.0), 90.0).map(|fade| fade.right_0()),
+        end(before > px(1.0), true).map(|fade| fade.left_0()),
+        end(all - before > px(1.0), false).map(|fade| fade.right_0()),
     ]
     .into_iter()
     .flatten()

@@ -160,11 +160,10 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
         // ФОНОВЫЕ анимации, не кап интерактивных кадров (оценивается при
         // создании вью; сменился транспорт — новые вью получат новый темп).
         windowless_frame_rate: super::diag_why::frame_rate(id),
-        // Непрозрачный фон под цвет карточки. Пока Chromium не перевёрстывал
-        // страницу под новый размер, незакрытая часть кадра приходит
-        // прозрачной — и рисовалась ЧЁРНОЙ полосой (видно на быстром драге).
-        // С этим фоном полоса совпадает с карточкой и в глаза не бросается.
-        background_color: 0xFF1E1E2E,
+        // Until Chromium has laid the page out for a new size, the rest of its
+        // frame is this colour. A page of an extension is clear: the panel is
+        // seen there. A site expects paper under it, and gets ours.
+        background_color: if super::is_clear(id) { 0 } else { 0xFF1E1E2E },
         ..Default::default()
     };
     // АСИНХРОННО: синхронный вариант требует потока CEF, а он теперь свой

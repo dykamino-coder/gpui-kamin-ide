@@ -10,7 +10,7 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 use crate::ui::problem_filters::dir_name;
@@ -42,7 +42,7 @@ pub(crate) fn file_row(
         .overflow_hidden()
         .cursor_pointer()
         .hover({
-            let hb = tint(rgba(p.bg_surface), 0.6);
+            let hb = rgba(p.raise);
             move |s| s.bg(hb)
         })
         .on_press(move |_, cx| {
@@ -141,7 +141,7 @@ pub(crate) fn diag_row(
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
         .hover({
-            let hb = tint(rgba(p.bg_surface), 0.6);
+            let hb = rgba(p.raise);
             move |s| s.bg(hb).text_color(rgba(p.text_primary))
         })
         .on_press(move |_, _| {

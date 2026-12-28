@@ -51,9 +51,9 @@ export async function cancelEndedSessionTasks(session: PtySession): Promise<void
 export function abandonedRunReason(graceMs: number, asked = false): string {
   const away = `did not come back within ${Math.round(graceMs / 60_000)} minutes`
   return asked
-    ? `The KaminIDE app ${away}. When it was last connected this call was still waiting for the user's ` +
+    ? `The KaminADE app ${away}. When it was last connected this call was still waiting for the user's ` +
         'permission and had not been started. Run it again if it is still needed.'
-    : `The KaminIDE app that ran this call ${away}, so its result is lost and the call ends here. ` +
+    : `The KaminADE app that ran this call ${away}, so its result is lost and the call ends here. ` +
         'Run it again if it is still needed.'
 }
 

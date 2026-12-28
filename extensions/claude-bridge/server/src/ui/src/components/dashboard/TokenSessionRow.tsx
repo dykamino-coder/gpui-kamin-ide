@@ -6,7 +6,7 @@ import { compactNumber, shortModel } from '@kamin/bridge-contracts/number-format
 import { folderName } from './stats-format'
 import type { SessionRow } from './token-sessions'
 
-export const cellStyle = { padding: '8px 12px', fontSize: 12, verticalAlign: 'middle' as const }
+export const cellStyle = { padding: '8px 12px', fontSize: 13, verticalAlign: 'middle' as const }
 
 function NumberCell({ color, title, children }: { color: string; title: string; children: ComponentChildren }) {
   return (
@@ -19,9 +19,9 @@ function NumberCell({ color, title, children }: { color: string; title: string; 
 const buttonStyle = {
   background: 'transparent',
   border: '1px solid var(--border-secondary)',
-  borderRadius: 4,
+  borderRadius: 7,
   padding: '3px 8px',
-  fontSize: 11,
+  fontSize: 12,
 }
 
 interface TokenSessionRowProps {
@@ -47,12 +47,12 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
           }}
         >
           {s.title || (
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)' }}>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)' }}>
               {shortId}…
             </span>
           )}
         </div>
-        <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{shortId}</div>
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{shortId}</div>
       </td>
       <td
         style={{
@@ -75,7 +75,7 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
         </div>
         {shortModel(s.model)}
       </td>
-      <td style={{ ...cellStyle, textAlign: 'right', color: 'var(--text-muted)', fontSize: 11, whiteSpace: 'nowrap' }}>
+      <td style={{ ...cellStyle, textAlign: 'right', color: 'var(--text-muted)', fontSize: 12, whiteSpace: 'nowrap' }}>
         {new Date(s.lastActivityAt).toLocaleString()}
       </td>
       <NumberCell color="var(--accent-blue)" title="User messages">

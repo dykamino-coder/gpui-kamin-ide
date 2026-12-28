@@ -39,13 +39,14 @@ struct DirectXAtlasTextures {
 struct DirectXAtlasTexture {
     id: AtlasTextureId,
     bytes_per_pixel: u32,
-    allocator: BucketedAtlasAllocator,
+    /// KaminIDE patch: the free places of a page of the atlas. `None`: a
+    /// texture of another producer (`register_external`), whose pixels change
+    /// without the atlas knowing. It has one tile, its whole area, and no
+    /// place for anything else.
+    allocator: Option<BucketedAtlasAllocator>,
     texture: ID3D11Texture2D,
     view: [Option<ID3D11ShaderResourceView>; 1],
     live_atlas_keys: u32,
-    /// KaminIDE patch: a texture of another producer (`register_external`),
-    /// whose pixels change without the atlas knowing.
-    external: bool,
 }
 
 impl DirectXAtlas {
@@ -82,7 +83,7 @@ impl DirectXAtlas {
         let list = &lock.backend.polychrome_textures;
         let is_external = |index: u32| {
             list.get(index)
-                .is_some_and(|t| t.external)
+                .is_some_and(|t| t.allocator.is_none())
         };
         self.2.lock().take(scene, is_external)
     }
@@ -137,13 +138,12 @@ impl DirectXAtlas {
         let atlas_texture = DirectXAtlasTexture {
             id,
             bytes_per_pixel: 4,
-            // Аллокатор чужой текстуре не нужен — тайл ровно один, на всю
-            // площадь; заводим пустой, чтобы не плодить вариантов структуры.
-            allocator: etagere::BucketedAtlasAllocator::new(device_size_to_etagere(size)),
+            // An allocator here offered the page's pixels to every new image:
+            // pictures were drawn over the page and lost with it.
+            allocator: None,
             texture,
             view,
             live_atlas_keys: 0,
-            external: true,
         };
         list.insert(id.index, atlas_texture);
         Some(AtlasTile {
@@ -237,7 +237,7 @@ impl DirectXAtlas {
         ];
         for (path, list) in lists {
             for texture in list.iter() {
-                let used = texture.allocator.allocated_space().max(0) as u64;
+                let used = texture.allocator.as_ref().map_or(0, |a| a.allocated_space().max(0)) as u64;
                 sink(
                     path,
                     crate::directx_renderer::texture_bytes(&texture.texture),
@@ -292,7 +292,9 @@ impl AtlasBackend for DirectXAtlasTextures {
         };
 
         if let Some(texture) = textures.get_mut(id.index) {
-            texture.allocator.deallocate(tile.tile_id.into());
+            if let Some(allocator) = &mut texture.allocator {
+                allocator.deallocate(tile.tile_id.into());
+            }
             texture.decrement_ref_count();
             if texture.is_unreferenced() {
                 textures.remove(id.index);
@@ -408,11 +410,10 @@ impl DirectXAtlasTextures {
                 kind,
             },
             bytes_per_pixel,
-            allocator: etagere::BucketedAtlasAllocator::new(device_size_to_etagere(size)),
+            allocator: Some(etagere::BucketedAtlasAllocator::new(device_size_to_etagere(size))),
             texture,
             view,
             live_atlas_keys: 0,
-            external: false,
         };
         Some(texture_list.insert(index, atlas_texture))
     }
@@ -432,7 +433,7 @@ impl DirectXAtlasTextures {
 
 impl DirectXAtlasTexture {
     fn allocate(&mut self, size: Size<DevicePixels>) -> Option<AtlasTile> {
-        let allocation = self.allocator.allocate(device_size_to_etagere(size))?;
+        let allocation = self.allocator.as_mut()?.allocate(device_size_to_etagere(size))?;
         let tile = AtlasTile {
             texture_id: self.id,
             tile_id: allocation.id.into(),
@@ -609,5 +610,42 @@ mod tests {
 
         let tile_b = insert_tile(&atlas, big_key_b, big);
         assert_eq!(tile_b.texture_id, keeper_tile.texture_id);
+    }
+
+    /// A page frame (`register_external`) is written by its producer: an image
+    /// put into it would cover the page and disappear with the view.
+    #[test]
+    fn an_image_never_takes_a_place_in_an_external_texture() {
+        let atlas = create_atlas().expect("WARP device must be available");
+        let size = |side| Size {
+            width: DevicePixels(side),
+            height: DevicePixels(side),
+        };
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: 900,
+            Height: 900,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let mut texture = None;
+        let device = atlas.0.lock().backend.device.clone();
+        // SAFETY: a valid description without initial data, and a live out pointer.
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }.unwrap();
+        let page = atlas
+            .register_external(texture.unwrap(), size(900))
+            .expect("the page is registered");
+
+        let picture = insert_tile(&atlas, make_image_key(1), size(64));
+        assert_ne!(picture.texture_id, page.texture_id);
+
+        atlas.unregister_external(page.texture_id);
+        assert!(atlas.get_texture_view(page.texture_id).is_none());
+        assert!(atlas.get_texture_view(picture.texture_id).is_some());
     }
 }

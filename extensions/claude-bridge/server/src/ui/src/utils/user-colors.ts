@@ -17,5 +17,5 @@ function hslToHex(h: number, s: number, l: number): string {
 export function userColor(name: string): string {
   let h = 2166136261
   for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619)
-  return hslToHex((h >>> 0) % 360, 78, 60)
+  return hslToHex((h >>> 0) % 360, 50, 66)
 }

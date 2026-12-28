@@ -19,8 +19,8 @@ import { useChatInView } from './shell/useChatInView'
 import { connectShell, shellError, shellState, updateShell } from './shell/state'
 import { onBrowserConsoleRequest } from '../lib/webview-api'
 import { DraftNotice } from './drafts'
-import './shell/browser-theme.css'
 import './shell/workspace-shell.css'
+import './shell/workspace-dock.css'
 
 /** Browser frame around the current tool roots; workspace host owns layout. */
 export function WorkspaceShell({ signOut }: { signOut: () => void }) {
@@ -88,18 +88,18 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     const el = e.currentTarget as HTMLElement
     el.setPointerCapture(e.pointerId)
     let width = state.sidebarWidth
-    const left = frame.current!.getBoundingClientRect().left + 48
+    const left = frame.current!.getBoundingClientRect().left + el.closest<HTMLElement>('.ws-sidebar-frame')!.offsetLeft
     const move = (event: PointerEvent) => { width = Math.max(200, Math.min(600, event.clientX - left)); frame.current?.style.setProperty('--ws-sidebar-width', `${width}px`) }
     const end = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); updateShell({ type: 'resize', sidebarWidth: width }) }
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end)
   }
   return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} ref={frame} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
-    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><button aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}>×</button></div>)}</div>
+    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><button aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></button></div>)}</div>
     <header class="ws-topbar">
-      <div class="ws-logo" title="KaminIDE"><img src={kaminoid} alt="KaminIDE" width={26} height={26} /></div>
+      <div class="ws-logo" title="KBridge"><img src={kaminoid} alt="KBridge" width={30} height={30} /></div>
       <button class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></button>
       <SessionTabs onOpen={closeDrawer} />
-      <button class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command…<kbd>Ctrl Shift P</kbd></button>
+      <button class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command<kbd>Ctrl Shift P</kbd></button>
       {!compact && <button class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></button>}
       <button class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></button>
     </header>

@@ -66,7 +66,7 @@ pub fn sticky_overlay(
     // How many lines the file has: the column of numbers grows with it
     total: usize,
     path: &str,
-    p: &Palette,
+    p: &'static Palette,
     tx: &Sender<ShellEvent>,
 ) -> Option<AnyElement> {
     if rows.is_empty() {
@@ -81,7 +81,7 @@ pub fn sticky_overlay(
         .right(px(0.0))
         .flex()
         .flex_col()
-        .bg(rgba(p.editor_bg))
+        .child(crate::backdrop::panel_ground(p))
         .border_b_1()
         .border_color({
             let mut c = rgba(p.text_primary);

@@ -4,7 +4,7 @@ import { requested, switchTarget } from './engine.mjs'
 import { check } from './report.mjs'
 
 async function openPanel(page) {
-  const panel = page.getByRole('region', { name: 'AGENTS', exact: true })
+  const panel = page.getByRole('region', { name: 'Agents', exact: true })
   if (!await panel.isVisible()) await page.getByRole('button', { name: 'Show Agents', exact: true }).click({ timeout: 6000 })
   await panel.waitFor({ timeout: 5000 })
   return panel

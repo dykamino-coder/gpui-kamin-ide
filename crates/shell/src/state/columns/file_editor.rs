@@ -1,6 +1,5 @@
 //! Файлы в файловой колонке: их табы и открытый файл.
 
-use crate::colors::rgba;
 use crate::probe::registry::{bounds_of, probe_area};
 use crate::state::model::RootView;
 use crate::ui::editor_tabs::{base_name, editor_tabs_bar, tab_width};
@@ -71,7 +70,6 @@ impl RootView {
             .min_h(px(0.))
             .relative()
             .child(probe_area("file-viewer-wrapper"))
-            .bg(rgba(p.editor_bg))
             .rounded_b(px(m::panel_body_radius()))
             .overflow_hidden()
             .child(self.file_editor_body(&input, path, readonly, source, cx, p))

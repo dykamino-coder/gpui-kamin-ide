@@ -46,7 +46,7 @@ pub fn webview_body_dyn(
     // Ожидание resolve: (секунды, попытка, бюджет исчерпан). None = вью жив.
     load: Option<(u64, u32, bool)>,
     tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
     // Вью моста на CEF: страница живёт в кадре, без дырки в фоне и без
     // отдельного окна.

@@ -2186,12 +2186,22 @@ impl From<SubpixelSprite> for Primitive {
     }
 }
 
+/// KaminIDE patch: `PolychromeSprite::pad`: the nearest texel, no interpolation.
+pub const SPRITE_NEAREST: u32 = 1;
+/// KaminIDE patch: a small image enlarged many times: a cubic B-spline between
+/// its texels, and noise below one level of colour on every device pixel. A
+/// bilinear enlargement shows the texels as squares, and eight bits show steps
+/// on a slow slope.
+pub const SPRITE_SMOOTH: u32 = 2;
+/// KaminIDE patch: the colours of the texture are multiplied by its alpha.
+pub const SPRITE_PREMULTIPLIED: u32 = 4;
+
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[repr(C)]
 #[expect(missing_docs)]
 pub struct PolychromeSprite {
     pub order: DrawOrder,
-    pub pad: u32, // KaminIDE patch: ABI-aligned sampling flags: bit 0 selects nearest texel
+    pub pad: u32, // KaminIDE patch: ABI-aligned sampling flags, `SPRITE_*`
     pub grayscale: PaddedBool32,
     pub opacity: f32,
     pub bounds: Bounds<ScaledPixels>,
@@ -2203,6 +2213,9 @@ pub struct PolychromeSprite {
     /// `bounds`, each cell exactly as a sprite of that cell would draw it.
     /// Zero: one image stretched over `bounds`.
     pub pattern: Size<ScaledPixels>,
+    /// KaminIDE patch: the colour the image is mixed with, by its alpha
+    /// (`Window::paint_backdrop_image`). Transparent: the image alone.
+    pub wash: crate::Rgba,
     /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
     pub corner_clip: CurveId,
     /// KaminIDE patch: преобразование картинки — см. `Quad::transformation`.

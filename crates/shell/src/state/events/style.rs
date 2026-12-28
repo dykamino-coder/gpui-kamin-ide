@@ -35,9 +35,12 @@ impl RootView {
             StyleEvent::Islands(on) => super::super::style::set_islands(on),
             StyleEvent::PictureReady(picture) => {
                 if let Some(old) = crate::backdrop::show(picture) {
-                    cx.drop_image(old, None);
+                    cx.drop_image(old.image, None);
                 }
             }
+            StyleEvent::Panels(percent, keep) => self.show_through(percent, keep),
+            StyleEvent::ColourOf(number) => self.pick_colour_of(number),
+            StyleEvent::Colour(colour, keep) => self.colour_background(colour, keep),
             StyleEvent::AskOwnPhoto => self.ask_own_photo(cx),
             StyleEvent::OwnPhoto(path, small, chosen) => {
                 self.own_photo_read(path, small, chosen, cx);

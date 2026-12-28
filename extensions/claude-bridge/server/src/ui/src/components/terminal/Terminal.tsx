@@ -116,7 +116,7 @@ export function Terminal() {
             onClick={() => run(command)}
             title={command.label}
           >
-            <i class={command.icon} style={{ color: selected?.color }} aria-hidden="true" />
+            <i class={command.icon} aria-hidden="true" />
             {command.label}
           </button>
         ))}

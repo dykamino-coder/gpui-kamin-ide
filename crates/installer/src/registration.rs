@@ -46,7 +46,7 @@ fn explorer(exe: &str) -> Result<()> {
             &format!("\"{exe}\" \"%V\""),
         )?;
         set(base, "Icon", exe)?;
-        set(base, "", "Open with KaminIDE")?;
+        set(base, "", "Open with KaminADE")?;
     }
     #[cfg(windows)]
     {
@@ -80,19 +80,15 @@ fn installed_apps(dir: &Path, exe: &str, version: &str) -> Result<()> {
         "UninstallString",
         &format!("\"{}\" /uninstall", setup.display()),
     )?;
-    set(KEY, "DisplayName", "KaminIDE")?;
+    set(KEY, "DisplayName", "KaminADE")?;
     set(KEY, "DisplayVersion", version)?;
     set(KEY, "Publisher", "dykamino.studio")?;
     set(KEY, "DisplayIcon", exe)
 }
 
 fn shortcuts(dir: &Path) -> Result<()> {
-    let script = crate::shortcuts::creation_script(dir);
-    let code = crate::steps::quiet(
-        "powershell",
-        &["-NoProfile", "-NonInteractive", "-Command", &script],
-    )?;
-    ensure!(code == 0, "shortcut helper exited with code {code}");
+    let done = crate::bounded::status(&mut crate::shortcuts::creation_command(dir))?;
+    ensure!(done.success(), "shortcut helper: {done}");
     Ok(())
 }
 
@@ -100,12 +96,12 @@ pub fn finish(dir: &Path, version: &str) -> Option<String> {
     let exe = dir.join(crate::retired::APP).display().to_string();
     notice(
         [
-            ("меню Проводника", explorer(&exe)),
+            ("the Explorer menu", explorer(&exe)),
             (
-                "запись в списке приложений Windows",
+                "the entry in the Windows list of apps",
                 installed_apps(dir, &exe, version),
             ),
-            ("ярлыки на рабочем столе и в меню «Пуск»", shortcuts(dir)),
+            ("the shortcuts on the desktop and in Start", shortcuts(dir)),
         ],
         crate::steps::klog,
     )
@@ -119,7 +115,12 @@ fn notice(results: [(&str, Result<()>); 3], mut log: impl FnMut(&str)) -> Option
             failed.push(label);
         }
     }
-    (!failed.is_empty()).then(||format!("KaminIDE установлен. Не удалось настроить {}. Для восстановления снова запустите установщик.",failed.join(", ")))
+    (!failed.is_empty()).then(|| {
+        format!(
+            "KaminADE is installed. Could not set up {}. Run the installer again to repair it.",
+            failed.join(", ")
+        )
+    })
 }
 
 #[cfg(test)]
@@ -140,6 +141,6 @@ mod tests {
         .unwrap();
         assert!(logged.contains("timed out"));
         assert!(message.contains("shortcuts") && !message.contains("Explorer"));
-        assert!(message.contains("восстановления"));
+        assert!(message.contains("repair"));
     }
 }

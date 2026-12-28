@@ -93,7 +93,11 @@ fn channel_row(c: &OutputChannel, shown: bool, tx: &Sender<ShellEvent>, p: &Pale
         .py(px(m::SPACE_2))
         .rounded(px(m::RADIUS_ITEM))
         .cursor_pointer()
-        .text_color(if shown { bright } else { rgba(p.text_secondary) })
+        .text_color(if shown {
+            bright
+        } else {
+            rgba(p.text_secondary)
+        })
         .hover(move |s| s.text_color(bright))
         .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::SelectOutputChannel(key.clone())));

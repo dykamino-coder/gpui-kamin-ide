@@ -77,16 +77,26 @@ pub(crate) fn ext_row(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let hover_bg = tint(rgba(p.bg_surface), 0.6);
+    let hover_bg = rgba(p.raise);
     let toggle_btn = {
         let tx = tx.clone();
         let ext_id = e.id.clone();
         let on = e.enabled;
         let label = if on { "Disable" } else { "Enable" };
-        button(format!("extt-{}", e.id), label, Kind::Quiet, false, p, move |_, cx| {
-            cx.stop_propagation();
-            let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleExtension(ext_id.clone(), !on)));
-        })
+        button(
+            format!("extt-{}", e.id),
+            label,
+            Kind::Quiet,
+            false,
+            p,
+            move |_, cx| {
+                cx.stop_propagation();
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleExtension(
+                    ext_id.clone(),
+                    !on,
+                )));
+            },
+        )
     };
     let mut row = div()
         .flex()

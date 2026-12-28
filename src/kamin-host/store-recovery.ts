@@ -23,7 +23,7 @@ const CONTENTS: Record<string, string> = {
 export function notice(path: string, state: string, message: string, sticky = false): void {
   console.warn(`JsonStore: ${path} — ${state}. ${message}`)
   publish?.("kamin:notification:show", {
-    id: `storage:${path}`, title: `${CONTENTS[basename(path, ".json")] ?? "KaminIDE data"}: ${state}`,
+    id: `storage:${path}`, title: `${CONTENTS[basename(path, ".json")] ?? "KaminADE data"}: ${state}`,
     severity: "warning", message, sticky,
   })
 }
@@ -74,8 +74,8 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
   const [state, source] = restored
     ? ["restored", "The file was damaged. The previous save is in use, so the latest changes can be missing."]
     : current ? ["partly restored", "The file was damaged. Everything that could be read is in use."]
-      : ["could not be read", "The file was damaged and has no earlier save. KaminIDE starts without this data."]
-  notice(path, state, `${source}\n${backup ? `Damaged file: ${backup}` : "Changes are not saved now, because the damaged file could not be copied. Check access to the disk and restart KaminIDE."}`, true)
+      : ["could not be read", "The file was damaged and has no earlier save. KaminADE starts without this data."]
+  notice(path, state, `${source}\n${backup ? `Damaged file: ${backup}` : "Changes are not saved now, because the damaged file could not be copied. Check access to the disk and restart KaminADE."}`, true)
   return { fields: current?.parsed ?? restored ?? {}, good: false, memoryOnly: !backup }
 }
 

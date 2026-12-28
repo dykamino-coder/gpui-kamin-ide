@@ -53,7 +53,15 @@ impl ToastKind {
         }
     }
 
-    /// `accentFor` (`toast-card.ts:8-13`).
+    pub fn icon(self) -> &'static str {
+        match self {
+            ToastKind::Success => "circle-check",
+            ToastKind::Warning => "triangle-alert",
+            ToastKind::Error => "circle-x",
+            ToastKind::Info => "info",
+        }
+    }
+
     pub fn accent(self, p: &kamin_theme::Palette) -> gpui::Rgba {
         crate::colors::rgba(match self {
             ToastKind::Success => p.accent_green,

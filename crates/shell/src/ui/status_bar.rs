@@ -42,7 +42,7 @@ pub fn status_bar(
     eol: Option<&'static str>,
     version: &str,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
     let has_update = update.is_some();
     let send = |event: ShellEvent| -> Option<Box<dyn Fn()>> {

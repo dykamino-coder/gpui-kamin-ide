@@ -29,21 +29,32 @@ pub(crate) fn prepare(photo: &RgbaImage, recipe: Recipe) -> RgbaImage {
     let mut small = image::imageops::thumbnail(photo, side(w), side(h));
     let radius = recipe.blur * small.width() as f32 / REFERENCE_WIDTH * 0.58;
     let blurred = blur(&small, (radius.round() as usize).max(1));
+    tone(&mut small, &blurred, recipe);
+    small
+}
+
+/// The picture of `colours`, rows of red, green and blue from 0 to 1.
+pub(crate) fn toned(colours: &[f32], (w, h): (u32, u32), recipe: Recipe) -> RgbaImage {
+    let mut picture = RgbaImage::new(w, h);
+    tone(&mut picture, colours, recipe);
+    picture
+}
+
+fn tone(picture: &mut RgbaImage, colours: &[f32], recipe: Recipe) {
     let tone = Tone::new(recipe);
     let mut noise = 0x9e37_79b9_u32;
-    for (pixel, colour) in small.pixels_mut().zip(blurred.chunks_exact(3)) {
-        // A step of brightness is wider than one level of a screen on a smooth
-        // slope: noise below that level hides the steps.
+    for (pixel, colour) in picture.pixels_mut().zip(colours.chunks_exact(3)) {
+        // A value between two levels becomes one of them by chance: the mean of
+        // neighbours keeps it, and the window reads the picture as such a mean.
         noise ^= noise << 13;
         noise ^= noise >> 17;
         noise ^= noise << 5;
-        let dither = (noise as f32 / u32::MAX as f32 - 0.5) * 2.2;
+        let chance = noise as f32 / u32::MAX as f32;
         let [r, g, b] = tone
             .apply([colour[0], colour[1], colour[2]])
-            .map(|v| (v * 255.0 + dither).clamp(0.0, 255.0) as u8);
+            .map(|v| (v * 255.0 + chance).clamp(0.0, 255.0) as u8);
         pixel.0 = [b, g, r, 255];
     }
-    small
 }
 
 /// The range of brightness and the strength of colour.

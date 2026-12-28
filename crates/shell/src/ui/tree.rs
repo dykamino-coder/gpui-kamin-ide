@@ -96,7 +96,7 @@ fn push_row(
     } else {
         "\u{ea7b}" // codicon-file
     });
-    let hover_bg = tint(rgba(p.bg_surface), 0.55);
+    let hover_bg = rgba(p.raise);
     let cb = on_click.clone();
     let id_owned = node.id.to_string();
     let is_dir = node.dir;

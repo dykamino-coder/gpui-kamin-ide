@@ -12,11 +12,11 @@
   min-height: 32px;
   padding: 0 14px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 560;
   cursor: pointer;
-  background: transparent;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
 }
 
 .close {

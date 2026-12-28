@@ -1,5 +1,5 @@
 // The chat page with synthetic rows, for looking at its style without a host:
-// `npx vite --port 5179`, then /test/chat-look.html?theme=light&state=work|new|ask|permit|confirm|gate
+// `npx vite --port 5179`, then /test/chat-look.html?theme=light&state=work|new|ask|permit|confirm|gate|agents|todos|usage|browser
 import { render } from 'preact'
 import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 import '../src/theme/icons'
@@ -13,6 +13,17 @@ import '../src/theme/webview-overrides.css'
 import '../src/theme/kamin-bridge.css'
 import { applyInitialTheme } from '../src/theme/apply-theme'
 import { ChatRoot } from '../src/roots/ChatRoot'
+import { WorkspaceShell } from '../src/browser/WorkspaceShell'
+import { connectDrafts } from '../src/browser/drafts'
+import { shellState } from '../src/browser/shell/state'
+import { defaultShellState } from '@kamin/bridge-contracts/workspace-shell'
+import { AgentsToolPanel } from '../src/components/agent-tiles/AgentsToolPanel'
+import { ToolsUsagePanel } from '../src/components/tool-usage/ToolsUsagePanel'
+import { TodoList } from '../src/components/right-panel/TodoList'
+import { tabAgentTrees } from '../src/signals/agents'
+import { newAgentTree } from '../src/signals/agent-lifecycle'
+import { recordToolUsage } from '../src/signals/tool-usage'
+import { appendJsonlEntries } from '../src/signals/jsonl'
 import { activeTabId, tabs } from '../src/signals/tabs'
 import { engines, receiveEngineModels, serverListsEngines } from '../src/signals/agent'
 import { jsonlEntriesByTab } from '../src/signals/jsonl-store'
@@ -109,6 +120,25 @@ applyInitialTheme()
 const root = document.getElementById('root')!
 root.style.cssText = 'display:flex;flex-direction:row;height:100vh;width:100%;overflow:hidden'
 fill()
-render(<ChatRoot />, root)
-setTimeout(fill, 500)
+const TOOLS = { agents: AgentsToolPanel, todos: TodoList, usage: ToolsUsagePanel }
+const Tool = TOOLS[state as keyof typeof TOOLS]
+if (Tool) {
+  recordToolUsage(id, entries as never)
+  appendJsonlEntries(id, [replies(200, call('TodoWrite', { todos: [
+    { content: 'Find where the known end is lost', status: 'completed' }, { content: 'Keep the cached status on a bare search', status: 'completed' },
+    { content: 'Run the client suite', activeForm: 'Running the client suite', status: 'in_progress' }, { content: 'Write the incident card', status: 'pending' },
+  ] }))] as never)
+  const agent = (name: string, status: string, more = {}) => [name, { id: name, name, status, agentType: 'general-purpose', model: 'claude-opus-5-6', startedAt: Date.now(), ...more }] as const
+  const tree = newAgentTree()
+  tabAgentTrees.value = new Map([[id, { ...tree, standaloneAgents: new Map([agent('Client tests', 'running'), agent('Card for the incident', 'running'), agent('Review of the shadow fix', 'done')]) } as never]])
+  render(<div style="display:flex;flex-direction:column;height:100%;width:100%;overflow:auto;padding:8px;gap:10px;box-sizing:border-box"><Tool /></div>, root)
+} else if (state === 'browser') {
+  shellState.value = { ...defaultShellState(), expandedProjects: ['C:/work/app'] }
+  connectDrafts()
+  render(<WorkspaceShell signOut={() => {}} />, root)
+  setTimeout(fill, 500)
+} else {
+  render(<ChatRoot />, root)
+  setTimeout(fill, 500)
+}
 if (state === 'confirm') setTimeout(() => void askToConfirm({ title: 'Delete session?', text: 'Its history on the server goes too. Project files stay.', confirmLabel: 'Delete session' }), 900)

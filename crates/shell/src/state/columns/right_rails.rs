@@ -11,7 +11,7 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 impl RootView {
-    pub(crate) fn right_rail(&self, p: &Palette) -> AnyElement {
+    pub(crate) fn right_rail(&self, p: &'static Palette) -> AnyElement {
         let half = |slot, bottom| {
             div().flex_1().min_h(px(0.)).child(crate::ui::rail::rail(
                 slot,

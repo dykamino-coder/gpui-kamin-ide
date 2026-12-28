@@ -22,7 +22,7 @@ pub(crate) fn overflow(
     active: Option<usize>,
     overflow_open: bool,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
     let mut bar = bar;
     // «N ▾» + deferred-поповер скрытых табов (паттерн overflow чипов)

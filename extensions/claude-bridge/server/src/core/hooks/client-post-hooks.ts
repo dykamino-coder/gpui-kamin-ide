@@ -148,12 +148,12 @@ export function withClientGaps(
         const toolEvent = PRE_EVENTS.has(event) || POST_EVENTS.has(event)
         const reason = runsInBackground(handler)
           ? relay && toolEvent && !operations.includes('pre-tool')
-            ? 'this client cannot run the hook; update KaminIDE or the Bridge client'
+            ? 'this client cannot run the hook; update KaminADE or the Bridge client'
             : undefined
           : relay && PRE_EVENTS.has(event) && !operations.includes('pre-tool')
-            ? 'this client cannot run the hook before a tool call, so matching tools are refused; update KaminIDE or the Bridge client'
+            ? 'this client cannot run the hook before a tool call, so matching tools are refused; update KaminADE or the Bridge client'
             : (relay || source.kind === 'plugin') && POST_EVENTS.has(event) && !operations.includes('post-tool')
-              ? "this client cannot run the hook on a Bridge tool's result before it leaves the machine: the result reaches the Bridge server first; update KaminIDE or the Bridge client"
+              ? "this client cannot run the hook on a Bridge tool's result before it leaves the machine: the result reaches the Bridge server first; update KaminADE or the Bridge client"
               : undefined
         if (reason) gaps.push({ event, source, matcher: group.matcher, handler, reason })
       }

@@ -4,7 +4,7 @@
 mod wear;
 mod window;
 
-use crate::backdrop::Look;
+use crate::backdrop::{Hsv, Look};
 use crate::icon_theme::{self, CATPPUCCIN, Icons, OUTLINE};
 use crate::theme::catalog::{IconPack, Sample, Theme, Wardrobe, sample};
 use crate::theme::skins;
@@ -37,6 +37,9 @@ pub struct Style {
     pub(crate) samples: HashMap<String, Sample>,
     pub(crate) pack_samples: HashMap<String, Vec<PathBuf>>,
     pub(crate) look: Look,
+    /// The colour of the background that the field changes, and where it stands
+    /// in the field.
+    pub(crate) picked: (usize, Hsv),
     /// A small copy of the photo of the person.
     pub(crate) own_photo: Option<Arc<RenderImage>>,
     /// The Style window shows all themes.
@@ -95,6 +98,8 @@ impl Style {
         let samples = (themes.iter())
             .filter_map(|theme| Some((theme.id.clone(), own_sample(theme)?)))
             .collect();
+        let look = Look::load();
+        crate::backdrop::set_panels(look.panels);
         let style = Self {
             choice: if follows { "system" } else { name_of(hours) },
             hours,
@@ -108,7 +113,8 @@ impl Style {
             icons_asked: None,
             samples,
             pack_samples: HashMap::new(),
-            look: Look::load(),
+            picked: picked(&look, 0),
+            look,
             own_photo: None,
             all: false,
             find: None,
@@ -126,6 +132,14 @@ impl Style {
     pub(crate) fn worn(&self) -> &str {
         self.wardrobe.of(self.hours)
     }
+}
+
+/// The field of colours at one colour of the background.
+pub(super) fn picked(look: &Look, number: usize) -> (usize, Hsv) {
+    let colours = look.colours();
+    let number = number.min(colours.len().saturating_sub(1));
+    let colour = colours.get(number).copied();
+    (number, colour.map_or(Hsv([0.0; 3]), Hsv::from))
 }
 
 /// Of a theme that comes with the program.

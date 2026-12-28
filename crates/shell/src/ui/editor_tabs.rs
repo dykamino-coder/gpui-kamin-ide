@@ -35,7 +35,7 @@ pub fn editor_tabs_bar(
     scroll: &gpui::ScrollHandle,
     reveal_active: bool,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
     // Стрип рисует ВСЕ табы в исходном порядке и режет их `overflow: hidden`
     // (`FileViewerTabs.tsx:166` + css:21). Кнопка «▾» включается по факту

@@ -8,6 +8,7 @@
   color-scheme: light;
   --bg-primary: var(--kamin-sheet, #fcfcfb);
   --bg-raised: var(--kamin-raise, #f2f2f0);
+  --bg-pop: var(--kamin-pop, #f2f2f0);
   --bg-surface: var(--kamin-raise-2, #e9e9e6);
   --bg-overlay: var(--kamin-overlay, #d6d6d2);
   --bg-sidebar: var(--kamin-sheet-2, #f8f8f6);
@@ -41,6 +42,9 @@
   --code-comment: #73737b;
   --code-number: #b3480f;
 
+  --overlay-modal: rgba(40, 40, 50, 0.2);
+  --overlay-soft: rgba(40, 40, 50, 0.14);
+  --overlay-deep: rgba(40, 40, 50, 0.3);
   --shadow-pop: 0 24px 60px -16px rgba(30, 30, 40, 0.34), 0 4px 14px rgba(30, 30, 40, 0.12);
   --shadow-mini: 0 2px 8px rgba(30, 30, 40, 0.12);
 }

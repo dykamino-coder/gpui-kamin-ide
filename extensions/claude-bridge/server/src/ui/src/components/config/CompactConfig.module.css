@@ -9,18 +9,16 @@
 }
 
 .sectionTitle {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--text-primary);
   margin: 0 0 12px;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .sectionTitle i {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* --- Config grid (2 columns) --- */
@@ -35,8 +33,8 @@
   align-items: center;
   gap: 10px;
   padding: 5px 8px;
-  font-size: 12px;
-  border-radius: 4px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
 }
 .configItem:hover {
   background: var(--bg-tertiary);
@@ -46,9 +44,9 @@
   white-space: nowrap;
 }
 .configValue {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 560;
   color: var(--text-primary);
   background: none;
   padding: 0;
@@ -65,14 +63,14 @@
   color: var(--text-muted);
   cursor: pointer;
   padding: 2px 4px;
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.4;
   transition: all var(--transition-fast);
   flex-shrink: 0;
 }
 .copyBtn:hover {
   opacity: 1;
-  color: var(--accent-blue);
+  color: var(--text-primary);
 }
 
 /* --- Proxy settings form --- */
@@ -87,18 +85,18 @@
   gap: 4px;
 }
 .proxyLabel {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: 560;
 }
 .proxyInput {
   background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
-  border-radius: 4px;
-  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
   color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
   outline: none;
 }
 .proxyInput:focus {
@@ -106,7 +104,7 @@
 }
 .proxyInput::placeholder {
   color: var(--text-muted);
-  opacity: 0.5;
+  opacity: 0.7;
 }
 
 .certRow {
@@ -115,13 +113,13 @@
   gap: 8px;
 }
 .certPath {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   color: var(--text-secondary);
   background: var(--bg-tertiary);
-  padding: 6px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--control-border);
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -130,11 +128,11 @@
 }
 .certUploadBtn {
   background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
+  border: 1px solid transparent;
   color: var(--text-secondary);
-  padding: 5px 12px;
-  border-radius: 4px;
-  font-size: 11px;
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -146,17 +144,17 @@
   color: var(--text-primary);
 }
 .certClearBtn {
-  background: none;
-  border: 1px solid var(--control-border);
-  color: var(--text-muted);
+  background: var(--bg-tertiary);
+  border: 1px solid transparent;
+  color: var(--text-secondary);
   padding: 5px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
 }
 .certClearBtn:hover {
   color: var(--accent-red);
-  border-color: var(--accent-red);
+  background: var(--bg-hover);
 }
 
 .proxyActions {
@@ -166,20 +164,20 @@
   margin-top: 4px;
 }
 .proxySaveBtn {
-  background: var(--accent-blue);
-  color: #fff;
+  background: var(--pill);
+  color: var(--pill-ink);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   padding: 6px 16px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 560;
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 5px;
 }
 .proxySaveBtn:hover {
-  opacity: 0.9;
+  background: var(--pill-hover);
 }
 .proxySaveBtn:disabled {
   opacity: 0.6;
@@ -193,26 +191,26 @@
 }
 .restartNotice {
   color: var(--accent-yellow);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .proxyHint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 .resetBtn {
-  background: none;
-  border: 1px solid var(--control-border);
-  color: var(--text-muted);
-  border-radius: 4px;
+  background: var(--bg-tertiary);
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-md);
   padding: 6px 12px;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   margin-left: auto;
 }
 .resetBtn:hover {
   color: var(--accent-red);
-  border-color: var(--accent-red);
+  background: var(--bg-hover);
 }
 
 /* --- Two-column layout --- */
@@ -234,18 +232,18 @@
   gap: 3px;
 }
 .settingsLabel {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: 560;
 }
 .settingsInput {
   background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
-  border-radius: 4px;
-  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
   color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
   outline: none;
   width: 100%;
   box-sizing: border-box;
@@ -255,11 +253,11 @@
 }
 .settingsSelect {
   background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
-  border-radius: 4px;
-  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   outline: none;
   cursor: pointer;
   width: 100%;
@@ -289,12 +287,12 @@
 }
 .certPaste textarea {
   width: 100%;
-  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
   resize: vertical;
 }
 .certError {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent-red);
 }
 

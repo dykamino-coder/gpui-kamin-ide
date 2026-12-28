@@ -27,7 +27,7 @@
   overflow: hidden;
   /* Same surface as the shell's native menus (session-tab context menu):
      KaminIDE exports it; elsewhere fall back to the elevated surface. */
-  background: var(--kamin-menu-background, var(--bg-raised));
+  background: var(--kamin-menu-background, var(--bg-pop));
   color: var(--text-primary);
   border: 1px solid var(--kamin-menu-border, var(--ring));
   border-radius: var(--radius-lg);

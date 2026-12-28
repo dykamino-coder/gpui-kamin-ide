@@ -1,4 +1,4 @@
-//! The opaque surfaces over the picture of the window: the panels and the bars
+//! The surfaces in front of the picture of the window: the panels and the bars
 //! that are pressed to its edges.
 //!
 //! Joined panels lie on one `sheet` and only draw a line at their left and at
@@ -26,22 +26,27 @@ fn joined_lines() -> Edges<Pixels> {
     }
 }
 
-/// Fill and outline of a surface; it lies under what the parent holds.
-fn backing(p: &Palette, corners: Corners<Pixels>, sides: Edges<Pixels>) -> AnyElement {
-    let (fill, ring) = (rgba(p.bg_base), rgba(p.ring));
-    canvas(
-        move |bounds, _, _| backdrop::covers(bounds, corners),
+/// Ground and outline of a surface; they lie under what the parent holds.
+fn backing(p: &'static Palette, corners: Corners<Pixels>, sides: Edges<Pixels>) -> AnyElement {
+    let ring = rgba(p.ring);
+    let edge = canvas(
+        |_, _, _| {},
         move |bounds, (), window, _| {
-            let quad = gpui::fill(bounds, fill)
+            let quad = gpui::fill(bounds, gpui::transparent_black())
                 .corner_radii(corners)
                 .border_widths(sides)
                 .border_color(ring);
-            backdrop::surface(window, quad);
+            window.paint_quad(quad);
         },
-    )
-    .absolute()
-    .inset_0()
-    .into_any_element()
+    );
+    div()
+        .absolute()
+        .inset_0()
+        .children(backdrop::surface(corners, p))
+        .when(sides != no_lines(), |ground| {
+            ground.child(edge.absolute().inset_0())
+        })
+        .into_any_element()
 }
 
 fn lines(p: &Palette, sides: Edges<Pixels>) -> AnyElement {
@@ -59,12 +64,12 @@ fn lines(p: &Palette, sides: Edges<Pixels>) -> AnyElement {
 }
 
 /// The ground of joined panels: all that is right of the sidebar.
-pub(crate) fn sheet(p: &Palette) -> Option<AnyElement> {
+pub(crate) fn sheet(p: &'static Palette) -> Option<AnyElement> {
     (!m::islands()).then(|| backing(p, Corners::default(), no_lines()))
 }
 
 /// A panel.
-pub(crate) fn card(p: &Palette, content: AnyElement) -> AnyElement {
+pub(crate) fn card(p: &'static Palette, content: AnyElement) -> AnyElement {
     let (corners, all) = (Corners::all(px(m::card_radius())), Edges::all(LINE));
     if m::islands() {
         return framed(backing(p, corners, all), all, content);
@@ -73,7 +78,7 @@ pub(crate) fn card(p: &Palette, content: AnyElement) -> AnyElement {
 }
 
 /// A panel in the sidebar: there is no sheet under it.
-pub(crate) fn side_card(p: &Palette, content: AnyElement) -> AnyElement {
+pub(crate) fn side_card(p: &'static Palette, content: AnyElement) -> AnyElement {
     if m::islands() {
         return card(p, content);
     }
@@ -114,7 +119,7 @@ pub(crate) enum Bar {
 
 /// The ground of a bar. Only its inner corners are round, and only its inner
 /// sides have a line.
-pub(crate) fn bar(p: &Palette, which: Bar) -> AnyElement {
+pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
     if !m::islands() {
         let top = match which {
             Bar::Top => px(0.0),

@@ -56,7 +56,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
       <button onClick={() => void newSession(true)}><i class="fas fa-folder-plus" />New session (folder…)</button>
       <button onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</button>
     </div>
-    <div class="ws-section-label">PROJECTS</div>
+    <div class="ws-section-label">Projects</div>
     <div class="ws-projects">
       {!projects.length && <p class="ws-empty">No projects yet. Open a folder or start a session.</p>}
       {projects.map(cwd => {

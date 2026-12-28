@@ -1,4 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact'
+import styles from './StatusRow.module.css'
 import { STATUS_STYLES, type Status } from './status-styles'
 
 interface StatusRowProps {
@@ -10,35 +11,17 @@ interface StatusRowProps {
   children?: ComponentChildren
 }
 
-/** One step of the plan or of the to-do list: sign, text and state. */
+/** One step of the plan or of the to-do list: its sign and text. */
 export function StatusRow({ status, label, empty, tip, children }: StatusRowProps): JSX.Element {
-  const style = STATUS_STYLES[status] ?? STATUS_STYLES.pending
+  const { icon, accent, name, over } = STATUS_STYLES[status] ?? STATUS_STYLES.pending
+  const kind = status === 'in_progress' ? styles.now : over ? styles.over : ''
   return (
-    <div
-      data-tooltip={tip || undefined}
-      style={`
-        display:flex;align-items:flex-start;gap:var(--space-2);
-        padding:8px 8px;border-radius:var(--radius-sm);
-        background:${style.bg};
-        ${style.glow ? `box-shadow:${style.glow}` : ''}
-      `}
-    >
-      <i class={style.icon} style={`color:${style.accent};font-size:var(--fs-base);margin-top:2px;flex-shrink:0${status === 'in_progress' ? ';animation:pulseIcon 1.6s ease-in-out infinite' : ''}`} />
-      <div style="flex:1;min-width:0">
-        <div
-          style={`
-            font-size:var(--fs-base);color:${style.text};line-height:var(--lh-normal);
-            ${style.strike ? 'text-decoration:line-through;text-decoration-color:var(--tint-green-border)' : ''}
-            word-break:break-word;
-          `}
-        >
-          {label || <span style="color:var(--text-disabled);font-style:italic">{empty}</span>}
-        </div>
+    <div data-tooltip={tip || undefined} class={`${styles.row} ${kind}`}>
+      <i class={`${icon} ${styles.sign}`} role="img" aria-label={name} style={`color:${accent}`} />
+      <div class={styles.text}>
+        {label || <span class={styles.none}>{empty}</span>}
         {children}
       </div>
-      <span style={`font-size:var(--fs-xs);color:${style.accent};font-weight:600;letter-spacing:0.04em;margin-top:4px;flex-shrink:0;`}>
-        {style.label}
-      </span>
     </div>
   )
 }

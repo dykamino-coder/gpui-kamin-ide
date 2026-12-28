@@ -3,8 +3,7 @@ use gpui::Corners;
 use gpui::Half;
 use gpui::{
     AnyElement, App, Bounds, Edges, Element, ElementId, ElementInputHandler, Entity,
-    GlobalElementId,
-};
+    GlobalElementId, ContentMask};
 use gpui::{
     HighlightStyle, Hitbox, HitboxBehavior, Hsla, InteractiveElement, IntoElement, LayoutId,
     LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Path, Pixels,
@@ -3167,6 +3166,25 @@ impl<M: InputModeKind> Element for TextElement<M> {
             px(0.)
         };
 
+        // KaminIDE patch: the text ends at the gutter. Upstream lets it run
+        // under the gutter and paints an opaque colour over it, so an editor
+        // could not stand on a ground that is seen through it.
+        let gutter_bounds = prepaint.line_numbers.is_some().then(|| {
+            editor_gutter_bounds(
+                input_bounds,
+                prepaint.last_layout.line_number_width,
+                prepaint.ghost_lines_height,
+                editor_paddings,
+            )
+        });
+        let beside_gutter = gutter_bounds.map(|gutter| {
+            let mut bounds = window.content_mask().bounds;
+            let left = bounds.left().max(gutter.right());
+            bounds.size.width = (bounds.right() - left).max(px(0.));
+            bounds.origin.x = left;
+            ContentMask { bounds }
+        });
+        let cursor_row_y = window.with_content_mask(beside_gutter, |window| {
         // Paint glyph backgrounds
         //
         // gpui's `paint` only draws glyphs, underlines, and strikethroughs, so decoration
@@ -3321,26 +3339,19 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 window.paint_quad(fill(cursor_info.bounds, editor_style.caret));
             }
         }
+        cursor_row_y
+        });
 
         // Paint line numbers
         let mut offset_y = px(0.);
-        if let Some(line_numbers) = prepaint.line_numbers.as_ref() {
+        if let (Some(line_numbers), Some(gutter_bounds)) =
+            (prepaint.line_numbers.as_ref(), gutter_bounds)
+        {
             offset_y += invisible_top_padding;
 
-            // The gutter is a fixed overlay above horizontally scrolling text.
-            // Always give it an opaque editor background when the theme does not
-            // provide a dedicated gutter color, and cover the complete gutter so
-            // text cannot show through its right-side spacing/fold-icon area.
-            let gutter_bg = editor_style
-                .editor_gutter_background
-                .unwrap_or(editor_background);
-            let gutter_bounds = editor_gutter_bounds(
-                input_bounds,
-                prepaint.last_layout.line_number_width,
-                prepaint.ghost_lines_height,
-                editor_paddings,
-            );
-            window.paint_quad(fill(gutter_bounds, gutter_bg));
+            if let Some(gutter_bg) = editor_style.editor_gutter_background {
+                window.paint_quad(fill(gutter_bounds, gutter_bg));
+            }
 
             // Each item is the normal lines.
             for (lines, &buffer_line) in line_numbers

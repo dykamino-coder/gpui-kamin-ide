@@ -58,7 +58,7 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
       </div>
       <div class={styles.userInfo}>
         <div class={styles.userNameRow}>
-          <span class={styles.userName}>{u.userName.toUpperCase()}</span>
+          <span class={styles.userName}>{u.userName}</span>
           {u.activeSessions > 0 && (
             <span class={styles.activeBadge}>
               <span class={styles.activeDot} /> {u.activeSessions}
@@ -87,7 +87,6 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
             <span
               class={styles.userMetaItem}
               title={`Real conversation context: ${u.contextTokens.toLocaleString()}`}
-              style={{ color: 'var(--accent-purple)' }}
             >
               <i class="fa-solid fa-layer-group" />
               {compactNumber(u.contextTokens)}
@@ -98,7 +97,6 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
               key={line.engine}
               class={styles.userMetaItem}
               title={line.tooltip}
-              style={{ color: 'var(--accent-green)' }}
             >
               <i class={styles.engineDot} style={{ background: engineColor(line.engine) }} />
               {line.text}

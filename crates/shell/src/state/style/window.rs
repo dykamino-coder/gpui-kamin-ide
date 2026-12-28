@@ -1,8 +1,9 @@
 //! What the Style window needs from outside: the colours of the themes of the
 //! extensions, pictures of their icons, the photo of the person.
 
+use super::picked;
 use super::wear::{read_icons, read_theme};
-use crate::backdrop::{photos, thumbs};
+use crate::backdrop::{Hsv, Kind, Look, Tint, photos, thumbs};
 use crate::events::StyleEvent;
 use crate::host_link::ShellEvent;
 use crate::icon_theme::SAMPLE;
@@ -64,16 +65,45 @@ impl RootView {
     }
 
     /// `keep` is false while the person still moves a slider.
-    pub(crate) fn show_picture(&mut self, look: crate::backdrop::Look, keep: bool) {
-        self.style.look = crate::backdrop::Look {
+    pub(crate) fn show_picture(&mut self, look: Look, keep: bool) {
+        self.style.look = Look {
             own: std::mem::take(&mut self.style.look.own),
             ..look
         };
+        let (number, at) = self.style.picked;
+        // The field stands where the person left it: a grey has every hue.
+        if self.style.look.colours().get(number) != Some(&Tint::from(at)) {
+            self.style.picked = picked(&self.style.look, number);
+        }
         if keep {
             self.style.look.save();
         }
         let dark = self.theme == kamin_theme::ThemeKind::Dark;
         crate::backdrop::ask(self.style.look.clone(), dark, keep, &self.tx);
+    }
+
+    pub(crate) fn pick_colour_of(&mut self, number: usize) {
+        self.style.picked = picked(&self.style.look, number);
+    }
+
+    pub(crate) fn colour_background(&mut self, colour: Hsv, keep: bool) {
+        self.style.picked.1 = colour;
+        let number = self.style.picked.0;
+        let look = self.style.look.coloured(|colours| {
+            if let Some(one) = colours.get_mut(number) {
+                *one = colour.into();
+            }
+        });
+        self.show_picture(look, keep);
+    }
+
+    pub(crate) fn show_through(&mut self, percent: f32, keep: bool) {
+        self.style.look.panels = percent;
+        crate::backdrop::set_panels(percent);
+        kamin_theme::bump_generation();
+        if keep {
+            self.style.look.save();
+        }
     }
 
     pub(crate) fn own_photo_read(
@@ -88,7 +118,8 @@ impl RootView {
         }
         if chosen {
             self.style.look.own.clone_from(&path);
-            let look = crate::backdrop::Look {
+            let look = Look {
+                kind: Kind::Photo,
                 photo: path,
                 ..self.style.look.clone()
             };

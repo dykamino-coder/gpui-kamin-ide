@@ -1,6 +1,6 @@
 //! Events of what the program looks like: themes, file icons, the picture.
 
-use crate::backdrop::Look;
+use crate::backdrop::{Hsv, Look, Picture};
 use crate::theme::catalog::{IconPack, Sample, Theme};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -29,7 +29,12 @@ pub enum StyleEvent {
     Picture(Look, bool),
     /// The panels stand as islands (`true`) or are joined.
     Islands(bool),
-    PictureReady(Option<Arc<gpui::RenderImage>>),
+    PictureReady(Option<Picture>),
+    /// How much the panels hide of the picture, in percent; the flag as above.
+    Panels(f32, bool),
+    /// Which colour of the background the field of colours changes.
+    ColourOf(usize),
+    Colour(Hsv, bool),
     AskOwnPhoto,
     /// A photo of the person was read: its path, a small copy, whether to show
     /// it now.
@@ -53,6 +58,9 @@ impl StyleEvent {
             Self::Picture(..) => "host/Style/Picture",
             Self::Islands(..) => "host/Style/Islands",
             Self::PictureReady(..) => "host/Style/PictureReady",
+            Self::Panels(..) => "host/Style/Panels",
+            Self::ColourOf(..) => "host/Style/ColourOf",
+            Self::Colour(..) => "host/Style/Colour",
             Self::AskOwnPhoto => "host/Style/AskOwnPhoto",
             Self::OwnPhoto(..) => "host/Style/OwnPhoto",
         }

@@ -58,7 +58,7 @@ pub(crate) fn term_find(
         .rounded(px(m::RADIUS_MD))
         .border_1()
         .border_color(rgba(p.bg_overlay))
-        .bg(rgba(p.bg_surface))
+        .bg(rgba(kamin_theme::current_palette().bg_surface))
         .shadow_md()
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_secondary))

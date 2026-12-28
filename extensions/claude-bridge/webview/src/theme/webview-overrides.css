@@ -1,9 +1,15 @@
-/* The page has the colour of the panel around it: a transparent one shows black. */
-html,
+/* One of these is the ground of the page, the others let it through. The program
+   puts its own under `html`. */
 body,
 #app,
 #root {
-  background: var(--bg-primary) !important;
+  background: var(--page-ground) !important;
+}
+
+/* The page that asks for the token stands alone: what is behind it would be seen
+   through it. */
+:has(> .token-gate) > :not(.token-gate) {
+  visibility: hidden;
 }
 
 /* The chat scrolls inside its own panel — the document itself must not scroll

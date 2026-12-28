@@ -5,7 +5,7 @@ export { CustomizeContentPanel as Content } from '../../components/customize/Cus
 
 export function Navigation({ close }: { close: () => void }) {
   return <aside class="ws-settings-nav">
-    <button onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null }}>‹ Sessions</button>
+    <button onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null }}><i class="fas fa-arrow-left" />Sessions</button>
     {SECTIONS.map(section => <button id={'sidebar-' + section.panel + '-item'}
       class={activeCustomizePanel.value === section.panel ? 'selected' : ''}
       onClick={() => { activeCustomizePanel.value = section.panel; close() }}>

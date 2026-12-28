@@ -6,7 +6,7 @@ import { SerializeAddon } from '@xterm/addon-serialize'
 import { ClipboardAddon } from '@xterm/addon-clipboard'
 import { CONSOLE_OPTIONS, configureConsole, createOsc52ClipboardProvider } from '@kamin/bridge-ui/terminal-console/index'
 import '@kamin/bridge-ui/terminal-console/console.css'
-import { buildTerminalTheme } from '../theme/terminal-theme'
+import { buildTerminalTheme, consoleIsClear } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { consoleClipboard } from '../lib/clipboard'
 import { useBridge } from './useBridge'
@@ -62,6 +62,7 @@ export function useTerminal(tabId: string): TerminalRefs {
       cursorBlink: true,
       cursorStyle: 'block',
       theme: buildTerminalTheme(),
+      allowTransparency: consoleIsClear(),
       ...CONSOLE_OPTIONS,
     })
 

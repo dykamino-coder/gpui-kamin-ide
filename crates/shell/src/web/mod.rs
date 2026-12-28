@@ -90,6 +90,7 @@ mod resources;
 mod respawn;
 mod scheme;
 mod shared_texture;
+pub(crate) mod site_scheme;
 mod subprocess;
 mod typed;
 mod visibility;
@@ -107,6 +108,12 @@ pub use visibility::mark_visible;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+
+/// A page of an extension: what it leaves free shows the panel under it. A
+/// site has a ground of its own.
+pub(crate) fn is_clear(id: &str) -> bool {
+    crate::host::webview_documents::has_html(id)
+}
 
 /// Пришёл новый кадр — окну пора перерисоваться.
 static DIRTY: AtomicBool = AtomicBool::new(false);

@@ -1,6 +1,19 @@
 //! Отрисовка готового кадра; владение идентификатором остаётся у элемента.
 use super::element_registry::*;
 use gpui::{Bounds, Corners, Pixels, px};
+/// The ground of a site until its own frame covers it. A page of an extension
+/// has none: the panel is seen through it.
+fn site_ground(
+    id: &str,
+    bounds: Bounds<Pixels>,
+    corners: Corners<Pixels>,
+    window: &mut gpui::Window,
+) {
+    if !super::is_clear(id) {
+        window.paint_quad(gpui::fill(bounds, p_bg()).corner_radii(corners));
+    }
+}
+
 pub(super) fn paint(
     id: &str,
     corners: Corners<Pixels>,
@@ -32,7 +45,7 @@ pub(super) fn paint(
         } else {
             clear_mismatch(id);
         }
-        window.paint_quad(gpui::fill(bounds, p_bg()).corner_radii(corners));
+        site_ground(id, bounds, corners, window);
         let big_mismatch = (tw - want_w).abs() * 10 > want_w || (th - want_h).abs() * 10 > want_h;
         let stale = big_mismatch && mismatch_ms(id) > STRETCH_AFTER_MS;
         if stale {
@@ -139,7 +152,7 @@ pub(super) fn paint(
             super::diag::cropped();
             super::frame_size::nudge_if_lost(id);
         }
-        window.paint_quad(gpui::fill(bounds, p_bg()).corner_radii(corners));
+        site_ground(id, bounds, corners, window);
         let draw = gpui::Bounds {
             origin: bounds.origin,
             size: gpui::size(

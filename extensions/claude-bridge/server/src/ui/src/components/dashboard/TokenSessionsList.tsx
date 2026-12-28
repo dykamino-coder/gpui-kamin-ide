@@ -16,9 +16,7 @@ const headStyle = {
   fontWeight: 500,
   textAlign: 'left' as const,
   borderBottom: '1px solid var(--border-primary)',
-  fontSize: 11,
-  textTransform: 'uppercase' as const,
-  letterSpacing: '0.04em',
+  fontSize: 12,
 }
 const numberHeadStyle = { ...headStyle, textAlign: 'right' as const }
 
@@ -81,7 +79,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
       </div>
       {building != null && <BuildProgress pct={building} />}
       {loading && building == null && !rows && <div style={{ padding: 16, color: 'var(--text-muted)' }}>Loading…</div>}
-      {error && <div style={{ padding: 12, color: 'var(--accent-red)', fontSize: 12 }}>{error}</div>}
+      {error && <div style={{ padding: 12, color: 'var(--accent-red)', fontSize: 13 }}>{error}</div>}
       {rows?.length === 0 && (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
           {engine === 'all' ? 'No sessions for this token yet.' : `No ${engineLabel(engine)} sessions for this token.`}
@@ -136,12 +134,12 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
                 disabled={loading}
                 style={{
                   padding: '4px 14px',
-                  borderRadius: 4,
+                  borderRadius: 7,
                   border: '1px solid var(--border-primary)',
                   background: 'transparent',
                   color: 'var(--text-secondary)',
                   cursor: loading ? 'default' : 'pointer',
-                  fontSize: 12,
+                  fontSize: 13,
                 }}
               >
                 {loading ? 'Loading…' : 'Show more'}

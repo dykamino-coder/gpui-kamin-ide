@@ -773,6 +773,44 @@ float4 tile_texel(float2 local_position, Bounds bounds, AtlasTile tile) {
     return sample;
 }
 
+// KaminIDE patch: a texel of an enlarged image between its neighbours by a
+// cubic B-spline: the slope goes on over a texel, so no texel is seen as a
+// square. Four bilinear reads give the sixteen weights (Sigg, Hadwiger,
+// "Fast Third-Order Texture Filtering", GPU Gems 2, 20).
+float4 smooth_texel(float2 local_position, Bounds bounds, AtlasTile tile) {
+    float2 tile_size = float2(tile.bounds.size);
+    float2 p = (local_position - bounds.origin) / bounds.size * tile_size - 0.5;
+    float2 base = floor(p);
+    float2 f = p - base;
+    float2 r = 1.0 - f;
+    float2 w0 = r * r * r / 6.0;
+    float2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    float2 w3 = f * f * f / 6.0;
+    float2 g0 = w0 + w1;
+    float2 g1 = 1.0 - g0;
+    // Texel centres are at .5; a read stays inside of the tile.
+    float2 last = tile_size - 0.5;
+    float2 a = clamp(base - 0.5 + w1 / g0, 0.5, last);
+    float2 b = clamp(base + 1.5 + w3 / g1, 0.5, last);
+    float2 atlas;
+    t_sprite.GetDimensions(atlas.x, atlas.y);
+    float2 origin = float2(tile.bounds.origin);
+    a = (origin + a) / atlas;
+    b = (origin + b) / atlas;
+    float4 top = g0.x * t_sprite.SampleLevel(s_sprite, float2(a.x, a.y), 0)
+        + g1.x * t_sprite.SampleLevel(s_sprite, float2(b.x, a.y), 0);
+    float4 bottom = g0.x * t_sprite.SampleLevel(s_sprite, float2(a.x, b.y), 0)
+        + g1.x * t_sprite.SampleLevel(s_sprite, float2(b.x, b.y), 0);
+    return g0.y * top + g1.y * bottom;
+}
+
+// KaminIDE patch: half a level of colour up or down, another at every device
+// pixel (interleaved gradient noise, Jimenez 2014): the steps of eight bits
+// on a slow slope are not seen.
+float level_noise(float2 pixel) {
+    return (frac(52.9829189 * frac(dot(floor(pixel), float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+}
+
 float2 untransform(float2 position, TransformationMatrix t) {
     float2x2 m = t.rotation_scale;
     float det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
@@ -1687,6 +1725,8 @@ struct PolychromeSprite {
     AtlasTile tile;
     // KaminIDE patch: cell size of a repeated image (`PolychromeSprite::pattern`); zero: none.
     float2 pattern;
+    // KaminIDE patch: the colour the image is mixed with (`PolychromeSprite::wash`).
+    float4 wash;
     uint corner_clip;
     // KaminIDE patch: см. `Quad::transformation`.
     TransformationMatrix transformation;
@@ -1752,12 +1792,22 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
             / cell.size * float2(sprite.tile.bounds.size);
         int2 source_texel = clamp(int2(floor(source_position)), int2(0, 0), tile_last);
         sample = t_sprite.Load(int3(int2(sprite.tile.bounds.origin) + source_texel, 0));
+    } else if ((sprite.pad & 2u) != 0u) {
+        sample = smooth_texel(local_position, cell, sprite.tile);
     } else {
         sample = tile_texel(local_position, cell, sprite.tile);
+    }
+    if ((sprite.pad & 2u) != 0u) {
+        sample.rgb = lerp(sample.rgb, sprite.wash.rgb, sprite.wash.a) + level_noise(input.position.xy);
     }
     float distance = quad_sdf(local_position, sprite.bounds, sprite.corner_radii);
 
     float4 color = sample;
+    // The blend multiplies by alpha: a texture that has it done already (a
+    // page of Chromium) would get dark edges around its letters.
+    if ((sprite.pad & 4u) != 0u && color.a < 1.0) {
+        color.rgb /= max(color.a, 1.0 / 255.0);
+    }
     if (sprite.grayscale != 0u) {
         float3 grayscale = dot(color.rgb, GRAYSCALE_FACTORS);
         color = float4(grayscale, sample.a);

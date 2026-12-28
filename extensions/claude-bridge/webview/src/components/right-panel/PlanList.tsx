@@ -5,6 +5,7 @@ import { activePlan } from '../../signals/plan'
 import { EmptyState } from '../ui/EmptyState'
 import { PanelTabs } from '../ui/PanelTabs'
 import { StatusRow } from './StatusRow'
+import styles from './StatusRow.module.css'
 
 const ACTIVE_STATUSES = new Set<PlanTask['status']>(['pending', 'in_progress'])
 
@@ -33,7 +34,7 @@ export function PlanList(): JSX.Element {
           { key: 'completed', label: 'Completed', count: completedTasks.length },
         ]}
       />
-      <div style="flex:1;overflow-y:auto;padding:var(--space-2) var(--space-2) var(--space-7);display:flex;flex-direction:column;gap:var(--space-1)">
+      <div class={styles.list}>
         {shown.length === 0
           ? <div style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;padding:24px">{tab === 'completed' ? 'Nothing completed yet.' : 'No active tasks.'}</div>
           : shown.map((t) => <PlanRow key={t.id} task={t} />)}
@@ -70,7 +71,7 @@ function MetadataChips({ metadata }: { metadata?: Record<string, unknown> }): JS
           <span
             key={k}
             data-tooltip={typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? undefined : display}
-            style="font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-primary-medium);color:var(--accent-primary);font-family:var(--font-mono);letter-spacing:0.02em;line-height:var(--lh-base);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+            style="font-size:12px;padding:1px 7px;border-radius:6px;background:var(--bg-surface);color:var(--text-secondary);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
           >
             <span style="color:var(--text-muted)">{k}:</span> {truncated}
           </span>

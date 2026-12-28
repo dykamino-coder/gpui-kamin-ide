@@ -22,7 +22,7 @@ export function CopyDeclaration({ disabled, pluginId, handler }: Props): JSX.Ele
       type="button"
       onClick={() => void copy()}
       disabled={disabled}
-      style="position:absolute;top:6px;right:6px;padding:2px 8px;background:var(--bg-surface);border:none;color:var(--text-secondary);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-xxs)"
+      style="position:absolute;top:6px;right:6px;padding:2px 8px;background:var(--bg-pop);border:none;color:var(--text-secondary);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-xxs)"
     >
       <span role="status">{label || 'Copy'}</span>
     </button>

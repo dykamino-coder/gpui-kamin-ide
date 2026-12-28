@@ -135,7 +135,7 @@
    follow. A row sets --menu-row-secondary for its state; its secondary text
    uses it. */
 :where(.perm-menu, .slash-autocomplete, .workspace-palette) {
-  --menu-row-bg: var(--bg-raised);
+  --menu-row-bg: var(--bg-pop);
   --menu-row-bg-highlight: var(--bg-surface);
   --menu-row-desc: color-mix(in srgb, var(--text-primary) 84%, var(--menu-row-bg));
   --menu-row-desc-highlight: color-mix(in srgb, var(--text-primary) 84%, var(--menu-row-bg-highlight));

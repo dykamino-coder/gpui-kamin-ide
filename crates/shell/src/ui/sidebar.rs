@@ -139,7 +139,7 @@ fn swatch(p: &'static Palette) -> impl IntoElement {
                             bounds,
                             bounds,
                             gpui::Corners::all(r),
-                            picture,
+                            picture.image,
                             0,
                             false,
                         );

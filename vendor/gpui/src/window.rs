@@ -3573,11 +3573,12 @@ impl Window {
         let opacity = self.element_opacity();
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
+            wash: Default::default(),
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: 0,
+            pad: crate::scene::SPRITE_PREMULTIPLIED,
             grayscale: false.into(),
             bounds,
             content_mask,
@@ -3618,11 +3619,12 @@ impl Window {
         let opacity = self.element_opacity();
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
+            wash: Default::default(),
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: 0,
+            pad: crate::scene::SPRITE_PREMULTIPLIED,
             grayscale: false.into(),
             bounds,
             content_mask,
@@ -5334,7 +5336,9 @@ impl Window {
         self.with_restore(depth, |window, depth| window.element_offset_stack.truncate(*depth), f).0
     }
 
-    pub(crate) fn with_element_opacity<R>(
+    /// KaminIDE patch: public. What `f` paints is that opaque, in addition to
+    /// the opacity it is painted in already.
+    pub fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
         f: impl FnOnce(&mut Self) -> R,
@@ -6355,6 +6359,7 @@ impl Window {
 
             let transformation = self.current_transformation();
             self.insert_scene_primitive(PolychromeSprite {
+                wash: Default::default(),
                 pattern: crate::Size::default(),
                 corner_clip: crate::CurveId::NONE,
                 transformation,
@@ -6532,6 +6537,7 @@ impl Window {
         let transformation = self.current_transformation();
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
+            wash: Default::default(),
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
@@ -6605,11 +6611,12 @@ impl Window {
         let transformation = self.current_transformation();
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
+            wash: Default::default(),
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: 0,
+            pad: crate::scene::SPRITE_PREMULTIPLIED,
             grayscale: grayscale.into(),
             bounds: bounds
                 .map_origin(|origin| origin.floor())

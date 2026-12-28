@@ -104,7 +104,12 @@ pub fn customize_nav(
         let mut events = vec![CzEvent::ToggleCustomizeContribGroup(c.id.clone())];
         events.extend(first.map(|v| CzEvent::SetCustomizeContribPage(v.id.clone())));
         let id = format!("cz-contrib-{}", c.id);
-        let arrow = ui_icon("chevron-right", 14.0).text_color(rgba(p.text_muted));
+        let arrow = if folded {
+            "chevron-right"
+        } else {
+            "chevron-down"
+        };
+        let arrow = ui_icon(arrow, 14.0).text_color(rgba(p.text_muted));
         let chevron = folding("arrow", !folded, arrow);
         // The ground is of the page; its group only answers when it hides it.
         let row = nav_row(id, folded && child_shown, p, send(events));
@@ -146,7 +151,11 @@ fn nav_row(
         .rounded(px(m::RADIUS_ITEM))
         .text_size(px(m::FS_MD))
         .cursor_pointer()
-        .text_color(if shown { bright } else { rgba(p.text_secondary) })
+        .text_color(if shown {
+            bright
+        } else {
+            rgba(p.text_secondary)
+        })
         .hover(move |s| s.text_color(bright))
         .on_press(move |_, _| open())
 }

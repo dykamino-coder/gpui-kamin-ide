@@ -102,6 +102,7 @@ fn scene(r: &DirectXRenderer, kind: &str, clip: CurveId) -> Scene {
             wavy: false.into(),
         }),
         "sprite" => s.insert_primitive(PolychromeSprite {
+            wash: Default::default(),
             order: 0,
             pad: 0,
             grayscale: false.into(),

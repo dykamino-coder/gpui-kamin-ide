@@ -126,7 +126,7 @@ function incompatibility(
       return 'synced commands must execute on the authenticated client'
     // Only an older client sends project hooks nobody was asked about.
     if (source.kind === 'project' && !source.allowed)
-      return 'project commands run once they are allowed; update KaminIDE to review them'
+      return 'project commands run once they are allowed; update KaminADE to review them'
   }
   if (clientRelay && handler.if !== undefined) {
     const rule = parseRule(handler.if)

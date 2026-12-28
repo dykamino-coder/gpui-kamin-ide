@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { complete, raw, ready, selectKnownTab, transcript, turn, used } from './browser.mjs'
 import { check, CheckFailure } from './report.mjs'
 
-const todoPanel = page => page.getByRole('region', { name: 'AGENTS', exact: true })
+const todoPanel = page => page.getByRole('region', { name: 'Agents', exact: true })
 async function openTodos(page) {
   await page.getByRole('button', { name: 'Show Agents', exact: true }).click()
   await todoPanel(page).getByRole('tab', { name: 'Todos', exact: true }).click()

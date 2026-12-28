@@ -78,7 +78,7 @@ export function mountKaminideUpdates(app: Hono, dirs: readonly string[] = ['./in
       url: `${base}/updates/kaminide/artifact/${encodeURIComponent(found.name)}`,
       sha256: await checksum(found.path, stat),
       size: stat.size,
-      notes: `KaminIDE ${found.version}`,
+      notes: `KaminADE ${found.version}`,
     })
   })
 

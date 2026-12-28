@@ -20,7 +20,7 @@ test('plan and todos follow rapid edits and refusals across desktop and compact 
   await fixture.waitForPeer(conversationId)
   await fixture.openPage(small)
   await small.getByRole('button', { name: 'Show Agents', exact: true }).click()
-  const pane = page => page.getByRole('region', { name: 'AGENTS', exact: true })
+  const pane = page => page.getByRole('region', { name: 'Agents', exact: true })
   const select = (page, name) => pane(page).getByRole('tab', { name, exact: true }).click()
   const check = (page, text) => pane(page).getByText(text, { exact: true }).waitFor()
   await select(desk, 'Plan')

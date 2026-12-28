@@ -4,6 +4,7 @@
 //! The file is a line of JSON with what it was made of and its size, then rows
 //! of BGRA.
 
+use super::look::Kind;
 use super::{Look, photos};
 use gpui::RenderImage;
 use image::RgbaImage;
@@ -22,8 +23,12 @@ fn path(dark: bool) -> PathBuf {
 /// Everything the pixels depend on. The number is of the way of preparing.
 fn source(look: &Look, dark: bool) -> serde_json::Value {
     let longest = look.recipe(dark).longest;
+    if look.kind != Kind::Photo {
+        let colours = look.colours();
+        return serde_json::json!([3, look.kind, colours, look.reach, look.depth, longest]);
+    }
     let version = photos::version(&look.photo);
-    serde_json::json!([2, look.photo, version, look.blur, look.depth, longest])
+    serde_json::json!([3, look.photo, version, look.blur, look.depth, longest])
 }
 
 pub(super) fn picture(pixels: RgbaImage) -> Arc<RenderImage> {

@@ -83,7 +83,7 @@ impl FileTreePanel {
 
 impl Render for FileTreePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = self.props.theme.palette();
+        let p = self.props.theme.on_panel();
         let (tree, root) = (&self.tree, &self.props.workspace);
         let lines = self.lines.get_or_insert_with(|| {
             let rows = root.as_ref().map(|root| tree_rows(tree.read(cx), root));

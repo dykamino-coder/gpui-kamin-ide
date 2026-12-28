@@ -24,6 +24,7 @@ mod paths;
 mod sprites;
 // KaminIDE patch: output-merger blend series equal their formulas.
 mod tiles;
+mod washed;
 
 const W: u32 = 256;
 const H: u32 = 192;

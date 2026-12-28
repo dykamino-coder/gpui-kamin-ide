@@ -31,7 +31,7 @@ pub(crate) fn button(
     let id: SharedString = id.into();
     let g = &p.glass;
     let [fill, over, ink] = match kind {
-        Kind::Quiet => [rgba(g.fill), rgba(g.fill_2), rgba(g.ink)],
+        Kind::Quiet => [rgba(g.track), rgba(g.fill_2), rgba(g.ink)],
         Kind::Main => [rgba(p.pill), tint(rgba(p.pill), 0.86), rgba(p.pill_ink)],
         Kind::Red => {
             let red = rgba(p.accent_red);

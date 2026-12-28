@@ -9,7 +9,7 @@
 }
 
 .dialog {
-  background: var(--bg-raised);
+  background: var(--bg-pop);
   border: 1px solid var(--ring);
   border-radius: var(--radius-lg);
   padding: 20px;

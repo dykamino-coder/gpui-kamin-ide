@@ -1,17 +1,20 @@
-//! Paints the picture where it is seen, and the opaque surfaces over it.
+//! Paints the picture where it is seen, and the surfaces that take its place.
 //!
-//! A panel tells its place in prepaint. The picture is painted first and only
-//! outside those places: a pixel of the window is written by one of them, except
-//! around rounded corners.
+//! A panel shows the picture through its colour. It is not laid over the
+//! picture: it tells its place in prepaint, the picture is painted first and
+//! only outside those places, and the panel paints its own cut, mixed with its
+//! colour while it is read. A pixel of the window is written by one of them,
+//! except around rounded corners.
 
 use crate::colors::rgba;
 use crate::ui::rects::{around, around_all};
 use gpui::{
-    AnyElement, Bounds, ContentMask, Corners, ImageSampling, PaintQuad, Pixels, Window, canvas,
-    point, prelude::*, px, size,
+    AnyElement, Bounds, ContentMask, Corners, Pixels, Rgba, Window, canvas, div, point, prelude::*,
+    px, size,
 };
 use kamin_theme::Palette;
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 thread_local! {
     static COVERED: RefCell<Vec<Bounds<Pixels>>> = const { RefCell::new(Vec::new()) };
@@ -28,22 +31,61 @@ fn middle(bounds: Bounds<Pixels>, corners: Corners<Pixels>) -> Bounds<Pixels> {
     }
 }
 
-/// An opaque surface tells where it stands. Every prepaint of a frame comes
-/// before its paint.
-pub(crate) fn covers(bounds: Bounds<Pixels>, corners: Corners<Pixels>) {
-    COVERED.with_borrow_mut(|all| all.push(middle(bounds, corners)));
+/// How much the panels hide of the picture, in thousandths.
+static PANELS: AtomicU32 = AtomicU32::new(900);
+
+pub(crate) fn set_panels(percent: f32) {
+    PANELS.store((percent.clamp(0.0, 100.0) * 10.0) as u32, Ordering::Relaxed);
 }
 
-/// An opaque surface with round corners. Only its rim needs the arithmetic of
-/// corners and borders; the middle is a plain rectangle.
-pub(crate) fn surface(window: &mut Window, quad: PaintQuad) {
-    let inner = middle(quad.bounds, quad.corner_radii);
-    for rim in around(quad.bounds, inner) {
-        window.with_content_mask(Some(ContentMask { bounds: rim }), |window| {
-            window.paint_quad(quad.clone());
-        });
+/// The colour of a panel: its alpha is what it hides of the picture.
+pub(crate) fn panel_wash(p: &Palette) -> Rgba {
+    Rgba {
+        a: PANELS.load(Ordering::Relaxed) as f32 / 1000.0,
+        ..rgba(p.bg_base)
     }
-    window.paint_quad(gpui::fill(inner, quad.background));
+}
+
+/// The ground of a panel for what must hide the things under it: the picture
+/// goes on in it as if it were the panel.
+pub(crate) fn panel_ground(p: &'static Palette) -> gpui::Canvas<()> {
+    let ground = canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| paint_cut(window, bounds, panel_wash(p), p),
+    );
+    ground.absolute().inset_0()
+}
+
+/// A surface with round corners that takes the place of the picture. Only its
+/// rim needs the arithmetic of corners; the middle is a plain rectangle.
+pub(crate) fn surface(corners: Corners<Pixels>, p: &'static Palette) -> [AnyElement; 2] {
+    let rim = canvas(
+        // Every prepaint of a frame comes before its paint.
+        move |bounds, _, _| {
+            COVERED.with_borrow_mut(|all| all.push(middle(bounds, corners)));
+        },
+        move |bounds, (), window, _| {
+            for part in around(bounds, middle(bounds, corners)) {
+                paint_cut(window, part, panel_wash(p), p);
+            }
+        },
+    );
+    let mut clip = div().absolute().inset_0().overflow_hidden();
+    let radii = &mut clip.style().corner_radii;
+    radii.top_left = Some(corners.top_left.into());
+    radii.top_right = Some(corners.top_right.into());
+    radii.bottom_left = Some(corners.bottom_left.into());
+    radii.bottom_right = Some(corners.bottom_right.into());
+    let inside = canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            paint_cut(window, middle(bounds, corners), panel_wash(p), p);
+        },
+    );
+    [
+        clip.child(rim.size_full()).into_any_element(),
+        inside.absolute().inset_0().into_any_element(),
+    ]
 }
 
 /// The picture under the whole window.
@@ -53,7 +95,7 @@ pub(crate) fn layer(p: &'static Palette) -> AnyElement {
         move |bounds, (), window, _| {
             let covered = COVERED.with_borrow(Clone::clone);
             for seen in around_all(bounds, &covered) {
-                paint_cut(window, seen, p);
+                paint_cut(window, seen, Rgba::default(), p);
             }
         },
     )
@@ -62,32 +104,30 @@ pub(crate) fn layer(p: &'static Palette) -> AnyElement {
     .into_any_element()
 }
 
-/// The part of the picture that lies at `area` of the window.
-pub(crate) fn paint_cut(window: &mut Window, area: Bounds<Pixels>, p: &Palette) {
-    let Some(picture) = super::shown() else {
-        return window.paint_quad(gpui::fill(area, rgba(p.glass.ground)));
+/// The part of the picture that lies at `area` of the window, mixed with
+/// `wash` by its alpha.
+pub(crate) fn paint_cut(window: &mut Window, area: Bounds<Pixels>, wash: Rgba, p: &Palette) {
+    if wash.a >= 1.0 {
+        return window.paint_quad(gpui::fill(area, wash));
+    }
+    let Some(super::Picture { image, stretched }) = super::shown() else {
+        window.paint_quad(gpui::fill(area, rgba(p.glass.ground)));
+        return window.paint_quad(gpui::fill(area, wash));
     };
-    // The picture is blurred: without a graphics card its nearest pixel does,
-    // and the processor reads a quarter.
-    let sampling = if crate::web::software_render() {
-        ImageSampling::Nearest
+    let (window_size, pixels) = (window.viewport_size(), image.size(0));
+    let whole = if stretched {
+        Bounds::new(Default::default(), window_size)
     } else {
-        ImageSampling::Linear
+        cover(
+            window_size,
+            pixels.width.0 as f32 / pixels.height.0.max(1) as f32,
+        )
     };
-    let pixels = picture.size(0);
-    let whole = cover(
-        window.viewport_size(),
-        pixels.width.0 as f32 / pixels.height.0.max(1) as f32,
-    );
+    // Without a graphics card its nearest pixel does: the picture is larger
+    // there, and the processor reads one pixel instead of sixteen.
+    let nearest = crate::web::software_render();
     window.with_content_mask(Some(ContentMask { bounds: area }), |window| {
-        let _ = window.paint_image_with_sampling(
-            whole,
-            Corners::default(),
-            picture,
-            0,
-            false,
-            sampling,
-        );
+        let _ = window.paint_backdrop_image(whole, image, wash, nearest);
     });
 }
 

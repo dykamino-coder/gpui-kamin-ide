@@ -4,9 +4,10 @@
   max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
+  border-radius: 16px;
   background: var(--bg-primary);
   color: var(--text-primary);
+  box-shadow: var(--shadow-pop);
   overflow: visible;
 }
 .dialog[open] {
@@ -14,7 +15,7 @@
   flex-direction: column;
 }
 .dialog::backdrop {
-  background: rgb(0 0 0 / 65%);
+  background: var(--overlay-bg);
 }
 .heading,
 .footer {
@@ -36,15 +37,17 @@
 .check,
 .requestError button {
   cursor: pointer;
-  border: 1px solid var(--control-border);
-  background: transparent;
+  border: 1px solid transparent;
+  background: var(--bg-tertiary);
   color: var(--text-primary);
   border-radius: var(--radius-md);
-  padding: 7px 10px;
+  padding: 7px 13px;
 }
 .close {
   width: 32px;
   height: 32px;
+  padding: 0;
+  background: transparent;
 }
 .body {
   padding: 16px 20px;
@@ -75,7 +78,7 @@
 .supplement h3 {
   margin: 0;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 560;
 }
 .row {
   min-width: 0;
@@ -88,11 +91,11 @@
   min-height: 28px;
   padding: 4px 3px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 20px;
   text-align: left;
   cursor: default;
@@ -109,7 +112,7 @@
 .address:focus-visible,
 .close:focus-visible,
 .check:focus-visible {
-  outline: 2px solid var(--accent-coral);
+  outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
 .optional {
@@ -120,7 +123,7 @@
   flex: 0 0 14px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .status[data-network-status='reachable'] {
   color: var(--accent-green);
@@ -130,7 +133,7 @@
 }
 .status[data-network-status='running'],
 .status[data-network-status='queued'] {
-  color: var(--accent-coral);
+  color: var(--text-primary);
 }
 .status[data-network-status='idle'] {
   font-size: 6px;
@@ -147,7 +150,7 @@
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-md);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -173,19 +176,20 @@
 }
 .supplement h3 {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   margin-right: 8px;
 }
 .footer {
   border-top: 1px solid var(--border-primary);
 }
 .footer > span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 .check {
-  border-color: var(--accent-coral);
-  color: var(--accent-coral);
+  background: var(--pill);
+  color: var(--pill-ink);
+  font-weight: 500;
   white-space: nowrap;
 }
 .check:disabled {
@@ -240,8 +244,8 @@
   flex: 1 1 auto;
   min-width: 0;
   box-sizing: border-box;
-  padding: 7px 10px;
-  border: 1px solid var(--control-border);
+  padding: 7px 13px;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
   color: var(--text-primary);
@@ -249,7 +253,7 @@
   font-size: 13px;
 }
 .customField input:focus-visible {
-  outline: 2px solid var(--accent-primary);
+  outline: 2px solid var(--border-focus);
   outline-offset: 1px;
 }
 .customField input[aria-invalid='true'] {
@@ -261,7 +265,7 @@
 .customHint,
 .customError {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .customHint {
@@ -276,7 +280,7 @@
   cursor: text;
 }
 .tooltip:focus-visible {
-  outline: 2px solid var(--accent-primary);
+  outline: 2px solid var(--border-focus);
   outline-offset: 1px;
 }
 /* The typed-address result sits above the engine columns: separate it below. */

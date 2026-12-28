@@ -37,14 +37,14 @@ const BAR_W: f32 = 180.0;
 pub(crate) const BAR_H: f32 = 3.0;
 
 /// Шторка переключения чата — брендовый лоадер с подписью по умолчанию.
-pub fn chat_switch_skeleton(p: &Palette) -> AnyElement {
+pub fn chat_switch_skeleton(p: &'static Palette) -> AnyElement {
     brand_loader(p, "Loading conversation…")
 }
 
 /// Единый брендовый лоадер (марка + свечение + бегущая полоса).
 /// Используется шторкой чата И скелетом загрузки вебвью-панелей — загрузка
 /// везде выглядит одинаково, а не зоопарком разных плейсхолдеров.
-pub fn brand_loader(p: &Palette, caption: &'static str) -> AnyElement {
+pub fn brand_loader(p: &'static Palette, caption: &'static str) -> AnyElement {
     let reduced = crate::win_integration::reduce_motion();
     let accent = rgba(p.accent_primary);
     let clear = tint(accent, 0.0);
@@ -148,7 +148,7 @@ pub fn brand_loader(p: &Palette, caption: &'static str) -> AnyElement {
         // (`panel_body_radius`, см. webview_body); без своего скругления её прямые
         // углы торчали за карточку панели.
         .rounded(px(m::panel_body_radius()))
-        .bg(rgba(p.editor_bg))
+        .child(crate::backdrop::panel_ground(p))
         .child(
             // `.brand` — 96×96, свечение позади марки и вне потока
             div()

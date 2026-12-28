@@ -10,8 +10,7 @@
 .noPadding { padding: 0; }
 
 .hoverable:hover {
-  border-color: var(--border-tertiary);
-  box-shadow: var(--shadow-md);
+  background: var(--bg-hover);
 }
 
 .clickable { cursor: pointer; }
@@ -19,5 +18,5 @@
 
 .selected {
   border-color: var(--accent-blue);
-  background: rgba(59, 130, 246, 0.03);
+  background: var(--accent-blue-bg);
 }

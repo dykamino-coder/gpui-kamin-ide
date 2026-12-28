@@ -28,7 +28,7 @@ export function chatDiskItem(disk: ChatDisk | null | undefined, engine?: string)
   return {
     label,
     value: usageSize(disk, bytes),
-    color: disk.partial ? 'var(--accent-yellow)' : 'var(--accent-blue)',
+    color: disk.partial ? 'var(--accent-yellow)' : 'var(--text-primary)',
     hint,
   }
 }

@@ -25,13 +25,13 @@ export function EngineFilterTabs() {
           title={v === 'all' ? 'All engines' : `Only ${engineLabel(v)} chats`}
           style={{
             padding: '4px 8px',
-            borderRadius: 4,
+            borderRadius: 7,
             border: 'none',
             cursor: 'pointer',
-            background: v === current ? 'var(--bg-quaternary)' : 'transparent',
+            background: v === current ? 'var(--bg-hover)' : 'transparent',
             color: v === current ? 'var(--text-primary)' : 'var(--text-muted)',
-            fontSize: 12,
-            fontWeight: 600,
+            fontSize: 13,
+            fontWeight: 560,
           }}
         >
           {v === 'all' ? 'All' : engineLabel(v)}
@@ -50,11 +50,9 @@ export function EngineBadge({ engine }: { engine: Engine }) {
         display: 'inline-block',
         padding: '1px 6px',
         borderRadius: 3,
-        fontSize: 10,
-        fontWeight: 700,
-        letterSpacing: '0.03em',
+        fontSize: 11.5,
+        fontWeight: 560,
         color,
-        border: `1px solid color-mix(in srgb, ${color} 55%, transparent)`,
         background: `color-mix(in srgb, ${color} 10%, transparent)`,
         whiteSpace: 'nowrap',
       }}

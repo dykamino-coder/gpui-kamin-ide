@@ -48,14 +48,14 @@
 }
 
 .logo {
-  color: var(--accent-coral);
+  color: var(--text-primary);
   display: flex;
   align-items: center;
 }
 
 .title {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 560;
   color: var(--text-primary);
   margin: 0;
 }
@@ -84,8 +84,8 @@
 }
 
 .features li i {
-  color: var(--accent-coral);
-  font-size: 11px;
+  color: var(--text-primary);
+  font-size: 12px;
   width: 16px;
   text-align: center;
 }
@@ -102,7 +102,7 @@
 
 .formTitle {
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 560;
   color: var(--text-primary);
   margin: 0;
 }
@@ -114,11 +114,9 @@
 }
 
 .label {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 560;
   color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .input {
@@ -126,23 +124,22 @@
   font-size: 14px;
   color: var(--text-primary);
   background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   outline: none;
   transition: var(--transition-fast);
 }
 
 .input:focus {
-  border-color: var(--accent-coral);
-  box-shadow: 0 0 0 2px rgba(213, 116, 85, 0.15);
+  border-color: var(--border-focus);
 }
 
 .submitBtn {
   padding: 10px 20px;
   font-size: 14px;
-  font-weight: 600;
-  color: #fff;
-  background: var(--accent-coral);
+  font-weight: 560;
+  color: var(--pill-ink);
+  background: var(--pill);
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -151,8 +148,7 @@
 }
 
 .submitBtn:hover {
-  filter: brightness(1.1);
-  box-shadow: var(--shadow-sm);
+  background: var(--pill-hover);
 }
 
 .submitBtn:disabled {

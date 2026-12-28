@@ -1,10 +1,10 @@
-//! Брендированное окно инсталлера: тёмный фон + акцентный градиент-полоса
-//! прогресса + Bricolage-заголовок. Обычный запуск и /update показывают его;
-//! /S — полностью тихо (окно не создаётся).
+//! The window of the installer in the look of the program: the shield, the name
+//! and a thin line of progress. An ordinary start and /update show it, /S makes
+//! no window at all.
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Hsla, IntoElement, ParentElement, Render, Styled,
-    Window, WindowBounds, WindowOptions, black, div, hsla, point, px, rgb, size,
+    App, AppContext as _, Bounds, Context, IntoElement, ParentElement, Render, Styled, Window,
+    WindowBounds, WindowOptions, black, div, point, px, rgb, size,
 };
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -22,6 +22,7 @@ pub fn set_progress(p: u8) {
 
 struct Setup {
     version: String,
+    shield: std::sync::Arc<gpui::Image>,
 }
 
 impl Render for Setup {
@@ -41,24 +42,23 @@ impl Render for Setup {
         let failed = FAILED.load(Ordering::Relaxed);
         let done = DONE.load(Ordering::Relaxed);
 
-        // Бренд: фон #1e1f29, акцент — фиолетово-синий градиент, как у шелла.
-        let bg = rgb(0x1e1f29);
-        let track = hsla(0.0, 0.0, 1.0, 0.08);
-        let accent_a: Hsla = hsla(258.0 / 360.0, 0.72, 0.62, 1.0); // #7c6cf0-ish
-        let accent_b: Hsla = hsla(210.0 / 360.0, 0.85, 0.60, 1.0);
+        // The dark sheet, the thin line and the pill of the program's own look.
+        let ink = rgb(0xf3f3f2);
+        let ink_2 = rgb(0xacacb2);
+        let ink_3 = rgb(0x84848c);
 
         let status = if failed {
             NOTICE
                 .get()
                 .cloned()
-                .unwrap_or_else(|| "Установка не завершена".to_string())
+                .unwrap_or_else(|| "The installation did not finish".to_string())
         } else if done {
             NOTICE
                 .get()
                 .cloned()
-                .unwrap_or_else(|| "Готово — запускаем KaminIDE…".to_string())
+                .unwrap_or_else(|| "Done. Starting KaminADE…".to_string())
         } else {
-            format!("Установка… {pct}%")
+            format!("Installing… {pct}%")
         };
 
         div()
@@ -66,55 +66,62 @@ impl Render for Setup {
             .flex_col()
             .justify_center()
             .size_full()
-            .bg(bg)
-            .px(px(48.0))
-            .gap(px(20.0))
-            .text_color(rgb(0xe1e4e8))
-            // Заголовок
+            .bg(rgb(0x0c0c0e))
+            .font_family("Geist")
+            .px(px(36.0))
+            .gap(px(22.0))
+            .text_color(ink)
             .child(
                 div()
-                    .font_family("Bricolage Grotesque")
-                    .text_size(px(30.0))
-                    .child(format!("KaminIDE {}", self.version)),
+                    .flex()
+                    .items_center()
+                    .gap(px(14.0))
+                    .child(gpui::img(self.shield.clone()).size(px(44.0)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(20.0))
+                                            .font_weight(gpui::FontWeight(600.0))
+                                            .child("KaminADE"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .text_color(ink_3)
+                                            .child(self.version.clone()),
+                                    ),
+                            )
+                            .child(div().text_size(px(13.0)).text_color(ink_2).child(status)),
+                    ),
             )
             .child(
                 div()
-                    .text_size(px(13.0))
-                    .text_color(hsla(0.0, 0.0, 1.0, 0.6))
-                    .child(status),
-            )
-            // Полоса: трек + заполнение градиентом.
-            .child(
-                div().w_full().h(px(10.0)).rounded(px(5.0)).bg(track).child(
-                    div()
-                        .h_full()
-                        .rounded(px(5.0))
-                        .w(gpui::relative(f32::from(pct) / 100.0))
-                        .bg(gpui::linear_gradient(
-                            90.0,
-                            gpui::linear_color_stop(
-                                if failed {
-                                    hsla(0.0, 0.7, 0.55, 1.0)
-                                } else {
-                                    accent_a
-                                },
-                                0.0,
-                            ),
-                            gpui::linear_color_stop(
-                                if failed {
-                                    hsla(0.02, 0.7, 0.5, 1.0)
-                                } else {
-                                    accent_b
-                                },
-                                1.0,
-                            ),
-                        )),
-                ),
+                    .w_full()
+                    .h(px(4.0))
+                    .rounded(px(2.0))
+                    .bg(rgb(0x202024))
+                    .child(
+                        div()
+                            .h_full()
+                            .rounded(px(2.0))
+                            .w(gpui::relative(f32::from(pct) / 100.0))
+                            .bg(if failed { rgb(0xff8080) } else { rgb(0xf4f3f0) }),
+                    ),
             )
             .child(
                 div()
-                    .text_size(px(11.0))
-                    .text_color(hsla(0.0, 0.0, 1.0, 0.35))
+                    .text_size(px(12.0))
+                    .text_color(ink_3)
+                    .truncate()
                     .child(
                         DESTINATION
                             .get()
@@ -133,7 +140,12 @@ pub fn run_window(version: String) {
         // Серые глифы, как до gpui-pre 0.3.8 (ClearType меняет вид всего текста
         // и не пишет альфу — в прозрачных слоях текст бы пропадал).
         cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
-        let win = size(px(460.0), px(240.0));
+        cx.text_system()
+            .add_fonts(vec![std::borrow::Cow::Borrowed(
+                include_bytes!("../../shell/assets/fonts/Geist-Variable.ttf").as_slice(),
+            )])
+            .expect("the font of the window");
+        let win = size(px(440.0), px(210.0));
         // По центру основного дисплея.
         let bounds = cx
             .primary_display()
@@ -165,6 +177,10 @@ pub fn run_window(version: String) {
             .open_window(opts, |_w, cx| {
                 cx.new(|_| Setup {
                     version: version.clone(),
+                    shield: std::sync::Arc::new(gpui::Image::from_bytes(
+                        gpui::ImageFormat::Svg,
+                        include_bytes!("../../shell/assets/icons/shield-dark.svg").to_vec(),
+                    )),
                 })
             })
             .expect("open setup window");
@@ -228,13 +244,13 @@ pub fn show_remaining(
                 core::{HSTRING, w},
             };
             let msg = format!(
-                "KaminIDE removed. Kept files in {}:\n{}",
+                "KaminADE removed. Kept files in {}:\n{}",
                 dir.display(),
                 names.join("\n")
             );
             // SAFETY: both strings live until the dialog closes.
             unsafe {
-                let _ = MessageBoxW(None, &HSTRING::from(msg), w!("KaminIDE"), MB_OK);
+                let _ = MessageBoxW(None, &HSTRING::from(msg), w!("KaminADE"), MB_OK);
             }
         }
     }

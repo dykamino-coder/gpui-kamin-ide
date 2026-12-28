@@ -83,7 +83,11 @@ you can safely remove the old app.",
             )
             .child(button(
                 "legacy-remove",
-                if busy { "Removing…" } else { "Remove old Bridge" },
+                if busy {
+                    "Removing…"
+                } else {
+                    "Remove old Bridge"
+                },
                 Kind::Red,
                 busy,
                 p,

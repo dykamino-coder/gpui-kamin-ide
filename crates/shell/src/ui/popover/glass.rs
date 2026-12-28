@@ -12,8 +12,7 @@ pub(crate) fn ground(radius: f32, p: &'static Palette) -> Div {
     let picture = canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            backdrop::paint_cut(window, bounds, p);
-            window.paint_quad(gpui::fill(bounds, rgba(p.glass.pop)));
+            backdrop::paint_cut(window, bounds, rgba(p.glass.pop), p);
         },
     );
     div()

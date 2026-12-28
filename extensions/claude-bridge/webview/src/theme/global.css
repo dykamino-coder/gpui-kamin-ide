@@ -1,4 +1,3 @@
-@import './fonts.css';
 @import './variables.css';
 @import './code.css';
 
@@ -6,7 +5,7 @@
 
 body {
   font-family: var(--font-sans);
-  background: var(--bg-primary);
+  background: var(--page-ground);
   color: var(--text-primary);
   overflow: hidden;
   /* Tabular figures everywhere — counters, %, costs, token totals stop

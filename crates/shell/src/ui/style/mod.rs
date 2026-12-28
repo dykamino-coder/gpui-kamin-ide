@@ -5,7 +5,7 @@ mod background;
 mod cards;
 mod packs;
 
-use crate::backdrop::Look;
+use crate::backdrop::{Hsv, Look};
 use crate::colors::rgba;
 use crate::events::{CzEvent, StyleEvent};
 use crate::host_link::ShellEvent;
@@ -48,6 +48,7 @@ pub(crate) struct View<'a> {
     pub(crate) icons: &'a str,
     pub(crate) pack_samples: &'a HashMap<String, Vec<PathBuf>>,
     pub(crate) look: &'a Look,
+    pub(crate) picked: (usize, Hsv),
     pub(crate) own_photo: Option<&'a Arc<RenderImage>>,
     pub(crate) all: bool,
     pub(crate) find: Option<&'a Entity<InputState>>,
@@ -109,8 +110,7 @@ fn first_page(view: &View, pen: Pen) -> gpui::Div {
         .child(packs::packs(view, pen))
         .child(more("More themes and icons in Extensions", pen))
         .child(heading("Background", pen))
-        .child(background::photos(view, pen))
-        .children(background::sliders(view, pen))
+        .children(background::background(view, pen))
         .child(background::panels(pen));
     let top = head("Style", pen.p)
         .child(system_button(view, pen))

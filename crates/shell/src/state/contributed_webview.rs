@@ -143,7 +143,7 @@ impl RootView {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .bg(rgba(p.bg_mantle))
+                                .child(crate::backdrop::panel_ground(p))
                                 .opacity(opacity)
                                 .child(crate::ui::icon::spinner(
                                     gpui::SharedString::from(format!("wvspin:{}", d.id)),

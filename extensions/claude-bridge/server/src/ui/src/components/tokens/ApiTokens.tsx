@@ -136,7 +136,7 @@ export function ApiTokens() {
             }}
           >
             <li>Create a token above</li>
-            <li>Download and install the KaminIDE client</li>
+            <li>Download and install the KaminADE client</li>
             <li>Enter the server URL and your token in the client settings</li>
             <li>Click Connect — you're ready to use Claude</li>
           </ol>

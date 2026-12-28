@@ -17,9 +17,16 @@ function v(name: string, fallback: string): string {
   } catch { return fallback }
 }
 
+/** Whether the console stands on the ground of a panel of the program. */
+export function consoleIsClear(): boolean {
+  return v('--kamin-page-ground', '') !== ''
+}
+
 export function buildTerminalTheme(): ITheme {
+  const sheet = v('--bg-primary', '#1d1d28')
   return {
-    background: v('--term-bg', '#1d1d28'),
+    // Clear, but still the colour of the sheet: reversed text is written in it.
+    background: consoleIsClear() && /^#[\da-f]{6}$/i.test(sheet) ? `${sheet}00` : sheet,
     foreground: v('--term-fg', '#cfd4e2'),
     cursor: v('--term-cursor', '#f5e0dc'),
     selectionBackground: v('--term-selection', '#515567'),

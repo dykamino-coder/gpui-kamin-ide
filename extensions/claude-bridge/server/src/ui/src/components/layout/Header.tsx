@@ -52,10 +52,10 @@ export function Header() {
             target="_blank"
             rel="noopener"
             class={styles.downloadBtn}
-            title="Download KaminIDE (Windows)"
+            title="Download KaminADE (Windows)"
           >
             <i class="fa-solid fa-download" />
-            <span>KaminIDE</span>
+            <span>KaminADE</span>
           </a>
         )}
         <button class={styles.actionBtn} onClick={handleClearHistory} title="Clear all request history">

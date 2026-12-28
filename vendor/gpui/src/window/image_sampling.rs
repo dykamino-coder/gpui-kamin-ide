@@ -73,6 +73,31 @@ impl Window {
         .map(|_| ())
     }
 
+    /// KaminIDE patch: paint a small opaque picture enlarged to `bounds`, as
+    /// smooth as if it had been made for them (`SPRITE_SMOOTH`), mixed with
+    /// `wash` by its alpha. A pixel is written once: nothing is blended with
+    /// what is under it. `nearest`: without the smoothing, which a processor
+    /// that draws pays for.
+    pub fn paint_backdrop_image(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        data: Arc<RenderImage>,
+        wash: crate::Rgba,
+        nearest: bool,
+    ) -> Result<()> {
+        let nearest = if nearest { crate::scene::SPRITE_NEAREST } else { 0 };
+        self.paint_image_tile(
+            bounds,
+            Corners::default(),
+            data,
+            0,
+            false,
+            ImageSampling::Linear,
+            (crate::scene::SPRITE_SMOOTH | nearest, wash),
+        )
+        .map(|_| ())
+    }
+
     pub(super) fn paint_image_with_sampling_tile(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -81,6 +106,32 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
         sampling: ImageSampling,
+    ) -> Result<Option<AtlasTile>> {
+        let nearest = matches!(
+            sampling,
+            ImageSampling::Nearest | ImageSampling::NearestSnapped
+        );
+        let flags = if nearest { crate::scene::SPRITE_NEAREST } else { 0 };
+        self.paint_image_tile(
+            bounds,
+            corner_radii,
+            data,
+            frame_index,
+            grayscale,
+            sampling,
+            (flags, Default::default()),
+        )
+    }
+
+    fn paint_image_tile(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        grayscale: bool,
+        sampling: ImageSampling,
+        (flags, wash): (u32, crate::Rgba),
     ) -> Result<Option<AtlasTile>> {
         self.invalidator.debug_assert_paint();
         let scale_factor = self.scale_factor();
@@ -136,10 +187,8 @@ impl Window {
         self.insert_scene_primitive(PolychromeSprite {
             transformation,
             order: 0,
-            pad: u32::from(matches!(
-                sampling,
-                ImageSampling::Nearest | ImageSampling::NearestSnapped
-            )),
+            pad: flags,
+            wash,
             grayscale: grayscale.into(),
             bounds,
             pattern,

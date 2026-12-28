@@ -67,10 +67,10 @@ pub fn failed(error: &anyhow::Error) {
             Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},
             core::{HSTRING, w},
         };
-        let text = format!("Could not uninstall KaminIDE. {error:#}");
+        let text = format!("Could not uninstall KaminADE. {error:#}");
         // SAFETY: both strings live until the dialog closes.
         unsafe {
-            let _ = MessageBoxW(None, &HSTRING::from(text), w!("KaminIDE"), MB_ICONERROR);
+            let _ = MessageBoxW(None, &HSTRING::from(text), w!("KaminADE"), MB_ICONERROR);
         }
     }
 }

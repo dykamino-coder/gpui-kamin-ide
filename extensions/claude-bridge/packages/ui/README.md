@@ -1,7 +1,7 @@
 # @kamin/bridge-ui
 
-Browser behaviour that the chat page and the server's dashboard share. It needs
-a DOM and no framework.
+Browser behaviour, fonts and icons that the chat page and the server's dashboard
+share. It needs a DOM and no framework.
 
 | Import | What it does |
 |---|---|
@@ -11,6 +11,8 @@ a DOM and no framework.
 | `voice-recording` | Turns a recording into the WAV that the server accepts |
 | `copy-text` | Copies a text, and rejects when the browser did not take it |
 | `base64` | Fast base64 of large byte arrays |
+| `fonts/fonts.css` | Geist for text and JetBrains Mono for code, with their licences |
+| `icons/icons.css` | One font of thin outline icons under the class names of Font Awesome |
 
 ## Escape
 
@@ -47,3 +49,9 @@ brings its own copy.
 `encodeRecording(blob, signal)` returns base64 of a mono WAV at the rate of the
 voice contract. It throws when the recording is empty or longer than the server
 takes. Aborting the signal stops it.
+
+## Icons
+
+`icons/sources.json` lists every drawing and the class names that show it. After a
+change run `icons/build.py` (it needs fonttools, brotli and skia-pathops): it
+writes the font and `icons.css`. A name that is not in the list shows nothing.

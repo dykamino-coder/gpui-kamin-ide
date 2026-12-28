@@ -5,7 +5,7 @@ use crate::colors::rgba;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, canvas, div, point, px, size,
+    Pixels, Point, Window, canvas, div, point, px, size,
 };
 use kamin_theme::Palette;
 use std::cell::Cell;
@@ -32,33 +32,9 @@ pub(crate) fn slider(
     let paint = canvas(
         |_, _, _| {},
         move |at, (), window, _| {
-            let shown = window.content_mask().bounds;
             paint(at, share, p, window);
-            let changed = Rc::new(changed);
-            let value = move |x: Pixels| low + (high - low) * share_at(at, x);
-            let (press, release) = (changed.clone(), changed.clone());
-            window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
-                let here = at.contains(&e.position) && shown.contains(&e.position);
-                if phase.bubble() && e.button == MouseButton::Left && here {
-                    HELD.set(Some(id));
-                    press(value(e.position.x), false, cx);
-                }
-            });
-            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                if phase.capture() && HELD.get() == Some(id) {
-                    // The button may have gone up outside of the window.
-                    let gone = e.pressed_button != Some(MouseButton::Left);
-                    if gone {
-                        HELD.set(None);
-                    }
-                    changed(value(e.position.x), gone, cx);
-                }
-            });
-            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                if phase.capture() && HELD.get() == Some(id) {
-                    HELD.set(None);
-                    release(value(e.position.x), true, cx);
-                }
+            follow(id, at, window, move |pointer, done, cx| {
+                changed(low + (high - low) * share_at(at, pointer.x), done, cx);
             });
         },
     );
@@ -73,13 +49,49 @@ pub(crate) fn slider(
         .into_any_element()
 }
 
+/// Follows the pointer from a press inside `at` to the release, for this frame.
+/// `moved` is told where it is and whether the person let go.
+pub(crate) fn follow(
+    id: &'static str,
+    at: Bounds<Pixels>,
+    window: &mut Window,
+    moved: impl Fn(Point<Pixels>, bool, &mut App) + 'static,
+) {
+    let shown = window.content_mask().bounds;
+    let moved = Rc::new(moved);
+    let (press, release) = (moved.clone(), moved.clone());
+    window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+        let here = at.contains(&e.position) && shown.contains(&e.position);
+        if phase.bubble() && e.button == MouseButton::Left && here {
+            HELD.set(Some(id));
+            press(e.position, false, cx);
+        }
+    });
+    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+        if phase.capture() && HELD.get() == Some(id) {
+            // The button may have gone up outside of the window.
+            let gone = e.pressed_button != Some(MouseButton::Left);
+            if gone {
+                HELD.set(None);
+            }
+            moved(e.position, gone, cx);
+        }
+    });
+    window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+        if phase.capture() && HELD.get() == Some(id) {
+            HELD.set(None);
+            release(e.position, true, cx);
+        }
+    });
+}
+
 /// The middle of the thumb goes from half its width to half its width.
 fn share_at(at: Bounds<Pixels>, x: Pixels) -> f32 {
     let way = (at.size.width - px(THUMB)).max(px(1.0));
     ((x - at.left() - px(THUMB / 2.0)) / way).clamp(0.0, 1.0)
 }
 
-fn paint(at: Bounds<Pixels>, share: f32, p: &Palette, window: &mut gpui::Window) {
+fn paint(at: Bounds<Pixels>, share: f32, p: &Palette, window: &mut Window) {
     let middle = at.center().y;
     let left = at.left() + (at.size.width - px(THUMB)) * share;
     let line = |width: Pixels| {
@@ -92,13 +104,16 @@ fn paint(at: Bounds<Pixels>, share: f32, p: &Palette, window: &mut gpui::Window)
         let quad = gpui::fill(line(width), rgba(color));
         window.paint_quad(quad.corner_radii(px(LINE / 2.0)));
     };
-    bar(at.size.width, p.glass.fill_2);
+    bar(at.size.width, p.glass.off);
     bar(left - at.left() + px(THUMB / 2.0), p.glass.ink);
-    let thumb = Bounds::new(
-        point(left, middle - px(THUMB / 2.0)),
-        size(px(THUMB), px(THUMB)),
-    );
-    let radii = gpui::Corners::all(px(THUMB / 2.0));
+    thumb(point(left + px(THUMB / 2.0), middle), gpui::white(), window);
+}
+
+/// What the person holds: a disc with a shadow, its middle at `at`.
+pub(crate) fn thumb(at: Point<Pixels>, fill: impl Into<gpui::Background>, window: &mut Window) {
+    let half = px(THUMB / 2.0);
+    let thumb = Bounds::new(at - point(half, half), size(px(THUMB), px(THUMB)));
+    let radii = gpui::Corners::all(half);
     let shadow = BoxShadow {
         color: gpui::rgba(0x0000_0059).into(),
         offset: point(px(0.0), px(1.0)),
@@ -107,7 +122,8 @@ fn paint(at: Bounds<Pixels>, share: f32, p: &Palette, window: &mut gpui::Window)
         inset: false,
     };
     window.paint_drop_shadows(thumb, radii, &[shadow]);
-    window.paint_quad(gpui::fill(thumb, gpui::white()).corner_radii(radii));
+    let disc = gpui::fill(thumb, fill).corner_radii(radii);
+    window.paint_quad(disc.border_widths(px(2.5)).border_color(gpui::white()));
 }
 
 #[cfg(test)]

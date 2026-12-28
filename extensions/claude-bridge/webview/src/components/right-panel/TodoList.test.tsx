@@ -36,13 +36,13 @@ it('updates rows at group boundaries, including active labels, then shrinks and 
   items[19] = { content: 'updated', status: 'completed' }
   items[20] = { content: 'hidden', status: 'in_progress', activeForm: 'running' }
   replace(items)
-  expect(root.textContent).toContain('1/201')
+  expect(root.textContent).toContain('1 of 201 done')
   expect(root.textContent).toContain('updated')
   expect(root.textContent).toContain('running')
   replace(items.map(t => t.activeForm ? { ...t, activeForm: 'new label' } : t))
   expect(root.textContent).toContain('new label')
   replace(items.slice(0, 1))
-  expect(root.textContent).toContain('0/1')
+  expect(root.textContent).toContain('0 of 1 done')
   expect(root.textContent).not.toContain('row-200')
   replace([])
   expect(root.textContent).toContain('No todos')

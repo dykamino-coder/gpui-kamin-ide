@@ -112,16 +112,29 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
         "islands" => ShellEvent::Style(StyleEvent::Islands(
             req.get("dir").and_then(Value::as_bool).unwrap_or(true),
         )),
+        // {"cmd":"emit","kind":"panelOpacity","x":60}
+        "panelOpacity" => ShellEvent::Style(StyleEvent::Panels(
+            req.get("x").and_then(Value::as_f64).unwrap_or(90.0) as f32,
+            true,
+        )),
         "picture" => {
             let part = |key: &str, other: f32| {
                 (req.get(key).and_then(Value::as_f64)).map_or(other, |v| v as f32)
             };
             let own = crate::backdrop::Look::default();
+            // Other kinds than a photo by their own name.
+            let kind: Option<crate::backdrop::Kind> =
+                serde_json::from_value(serde_json::json!(name)).ok();
             let look = crate::backdrop::Look {
-                photo: name,
+                kind: kind.unwrap_or(crate::backdrop::Kind::Photo),
+                photo: if kind.is_some() {
+                    own.photo.clone()
+                } else {
+                    name
+                },
                 blur: part("x", own.blur),
                 depth: part("y", own.depth),
-                own: String::new(),
+                ..own
             };
             ShellEvent::Style(StyleEvent::Picture(look, true))
         }

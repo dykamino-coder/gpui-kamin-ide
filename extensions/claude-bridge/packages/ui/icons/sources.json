@@ -49,6 +49,9 @@
   "chart-no-axes-column": {
    "body": "<path d=\"M5 21v-6\" /><path d=\"M12 21V3\" /><path d=\"M19 21V9\" />"
   },
+  "chart-pie": {
+   "body": "<path d=\"M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z\" /><path d=\"M21.21 15.89A10 10 0 1 1 8 2.83\" />"
+  },
   "check": {
    "body": "<path d=\"M20 6 9 17l-5-5\" />"
   },
@@ -472,6 +475,7 @@
   ".fa-caret-right": "chevron-right",
   ".fa-chart-column": "chart-column",
   ".fa-chart-line": "chart-line",
+  ".fa-chart-pie": "chart-pie",
   ".fa-chart-simple": "chart-no-axes-column",
   ".fa-check": "check",
   ".fa-check-circle": "circle-check",
@@ -543,6 +547,7 @@
   ".fa-lightbulb": "lightbulb",
   ".fa-link": "link",
   ".fa-link-slash": "unlink",
+  ".fa-list": "list",
   ".fa-list-check": "list-todo",
   ".fa-list-ul": "list",
   ".fa-location-crosshairs": "locate",

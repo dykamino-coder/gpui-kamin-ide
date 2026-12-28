@@ -44,6 +44,7 @@ pub(crate) fn add_menus_context(
             icons: &style.icons,
             pack_samples: &style.pack_samples,
             look: &style.look,
+            picked: style.picked,
             own_photo: style.own_photo.as_ref(),
             all: style.all,
             find: style.find.as_ref(),

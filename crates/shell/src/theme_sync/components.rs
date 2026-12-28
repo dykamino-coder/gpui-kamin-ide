@@ -45,12 +45,13 @@ pub fn apply(kind: ThemeKind, cx: &mut App) {
         // default_dark чужая — перекладываем токены палитры IDE
         {
             let mut ht = (*theme.highlight_theme).clone();
-            ht.style.editor_background = Some(colors::rgba(p.editor_bg).into());
+            // The panel is the ground of the editor.
+            ht.style.editor_background = Some(gpui::transparent_black());
             ht.style.editor_foreground = Some(colors::rgba(p.editor_fg).into());
             ht.style.editor_line_number =
                 Some(colors::tint(colors::rgba(p.text_muted), 0.75).into());
             ht.style.editor_active_line_number = Some(colors::rgba(p.text_primary).into());
-            ht.style.editor_active_line = Some(colors::rgba(p.raise).into());
+            ht.style.editor_active_line = Some(colors::rgba(kind.on_panel().raise).into());
             ht.style.editor_indent_guide = Some(colors::rgba(p.line).into());
             // The colours of the look, then those of a theme of an extension;
             // through JSON, so a new name of the highlighter is not forgotten.

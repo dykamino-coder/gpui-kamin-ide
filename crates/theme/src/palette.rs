@@ -70,6 +70,9 @@ pub struct Glass {
     pub fill: Color,
     /// Chosen or pressed.
     pub fill_2: Color,
+    /// The ground of what stands in a popover: a switch, the line of a slider,
+    /// a button. A light popover is nearly white, so white is not seen there.
+    pub track: Color,
     pub line: Color,
     pub field: Color,
     /// Over the picture under the strip of tools.
@@ -81,6 +84,17 @@ pub struct Glass {
 }
 
 impl Palette {
+    /// Raised grounds lie on the panel like a thinner glass: the picture that is
+    /// seen through the panel goes on in them.
+    pub fn on_panel(&self) -> Self {
+        Self {
+            raise: self.raise.veil_over(self.bg_base),
+            bg_surface: self.bg_surface.veil_over(self.bg_base),
+            bg_surface_hover: self.bg_surface_hover.veil_over(self.bg_base),
+            ..*self
+        }
+    }
+
     /// The palette for text and marks that lie on the picture.
     pub fn on_glass(&self) -> Self {
         let g = self.glass;
@@ -148,6 +162,7 @@ pub const DARK: Palette = Palette {
         ink_3: Color::hex_a(0xffffff, 0.74),
         fill: Color::hex_a(0xffffff, 0.11),
         fill_2: Color::hex_a(0xffffff, 0.18),
+        track: Color::hex_a(0xffffff, 0.11),
         line: Color::hex_a(0xffffff, 0.1),
         field: Color::hex_a(0x000000, 0.2),
         rail: Color::hex_a(0x000000, 0.12),
@@ -203,6 +218,7 @@ pub const LIGHT: Palette = Palette {
         ink_3: Color::hex_a(0x141417, 0.68),
         fill: Color::hex_a(0xffffff, 0.36),
         fill_2: Color::hex_a(0xffffff, 0.55),
+        track: Color::hex_a(0x141418, 0.07),
         line: Color::hex_a(0x141418, 0.1),
         field: Color::hex_a(0xffffff, 0.42),
         rail: Color::hex_a(0xffffff, 0.14),
@@ -249,5 +265,18 @@ mod tests {
         assert_eq!(on.text_primary, DARK.glass.ink);
         assert_eq!(on.bg_base, DARK.bg_base);
         assert_eq!(on.accent_primary, DARK.accent_primary);
+    }
+
+    #[test]
+    fn a_raised_ground_looks_the_same_on_a_panel_that_hides_all() {
+        for p in [DARK, LIGHT] {
+            let on = p.on_panel();
+            for (glass, solid) in [(on.raise, p.raise), (on.bg_surface, p.bg_surface)] {
+                assert!(glass.a < 0.12, "{glass:?}");
+                let seen = glass.over(p.bg_base);
+                let far = [seen.r - solid.r, seen.g - solid.g, seen.b - solid.b];
+                assert!(far.iter().all(|v| v.abs() < 1e-3), "{seen:?} {solid:?}");
+            }
+        }
     }
 }

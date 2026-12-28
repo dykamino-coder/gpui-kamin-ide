@@ -8,6 +8,7 @@
     "./base64": "./base64.ts",
     "./copy-text": "./copy-text.ts",
     "./escape-router": "./escape-router.ts",
+    "./fonts/fonts.css": "./fonts/fonts.css",
     "./icons/icons.css": "./icons/icons.css",
     "./terminal-console/clipboard": "./terminal-console/clipboard.ts",
     "./terminal-console/console.css": "./terminal-console/console.css",

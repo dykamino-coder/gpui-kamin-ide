@@ -164,7 +164,6 @@ impl RootView {
                                 .flex_1()
                                 .min_h(px(0.))
                                 .relative()
-                                .bg(rgba(p.editor_bg))
                                 .font_family(crate::ui::term_canvas::FONT)
                                 .text_size(px(crate::ui::term_canvas::FONT_SIZE))
                                 .line_height(px(TERM_CELL_H))

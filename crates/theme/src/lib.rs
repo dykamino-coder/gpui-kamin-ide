@@ -28,11 +28,17 @@ impl ThemeKind {
 
     /// The palette for text and marks that lie on the picture of the window.
     pub fn on_glass(self) -> &'static Palette {
-        static BASE: LazyLock<[Palette; 2]> = LazyLock::new(|| [DARK, LIGHT].map(|p| p.on_glass()));
-        match contributed_pair() {
-            Some((_, on_glass)) => on_glass,
-            None => &BASE[usize::from(self == ThemeKind::Light)],
-        }
+        &self.dressed().on_glass
+    }
+
+    /// The palette for what lies on a panel, through which the picture is seen.
+    pub fn on_panel(self) -> &'static Palette {
+        &self.dressed().on_panel
+    }
+
+    fn dressed(self) -> &'static Dressed {
+        static BASE: LazyLock<[Dressed; 2]> = LazyLock::new(|| [DARK, LIGHT].map(Dressed::new));
+        dressed().unwrap_or_else(|| &BASE[usize::from(self == ThemeKind::Light)])
     }
 
     /// Базовая палитра БЕЗ учёта contributed (для построения оверрайдов).
@@ -47,10 +53,24 @@ impl ThemeKind {
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
 
-/// The palette of the panels and the one for the picture.
-type Pair = (Palette, Palette);
+/// A palette and what becomes of it on the grounds that are seen through.
+struct Dressed {
+    solid: Palette,
+    on_panel: Palette,
+    on_glass: Palette,
+}
 
-static CONTRIBUTED: AtomicPtr<Pair> = AtomicPtr::new(std::ptr::null_mut());
+impl Dressed {
+    fn new(solid: Palette) -> Self {
+        Self {
+            on_panel: solid.on_panel(),
+            on_glass: solid.on_glass(),
+            solid,
+        }
+    }
+}
+
+static CONTRIBUTED: AtomicPtr<Dressed> = AtomicPtr::new(std::ptr::null_mut());
 
 // Текущий kind для мест без доступа к RootView.theme (тултипы, file_list)
 static CURRENT_KIND: AtomicU8 = AtomicU8::new(0);
@@ -102,10 +122,10 @@ pub fn current_on_glass() -> &'static Palette {
 
 /// Активная contributed-палитра (VS Code-тема расширения) или None.
 pub fn contributed() -> Option<&'static Palette> {
-    contributed_pair().map(|(panels, _)| panels)
+    dressed().map(|dressed| &dressed.solid)
 }
 
-fn contributed_pair() -> Option<&'static Pair> {
+fn dressed() -> Option<&'static Dressed> {
     let ptr = CONTRIBUTED.load(Ordering::Acquire);
     // Палитры «утекают» намеренно: рендер раздаёт &'static; смена темы редка
     unsafe { ptr.as_ref() }
@@ -115,7 +135,7 @@ fn contributed_pair() -> Option<&'static Pair> {
 pub fn set_contributed(p: Option<Palette>) {
     bump_generation();
     let ptr = match p {
-        Some(pal) => Box::leak(Box::new((pal, pal.on_glass()))) as *mut Pair,
+        Some(pal) => Box::leak(Box::new(Dressed::new(pal))) as *mut Dressed,
         None => std::ptr::null_mut(),
     };
     CONTRIBUTED.store(ptr, Ordering::Release);

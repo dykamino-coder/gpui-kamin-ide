@@ -140,7 +140,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       // Unimplemented host channel resolves null — don't report a fake success
       // (clear the form + onSaved) when nothing was actually saved.
       if (!saved) {
-        setError('External MCP management is not available in KaminIDE yet')
+        setError('External MCP management is not available in KaminADE yet')
         return
       }
       // Only kick off the OAuth browser flow when ADDING a server. On edit the
