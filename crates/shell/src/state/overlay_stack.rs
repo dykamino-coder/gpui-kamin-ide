@@ -71,8 +71,10 @@ impl RootView {
         layer = crate::overlay::layers::menus_context::add_menus_context(
             layer, self, p, &tx, vw, vh, window,
         );
-        layer =
-            crate::overlay::layers::pickers::add_pickers(layer, self, p, &tx, vw, vh, window, cx);
+        let view = cx.entity();
+        layer = crate::overlay::layers::pickers::add_pickers(
+            layer, view, self, p, &tx, vw, vh, window, cx,
+        );
         let modal_data = self.modal.clone();
         layer = self.add_modal(layer, modal_data, p, &tx, modal_age_ms, window, cx);
         // Живой тултип — ПОСЛЕДНИМ: подсказки элементов внутри поповеров/меню

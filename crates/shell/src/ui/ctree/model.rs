@@ -1,6 +1,6 @@
 //! Модель contributed-дерева: узлы, метаданные, состояние, перетаскивание.
 
-use crate::ui::ctree::types::{EXPANDED, NONE, TreeMeta, TreeNodeDto, TreeViewState};
+use crate::ui::ctree::types::{NONE, TreeMeta, TreeNodeDto};
 use serde_json::Value;
 
 impl TreeNodeDto {
@@ -77,13 +77,4 @@ pub struct DraggedTreeNode;
 /// Ghost узла у курсора — та же пилюля, что у файлового дерева.
 pub struct TreeDragGhost {
     pub label: String,
-}
-impl TreeViewState {
-    /// Уровень раскрыт? Первое появление handle берёт состояние из узла.
-    pub fn is_expanded(&self, node: &TreeNodeDto) -> bool {
-        self.expanded
-            .get(&node.handle)
-            .copied()
-            .unwrap_or(node.collapsible == EXPANDED)
-    }
 }

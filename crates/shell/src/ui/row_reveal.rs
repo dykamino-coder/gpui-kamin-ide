@@ -20,6 +20,11 @@ impl RowReveal {
         self.pending.set(true);
     }
 
+    /// True once after a request, for a list that knows where its rows are.
+    pub(crate) fn take(&self) -> bool {
+        self.pending.take()
+    }
+
     /// Goes into the active row, which must be `relative()`.
     pub(crate) fn marker(&self) -> impl IntoElement + use<> {
         let this = self.clone();
