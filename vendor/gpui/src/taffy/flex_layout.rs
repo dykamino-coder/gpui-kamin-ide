@@ -90,7 +90,7 @@ impl TaffyLayoutEngine {
         child: LayoutId,
         scale: f32,
     ) -> Option<(Point<Pixels>, FlexLayout)> {
-        let parent = self.taffy.parent(child.into())?;
+        let parent = self.parent_in_pass(child.into())?;
         if self.taffy.style(parent).ok()?.display != Display::Flex {
             return None;
         }
