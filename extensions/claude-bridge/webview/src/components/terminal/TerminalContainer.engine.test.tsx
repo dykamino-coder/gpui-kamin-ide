@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { engines } from '../../signals/agent'
+import { beginEngineSwitch, endEngineSwitch, engineSwitchReached } from '../../signals/engine-switch'
 import { TerminalContainer } from './TerminalContainer'
 
 const h = vi.hoisted(() => ({ ready: vi.fn(), hasOutput: true }))
@@ -23,6 +24,7 @@ vi.mock('../../hooks/useTerminalResize', () => ({ useTerminalResize() {} }))
 const roots: HTMLElement[] = []
 afterEach(async () => {
   for (const root of roots.splice(0)) { await act(() => render(null, root)); root.remove() }
+  endEngineSwitch('ours')
   activeTabId.value = null
   tabs.value = []
   engines.value = KNOWN_ENGINES
@@ -59,4 +61,27 @@ it('the waiting line follows a registry that renames the CLI', async () => {
   h.hasOutput = false
   const root = await show({ engine: 'antigravity' })
   expect(root.textContent).toContain('Antigravity CLI is connected. Waiting for console output.')
+})
+
+it.each([
+  ['a sleeping chat', { status: 'disconnected' as const, dormant: true }],
+  ['a chat whose engine has printed nothing', { status: 'connected' as const }],
+  ['a chat whose engine did not start', { status: 'error' as const, error: 'Codex did not start.' }],
+])('%s that moves to another engine names that one, step by step', async (_name, tab) => {
+  h.hasOutput = false
+  const root = await show({ engine: 'codex', ...tab })
+  const said = () => root.querySelector('[role="status"] > span')?.textContent
+  expect(said()).toContain('Codex')
+  await act(() => { beginEngineSwitch('ours', 'claude', 'claude-haiku-5-5', 'Claude') })
+  expect(said()).toBe('Starting Claude…')
+  await act(() => engineSwitchReached('ours', 'finishing'))
+  expect(said()).toBe('Opening the chat in Claude…')
+  await act(() => endEngineSwitch('ours')) // refused: the chat keeps its engine
+  expect(said()).toContain('Codex')
+})
+
+it('a move to another engine does not cover what the console shows', async () => {
+  const root = await show({ engine: 'codex' })
+  await act(() => { beginEngineSwitch('ours', 'claude', 'claude-haiku-5-5', 'Claude') })
+  expect(root.querySelector('[role="status"]')).toBeNull()
 })

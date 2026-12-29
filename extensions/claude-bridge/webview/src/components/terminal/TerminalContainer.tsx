@@ -7,6 +7,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { askConsole } from '../../signals/terminal-cold'
 import { tabHibernation } from '../../signals/ui'
 import { engineInfo } from '../../signals/agent'
+import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import { snd, sub } from '../../lib/bridge-transport'
 import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
@@ -27,6 +28,8 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
   const atSessionLimit = waitingForSessionSlot(tab)
   // No CLI runs until the user writes: a restored chat, or one the server put to sleep.
   const asleep = tab?.status === 'disconnected' ? tab.dormant === true : tabHibernation.value.get(tabId) === 'asleep'
+  // The chat moves to a picked engine: the one it leaves has nothing more to say here.
+  const move = engineSwitchByTab.value.get(tabId)
   const waitingForOutput = engineInfo(tab?.engine).consoleWaitsForOutput && tab?.status === 'connected'
 
   useTerminalResize({ containerRef, terminalRef, fitAddonRef, tabId })
@@ -91,6 +94,8 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
         <div class={styles.connecting} role="status">
           {atSessionLimit ? (
             <><strong>Session limit reached</strong><span>{SESSION_LIMIT_NOTICE}</span></>
+          ) : move ? (
+            <LoadingCue compact title={engineSwitchLabel(move.step, engineInfo(move.engine).name, engineInfo(tab?.engine).name)} />
           ) : tab?.status === 'error' ? (
             <span>{tab.error || 'Session connection failed.'}</span>
           ) : asleep ? (
