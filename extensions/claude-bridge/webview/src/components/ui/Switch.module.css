@@ -1,6 +1,4 @@
-/* Toggle switch — the premium replacement for raw <input type=checkbox>. The
-   whole row is the button (one hit target, keyboard-operable); the track is a
-   visual span driven by the `.on` class. */
+/* One hit target and the shared track for both form and toolbar. */
 .row {
   display: flex;
   align-items: flex-start;
@@ -19,3 +17,11 @@
 .body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .label { font-size: var(--fs-sm); color: var(--text-primary); }
 .desc { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.5; }
+.row.inline {
+  width: auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.inline .label { font-size: inherit; color: var(--text-muted); }
+.inline[aria-checked="true"] .label { color: var(--accent-primary); }

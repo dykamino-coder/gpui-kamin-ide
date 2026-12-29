@@ -32,6 +32,8 @@
   --switch-thumb: 25px;
   --fast-frame: 10ms;
   --slow-frame: 33ms;
+  --motion-fade: 100ms;
+  --motion-locate: 900ms;
   --motion-fast: 140ms;
   --motion-normal: 180ms;
   --motion-slow: 250ms;

@@ -122,7 +122,9 @@ pub fn tooltip_box_at(text: &SharedString, spot: Spot, window: &mut Window) -> g
             if crate::ui::motion::large_at_once() {
                 return d.into_any_element();
             }
-            let fade = gpui::Animation::new(std::time::Duration::from_millis(100));
+            let fade = gpui::Animation::new(std::time::Duration::from_millis(
+                kamin_metrics::controls::MOTION_FADE,
+            ));
             d.with_animation("tooltip-fade", fade, |d, delta| d.opacity(delta))
                 .into_any_element()
         })

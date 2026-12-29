@@ -33,23 +33,39 @@ function classesOf(css: string): Set<string> {
   return new Set(selectors.flatMap((selector) => [...selector.matchAll(/\.(-?[A-Za-z_][\w-]*)/g)].map((match) => match[1]!)))
 }
 
+// All global styles share the same set of sources. Index the several
+// megabytes of TSX only once, retaining module-local scope for CSS modules.
+function names(users: typeof sources) {
+  const text = users.map(([, source]) => source).join('\n')
+  const words = new Set(text.match(/[\w-]+/g))
+  const starts = [...text.matchAll(/([A-Za-z][\w-]*[-_])(?:\$\{|['"`]\s*\+)/g)].map((match) => match[1]!)
+  const ends = [...text.matchAll(/\$\{[^}]*\}([-_][\w-]+)/g)].map((match) => match[1]!)
+  return { words, starts, ends, text }
+}
+
 it('styles only what a source names', () => {
+  const globalNames = names(sources)
+  const references = new Map<string, typeof sources>()
+  for (const source of sources) {
+    for (const filename of new Set(source[1].match(/[\w.-]+\.module\.css/g))) {
+      const importers = references.get(filename) ?? []
+      importers.push(source)
+      references.set(filename, importers)
+    }
+  }
   const dead: string[] = []
   for (const [file, css] of files) {
     if (!file.endsWith('.css')) continue
     const module = file.endsWith('.module.css')
-    const users = module ? sources.filter(([, text]) => text.includes(path.basename(file))) : sources
+    const users = module ? (references.get(path.basename(file)) ?? []) : sources
     const name = path.relative(bridge, file).replaceAll(path.sep, '/')
     if (module && !users.length) {
       dead.push(`${name}: imported nowhere`)
       continue
     }
-    const text = users.map(([, source]) => source).join('\n')
+    const { words, starts, ends, text } = module ? names(users) : globalNames
     // `styles[name]` and `tile-${kind}` name classes at run time.
     if (module && /styles\[(?!['"`])/.test(text)) continue
-    const words = new Set(text.match(/[\w-]+/g))
-    const starts = [...text.matchAll(/([A-Za-z][\w-]*[-_])(?:\$\{|['"`]\s*\+)/g)].map((match) => match[1]!)
-    const ends = [...text.matchAll(/\$\{[^}]*\}([-_][\w-]+)/g)].map((match) => match[1]!)
     for (const className of classesOf(css)) {
       if (words.has(className) || composed.has(className) || THEIRS.test(className)) continue
       if (starts.some((start) => className.startsWith(start)) || ends.some((end) => className.endsWith(end))) continue

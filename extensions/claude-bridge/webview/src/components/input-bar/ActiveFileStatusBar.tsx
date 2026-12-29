@@ -31,7 +31,7 @@ export function ActiveFileStatusBar(): JSX.Element | null {
         font-family:var(--font-mono);
         white-space:nowrap;overflow:hidden;
         opacity:${willAttach ? 1 : 0.7};
-        transition:color 140ms, opacity 140ms;
+        transition:color var(--transition-fast), opacity var(--transition-fast);
       `}
     >
       <i class={willAttach ? 'fas fa-paperclip' : 'fas fa-file-lines'} style="font-size:12px;flex-shrink:0" />

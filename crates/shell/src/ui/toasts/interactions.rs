@@ -52,7 +52,9 @@ fn toast_card_hover_and_child_focus_pause_the_actual_timer(cx: &mut TestAppConte
     });
     draw(cx);
     cx.update(|window, cx| window.simulate_mouse_move(point(px(25.), px(25.)), cx));
-    std::thread::sleep(Duration::from_millis(160));
+    std::thread::sleep(Duration::from_millis(
+        kamin_metrics::controls::TOAST_DISMISS_MS,
+    ));
     assert!(!timer.expired(), "actual card hover must pause the timer");
     cx.update(|window, cx| window.simulate_mouse_move(point(px(450.), px(350.)), cx));
     assert!(!timer.expired(), "leaving the card restores grace");
@@ -64,7 +66,9 @@ fn toast_card_hover_and_child_focus_pause_the_actual_timer(cx: &mut TestAppConte
         ));
     });
     draw(cx);
-    std::thread::sleep(Duration::from_millis(2100));
+    std::thread::sleep(Duration::from_millis(
+        kamin_metrics::controls::TOAST_LIFETIME_MS,
+    ));
     assert!(
         !timer.expired(),
         "focus inside the card pauses beyond the leave grace"

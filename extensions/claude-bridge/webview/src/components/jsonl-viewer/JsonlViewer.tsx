@@ -189,7 +189,7 @@ export function JsonlViewer(): JSX.Element {
         // .chat-panel, not the scroller, so it does not scroll away.
         <div style="position:absolute;top:0;left:0;right:0;height:3px;z-index:6;pointer-events:none">
           <div
-            style={`width:${String(silentTopUpPct)}%;height:100%;background:var(--accent-primary);opacity:.5;transition:width .25s`}
+            style={`width:${String(silentTopUpPct)}%;height:100%;background:var(--accent-primary);opacity:.5;transition:width var(--transition-slow)`}
           />
         </div>
       )}

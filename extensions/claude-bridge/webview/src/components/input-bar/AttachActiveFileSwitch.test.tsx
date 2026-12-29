@@ -19,7 +19,8 @@ it('starts as the host kept it, and a choice made since is not taken back', () =
   hostEditorSelection.value = { path: 'C:\\p\\a.ts', startLine: 1, endLine: 1, text: '' }
   act(() => render(<AttachActiveFileSwitch />, root))
   const button = root.querySelector('button')!
-  expect(button.getAttribute('aria-pressed')).toBe('true')
+  expect(button.getAttribute('role')).toBe('switch')
+  expect(button.getAttribute('aria-checked')).toBe('true')
   act(() => button.click())
   expect(setLayout).toHaveBeenCalledExactlyOnceWith({ attachActiveFile: false })
   hydrateAttachActiveFile(true)

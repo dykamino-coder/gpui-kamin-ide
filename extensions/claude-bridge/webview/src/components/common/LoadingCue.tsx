@@ -35,9 +35,9 @@ export function LoadingCue({ title, sub, pct, compact, children }: {
       </span>
       <div style={`width:${compact ? '140' : '180'}px;height:3px;border-radius:999px;overflow:hidden;background:color-mix(in srgb, var(--text-primary) 8%, transparent)`}>
         {pct !== undefined ? (
-          <div style={`width:${String(pct)}%;height:100%;background:var(--accent-primary);transition:width .2s`} />
+          <div style={`width:${String(pct)}%;height:100%;background:var(--accent-primary);transition:width var(--transition-normal)`} />
         ) : (
-          <div style="width:100%;height:100%;background:linear-gradient(90deg, transparent, var(--accent-primary), transparent);animation:kamin-sweep 1.15s steps(12) infinite" />
+          <div style="width:100%;height:100%;background:linear-gradient(90deg, transparent, var(--accent-primary), transparent);animation:kamin-sweep var(--motion-spin) steps(12) infinite" />
         )}
       </div>
       {sub && (

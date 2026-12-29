@@ -16,5 +16,5 @@ export const METER_TRACK_STYLE =
 
 export function meterFillStyle(percent: number, color: string): string {
   const fill = Math.max(0, Math.min(100, percent))
-  return `position:absolute;left:0;top:0;bottom:0;width:${fill}%;border-radius:2px;background:${color};transition:width .4s ease`
+  return `position:absolute;left:0;top:0;bottom:0;width:${fill}%;border-radius:2px;background:${color};transition:width var(--transition-slow)`
 }

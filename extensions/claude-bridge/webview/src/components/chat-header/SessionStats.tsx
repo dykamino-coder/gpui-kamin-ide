@@ -185,7 +185,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     >
       {(s.pct !== null || switching) && <div style="width:60px;height:4px;background:var(--bg-surface);border-radius:var(--radius-xs);overflow:hidden;flex-shrink:0">
         <div
-          style={`width:${s.pct ?? 0}%;height:100%;background:${barColor};transition:width 0.3s;border-radius:var(--radius-xs)`}
+          style={`width:${s.pct ?? 0}%;height:100%;background:${barColor};transition:width var(--transition-slow);border-radius:var(--radius-xs)`}
         />
       </div>}
       {s.pct !== null && <span style={`color:${pctColor};font-weight:600`}>{approximate ? '≈' : ''}{s.pct}%</span>}

@@ -38,3 +38,7 @@
   overflow-wrap: anywhere;
 }
 .error:empty { max-height: 0; margin-bottom: 0; }
+
+/* The plate can be transparent. Keep other chat controls out of view and
+   out of the tab order while setup owns the page. */
+:has(> .page) > :not(.page) { visibility: hidden; }
