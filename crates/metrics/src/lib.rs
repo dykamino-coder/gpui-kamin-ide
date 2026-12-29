@@ -6,7 +6,7 @@ pub mod controls;
 mod islands;
 pub mod layout_math;
 
-pub use islands::{card_radius, gap, islands, panel_body_radius, set_islands};
+pub use islands::*;
 
 // ── Окно (plan/10) ──────────────────────────────────────────────
 pub const WINDOW_DEFAULT_WIDTH: f32 = 1400.0;
@@ -20,10 +20,6 @@ pub const TITLEBAR_HEIGHT: f32 = 66.0;
 pub const LEFT_RAIL_WIDTH: f32 = 66.0;
 pub const RIGHT_RAIL_WIDTH: f32 = 58.0;
 pub const PRIMARY_SIDEBAR_WIDTH: f32 = 290.0;
-/// Both rails and the sidebar footer use this baseline.
-pub fn status_height() -> f32 {
-    if islands() { 36.0 } else { 34.0 }
-}
 /// The head of a panel, and the row of a tool under it.
 pub const PANEL_HEAD: f32 = 56.0;
 /// A tool on the wallpaper reserves the same inset as a framed tool.

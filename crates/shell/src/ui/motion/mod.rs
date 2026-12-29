@@ -3,9 +3,11 @@
 //! the rest of the window is taken from the last frame, and when it has arrived
 //! no more frames are asked for.
 
+pub(crate) mod adaptive;
 pub(crate) mod bloom;
 pub(crate) mod glide;
 pub(crate) mod knob;
+pub(crate) mod layout;
 mod spring;
 mod track;
 pub(crate) mod turn;
@@ -55,7 +57,7 @@ pub(crate) fn large_at_once() -> bool {
     at_once() || crate::web::software_render()
 }
 
-fn blend(from: Rgba, to: Rgba, share: f32) -> Rgba {
+pub(super) fn blend(from: Rgba, to: Rgba, share: f32) -> Rgba {
     let of = |from: f32, to: f32| from + (to - from) * share;
     Rgba {
         r: of(from.r, to.r),
@@ -88,8 +90,12 @@ fn go(window: &Window, step: impl FnMut(&mut Window) -> bool + 'static) {
 
 /// Ask for the next frame of the view that is being drawn, and of it alone.
 fn next_frame<V: 'static>(window: &Window, cx: &Context<V>) {
+    request(window, cx.entity_id());
+}
+
+fn request(window: &Window, view: gpui::EntityId) {
     if crate::web::software_render() {
-        crate::ui::anim_tick::step_for_view(cx.entity_id(), SLOW_FRAME_MS);
+        crate::ui::anim_tick::step_for_view(view, SLOW_FRAME_MS);
     } else {
         crate::web::diag_why::tick("frame-request/motion");
         // The isolated knob is a view, so a live-quad refresh cannot advance
@@ -103,6 +109,6 @@ fn next_frame<V: 'static>(window: &Window, cx: &Context<V>) {
                 }
             });
         }
-        wake(window, cx.entity_id(), Instant::now());
+        wake(window, view, Instant::now());
     }
 }

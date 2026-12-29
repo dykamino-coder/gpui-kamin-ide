@@ -58,11 +58,17 @@ pub(super) fn background(view: &View, pen: Pen) -> Vec<AnyElement> {
         pen,
         |look, value| look.depth = value,
     );
-    (std::iter::once(kinds(view, pen).into_any_element()))
-        .chain(content)
-        .chain(first)
-        .chain([depth, opacity(view, pen)])
-        .collect()
+    let form = crate::ui::motion::adaptive::Form {
+        id: "background-controls",
+        key: kind as usize,
+        content: content.into_iter().chain(first).collect(),
+    };
+    vec![
+        kinds(view, pen).into_any_element(),
+        form.into_any_element(),
+        depth,
+        opacity(view, pen),
+    ]
 }
 
 fn kinds(view: &View, pen: Pen) -> impl IntoElement {

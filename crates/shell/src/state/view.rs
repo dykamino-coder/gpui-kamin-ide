@@ -14,6 +14,7 @@ use gpui::{AnyElement, Context, IntoElement, Render, Window, div};
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::motion::layout::advance(window, cx);
         crate::web::drawn();
         #[cfg(all(debug_assertions, windows))]
         crate::native_acceptance::device::observe(window);

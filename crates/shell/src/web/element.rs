@@ -18,7 +18,9 @@ pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoEle
                 let id = id.as_str();
                 let w = f32::from(bounds.size.width).round() as i32;
                 let h = f32::from(bounds.size.height).round() as i32;
-                super::browsers::resize(id, w, h, window.scale_factor());
+                if !kamin_metrics::layout_moving() {
+                    super::browsers::resize(id, w, h, window.scale_factor());
+                }
                 window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
             }
         },

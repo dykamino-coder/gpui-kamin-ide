@@ -67,7 +67,7 @@ pub(super) fn kind_of(dark: bool) -> ThemeKind {
 const JOINED: &str = "joinedPanels";
 
 pub(super) fn set_islands(on: bool) {
-    kamin_metrics::set_islands(on);
+    crate::ui::motion::layout::choose(on);
     crate::layout_store::save_patch(serde_json::json!({ JOINED: !on }));
     kamin_theme::bump_generation();
 }

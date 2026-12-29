@@ -38,6 +38,7 @@ fn turn(id: &'static str, page: usize, way: Way, content: impl IntoElement) -> T
         id,
         page,
         way,
+        fill: false,
         content: Some(content.into_any_element()),
     }
 }
@@ -46,7 +47,15 @@ pub(crate) struct Turning {
     id: &'static str,
     page: usize,
     way: Way,
+    fill: bool,
     content: Option<AnyElement>,
+}
+
+impl Turning {
+    pub(crate) fn fill(mut self) -> Self {
+        self.fill = true;
+        self
+    }
 }
 
 #[derive(Clone)]
@@ -156,6 +165,7 @@ impl gpui::Element for Turning {
         let style = gpui::Style {
             display: gpui::Display::Flex,
             flex_direction: gpui::FlexDirection::Column,
+            flex_grow: f32::from(self.fill),
             min_size: gpui::Size {
                 width: px(0.0).into(),
                 height: px(0.0).into(),

@@ -20,12 +20,8 @@ use crate::probe::registry::probe_area;
 /// veil that is light on dark and dark on light.
 fn veil(share: f32) -> gpui::Rgba {
     let p = kamin_theme::current_palette();
-    let ink = if m::islands() {
-        p.glass.ink
-    } else {
-        p.text_primary
-    };
-    tint(rgba(ink), share)
+    let ink = super::motion::blend(rgba(p.text_primary), rgba(p.glass.ink), m::separation());
+    tint(ink, share)
 }
 
 /// Полоса вертикального грипа: 3 сегмента (fade-in 30% / solid 40% / fade-out).
@@ -99,7 +95,7 @@ pub fn h_handle(
     };
     let grip = div().w(px(width)).h(px(3.0)).rounded(px(1.5)).bg(color);
     // Joined panels: a page above the line is drawn over what lies on it.
-    let under = if m::islands() { 0.0 } else { 3.0 };
+    let under = 3.0 * (1.0 - m::separation());
     let grip = div().relative().top(px(under)).child(grip);
     zone(id, dragging, on_down, on_hover)
         .top(px(from))

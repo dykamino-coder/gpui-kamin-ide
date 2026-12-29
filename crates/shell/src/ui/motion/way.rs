@@ -44,7 +44,7 @@ impl Way {
 }
 
 /// `cubic-bezier` of CSS at the time `x`.
-fn bezier([x1, y1, x2, y2]: [f32; 4], x: f32) -> f32 {
+pub(super) fn bezier([x1, y1, x2, y2]: [f32; 4], x: f32) -> f32 {
     let at = |a: f32, b: f32, t: f32| {
         let back = 1.0 - t;
         3.0 * back * back * t * a + 3.0 * back * t * t * b + t * t * t

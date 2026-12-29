@@ -7,7 +7,7 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 use crate::colors::rgba;
-use crate::root::{RootView, TERM_CELL_H, TERM_CELL_W};
+use crate::root::{RootView, TERM_CELL_H};
 
 impl RootView {
     /// Тело активного терминала слота (см. модульный комментарий).
@@ -18,18 +18,6 @@ impl RootView {
         p: &'static Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // Ресайз по фактическим размерам грид-области (bounds прошлого
-        // кадра из probe_registry; шрифт моно 13px → ячейка 7.8×17)
-        if let (Some(term), Some([_, _, w, h])) = (
-            self.term.terminals.get_mut(self.term.term_active),
-            crate::probe::registry::bounds_of("terminal"),
-        ) {
-            let cols = (w / TERM_CELL_W).floor() as u16;
-            let rows = (h / TERM_CELL_H).floor() as u16;
-            if term.exit.is_none() {
-                term.resize(cols, rows);
-            }
-        }
         let height = crate::probe::registry::bounds_of("terminal").map_or(0.0, |[.., h]| h);
         // Локальный PTY-терминал (создаётся лениво при первом показе)
         let Some(t) = self.term.terminals.get(self.term.term_active) else {
@@ -180,7 +168,7 @@ impl RootView {
                                     viewport::slot(
                                         grid_el,
                                         t.exit.map(|_| t.term.clone()),
-                                        viewport::updated(t.id, cx.weak_entity()),
+                                        viewport::updated(t.id, cx.weak_entity(), (t.cols, t.rows)),
                                     )
                                     .child(
                                         crate::ui::term_scrollbar::term_scrollbar(

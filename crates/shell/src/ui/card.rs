@@ -28,7 +28,7 @@ fn joined_lines() -> Edges<Pixels> {
 
 /// Ground and outline of a surface; they lie under what the parent holds.
 fn backing(p: &'static Palette, corners: Corners<Pixels>, sides: Edges<Pixels>) -> AnyElement {
-    let ring = rgba(p.ring);
+    let ring = super::motion::blend(rgba(p.line), rgba(p.ring), m::separation());
     let edge = canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
@@ -65,14 +65,20 @@ fn lines(p: &Palette, sides: Edges<Pixels>) -> AnyElement {
 
 /// The ground of joined panels: all that is right of the sidebar.
 pub(crate) fn sheet(p: &'static Palette) -> Option<AnyElement> {
-    (!m::islands()).then(|| backing(p, Corners::default(), no_lines()))
+    (m::separation() == 0.0).then(|| backing(p, Corners::default(), no_lines()))
 }
 
 /// A panel.
 pub(crate) fn card(p: &'static Palette, content: AnyElement) -> AnyElement {
     let (corners, all) = (Corners::all(px(m::card_radius())), Edges::all(LINE));
-    if m::islands() {
-        return framed(backing(p, corners, all), all, content);
+    if m::separation() > 0.0 {
+        let rim = LINE * m::separation();
+        let edges = Edges {
+            bottom: rim,
+            right: rim,
+            ..all
+        };
+        return framed(backing(p, corners, edges), edges, content);
     }
     framed(lines(p, joined_lines()), joined_lines(), content)
 }
@@ -107,7 +113,7 @@ pub(crate) enum Bar {
 /// The ground of a bar. Only its inner corners are round, and only its inner
 /// sides have a line.
 pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
-    if !m::islands() {
+    if m::separation() == 0.0 {
         let top = match which {
             Bar::Top => px(0.0),
             Bar::Right | Bar::Status => LINE,
@@ -133,7 +139,7 @@ pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
                 ..corners
             },
             Edges {
-                bottom: LINE,
+                bottom: LINE * m::separation(),
                 ..sides
             },
         ),
@@ -145,7 +151,7 @@ pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
             },
             Edges {
                 top: LINE,
-                bottom: LINE,
+                bottom: LINE * m::separation(),
                 ..sides
             },
         ),

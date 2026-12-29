@@ -1,0 +1,94 @@
+//! One measured phase for the entire window. Reversals start at the last
+//! painted position. Hosts with their own raster keep it until the last frame.
+
+use gpui::{Context, Window};
+use kamin_metrics::{
+    self as m,
+    controls::{EASE_ENTER, MOTION_FOLD},
+};
+use std::{cell::Cell, time::Instant};
+
+#[derive(Clone, Copy)]
+struct Trip {
+    start: Instant,
+    from: f32,
+    to: f32,
+}
+
+impl Trip {
+    fn sample(self, elapsed: f32) -> f32 {
+        let delta = self.to - self.from;
+        let span = MOTION_FOLD as f32 * delta.abs().sqrt();
+        if elapsed >= span {
+            self.to
+        } else if elapsed <= 0.0 {
+            self.from
+        } else {
+            self.from + delta * super::way::bezier(EASE_ENTER, elapsed / span)
+        }
+    }
+}
+
+thread_local! {
+    static TRIP: Cell<Option<Trip>> = const { Cell::new(None) };
+}
+
+pub(crate) fn choose(on: bool) {
+    if on == m::islands() {
+        return;
+    }
+    let from = m::separation();
+    let to = f32::from(on);
+    if super::large_at_once() || from == to {
+        TRIP.set(None);
+        m::set_islands(on);
+    } else {
+        m::aim_islands(on);
+        TRIP.set(Some(Trip {
+            start: Instant::now(),
+            from,
+            to,
+        }));
+    }
+}
+
+pub(crate) fn advance<V: 'static>(window: &Window, cx: &Context<V>) {
+    let Some(trip) = TRIP.get() else { return };
+    m::set_separation(trip.sample(trip.start.elapsed().as_secs_f32() * 1000.0));
+    if m::layout_moving() {
+        super::next_frame(window, cx);
+    } else {
+        TRIP.set(None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoints_and_reversal_are_continuous() {
+        let first = Trip {
+            start: Instant::now(),
+            from: 0.0,
+            to: 1.0,
+        };
+        let duration = MOTION_FOLD as f32;
+        let mid = first.sample(duration / 3.0);
+        assert!(mid > 0.0 && mid < 1.0);
+        assert_eq!(first.sample(duration), 1.0);
+        let back = Trip {
+            from: mid,
+            to: 0.0,
+            ..first
+        };
+        assert_eq!(back.sample(0.0), mid);
+        assert_eq!(back.sample(duration), 0.0);
+        let mut last = mid;
+        for ms in 1..=MOTION_FOLD {
+            let sample = back.sample(ms as f32);
+            assert!((0.0..=last).contains(&sample));
+            last = sample;
+        }
+    }
+}

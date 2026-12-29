@@ -163,6 +163,32 @@ pub fn slot_panel(
             p,
         ),
     };
-    col.child(div().flex_1().min_h(px(0.)).child(content))
-        .into_any_element()
+    // Page hosts and the terminal own a separate raster and hit testing.
+    let native = state
+        .active
+        .as_deref()
+        .filter(|id| *id != "terminal" && crate::activity::dyn_tool(id).is_none());
+    let content = if let Some(id) = native {
+        let page = state
+            .pinned
+            .iter()
+            .position(|tab| tab == id)
+            .unwrap_or(state.pinned.len());
+        let body = div().size_full().child(content);
+        crate::ui::motion::turn::turning("native-tool-page", page, 0.0, body)
+            .fill()
+            .into_any_element()
+    } else {
+        content
+    };
+    col.child(
+        div()
+            .id(("slot-content", slot as usize))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .child(content),
+    )
+    .into_any_element()
 }

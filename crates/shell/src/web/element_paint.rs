@@ -38,7 +38,7 @@ pub(super) fn paint(
         let want_w = (f32::from(bounds.size.width) * scale).round() as i32;
         let want_h = (f32::from(bounds.size.height) * scale).round() as i32;
         let mismatched = super::frame_size::mismatch(id, (tw, th), (want_w, want_h), scale);
-        if mismatched {
+        if mismatched && !kamin_metrics::layout_moving() {
             super::diag::cropped();
             super::frame_size::nudge_if_lost(id);
             note_mismatch(id);
@@ -47,7 +47,8 @@ pub(super) fn paint(
         }
         site_ground(id, bounds, corners, window);
         let big_mismatch = (tw - want_w).abs() * 10 > want_w || (th - want_h).abs() * 10 > want_h;
-        let stale = big_mismatch && mismatch_ms(id) > STRETCH_AFTER_MS;
+        let stale =
+            !kamin_metrics::layout_moving() && big_mismatch && mismatch_ms(id) > STRETCH_AFTER_MS;
         if stale {
             super::diag::stretched();
             // Ввод — по этому кадру: страница всё ещё его размера (H37).
@@ -148,7 +149,9 @@ pub(super) fn paint(
         let want_w = (f32::from(bounds.size.width) * scale).round() as i32;
         let want_h = (f32::from(bounds.size.height) * scale).round() as i32;
         let frame = (isz.width.0, isz.height.0);
-        if super::frame_size::mismatch(id, frame, (want_w, want_h), scale) {
+        if !kamin_metrics::layout_moving()
+            && super::frame_size::mismatch(id, frame, (want_w, want_h), scale)
+        {
             super::diag::cropped();
             super::frame_size::nudge_if_lost(id);
         }
