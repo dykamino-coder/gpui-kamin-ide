@@ -44,6 +44,7 @@ impl Render for ClippedSessions {
                     120.,
                     &self.tx,
                     p,
+                    window,
                 )
             } else {
                 crate::ui::sessions::row::session_row(&session, false, None, &self.tx, p)

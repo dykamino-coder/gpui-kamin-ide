@@ -5,10 +5,13 @@
 //! `overflow_hidden` (скрин-сверка с оригиналом). Поэтому там, где многоточие
 //! обязано быть видно, режем сами.
 
-use gpui::{SharedString, Window, px};
+use gpui::{Window, px};
 
 /// Ширина строки UI-шрифтом (шейпер) — та же метрика, что у рендера.
 pub fn measure_as(text: &str, size: f32, weight: gpui::FontWeight, window: &mut Window) -> f32 {
+    // An imported title may contain a line break. Only the visible line
+    // participates in a single-line label's layout.
+    let text = text.lines().next().unwrap_or_default();
     if text.is_empty() {
         return 0.0;
     }
@@ -38,7 +41,7 @@ pub fn measure_as(text: &str, size: f32, weight: gpui::FontWeight, window: &mut 
     f32::from(
         window
             .text_system()
-            .shape_line(SharedString::from(text.to_string()), px(size), &[run], None)
+            .layout_line(text, px(size), &[run], None)
             .width,
     )
 }

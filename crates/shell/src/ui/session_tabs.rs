@@ -77,6 +77,7 @@ pub fn session_tabs(
     on_toggle_overflow: impl Fn(f32, f32) + 'static,
     tx: &Tx,
     p: &Palette,
+    window: &mut gpui::Window,
 ) -> AnyElement {
     // Открытые + sleeping (pinned+closed — призрак, клик реактивирует)
     let open = ordered_chips(sessions, order);
@@ -154,6 +155,7 @@ pub fn session_tabs(
             },
             tx,
             p,
+            window,
         ));
     }
     // Публикуем скрытых для overlay-меню (рисуется в overlay-окне —

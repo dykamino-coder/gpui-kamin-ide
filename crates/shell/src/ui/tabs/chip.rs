@@ -22,8 +22,10 @@ pub(crate) fn chip(
     chip_w: f32,
     tx: &Tx,
     p: &Palette,
+    window: &mut gpui::Window,
 ) -> AnyElement {
-    let mut tab = crate::ui::tabs::chip_style::chip_style(s, is_active, first, chip_w, p);
+    let space = super::chip_style::for_name(s, chip_w, is_active, window);
+    let mut tab = super::chip_style::chip_style(s, is_active, first, chip_w, space, p);
     let ink = rgba(if is_active {
         p.text_primary
     } else {
@@ -126,14 +128,13 @@ pub(crate) fn chip(
                 .child(div().w_full().truncate().child(s.name.clone())),
         )
         .when(s.open, |t| {
-            let gap = super::chip_style::insets(chip_w).gap;
             t.child(super::chip_action::disconnect(
                 &s.id,
                 group,
                 tx,
                 p,
                 "tabdc",
-                (!is_active).then_some(gap),
+                (!is_active).then_some(space.gap),
             ))
         });
     #[allow(clippy::let_and_return)]

@@ -64,6 +64,7 @@ impl RootView {
                         },
                         &tx,
                         p,
+                        window,
                     )
                 }),
                 None => None,
