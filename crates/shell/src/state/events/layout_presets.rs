@@ -17,7 +17,11 @@ impl RootView {
         match event {
             ShellEvent::Cz(CzEvent::ToggleCustomize) => {
                 if self.cz.legacy_bridge.is_none() {
-                    self.cz.legacy_bridge = Some(crate::legacy_bridge::detect_electron_bridge());
+                    let tx = self.tx.clone();
+                    std::thread::spawn(move || {
+                        let found = crate::legacy_bridge::detect_electron_bridge();
+                        tx.try_send(ShellEvent::Cz(CzEvent::LegacyBridge(found)))
+                    });
                 }
                 self.cz.customize_open = !self.cz.customize_open;
                 // Оригинал размонтирует CustomizeMode при выходе, а раскрытие
@@ -39,6 +43,7 @@ impl RootView {
                     host_link::request_app_prefs(self.tx.clone());
                 }
             }
+            ShellEvent::Cz(CzEvent::LegacyBridge(found)) => self.cz.legacy_bridge = Some(found),
             ShellEvent::Cz(CzEvent::SetCustomizePanel(id)) => {
                 self.cz.customize_panel = id;
                 if id == "extensions" && self.cz.extensions.is_none() {

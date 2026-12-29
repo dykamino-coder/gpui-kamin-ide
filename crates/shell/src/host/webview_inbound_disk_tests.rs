@@ -23,6 +23,7 @@ fn a_slow_disk_holds_neither_the_page_nor_the_host_nor_another_document() {
             json!([text])
         );
         settle(&receiver);
+        println!("{text}: answered after {:?}", started.elapsed());
     }
     assert!(
         started.elapsed() < QUICK,

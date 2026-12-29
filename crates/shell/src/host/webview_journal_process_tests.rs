@@ -27,7 +27,7 @@ fn the_other_process() {
 fn a_living_copy_keeps_its_frames_and_a_dead_one_leaves_them() {
     use std::io::{BufRead as _, BufReader};
     static GIVEN: Mutex<Option<mpsc::Sender<Vec<Replay>>>> = Mutex::new(None);
-    let _serial = super::super::view_resolution::serial_test();
+    let _serial = crate::host::view_resolution::serial_test();
     let dir = fresh("two-copies");
     let name = "host::webview_journal::tests::process_tests::the_other_process";
     let mut other = std::process::Command::new(std::env::current_exe().unwrap())

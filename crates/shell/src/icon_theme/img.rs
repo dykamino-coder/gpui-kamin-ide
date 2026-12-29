@@ -1,8 +1,14 @@
 //! Картинки icon-темы: файл, папка, ассет.
 
-use crate::icon_theme::IconTheme;
+use crate::icon_theme::{IconTheme, files};
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
+
+/// In the place of an icon that is still read from its file.
+static BLANK: LazyLock<Arc<gpui::RenderImage>> = LazyLock::new(|| {
+    let frame = image::Frame::new(image::RgbaImage::new(1, 1));
+    Arc::new(gpui::RenderImage::new([frame]))
+});
 
 /// Активная contributed icon-тема (None = builtin Catppuccin).
 static ACTIVE: LazyLock<Mutex<Option<IconTheme>>> = LazyLock::new(|| Mutex::new(None));
@@ -27,10 +33,10 @@ fn img_of(path: PathBuf) -> gpui::Img {
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
     {
-        let key = format!("{}#{}", path.to_string_lossy(), u8::from(light));
-        if let Some(im) = crate::icon_raster::raster_svg(&key, light, || std::fs::read(&path).ok())
-        {
-            return gpui::img(im);
+        match files::picture(&path, light) {
+            Some(Some(im)) => return gpui::img(im),
+            Some(None) => {}
+            None => return gpui::img(BLANK.clone()),
         }
     }
     gpui::img(path)

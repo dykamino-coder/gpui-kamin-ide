@@ -142,6 +142,7 @@ fn a_flush_holds_no_other_documents_write() {
     let (first, second) = (address("owner-1", 1), address("owner-2", 1));
     write(&first, "view", &[(1, json!("unanswered"))]);
     write(&second, "view", &[(1, json!("opens its file"))]);
+    settle();
     done(&second, 1);
     settle();
     let _slow = crate::disk::slow(&dir, Duration::from_secs(2));

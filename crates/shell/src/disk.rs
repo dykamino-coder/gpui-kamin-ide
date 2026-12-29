@@ -1,7 +1,7 @@
-//! The file operations that wait for the disk: creating, flushing and removing.
+//! The file operations that wait for the disk: opening, flushing and removing.
 //!
 //! While another program writes, one of them takes seconds. Threads that only
-//! write files call them; the window thread and the threads that serve pages
+//! work with files call them; the window thread and the threads that serve pages
 //! never do. Tests put a slow disk in their place (`slow`).
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -18,6 +18,11 @@ pub(crate) fn open(path: &Path) -> io::Result<File> {
         .truncate(false)
         .write(true)
         .open(path)
+}
+
+pub(crate) fn read(path: &Path) -> io::Result<Vec<u8>> {
+    wait(path);
+    fs::read(path)
 }
 
 /// Everything written so far outlives a power cut once this returns.

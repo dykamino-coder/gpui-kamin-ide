@@ -113,7 +113,9 @@ impl RootView {
                     if let Ok(Ok(Some(paths))) = rx.await
                         && let Some(p) = paths.into_iter().next()
                     {
-                        let read = cx.background_spawn(async move { std::fs::read_to_string(p) });
+                        let read = cx
+                            .background_executor()
+                            .spawn(async move { std::fs::read_to_string(p) });
                         // Массив пресетов (наш экспорт) ИЛИ одиночный
                         // файл оригинала {kaminLayout, name, snapshot}
                         let imported: Vec<crate::layout_store::LayoutPreset> = read
@@ -187,7 +189,7 @@ impl RootView {
         let tx = self.tx.clone();
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(path))) = rx.await {
-                let write = cx.background_spawn(async move {
+                let write = cx.background_executor().spawn(async move {
                     let body = serde_json::to_string_pretty(&body)?;
                     std::fs::write(&path, body)
                 });

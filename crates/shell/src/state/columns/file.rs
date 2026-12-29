@@ -75,13 +75,13 @@ impl RootView {
             .size_full()
             .min_h(px(0.))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
-                for path in paths.paths() {
-                    if path.is_file() {
-                        let _ = this.tx.try_send(ShellEvent::Ed(EdEvent::OpenFile(
-                            path.display().to_string(),
-                        )));
+                let (paths, tx) = (paths.paths().to_vec(), this.tx.clone());
+                std::thread::spawn(move || {
+                    for path in paths.iter().filter(|path| path.is_file()) {
+                        let path = path.display().to_string();
+                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFile(path)));
                     }
-                }
+                });
                 cx.notify();
             }))
             // Внутренний drag из дерева → открыть файл
