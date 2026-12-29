@@ -16,11 +16,11 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background: var(--bg-raised);
+  background: var(--bg-sidebar);
   color: var(--text-primary);
   box-shadow: 0 0 0 1px var(--ring), var(--shadow-modal);
   /* Its rows' backgrounds; their secondary text follows (widgets.css, Menu rows). */
-  --menu-row-bg: var(--bg-raised);
+  --menu-row-bg: var(--bg-sidebar);
   --menu-row-bg-highlight: var(--bg-surface);
   font-size: 13.5px;
 }
