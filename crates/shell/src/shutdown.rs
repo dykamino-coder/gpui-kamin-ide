@@ -2,9 +2,10 @@
 //! CEF, then let the background host save and end.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kamin_sidecar::HostState;
+use kamin_sidecar::{HostState, Leaving};
 
 // The host allows seven seconds to drain its writers. The child exit
 // signal wakes HostState::stop early on a normal shutdown.
@@ -24,6 +25,12 @@ pub fn host() -> &'static HostState {
     HOST.get_or_init(HostState::default)
 }
 
+static UPDATING: AtomicBool = AtomicBool::new(false);
+/// The window closes for the update that starts the app again.
+pub(crate) fn for_update() {
+    UPDATING.store(true, Ordering::Relaxed);
+}
+
 pub fn run() {
     closing();
     timed("layout", crate::file_writer::flush_now);
@@ -35,7 +42,12 @@ pub fn run() {
     timed("page frames", || {
         crate::host::webview_journal::finish(FRAMES_LIMIT)
     });
-    let ended = timed("host", || host().stop(HOST_LIMIT));
+    let why = if UPDATING.load(Ordering::Relaxed) {
+        Leaving::Update
+    } else {
+        Leaving::Closed
+    };
+    let ended = timed("host", || host().stop(HOST_LIMIT, why));
     crate::web::startup_log(format!("[exit] host ended: {ended}"));
     crate::web::flush_startup_log(LOG_LIMIT);
 }
@@ -61,7 +73,7 @@ mod tests {
     fn host_grace_does_not_delay_an_idle_host() {
         let host = HostState::default();
         let start = std::time::Instant::now();
-        assert!(host.stop(HOST_LIMIT));
+        assert!(host.stop(HOST_LIMIT, Leaving::Closed));
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

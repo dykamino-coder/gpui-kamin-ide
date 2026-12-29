@@ -12,6 +12,7 @@ import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { readLogEntriesWithSwitches } from '../conversation/switched-log'
 import { TURN_INTERRUPTED, interruptedTurn } from './restart-notice'
 import { transcriptFrames } from './session-jsonl-wiring'
+import { freezeTurnState } from './session-publication'
 import { forgetQueueReceipt, publishSubmission, recordSubmissionRow, registerSubmission } from './submission-receipts'
 
 let dir: string
@@ -75,6 +76,7 @@ it('keeps the client on the turn it saw when the stopped CLI reports idle before
   const { live, frames } = session('turn', 's2')
   applyDeterministicStatus(live, 'UserPromptSubmit', {} as never)
   const record = interruptedTurn(live)
+  freezeTurnState(live.id) // as shutdownAll does
   applyDeterministicStatus(live, 'SessionEnd', {} as never)
   record?.()
   expect(frames.filter((frame) => frame.type === 'session:activity').map((frame) => frame.isWorking)).toEqual([true])

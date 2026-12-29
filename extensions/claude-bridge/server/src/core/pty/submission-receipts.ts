@@ -194,6 +194,14 @@ export function submissionReceiptIds(session: PtySession): string[] {
   return [...(receipts.get(session)?.keys() ?? []), ...(dismissed.get(session) ?? [])]
 }
 
+/** What became of each message, for a client that left before it was said: a refused one goes back to it, the
+ *  others are told as a reattach tells them. */
+export function lastOutcomes(session: PtySession): PublishedSubmissionReceipt[] {
+  return [...(receipts.get(session)?.values() ?? [])].flatMap(({ receipt }) =>
+    receipt ? [receipt.rejected ? { ...receipt } : { ...receipt, snapshot: true }] : [],
+  )
+}
+
 function closeReceipt(session: PtySession, id: string, receiptMissing = false): void {
   let ids = dismissed.get(session)
   if (!ids) dismissed.set(session, (ids = new Set()))

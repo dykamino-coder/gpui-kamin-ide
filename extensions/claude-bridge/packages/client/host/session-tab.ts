@@ -85,8 +85,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   disconnect(opts: DisconnectOptions = {}): void { this.session.disconnect(opts) }
 
-  /** Final teardown. Only an explicit tab close ends the server CLI. */
-  dispose(opts: { endSession?: boolean } = {}): void {
+  /** Final teardown. Only a tab the person closes, alone or with the app, ends the server CLI. */
+  dispose(opts: Pick<DisconnectOptions, 'endSession' | 'leaving'> = {}): void {
     const { session } = this
     const { core } = session
     if (session.disposed) return

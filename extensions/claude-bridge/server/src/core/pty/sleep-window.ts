@@ -4,17 +4,22 @@
 // is accepted, so its list of accepted messages stays as it was: every opening
 // repeats it, and a message that is not in it did not arrive (INC-2026-0382).
 import { randomUUID } from 'node:crypto'
+import type { PublishedSubmissionReceipt } from '@kamin/bridge-submissions'
 import type { WebSocket } from 'ws'
 import type { PtySession } from '../types/pty'
 import { receiptWindow } from './receipt-window'
 import { sendToClient } from './session-io'
-import { submissionReceiptIds } from './submission-receipts'
+import { lastOutcomes, submissionReceiptIds } from './submission-receipts'
 
 type Names = readonly (string | null | undefined)[]
 interface SleepWindow {
   receiptWindow: string
   known: string[]
   keys: string[]
+  /** The session ended with nobody there: what became of its messages, for the next opening. */
+  outcomes?: PublishedSubmissionReceipt[]
+  /** Its turn was cut: nothing written meanwhile may start another one by itself. */
+  interrupted?: boolean
 }
 
 /** Chats asleep at one time; a forgotten one only loses the proof. */
@@ -44,11 +49,13 @@ const chatNames = (chat: Pick<PtySession, 'conversation' | 'cliConversationId' |
   chat.launchConfig?.resumeConversationId,
 ]
 
-/** The chat's session stops, and the chat sleeps on with the list it had. */
-export function keepSleepWindow(session: PtySession): void {
+/** The chat's session stops, and the chat sleeps on with the list it had. `interrupted` is given for a session
+ *  that ended without its client: its queue is closed by now. */
+export function keepSleepWindow(session: PtySession, interrupted?: boolean): void {
   keep(keysOf(session.tokenId, chatNames(session)), {
     receiptWindow: receiptWindow(session),
     known: submissionReceiptIds(session),
+    ...(interrupted === undefined ? {} : { interrupted, outcomes: lastOutcomes(session) }),
   })
 }
 
@@ -66,15 +73,25 @@ export function publishOpeningWindow(
 ): void {
   const keys = keysOf(opening.tokenId, opening.names)
   const slept = keys.map((key) => windows.get(key)).find((window) => window)
-  const fresh = { receiptWindow: randomUUID(), known: [] }
+  const fresh: Omit<SleepWindow, 'keys'> = { receiptWindow: randomUUID(), known: [] }
   // Kept under these names too: the chat may wake by one this list has not had.
-  const window = opening.asleep ? keep([...keys, ...(slept?.keys ?? [])], slept ?? fresh) : (slept ?? fresh)
+  const names = [...keys, ...(slept?.keys ?? [])]
+  const window = opening.asleep ? keep(names, slept ?? fresh) : (slept ?? fresh)
   if (!opening.asleep) for (const key of keys) forget(windows.get(key))
-  sendToClient(ws, {
-    type: 'session:submission',
-    sessionId: opening.sessionId,
-    id: '',
-    known: window.known,
-    receiptWindow: window.receiptWindow,
-  })
+  const { sessionId } = opening
+  const list = ({ known, receiptWindow, interrupted }: Omit<SleepWindow, 'keys'>) =>
+    sendToClient(ws, {
+      type: 'session:submission',
+      sessionId,
+      id: '',
+      known,
+      receiptWindow,
+      ...(interrupted ? { turnInterrupted: true } : {}),
+    })
+  list(window)
+  if (!window.outcomes) return
+  for (const outcome of window.outcomes) sendToClient(ws, { ...outcome, type: 'session:submission', sessionId })
+  // Said once, to one client. Another one that sent these messages is in doubt about them from here on:
+  // under the same generation it would take their absence for a proof and send them again.
+  if (opening.asleep) list(keep(names, fresh))
 }

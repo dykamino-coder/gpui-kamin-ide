@@ -23,6 +23,8 @@ const DESTROY_REASONS = [
   'unattached_reclaim',
   'detach_not_running',
   'detach_grace',
+  'computer_away',
+  'app_closed',
   'startup_timeout',
   'idle_timeout',
   'max_lifetime',

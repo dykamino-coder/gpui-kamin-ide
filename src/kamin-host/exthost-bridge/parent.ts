@@ -36,10 +36,10 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   let child: ChildProcess | null = null
   let disposed = false
   let stopping: Promise<void> | undefined
-  const stop = (): Promise<void> => {
+  const stop = (why?: unknown): Promise<void> => {
     ready = false
     if (!child || !endpoint) return Promise.resolve()
-    stopping ??= stopChild(child, endpoint)
+    stopping ??= stopChild(child, endpoint, why)
     return stopping
   }
   let respawnAttempts = 0
@@ -251,10 +251,10 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       if (!endpoint) throw new Error("exthost child not ready")
       return await endpoint.call<T>(CHILD_INVOKE, method, ...params)
     },
-    dispose: () => {
+    dispose: (why) => {
       disposed = true
       failReadyWaiters("exthost disposed")
-      return stop().finally(() => { logs.close() })
+      return stop(why).finally(() => { logs.close() })
     },
   }
 }

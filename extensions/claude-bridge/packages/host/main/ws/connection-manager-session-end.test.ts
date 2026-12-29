@@ -6,8 +6,9 @@ vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 vi.mock('../plugin-monitors', () => ({ handleMonitorTriggerCommand: vi.fn(async () => false) }))
 const executeHook = vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, outcome: 'success', durationMs: 3 }))
 vi.mock('../hooks/executor', () => ({ executeHook }))
+import { UPDATE_CLOSE_CODE } from '@kamin/bridge-client/protocol'
 import { ConnectionManager } from './kaminide-tab'
-import { closeSessionEndTransports } from '@kamin/bridge-client/host'
+import { closeSessionEndTransports, sessionEnds } from '@kamin/bridge-client/host'
 
 // BR-18A: on a tab close the client sent `session:end` and closed its socket in
 // the same tick, so the server's relay of the session's own local SessionEnd
@@ -20,7 +21,7 @@ class FakeSocket extends EventEmitter {
   readyState = 1
   sent: any[] = []
   send = vi.fn((frame: string) => { this.sent.push(JSON.parse(frame)) })
-  close = vi.fn(() => { this.readyState = 3; this.emit('close', 1000, Buffer.from('')) })
+  close = vi.fn((_code?: number) => { this.readyState = 3; this.emit('close', 1000, Buffer.from('')) })
 }
 
 function fixture(protocol: 1 | null = 1) {
@@ -190,4 +191,42 @@ it.each([true, false])('keeps the final relay for a requested handoff, supported
   }
   expect(socket.close).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('an app that closes ends its chat, runs the last hook and waits for the server only so long', async () => {
+  const { manager, socket } = fixture()
+  manager.dispose({ leaving: 'closed' })
+  expect(socket.sent.filter(m => m.type === 'session:end')).toEqual([{ type: 'session:end', leaving: true }])
+  const done = vi.fn()
+  void sessionEnds(2000).then(done)
+  socket.emit('message', Buffer.from(JSON.stringify(relayed)))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(socket.sent.at(-1)).toMatchObject({ type: 'hook:response', requestId: 'r1' })
+  expect(done).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(done).toHaveBeenCalledOnce()
+  expect(socket.close).toHaveBeenCalledOnce()
+})
+
+it('the wait of an app that closes ends with the last confirmation', async () => {
+  const first = fixture(), second = fixture()
+  for (const { manager } of [first, second]) manager.dispose({ leaving: 'closed' })
+  const done = vi.fn()
+  void sessionEnds(2000).then(done)
+  const closed = Buffer.from(JSON.stringify({ type: 'session:closed', sessionId: 'pty-1', outcome: 'success' }))
+  first.socket.emit('message', closed)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(done).not.toHaveBeenCalled()
+  second.socket.emit('message', closed)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(done).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each([['update', [UPDATE_CLOSE_CODE]], [undefined, [undefined]]] as const)('an app that ends for %s keeps its session', async (leaving, code) => {
+  const { manager, socket } = fixture()
+  manager.dispose({ leaving })
+  expect(socket.sent.some(m => m.type === 'session:end')).toBe(false)
+  expect(socket.close.mock.calls).toEqual([code])
+  await sessionEnds(2000)
 })

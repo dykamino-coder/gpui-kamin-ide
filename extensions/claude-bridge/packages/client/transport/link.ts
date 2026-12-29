@@ -145,10 +145,10 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   }
 
   /** Release the socket and close it if it is still open or opening. */
-  teardown(): void {
+  teardown(code?: number): void {
     const socket = this.release()
     socket?.release?.()
-    if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close()
+    if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close(code)
   }
 
   /** Drop the socket at once; its close event drives the reconnect. */

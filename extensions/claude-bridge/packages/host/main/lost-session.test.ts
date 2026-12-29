@@ -30,8 +30,8 @@ async function lost(window?: string, pressed?: [string, unknown[]]) {
     },
   })
   const say = (channel: string, value: object) => ledger.observe({ kind: 'event', channel, args: ['tab', value] })
-  const list = (known: string[], receiptWindow?: string) =>
-    say('session:submission', { id: '', known, sessionId: target.session, receiptWindow })
+  const list = (known: string[], receiptWindow?: string, turnInterrupted?: boolean) =>
+    say('session:submission', { id: '', known, sessionId: target.session, receiptWindow, turnInterrupted })
   const connect = (session: string) => {
     target.session = session
     say('connection-state-changed', { status: 'connected', sessionId: session })
@@ -109,3 +109,47 @@ it.each([['submission-action', ['tab', 'one', 'cancel']], ['session:escape', ['t
     await vi.waitFor(() => expect(chat.returned).toEqual(['the first']))
     expect(chat.sent).toEqual(['first:one'])
   })
+
+// The turn was cut while this computer was away (INC-2026-0385): nothing starts by itself.
+it('comes back when the turn before it was cut, both what left and what never did', async () => {
+  const chat = await lost('window')
+  await chat.ledger.submitMessage('tab', 'the second', 'two')
+  chat.connect('second')
+  chat.list([], 'window', true)
+  await vi.waitFor(() => expect(chat.returned).toEqual(['the first', 'the second']))
+  expect(chat.sent).toEqual(['first:one'])
+})
+
+it('of a cut turn, one the server has goes on, and one it had to refuse comes back once', async () => {
+  const chat = await lost('window')
+  await chat.ledger.submitMessage('tab', 'the second', 'two')
+  chat.connect('second')
+  chat.list(['one'], 'window', true)
+  chat.say('session:submission', { id: 'one', sessionId: 'second', text: 'the first', state: 'cancelled', rejected: true, cancelable: false })
+  await vi.waitFor(() => expect(chat.returned).toContain('the second'))
+  // The server says this once, and starts a new list.
+  chat.list([], 'next')
+  await chat.ledger.flush()
+  expect(chat.returned.filter(text => text === 'the second')).toHaveLength(1)
+  expect(chat.sent).toEqual(['first:one'])
+})
+
+it('a message of a chat whose turn was not cut still goes out by itself', async () => {
+  const chat = await lost('window')
+  await chat.ledger.submitMessage('tab', 'the second', 'two')
+  chat.connect('second')
+  chat.list([], 'window')
+  await vi.waitFor(() => expect(chat.sent).toEqual(['first:one', 'second:one', 'second:two']))
+})
+
+it('of a cut turn, one the agent had read stays read when the new list begins', async () => {
+  const chat = await lost('window')
+  chat.connect('second')
+  chat.list(['one'], 'window', true)
+  chat.say('session:submission', { id: 'one', sessionId: 'second', text: 'the first', state: 'read', committed: true, cancelable: false, snapshot: true })
+  chat.list([], 'next')
+  await chat.ledger.flush()
+  expect(chat.row()?.state ?? 'read').toBe('read')
+  expect(chat.returned).toEqual([])
+  expect(chat.sent).toEqual(['first:one'])
+})

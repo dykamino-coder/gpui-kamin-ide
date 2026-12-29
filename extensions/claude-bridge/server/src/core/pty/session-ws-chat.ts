@@ -198,7 +198,7 @@ export class ChatSocket implements SocketContext {
    *  window awaiting reattach) instead of killing the CLI: an instant
    *  destroySession here was the root cause of JSONL corruption (mid-write
    *  kill + instant-reconnect double writer). */
-  gone(): void {
+  gone(allowed?: number): void {
     this.socketGone = true
     this.cancelStartup('disconnected')
     this.dropTokenIndex()
@@ -211,7 +211,7 @@ export class ChatSocket implements SocketContext {
       sessionSockets.delete(id)
       const session = getSession(id)
       if (session) leaveToken(session.tokenId, this.ws)
-      detachSession(id)
+      detachSession(id, allowed)
     }
     this.authenticatedSessionId = null
   }
