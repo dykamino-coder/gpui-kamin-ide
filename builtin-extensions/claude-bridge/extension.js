@@ -83509,6 +83509,17 @@ function nativeSessionRecord(s) {
     permissionSelection: s.metadata?.bridgePermissionSelection
   };
 }
+function chatKeyOf(tab) {
+  const bridgeChatKey = tab?.chatRecord?.()?.chatKey;
+  return bridgeChatKey ? { bridgeChatKey } : {};
+}
+function rememberChatKey(sessionId, tab) {
+  const metadata = chatKeyOf(tab);
+  if (!metadata.bridgeChatKey) return;
+  const session = kaminide4.sessions.all.find((s) => s.id === sessionId);
+  if (session?.metadata?.bridgeChatKey !== metadata.bridgeChatKey)
+    void kaminide4.sessions.updateSession(sessionId, { metadata });
+}
 
 // src/session-indicators.ts
 var kaminide5 = __toESM(require("kaminide"), 1);
@@ -83841,8 +83852,7 @@ var SessionsBridge = class {
     this.follow(tm.hooks, "onConversationId", (tabId, conversationId) => {
       const cwd = tm.getTab(tabId)?.config.cwd ?? null;
       const bridge2 = bridgeMetaFor(conversationId, cwd, tm.getConnection(tabId)?.getEngine());
-      const bridgeChatKey = tm.getTab(tabId)?.chatRecord?.()?.chatKey;
-      update(tabId, { metadata: { bridge: bridge2, ...bridgeChatKey ? { bridgeChatKey } : {} }, ...conversationId === null ? { name: "New conversation" } : {} });
+      update(tabId, { metadata: { bridge: bridge2, ...chatKeyOf(tm.getTab(tabId)) }, ...conversationId === null ? { name: "New conversation" } : {} });
     });
     this.follow(tm.hooks, "onWorkspacePermission", (tabId, mode) => {
       const bridgePermissionSelection = tm.getConnection(tabId)?.getPermissionSelection() ?? null;
@@ -83990,15 +84000,8 @@ var SessionsBridge = class {
     this.pairs.bind(kaminId, tabId);
     this.recovery?.save();
     this.drafts()?.bound(tabId);
-    this.rememberRecord(kaminId, tabId);
+    rememberChatKey(kaminId, this.host.getTabManager().getTab(tabId));
     this.rememberChoice(tabId);
-  }
-  /** Keep the chat's record key on its session as soon as the two are paired, before
-   *  anything is written there: a chat without a conversation has no other name. */
-  rememberRecord(kid, tabId) {
-    const bridgeChatKey = this.host.getTabManager().getTab(tabId)?.chatRecord?.()?.chatKey;
-    if (!bridgeChatKey || kaminide8.sessions.all.find((s) => s.id === kid)?.metadata?.bridgeChatKey === bridgeChatKey) return;
-    void kaminide8.sessions.updateSession(kid, { metadata: { bridgeChatKey } });
   }
   /** Keep the chat's model and effort on its session when they change. */
   rememberChoice(tabId) {
