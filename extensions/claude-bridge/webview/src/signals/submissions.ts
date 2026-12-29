@@ -44,6 +44,8 @@ export interface Submission extends PendingSubmission {
   engine?: AgentEngine
   /** What the composer held when this view sent it; returned if refused. */
   draft?: WorkspaceDraft
+  /** The host has said nothing about this send yet: a list it passes on may be older. */
+  unanswered?: boolean
 }
 export const modCapabilities = signal(new Map<string, boolean>())
 export const submissions = signal(new Map<string, Submission[]>())
@@ -91,6 +93,7 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
   }
   item.originatedHere = existing?.originatedHere || originatedHere
+  item.unanswered = originatedHere
   if (
     originatedHere &&
     capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
@@ -180,10 +183,10 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
 
 export { shouldToastDelivery, shouldToastNotice } from './submission-notices'
 
-export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft): string {
+export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft, actions: SubmissionUpdate['actions'] = []): string {
   const id = crypto.randomUUID()
   rememberOptimisticPrompt(id, tabId, tabActivity.value.get(tabId), tabPromptReady.value.get(tabId) === true)
-  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true }, true, draft)
+  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true, actions }, true, draft)
   return id
 }
 
@@ -212,9 +215,10 @@ export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): vo
  *  Queued bubble whose Cancel reaches nothing, then let the transcript settle them. */
 function applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
   const current = submissions.peek().get(tabId)
-  if (!current?.some((item) => lostAfterSnapshot(item, known))) return
+  const lost = (item: Submission) => !item.unanswered && lostAfterSnapshot(item, known)
+  if (!current?.some(lost)) return
   const next = current.map((item) =>
-    lostAfterSnapshot(item, known)
+    lost(item)
       ? endSubmission(item, {
           end: 'unconfirmed',
           warning: LOST_RECEIPT_WARNING,
