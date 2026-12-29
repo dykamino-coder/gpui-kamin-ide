@@ -19,9 +19,11 @@ mod tests;
 pub use components::apply;
 pub use syntax::set_contrib_syntax;
 
+use crate::file_writer::{self, Change, Keep};
 use crate::theme::resolve::resolve_palette;
 use gpui::App;
 use kamin_theme::{Color, ThemeKind};
+use std::sync::{Mutex, PoisonError};
 use syntax::token_colors_to_syntax;
 
 // Блендинг отсутствующих ключей (доли пути fg→bg) — как в оригинале
@@ -41,7 +43,7 @@ pub(crate) const WHITE: Color = Color::hex(0xffffff);
 /// Файл-кэш последней применённой contributed-темы: применяется СИНХРОННО на
 /// старте, до загрузки расширения-поставщика — иначе бут шёл на дефолтной
 /// теме до прихода реестра (жалоба юзера).
-pub fn theme_cache_path() -> std::path::PathBuf {
+pub(crate) fn theme_cache_path() -> std::path::PathBuf {
     let (_, cache) = crate::host_link::data_dirs();
     cache.join("theme-cache.json")
 }
@@ -58,23 +60,38 @@ pub fn apply_cached_contributed(cx: &mut App) -> bool {
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
     let cached = std::fs::read_to_string(theme_cache_path()).ok();
-    let Some(theme) = cached.and_then(|text| serde_json::from_str(&text).ok()) else {
+    let theme = cached.as_deref().map(serde_json::from_str);
+    let Some(Ok(theme)) = theme else {
         return false;
     };
+    *CACHED.lock().unwrap_or_else(PoisonError::into_inner) = cached;
     apply_contributed(&theme, dark_ui, cx);
     true
 }
 
+/// Текст, который кэш темы держит или скоро получит.
+static CACHED: Mutex<Option<String>> = Mutex::new(None);
+
 /// Запомнить тему для следующего старта. false — в кэше уже она.
 pub fn cache_contributed(theme: &serde_json::Value) -> bool {
-    let (cache, text) = (theme_cache_path(), theme.to_string());
-    if std::fs::read_to_string(&cache).is_ok_and(|old| old == text) {
+    let text = theme.to_string();
+    let mut cached = CACHED.lock().unwrap_or_else(PoisonError::into_inner);
+    if cached.as_ref() == Some(&text) {
         return false;
     }
-    if let Err(error) = crate::atomic_file::replace(&cache, text.as_bytes()) {
-        eprintln!("[theme] cache {}: {error}", cache.display());
-    }
+    let change = Change::Replace {
+        body: text.clone().into_bytes(),
+        readable: |_| true,
+    };
+    file_writer::queue(theme_cache_path(), change, Keep::Once);
+    *cached = Some(text);
     true
+}
+
+/// Следующий старт идёт на встроенной теме.
+pub(crate) fn forget_cached() {
+    *CACHED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    file_writer::queue(theme_cache_path(), Change::Remove, Keep::Once);
 }
 
 /// Contributed VS Code-тема: JSON colors → Palette через полный resolve-порт.

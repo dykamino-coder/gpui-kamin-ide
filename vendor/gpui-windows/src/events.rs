@@ -80,6 +80,9 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        // KaminIDE patch: a message that holds the window thread is named.
+        // `DefWindowProc` is left out: it runs the loop of a moved window.
+        let hold = gpui::foreground_hold::hold("message", msg, None);
         let handled = match msg {
             // `DefWindowProc` answers `MA_NOACTIVATE` for a left click on `HTCAPTION`.
             // The activation is only triggered when `DefWindowProc` handles the following `WM_NCLBUTTONDOWN`.
@@ -171,6 +174,7 @@ impl WindowsWindowInner {
             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
             _ => None,
         };
+        drop(hold);
         if let Some(n) = handled {
             LRESULT(n)
         } else {

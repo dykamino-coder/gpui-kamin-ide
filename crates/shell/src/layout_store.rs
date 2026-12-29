@@ -4,9 +4,9 @@
 //! оригинале). Файл живёт в НАШЕМ data-dir рядом с данными хоста.
 
 use std::path::PathBuf;
-mod writer;
-pub(crate) use writer::{flush_before, flush_now, save_patch};
+use std::sync::{Mutex, PoisonError};
 
+use crate::file_writer::{self, Change, Keep};
 use kamin_model::LayoutSnapshot;
 use serde_json::Value;
 
@@ -27,59 +27,65 @@ pub struct LayoutPreset {
     pub default: bool,
 }
 
+/// Layout presets and `layout.json` as the program last knew them. They are
+/// read once: a handler that asks for them, or a menu on every frame, never
+/// waits for the disk, and sees what was saved before it reached the file.
+static PRESETS: Mutex<Option<Vec<LayoutPreset>>> = Mutex::new(None);
+static LAYOUT: Mutex<Option<Value>> = Mutex::new(None);
+
 /// Все пресеты (отсутствие файла → пусто).
 pub fn load_presets() -> Vec<LayoutPreset> {
-    type Stamp = Option<(std::time::SystemTime, u64)>;
-    // The open menu asks on every frame: the file is read again only when changed.
-    static READ: std::sync::Mutex<(Stamp, Vec<LayoutPreset>)> =
-        std::sync::Mutex::new((None, Vec::new()));
-    let path = presets_path();
-    let stamp = std::fs::metadata(&path)
-        .and_then(|meta| Ok((meta.modified()?, meta.len())))
-        .ok();
-    let mut read = (READ.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
-    if stamp.is_none() || read.0 != stamp {
-        let presets = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok());
-        *read = (stamp, presets.unwrap_or_default());
-    }
-    read.1.clone()
+    let mut known = PRESETS.lock().unwrap_or_else(PoisonError::into_inner);
+    known
+        .get_or_insert_with(|| {
+            std::fs::read(presets_path())
+                .ok()
+                .and_then(|body| serde_json::from_slice(&body).ok())
+                .unwrap_or_default()
+        })
+        .clone()
 }
 
-/// Перезапись файла пресетов (atomic temp+rename).
 pub fn save_presets(presets: &[LayoutPreset]) {
-    let path = presets_path();
-    let damaged = std::fs::read(&path)
-        .is_ok_and(|body| serde_json::from_slice::<Vec<LayoutPreset>>(&body).is_err());
-    if damaged && let Err(error) = crate::atomic_file::set_aside(&path) {
-        eprintln!("[layout] presets {}: {error}", path.display());
-        return;
-    }
-    let result = serde_json::to_vec_pretty(presets)
-        .map_err(std::io::Error::from)
-        .and_then(|body| crate::atomic_file::replace(&path, &body));
-    if let Err(error) = result {
-        eprintln!("[layout] presets {}: {error}", path.display());
-    }
+    let body = match serde_json::to_vec_pretty(presets) {
+        Ok(body) => body,
+        Err(error) => return eprintln!("[layout] presets: {error}"),
+    };
+    *PRESETS.lock().unwrap_or_else(PoisonError::into_inner) = Some(presets.to_vec());
+    let readable = |old: &[u8]| serde_json::from_slice::<Vec<LayoutPreset>>(old).is_ok();
+    let change = Change::Replace { body, readable };
+    file_writer::queue(presets_path(), change, Keep::UntilWritten);
+}
+
+fn with_layout<T>(read: impl FnOnce(&mut Value) -> T) -> T {
+    let mut known = LAYOUT.lock().unwrap_or_else(PoisonError::into_inner);
+    read(known.get_or_insert_with(|| {
+        std::fs::read(layout_path())
+            .ok()
+            .and_then(|body| serde_json::from_slice(&body).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| serde_json::json!({}))
+    }))
+}
+
+/// Add these keys to `layout.json`; its other keys stay.
+pub(crate) fn save_patch(patch: Value) {
+    with_layout(|layout| kamin_model::merge_shallow(layout, &patch));
+    file_writer::queue(layout_path(), Change::Merge(patch), Keep::UntilWritten);
 }
 
 /// Список строк из layout.json по ключу вне схемы LayoutSnapshot
 /// (переживает merge_shallow): treeExpanded, sessionOrder.
 pub fn load_string_list(key: &str) -> Vec<String> {
-    std::fs::read_to_string(layout_path())
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| {
-            v.get(key).and_then(|a| {
-                a.as_array().map(|arr| {
-                    arr.iter()
-                        .filter_map(|x| x.as_str().map(String::from))
-                        .collect()
-                })
-            })
-        })
-        .unwrap_or_default()
+    let strings = |list: Vec<Value>| {
+        list.iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect()
+    };
+    match load_raw_key(key) {
+        Some(Value::Array(list)) => strings(list),
+        _ => Vec::new(),
+    }
 }
 
 /// Раскрытые пути дерева.
@@ -89,10 +95,7 @@ pub fn load_tree_expanded() -> Vec<String> {
 
 /// Произвольный вне-схемный ключ layout.json как JSON (activityModel).
 pub fn load_raw_key(key: &str) -> Option<Value> {
-    std::fs::read_to_string(layout_path())
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| v.get(key).cloned())
+    with_layout(|layout| layout.get(key).cloned())
 }
 
 /// Валидный starred preset, если он есть.
@@ -115,9 +118,10 @@ pub(crate) fn select_startup_layout(
 
 /// Предварительная загрузка до прихода session snapshot.
 pub fn load() -> LayoutSnapshot {
-    let stored = std::fs::read_to_string(layout_path())
-        .ok()
-        .and_then(|raw| serde_json::from_str::<LayoutSnapshot>(&raw).ok());
+    let stored = with_layout(|layout| match layout.as_object() {
+        Some(keys) if !keys.is_empty() => serde_json::from_value(layout.clone()).ok(),
+        _ => None,
+    });
     select_startup_layout(load_default_preset(), None, stored)
 }
 

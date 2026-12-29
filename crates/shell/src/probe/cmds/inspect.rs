@@ -127,7 +127,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
             // Стенды ОБЯЗАНЫ звать перед рестартом процесса: kill между
             // дебаунсами терял хвост изменений юзера («лейаут не тот»).
             "flushLayout" => {
-                crate::layout_store::flush_now();
+                crate::file_writer::flush_now();
                 json!({"ok": true})
             }
             // {"cmd":"emit","kind":"sessionMenu"|"confirm"|"prompt"|"close", ...}

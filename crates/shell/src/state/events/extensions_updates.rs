@@ -111,7 +111,7 @@ impl RootView {
                 kamin_theme::set_contributed(None);
                 crate::ui::webview_theme::set_contrib_colors(None);
                 crate::theme_sync::set_contrib_syntax(None);
-                let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
+                crate::theme_sync::forget_cached();
                 self.contrib_theme_id = None;
                 self.contrib_theme_asked = None;
                 self.theme_choice = choice;

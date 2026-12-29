@@ -36,6 +36,7 @@ mod diag;
 mod diag_activity;
 mod diag_clock;
 pub(crate) mod diag_event_name;
+pub(crate) mod diag_held;
 mod diag_log;
 mod diag_machine;
 mod diag_outbox;

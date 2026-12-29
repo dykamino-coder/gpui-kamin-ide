@@ -1,12 +1,15 @@
-//! Page→host frames. `ok` means the frame is in the journal (on disk): the page
-//! drops it and sends the next one at once. The shell then delivers the frames
-//! of a document to the host in order, one RPC in flight per document carrying
-//! every frame queued by then, and marks each answered frame in the journal.
-//! Frames the host never answered are delivered again on a new host link, and
-//! after a restart once the view's page is ready again (`replay`).
+//! Page→host frames. `ok` means the shell has the frame: the page drops it and
+//! sends the next one at once. The shell delivers the frames of a document to
+//! the host in order, one RPC in flight per document carrying every frame
+//! queued by then, whatever becomes of the page. Frames the host never answered
+//! are delivered again on a new host link and, from the journal on disk, after
+//! a restart once the view's page is ready again (`replay`).
+//!
+//! `submit` runs on the one thread that serves every page: nothing here waits
+//! for the disk.
 use serde_json::{Value, json};
-use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 pub(crate) const MAX_BODY: usize = 32 * 1024 * 1024;
@@ -17,9 +20,11 @@ const REPLAY: u64 = u64::MAX;
 struct Job {
     sequence: u64,
     id: String,
-    value: Value,
+    msg: Arc<Value>,
     bytes: usize,
     notice: bool,
+    /// The journal could not write it: only the memory of the program has it.
+    unsaved: bool,
     /// When it was queued: the journal names a frame the host took long to answer.
     queued: Instant,
 }
@@ -30,8 +35,8 @@ struct Entry {
     result: &'static str,
     notice: bool,
     loaded: bool,
-    /// A frame being written to the journal (its sequence).
-    reserving: Option<u64>,
+    /// The page is gone: only its unanswered frames keep the entry.
+    left: bool,
     jobs: VecDeque<Job>,
     /// The head jobs on their way to the host in one request.
     flight: Option<worker::Flight>,
@@ -42,6 +47,14 @@ struct Entry {
 impl Entry {
     fn bytes(&self) -> usize {
         self.jobs.iter().map(|job| job.bytes).sum()
+    }
+
+    fn leave(&mut self) {
+        self.left = true;
+        if self.jobs.front().is_some_and(|job| job.notice) {
+            self.flight = None;
+        }
+        self.jobs.retain(|job| !job.notice);
     }
 }
 #[derive(Default)]
@@ -66,11 +79,21 @@ pub(super) use worker::tick;
 #[path = "webview_inbound_tests.rs"]
 mod tests;
 
-/// The owner is gone: its unsent frames stay in the journal for the next run.
+/// The page is gone. The frames the shell took from it are the person's: they
+/// still go to the host, in order. What the transport says of the page goes
+/// with it.
 pub(crate) fn forget(owner: &str) {
     let mut queue = QUEUE.lock().unwrap();
-    queue.entries.retain(|(key, _), _| key != owner);
+    queue.entries.retain(|(key, _), entry| {
+        if key == owner {
+            entry.leave();
+        }
+        !entry.left || !entry.jobs.is_empty()
+    });
     queue.waiting.retain(|((key, _), _, _)| key != owner);
+    drop(queue);
+    super::webview_journal::close(owner);
+    wake();
 }
 
 pub(crate) fn wake() {
@@ -99,11 +122,7 @@ fn start_worker() {
 
 /// A page of `owner` is ready: frames an earlier run never delivered to this
 /// owner go to the host now, once, marked `__kaminReplayed`.
-fn replay(owner: &str) {
-    let mine = super::webview_journal::take_replay(owner);
-    if mine.is_empty() {
-        return;
-    }
+fn replayed(owner: &str, mine: Vec<super::webview_journal::Replay>) {
     let mut queue = QUEUE.lock().unwrap();
     let entry = queue.entries.entry((owner.into(), REPLAY)).or_default();
     for frame in mine {
@@ -116,13 +135,25 @@ fn replay(owner: &str) {
         entry.jobs.push_back(Job {
             sequence: entry.sequence,
             id: frame.id,
-            value: json!({ "msg": msg }),
+            msg: Arc::new(msg),
             bytes: 0,
             notice: false,
+            unsaved: false,
             queued: Instant::now(),
         });
     }
     drop(queue);
+    wake();
+}
+
+/// The journal could not write these frames. The host may still take them; one
+/// that nobody takes is refused to its page (`worker::refused`).
+pub(super) fn not_saved(address: &Address, sequences: &BTreeSet<u64>) {
+    if let Some(entry) = QUEUE.lock().unwrap().entries.get_mut(address) {
+        for job in &mut entry.jobs {
+            job.unsaved |= !job.notice && sequences.contains(&job.sequence);
+        }
+    }
     wake();
 }
 
@@ -176,7 +207,7 @@ pub(crate) fn submit(body: String) -> &'static str {
         if !crate::web::document_ready(id, incarnation, document) {
             return "cancelled";
         }
-        replay(&super::webview_owner::key(id));
+        super::webview_journal::replay(&super::webview_owner::key(id), replayed);
         return "ok";
     }
     if value["__kaminTransportFailed"] == true {
@@ -185,8 +216,7 @@ pub(crate) fn submit(body: String) -> &'static str {
     let (Some(id), Some(document)) = (value["__view"].as_str(), value["document"].as_u64()) else {
         return "rejected";
     };
-    // One request carries every frame the page queued while the previous one
-    // was being written, so a burst of keys costs one write, not one per key.
+    // One request carries every frame the page queued during the previous one.
     let items = match value["__kaminFrames"].as_array() {
         Some(items) if !items.is_empty() => items.as_slice(),
         Some(_) => return "rejected",

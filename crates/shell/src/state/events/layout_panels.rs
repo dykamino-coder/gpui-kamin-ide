@@ -109,19 +109,18 @@ impl RootView {
                     prompt: None,
                 });
                 let tx = self.tx.clone();
-                cx.spawn(async move |_, _| {
+                cx.spawn(async move |_, cx| {
                     if let Ok(Ok(Some(paths))) = rx.await
-                        && let Some(p) = paths.first()
+                        && let Some(p) = paths.into_iter().next()
                     {
+                        let read = cx.background_spawn(async move { std::fs::read_to_string(p) });
                         // Массив пресетов (наш экспорт) ИЛИ одиночный
                         // файл оригинала {kaminLayout, name, snapshot}
-                        let imported: Vec<crate::layout_store::LayoutPreset> =
-                            std::fs::read_to_string(p)
-                                .ok()
-                                .and_then(|s| {
-                                    serde_json::from_str::<Vec<crate::layout_store::LayoutPreset>>(
-                                        &s,
-                                    )
+                        let imported: Vec<crate::layout_store::LayoutPreset> = read
+                            .await
+                            .ok()
+                            .and_then(|s| {
+                                serde_json::from_str::<Vec<crate::layout_store::LayoutPreset>>(&s)
                                     .ok()
                                     .or_else(|| {
                                         let v: serde_json::Value = serde_json::from_str(&s).ok()?;
@@ -137,8 +136,8 @@ impl RootView {
                                             default: false,
                                         }])
                                     })
-                                })
-                                .unwrap_or_default();
+                            })
+                            .unwrap_or_default();
                         let n = imported.len();
                         if n > 0 {
                             // Merge по имени: импортированные перекрывают
@@ -186,12 +185,13 @@ impl RootView {
             Some(filename),
         );
         let tx = self.tx.clone();
-        cx.spawn(async move |_, _| {
+        cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(path))) = rx.await {
-                let ok = serde_json::to_string_pretty(&body)
-                    .ok()
-                    .and_then(|body| std::fs::write(&path, body).ok())
-                    .is_some();
+                let write = cx.background_spawn(async move {
+                    let body = serde_json::to_string_pretty(&body)?;
+                    std::fs::write(&path, body)
+                });
+                let ok = write.await.is_ok();
                 let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                     id: toast_id.into(),
                     severity: if ok { "success" } else { "error" }.into(),

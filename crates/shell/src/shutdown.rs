@@ -15,6 +15,7 @@ pub(crate) fn prepare_exit() {
     relaunch::prepare_exit();
 }
 const STATE_LIMIT: Duration = Duration::from_secs(1);
+const FRAMES_LIMIT: Duration = Duration::from_millis(500);
 const LOG_LIMIT: Duration = Duration::from_millis(500);
 
 /// The background host of this process.
@@ -25,11 +26,14 @@ pub fn host() -> &'static HostState {
 
 pub fn run() {
     closing();
-    timed("layout", crate::layout_store::flush_now);
+    timed("layout", crate::file_writer::flush_now);
     timed("page worker", crate::host::webview_html::shutdown);
     timed("web runtime", crate::web::shutdown);
     timed("page state", || {
         crate::host::webview_state::flush(STATE_LIMIT)
+    });
+    timed("page frames", || {
+        crate::host::webview_journal::finish(FRAMES_LIMIT)
     });
     let ended = timed("host", || host().stop(HOST_LIMIT));
     crate::web::startup_log(format!("[exit] host ended: {ended}"));
