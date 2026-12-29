@@ -39,8 +39,7 @@ pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
             p,
             false,
             send(ShellEvent::ToggleSidebar),
-            ui_icon("panel-left", 16.0),
-            None,
+            (ui_icon("panel-left", 16.0), None),
             None,
         ))
         .when(!state.sidebar_shown, |el| {
@@ -50,8 +49,7 @@ pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
                 p,
                 false,
                 send(ShellEvent::TogglePalette),
-                ui_icon("search", 16.0),
-                None,
+                (ui_icon("search", 16.0), None),
                 None,
             ))
         })
@@ -91,8 +89,7 @@ pub(crate) fn tabs_slot(
                             let _ = tx.try_send(ShellEvent::ToggleNewSessionMenu(x, y));
                         }
                     },
-                    ui_icon("plus", 16.0),
-                    None,
+                    (ui_icon("plus", 16.0), None),
                     None,
                 ))
                 .child(div().flex_1().min_w(px(24.0)).h_full())

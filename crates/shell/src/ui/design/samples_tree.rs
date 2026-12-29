@@ -50,7 +50,7 @@ pub(crate) fn sample_tree(
         let tx = tx.clone();
         tree::line(
             id.clone(),
-            strip.clone(),
+            strip,
             path.matches('/').count() as f32,
             chosen,
             p,

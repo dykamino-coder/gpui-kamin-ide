@@ -28,8 +28,7 @@ impl Render for Menus {
             root = root.child(crate::ui::popover::switch_row::switch_row(
                 crate::ui::popover::menu::Menu::new("layout-fixture"),
                 id,
-                SlotIcon::Main,
-                "Panel",
+                (SlotIcon::Main, "Panel"),
                 false,
                 disabled.then_some("Needs another"),
                 event(),

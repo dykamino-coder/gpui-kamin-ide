@@ -17,9 +17,8 @@ pub(crate) fn action_button(
     p: &Palette,
     active: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
-    icon: gpui::Svg,
-    // Beside the icon
-    name: Option<&'static str>,
+    // The icon and what stands beside it
+    (icon, name): (gpui::Svg, Option<&'static str>),
     // Whose highlight it shares; alone it has its own
     strip: Option<Strip>,
 ) -> impl IntoElement {

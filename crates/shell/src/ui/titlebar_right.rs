@@ -30,8 +30,7 @@ pub(crate) fn right_cluster(p: &Palette, state: &TitlebarState, window: &Window)
             p,
             state.layout_popover_open,
             send(crate::host_link::ShellEvent::ToggleLayoutPopover),
-            ui_icon("layout-panel-left", 16.0),
-            None,
+            (ui_icon("layout-panel-left", 16.0), None),
             Some(strip),
         ))
         .child(action_button(
@@ -40,8 +39,7 @@ pub(crate) fn right_cluster(p: &Palette, state: &TitlebarState, window: &Window)
             p,
             false,
             send(crate::host_link::ShellEvent::TitlebarDevtools),
-            ui_icon("bug", 16.0),
-            Some("DevTools"),
+            (ui_icon("bug", 16.0), Some("DevTools")),
             Some(strip),
         ))
         .child(controls(maximized, p).ml(px(6.0)))

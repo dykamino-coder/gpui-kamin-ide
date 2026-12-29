@@ -49,18 +49,27 @@ pub(crate) fn widths(
     })
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TabLook {
+    pub(crate) active: bool,
+    /// Without its name.
+    pub(crate) tight: bool,
+    pub(crate) dragged: bool,
+}
+
 pub(crate) fn tab(
     slot: PanelSlot,
     id: &str,
     index: usize,
-    active: bool,
-    // Without its name.
-    tight: bool,
-    // `.tabDragging { opacity: .3 }` (`BottomTabBar.module.css:69`)
-    is_dragging: bool,
+    look: TabLook,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
+    let TabLook {
+        active,
+        tight,
+        dragged,
+    } = look;
     // `if (!item) return` — неизвестный id таб НЕ рисует
     let Some((label, icon)) = lookup_any(id) else {
         return gpui::div().into_any_element();
@@ -71,7 +80,7 @@ pub(crate) fn tab(
     let side = side(slot);
     let t = pane::tab(key.clone(), strip(slot), active, p)
         .tooltip(crate::ui::tooltip::tooltip(label.clone()))
-        .when(is_dragging, |t| t.opacity(0.3))
+        .when(dragged, |t| t.opacity(0.3))
         // Регион таба — опора позиционного индекса (ширина у табов разная,
         // равномерным шагом её не вычислить)
         .child(probe_area(strip_tab_key(slot, index)))

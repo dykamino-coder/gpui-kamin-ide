@@ -83,7 +83,7 @@ pub(crate) struct Alone<V> {
 
 /// How the view is drawn: alone, or as a part of the window that is opening.
 pub(crate) enum Inner {
-    Alone(Isolated),
+    Alone(Box<Isolated>),
     Within(AnyElement),
 }
 
@@ -148,7 +148,7 @@ impl<V: Render> Element for Alone<V> {
             inner = inner.sizer(sizer);
         }
         let (layout_id, ()) = inner.request_layout(None, None, window, cx);
-        (layout_id, Inner::Alone(inner))
+        (layout_id, Inner::Alone(Box::new(inner)))
     }
 
     fn prepaint(

@@ -4,7 +4,7 @@
 //! Тело активного тула строит вызывающий (root.rs) — сюда приходит готовым.
 
 use crate::ui::activity::tile::drop_placeholder;
-use crate::ui::slot_tabs::{dots, strip, tab, widths};
+use crate::ui::slot_tabs::{TabLook, dots, strip, tab, widths};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -67,7 +67,7 @@ fn fitting(
     let widths = move |window: &mut gpui::Window| {
         widths(slot, &names, chosen.as_ref(), window).map(|width| width + place)
     };
-    let (dragging, tx, p) = (dragging.map(str::to_string), tx.clone(), p.clone());
+    let (dragging, tx, p) = (dragging.map(str::to_string), tx.clone(), *p);
     pane::fit_tabs(widths, move |tight| {
         let tabs = div()
             .id(SharedString::from(format!("tabs-{}", slot.as_str())))
@@ -81,8 +81,12 @@ fn fitting(
         };
         let parts = ids.iter().enumerate().flat_map(|(i, id)| {
             let active = active.as_ref() == Some(id);
-            let dragged = dragging.as_ref() == Some(id);
-            let tab = tab(slot, id, i, active, tight && !active, dragged, &tx, &p);
+            let look = TabLook {
+                active,
+                tight: tight && !active,
+                dragged: dragging.as_ref() == Some(id),
+            };
+            let tab = tab(slot, id, i, look, &tx, &p);
             place(i).into_iter().chain([tab])
         });
         tabs.children(parts)

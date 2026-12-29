@@ -30,9 +30,7 @@ impl Render for Slots {
                 PanelSlot::MainBottom,
                 "terminal",
                 0,
-                false,
-                false,
-                false,
+                Default::default(),
                 &self.tx,
                 p,
             ))

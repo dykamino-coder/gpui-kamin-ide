@@ -12,8 +12,7 @@ use smol::channel::Sender;
 pub(crate) fn switch_row(
     list: Menu,
     id: &'static str,
-    slot: SlotIcon,
-    label: &'static str,
+    (slot, label): (SlotIcon, &'static str),
     on: bool,
     needs: Option<&'static str>,
     event: ShellEvent,

@@ -34,9 +34,7 @@ fn line_icon(icon: &str) -> Option<&'static str> {
 /// codicon-фолбэк (VSIX-иконки без Phosphor-глифа; Bridge-вклады —
 /// плейсхолдеры до чтения registry)
 pub fn codicon_glyph(icon: &str) -> &'static str {
-    match icon {
-        other => crate::ui::codicon_map::codicon_by_name(other).unwrap_or("\u{ea7b}"),
-    }
+    crate::ui::codicon_map::codicon_by_name(icon).unwrap_or("\u{ea7b}")
 }
 
 /// Тот же глиф, но с ховером ГРУППЫ-родителя: в оригинале

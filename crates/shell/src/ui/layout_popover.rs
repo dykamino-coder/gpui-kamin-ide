@@ -17,49 +17,43 @@ use smol::channel::Sender;
 
 pub fn layout_popover(l: &LayoutSnapshot, tx: &Sender<ShellEvent>) -> AnyElement {
     let list = Menu::new("layout-popover");
-    let row =
-        |id, sign, label, on, needs, event| switch_row(list, id, sign, label, on, needs, event, tx);
-    let slot = |id, sign, label, slot| {
+    let row = |id, face, on, needs, event| switch_row(list, id, face, on, needs, event, tx);
+    let slot = |id, face, slot| {
         let event = ShellEvent::ToggleSlotPanel(slot);
-        row(id, sign, label, slot_shown(l, slot), None, event)
+        row(id, face, slot_shown(l, slot), None, event)
     };
     let mut rows = vec![
         list.heading("Layout").into_any_element(),
         row(
             "lp-main",
-            SlotIcon::Main,
-            "Left",
+            (SlotIcon::Main, "Left"),
             l.main_visible,
             None,
             ShellEvent::ToggleLayoutFlag("main"),
         ),
         row(
             "lp-mainb",
-            SlotIcon::MainBottom,
-            "Left Bottom",
+            (SlotIcon::MainBottom, "Left Bottom"),
             l.main_bottom_visible,
             (!l.main_visible).then_some("Requires Left"),
             ShellEvent::ToggleLayoutFlag("mainBottom"),
         ),
         row(
             "lp-file",
-            SlotIcon::Center,
-            "File",
+            (SlotIcon::Center, "File"),
             file_card_shown(l),
             None,
             ShellEvent::ToggleFileCard,
         ),
         slot(
             "lp-fileb",
-            SlotIcon::CenterBottom,
-            "Center Bottom",
+            (SlotIcon::CenterBottom, "Center Bottom"),
             PanelSlot::CentralBottom,
         ),
-        slot("lp-right", SlotIcon::Right, "Right", PanelSlot::RightTop),
+        slot("lp-right", (SlotIcon::Right, "Right"), PanelSlot::RightTop),
         slot(
             "lp-rightb",
-            SlotIcon::RightBottom,
-            "Right Bottom",
+            (SlotIcon::RightBottom, "Right Bottom"),
             PanelSlot::RightBottom,
         ),
         list.rule(),
