@@ -1,3 +1,4 @@
+import { action, field } from '../shared/controls'
 import { githubReleaseBase } from '@kamin/bridge-contracts/download-mirror'
 import { DownloadMirrors } from './DownloadMirrors'
 import { useEffect } from 'preact/hooks'
@@ -36,7 +37,7 @@ export function CompactConfig() {
   const form = settingsForm.value
   if (!c)
     return error.value ? (
-      <p role="alert" class={styles.certError}>
+      <p role="alert" class={field.error}>
         {error.value}
       </p>
     ) : null
@@ -50,8 +51,8 @@ export function CompactConfig() {
     settingsForm.value = { ...settingsForm.value, ...patch }
   }
 
-  function fieldClass(base: string, key: keyof ProxySettings): string {
-    return key in changed ? `${base} ${styles.dirty}` : base
+  function fieldClass(key: keyof ProxySettings): string {
+    return key in changed ? `${field.input} ${styles.dirty}` : field.input
   }
 
   async function save(reset = false) {
@@ -128,10 +129,9 @@ export function CompactConfig() {
           </h4>
           <fieldset class={styles.editable} disabled={saving.value}>
             <div class={styles.settingsGrid}>
-              <div class={styles.settingsField}>
-                <label class={styles.settingsLabel}>Log Level</label>
-                <select
-                  class={fieldClass(styles.settingsSelect, 'logLevel')}
+              <div class={field.field}>
+                <label class={field.label} for="config-logLevel">Log Level</label>
+                <select id="config-logLevel" class={fieldClass('logLevel')}
                   value={form.logLevel}
                   onChange={(e) => updateForm({ logLevel: (e.target as HTMLSelectElement).value })}
                 >
@@ -142,10 +142,9 @@ export function CompactConfig() {
                   <option value="verbose">verbose</option>
                 </select>
               </div>
-              <div class={styles.settingsField}>
-                <label class={styles.settingsLabel}>DB Max Requests</label>
-                <input
-                  class={fieldClass(styles.settingsInput, 'maxRequests')}
+              <div class={field.field}>
+                <label class={field.label} for="config-maxRequests">DB Max Requests</label>
+                <input id="config-maxRequests" class={fieldClass('maxRequests')}
                   type="number"
                   min="100"
                   step="100"
@@ -160,30 +159,27 @@ export function CompactConfig() {
               <i class="fa-solid fa-shield-halved" /> Network / Proxy
             </h4>
             <div class={styles.proxyForm}>
-              <div class={styles.proxyField}>
-                <label class={styles.proxyLabel}>HTTP Proxy</label>
-                <input
-                  class={fieldClass(styles.proxyInput, 'httpProxy')}
+              <div class={field.field}>
+                <label class={field.label} for="config-httpProxy">HTTP Proxy</label>
+                <input id="config-httpProxy" class={fieldClass('httpProxy')}
                   type="text"
                   placeholder="http://proxy:8080"
                   value={form.httpProxy || ''}
                   onInput={(e) => updateForm({ httpProxy: (e.target as HTMLInputElement).value || null })}
                 />
               </div>
-              <div class={styles.proxyField}>
-                <label class={styles.proxyLabel}>HTTPS Proxy</label>
-                <input
-                  class={fieldClass(styles.proxyInput, 'httpsProxy')}
+              <div class={field.field}>
+                <label class={field.label} for="config-httpsProxy">HTTPS Proxy</label>
+                <input id="config-httpsProxy" class={fieldClass('httpsProxy')}
                   type="text"
                   placeholder="http://proxy:8080"
                   value={form.httpsProxy || ''}
                   onInput={(e) => updateForm({ httpsProxy: (e.target as HTMLInputElement).value || null })}
                 />
               </div>
-              <div class={styles.proxyField}>
-                <label class={styles.proxyLabel}>NO_PROXY</label>
-                <input
-                  class={fieldClass(styles.proxyInput, 'noProxy')}
+              <div class={field.field}>
+                <label class={field.label} for="config-noProxy">NO_PROXY</label>
+                <input id="config-noProxy" class={fieldClass('noProxy')}
                   type="text"
                   placeholder="127.0.0.1,localhost,::1"
                   value={form.noProxy || ''}
@@ -208,19 +204,19 @@ export function CompactConfig() {
               onChange={(githubReleasesMirror) => updateForm({ githubReleasesMirror })}
             />
           </fieldset>
-          <p role="status" class={restart.value ? styles.restartNotice : styles.proxyHint}>
+          <p role="status" class={restart.value ? styles.restartNotice : field.hint}>
             {restart.value ? 'Network settings saved. ' : ''}
             Running sessions can keep their previous proxy. Restart Bridge to apply proxy changes to everyone. This
             interrupts active sessions.
           </p>
           {error.value && (
-            <p class={styles.certError} role="alert">
+            <p class={field.error} role="alert">
               {error.value}
             </p>
           )}
           <div class={styles.proxyActions}>
             <button
-              class={styles.proxySaveBtn}
+              class={action.primary}
               disabled={saving.value || !Object.keys(changed).length}
               onClick={() => save()}
             >
@@ -238,7 +234,7 @@ export function CompactConfig() {
                 </>
               )}
             </button>
-            <button class={styles.resetBtn} disabled={saving.value} onClick={() => save(true)}>
+            <button class={action.secondary} disabled={saving.value} onClick={() => save(true)}>
               <i class="fa-solid fa-rotate-left" /> Reset to Defaults
             </button>
           </div>

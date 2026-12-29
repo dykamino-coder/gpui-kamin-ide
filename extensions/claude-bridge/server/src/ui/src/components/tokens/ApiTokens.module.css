@@ -22,24 +22,7 @@
   color: var(--text-muted);
   font-weight: 400;
 }
-.createBtn {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--pill-ink);
-  background: var(--pill);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-fast);
-}
-.createBtn:hover {
-  background: var(--pill-hover);
-}
+.header button { margin-left: auto; }
 
 /* Empty state */
 .empty {
@@ -81,55 +64,4 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-/* Modal form */
-.formGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-.formGroup:last-child {
-  margin-bottom: 0;
-}
-.label {
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--text-secondary);
-}
-.input,
-.input:focus,
-/* Modal footer buttons */
-.cancelBtn {
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-fast);
-}
-.cancelBtn:hover {
-  background: var(--bg-hover);
-}
-.submitBtn {
-  padding: 8px 20px;
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--pill-ink);
-  background: var(--pill);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-fast);
-}
-.submitBtn:hover {
-  background: var(--pill-hover);
-}
-.submitBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }

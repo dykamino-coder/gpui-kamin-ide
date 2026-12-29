@@ -1,3 +1,4 @@
+import { field } from '../shared/controls'
 import styles from './CompactConfig.module.css'
 
 interface Props {
@@ -13,13 +14,13 @@ export function DownloadMirrors({ value, dirty, onChange }: Props) {
         <i class="fa-solid fa-download" /> Download Mirrors
       </h4>
       <div class={styles.proxyForm}>
-        <div class={styles.proxyField}>
-          <label class={styles.proxyLabel} for="github-releases-mirror">
+        <div class={field.field}>
+          <label class={field.label} for="github-releases-mirror">
             GitHub Releases
           </label>
           <input
             id="github-releases-mirror"
-            class={styles.proxyInput + (dirty ? ' ' + styles.dirty : '')}
+            class={field.input + (dirty ? ' ' + styles.dirty : '')}
             type="url"
             autoComplete="off"
             aria-describedby="github-mirror-hint"
@@ -28,7 +29,7 @@ export function DownloadMirrors({ value, dirty, onChange }: Props) {
             onInput={(e) => onChange(e.currentTarget.value || null)}
           />
         </div>
-        <p id="github-mirror-hint" class={styles.proxyHint}>
+        <p id="github-mirror-hint" class={field.hint}>
           Leave blank to download from GitHub. Use a trusted HTTPS mirror reachable from every PC without credentials or
           redirects. Applies to the next GitHub MCP installation for all users. No restart needed.
         </p>
