@@ -27,7 +27,11 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
 }
 
 /** A page that shows one chat for good; `name`: what the program calls the chat. */
-export interface OneChat { chat: () => string | undefined; name?: () => string | undefined }
+export interface OneChat {
+  chat: () => string | undefined
+  name?: () => string | undefined
+  front?: () => boolean
+}
 type Page = { one?: OneChat } | undefined
 
 /** The answer of a call that tells of all chats, as the page may have it. */
@@ -38,7 +42,7 @@ export function answerOfChat(page: Page, channel: string, result: unknown): unkn
   switch (channel) {
     case 'view:start': {
       const { activeSwitch: _, ...start } = result as StartState
-      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null }
+      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one) }
     }
     case 'tab:list': return only(result, one)
     case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }
@@ -67,6 +71,13 @@ export function tellChat(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view:
 export function tellName(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, page: OneChat): void {
   const { tabs, revision, generation } = host.getTabManager().tabListSnapshot()
   void host.sendTo(view, pageEventFrame('tab:list-changed', only(tabs, page) as typeof tabs, revision, generation) as HostFrame)
+}
+
+const place = (page: OneChat) => ({ name: page.name?.() ?? '', front: page.front?.() ?? true })
+
+/** Without a token there is no chat, and one page of all asks for it. */
+export function tellPlace(host: Pick<PageHost, 'sendTo'>, view: vscode.Webview, page: OneChat): void {
+  void host.sendTo(view, pageEventFrame('page:one', place(page)) as HostFrame)
 }
 
 function only(list: unknown, page: OneChat): Listed[] {

@@ -106,7 +106,12 @@ export interface LayoutState {
 }
 
 /** A page's start in one reply: the reads that gate its first screen. */
+/** What the page of one chat is for, also before the chat has a tab. `front`:
+ *  it is the chat the program is in. */
+export interface OnePage { name: string; front: boolean }
+
 export interface StartState {
+  one?: OnePage
   layout?: LayoutState
   config: ConnectionConfig
   tabs: TabInfo[]

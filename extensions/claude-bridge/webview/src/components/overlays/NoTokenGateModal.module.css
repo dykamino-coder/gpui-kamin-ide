@@ -39,6 +39,9 @@
 }
 .error:empty { max-height: 0; margin-bottom: 0; }
 
+.waiting { margin: auto; padding: var(--space-5); text-align: center; overflow-wrap: anywhere; }
+.waiting p { margin: var(--space-1) 0 0; font-size: var(--fs-sm); color: var(--text-secondary); }
+
 /* The plate can be transparent. Keep other chat controls out of view and
    out of the tab order while setup owns the page. */
 :has(> .page) > :not(.page) { visibility: hidden; }

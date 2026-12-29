@@ -1,5 +1,5 @@
 import type { ConnectionConfig, ConnectionState } from './connection-types.js'
-import type { PersistedTabState, StartState, TabInfo } from './tab-types.js'
+import type { OnePage, PersistedTabState, StartState, TabInfo } from './tab-types.js'
 
 /** Tabs and the connection of each tab to its Bridge session. */
 export interface TabsApi {
@@ -22,6 +22,8 @@ export interface TabsApi {
   onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
   /** `revision`: the host's list revision (tab:list-snapshot numbers the same list);
    *  `generation` orders the lists of a restarted host after those of the old one. */
+  /** For a page of one chat: the chat it stands for has changed its place. */
+  onOnePage(callback: (one: OnePage) => void): () => void
   onTabListChanged(callback: (tabs: TabInfo[], revision?: number, generation?: number) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>

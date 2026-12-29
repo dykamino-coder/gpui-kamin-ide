@@ -3,7 +3,7 @@
 // starts when the program shows it, and stays the page of that one session.
 import * as kaminide from 'kaminide'
 import type * as vscode from 'vscode'
-import { tellChat, tellName, type OneChat } from '@kamin/bridge-host/one-chat'
+import { tellChat, tellName, tellPlace, type OneChat } from '@kamin/bridge-host/one-chat'
 import type { BridgeHost } from './bridge-host'
 import type { SessionsBridge } from './sessions-bridge'
 
@@ -22,7 +22,7 @@ const nameOf = (sessionId: string): string | undefined => kaminide.sessions.all.
 export class ChatViews {
   private readonly named = new Map<string, vscode.Disposable>()
   private readonly shown = new Map<string, Shown>()
-  private readonly subscription: vscode.Disposable
+  private readonly subscriptions: Array<() => void>
 
   constructor(
     private readonly host: BridgeHost,
@@ -31,7 +31,18 @@ export class ChatViews {
     private readonly register: (viewId: string, sessionId: string) => vscode.Disposable,
   ) {
     this.follow()
-    this.subscription = kaminide.sessions.onDidChangeSessions(() => { this.follow() })
+    const changes = [
+      kaminide.sessions.onDidChangeSessions(() => { this.follow() }),
+      kaminide.sessions.onDidChangeActiveSession(() => { if (!this.host.getConfigStore().get().token) this.places() }),
+    ]
+    const token = this.host.getConfigStore().onDidChange((now, before) => {
+      if (!now.token === !before.token) return
+      // The setting is one for all pages, whichever of them asked for it.
+      this.host.broadcast('config-ready', !!(now.serverUrl && now.token))
+      this.places()
+      for (const [id, page] of this.shown) this.draw(id, page)
+    })
+    this.subscriptions = [...changes.map(change => () => { change.dispose() }), token]
     sessions.onBound = (sessionId) => {
       const page = this.shown.get(sessionId)
       if (!page) return
@@ -42,7 +53,12 @@ export class ChatViews {
 
   /** What the page of a session is given. */
   of(sessionId: string): OneChat {
-    return { chat: () => this.sessions.chatOf(sessionId), name: () => nameOf(sessionId) }
+    return { chat: () => this.sessions.chatOf(sessionId), name: () => nameOf(sessionId),
+      front: () => (kaminide.sessions.active?.id ?? sessionId) === sessionId }
+  }
+
+  private places(): void {
+    for (const [id, page] of this.shown) tellPlace(this.host, page.view.webview, this.of(id))
   }
 
   /** The page of a session starts. */
@@ -50,7 +66,11 @@ export class ChatViews {
     const page: Shown = { view, name: nameOf(sessionId) }
     this.shown.set(sessionId, page)
     this.draw(sessionId, page)
-    const changes = view.onDidChangeVisibility(() => { this.draw(sessionId, page) })
+    const changes = view.onDidChangeVisibility(() => {
+      this.draw(sessionId, page)
+      // A page off the screen has not heard which chat is in front.
+      if (view.visible && !this.host.getConfigStore().get().token) tellPlace(this.host, view.webview, this.of(sessionId))
+    })
     return {
       dispose: () => {
         changes.dispose()
@@ -90,7 +110,7 @@ export class ChatViews {
   }
 
   dispose(): void {
-    this.subscription.dispose()
+    for (const stop of this.subscriptions) stop()
     for (const view of this.named.values()) view.dispose()
     this.named.clear()
   }

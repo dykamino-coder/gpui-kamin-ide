@@ -1,5 +1,6 @@
 import { storage } from "@bridge/storage"
 import { computed, signal } from '@preact/signals'
+import type { OnePage } from '@kamin/bridge-contracts/tab-types'
 import { DEFAULT_MODEL_ID } from '@kamin/bridge-client/composer'
 
 export type SidebarMode = 'sessions' | 'customize'
@@ -136,3 +137,5 @@ export const pinnedTitleColors = signal<Record<string, string>>(_pinnedTitleColo
 // Seeded as undefined (= "still loading") so the gate modal doesn't flash on
 // mount before useInit reads the config.
 export const hasToken = signal<boolean | undefined>(undefined)
+/** Set in the page of one chat (the Zen mode of the program). */
+export const onePage = signal<OnePage | undefined>(undefined)

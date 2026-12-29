@@ -2,12 +2,15 @@
 // is on screen.
 import { expect, it, vi } from 'vitest'
 
-const ide = vi.hoisted(() => ({ all: [] as { id: string; open: boolean; name?: string }[], changed: undefined as (() => void) | undefined }))
+const ide = vi.hoisted(() => ({ all: [] as { id: string; open: boolean; name?: string }[], changed: undefined as (() => void) | undefined,
+  active: undefined as { id: string } | undefined, activated: undefined as (() => void) | undefined }))
 vi.mock('kaminide', () => ({ sessions: {
   get all() { return ide.all },
+  get active() { return ide.active },
+  onDidChangeActiveSession: (listener: () => void) => { ide.activated = listener; return { dispose() { ide.activated = undefined } } },
   onDidChangeSessions: (listener: () => void) => { ide.changed = listener; return { dispose() { ide.changed = undefined } } },
 } }))
-const tell = vi.hoisted(() => ({ tellChat: vi.fn(), tellName: vi.fn() }))
+const tell = vi.hoisted(() => ({ tellChat: vi.fn(), tellName: vi.fn(), tellPlace: vi.fn() }))
 vi.mock('@kamin/bridge-host/one-chat', () => tell)
 import { ChatViews } from './chat-views'
 
@@ -20,7 +23,12 @@ function fixture() {
     showBeside: vi.fn((id: string) => { if (!tabs.has(id)) tabs.set(id, `tab-${id}`) }),
     onBound: undefined as ((sessionId: string, tabId: string) => void) | undefined,
   }
-  const views = new ChatViews({ getTabManager: () => ({ acts }) } as never, sessions, (viewId) => {
+  const config = { serverUrl: 'ws://host', token: 't' }
+  let saved = (_now: typeof config, _before: typeof config) => {}
+  const save = (token: string) => { const before = { ...config }; config.token = token; saved(config, before) }
+  const broadcast = vi.fn()
+  const getConfigStore = () => ({ get: () => config, onDidChange: (fn: typeof saved) => { saved = fn; return () => { saved = () => {} } } })
+  const views = new ChatViews({ getTabManager: () => ({ acts }), getConfigStore, broadcast } as never, sessions, (viewId) => {
     named.push(viewId)
     return { dispose: () => { named.splice(named.indexOf(viewId), 1) } }
   })
@@ -29,7 +37,7 @@ function fixture() {
     const view = { visible, webview: {}, onDidChangeVisibility: (fn: () => void) => { listener = fn; return { dispose() {} } } }
     return { view: view as never, turn: (on: boolean) => { view.visible = on; listener() } }
   }
-  return { views, named, acts, sessions, tabs, page }
+  return { views, named, acts, sessions, tabs, page, save, broadcast }
 }
 
 it('names a view for every open session and takes it back when the session closes', () => {
@@ -82,4 +90,32 @@ it('tells the page of a chat its new name, once', () => {
   ide.changed!()
   expect(tell.tellName).toHaveBeenCalledOnce()
   expect(tell.tellName.mock.calls[0][2].name()).toBe('Harbour')
+})
+
+it('one page of all asks for the token, and every page learns that it is there', () => {
+  ide.all = [{ id: 'a', open: true, name: 'A' }, { id: 'b', open: true, name: 'B' }]
+  ide.active = { id: 'a' }
+  const f = fixture()
+  for (const id of ['a', 'b']) f.views.show(id, f.page(true).view)
+  const fronts = () => tell.tellPlace.mock.calls.splice(0).map(([, , one]) => [one.name(), one.front()])
+  tell.tellPlace.mockClear()
+  ide.active = { id: 'b' }
+  ide.activated!()
+  expect(fronts(), 'with a token nobody asks').toEqual([])
+  f.save('')
+  expect(f.broadcast).toHaveBeenLastCalledWith('config-ready', false)
+  expect(fronts()).toEqual([['A', false], ['B', true]])
+  ide.active = { id: 'a' }
+  ide.activated!()
+  expect(fronts()).toEqual([['A', true], ['B', false]])
+  const late = f.page(false)
+  f.views.show('b', late.view)
+  late.turn(true)
+  expect(fronts(), 'a page off the screen hears it when it is shown').toEqual([['B', false]])
+  f.sessions.showBeside.mockClear()
+  f.save('new')
+  expect(f.broadcast).toHaveBeenLastCalledWith('config-ready', true)
+  expect(f.sessions.showBeside.mock.calls, 'the chats open now').toEqual([['a'], ['b']])
+  f.views.dispose()
+  ide.active = undefined
 })

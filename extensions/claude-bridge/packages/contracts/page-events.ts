@@ -14,6 +14,7 @@ export const EVENT = {
   onTabClosed: 'tab:closed',
   onTabSwitched: 'tab:switched',
   onTabListChanged: 'tab:list-changed',
+  onOnePage: 'page:one',
   onLogEntry: 'logs:entry',
   onLogsCleared: 'logs:cleared',
   onConnectionStateChange: 'connection-state-changed',

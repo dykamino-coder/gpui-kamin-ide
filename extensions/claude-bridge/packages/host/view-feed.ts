@@ -107,7 +107,7 @@ export class ViewFeed {
     if (this.resync.setVisible(view, visible)) this.resyncs.need(view)
     if (!visible) return
     this.tellFolderChange(view)
-    for (const frame of this.frames.takeDrafts(view)) void this.transport.send(view, frame).then(ok => ok || this.frames.miss(view, frame))
+    for (const frame of this.frames.takeStates(view)) void this.transport.send(view, frame).then(ok => ok || this.frames.miss(view, frame))
   }
 
   /** The open folder changed: the pages re-read what came from it. */

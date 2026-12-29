@@ -65021,7 +65021,7 @@ async function scanSkillRows(cwd, roots) {
 }
 async function scanSkills(cwd, roots) {
   const off = switchedOff();
-  return (await scanSkillRows(cwd, roots)).filter(({ item: item2, kind, place: place2, invocable }) => invocable && !(item2.source === "user" && off.has(`${kind}/${place2}`))).map(({ item: item2 }) => item2);
+  return (await scanSkillRows(cwd, roots)).filter(({ item: item2, kind, place: place3, invocable }) => invocable && !(item2.source === "user" && off.has(`${kind}/${place3}`))).map(({ item: item2 }) => item2);
 }
 
 // ../packages/host/main/sync/sync-client.ts
@@ -65637,8 +65637,8 @@ function annotateWithClientPath(content, absClientPath) {
 async function readEntrypointMd(baseDir, kind, componentSources = {}, prefix = kind + "/", budget = createResourceBudget(), off = /* @__PURE__ */ new Set()) {
   const result = {};
   await walkComponentTree(baseDir, kind === "commands", async (entry, full) => {
-    const place2 = import_path16.default.relative(baseDir, full).split(import_path16.default.sep).join("/").replace(/\.md$/i, "");
-    if (off.has(`${kind.slice(0, -1)}/${place2}`)) return;
+    const place3 = import_path16.default.relative(baseDir, full).split(import_path16.default.sep).join("/").replace(/\.md$/i, "");
+    if (off.has(`${kind.slice(0, -1)}/${place3}`)) return;
     const linked = entry.isSymbolicLink() ? await import_fs14.default.promises.stat(full).catch(() => null) : null;
     if (entry.isDirectory() || kind !== "commands" && linked?.isDirectory()) {
       const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : ["AGENT.md", "agent.md", `${entry.name}.md`];
@@ -68030,15 +68030,15 @@ async function refreshMarketplaceOnce(name, onPublish) {
     return { ok: false, error: pullFailure(err) };
   }
 }
-async function marketplaceAhead(name, place2) {
+async function marketplaceAhead(name, place3) {
   const { source, installLocation: loc } = knownMarketplaces()[name] ?? {};
   if (!loc) throw new Error(`Marketplace "${name}" not found`);
   if (source?.source === "directory") return void 0;
-  const copy = import_node_path44.default.join(place2, "marketplace");
+  const copy = import_node_path44.default.join(place3, "marketplace");
   const git2 = (cwd, ...args) => runGit(args, { cwd, timeoutMs: 6e4 });
   try {
     const origin = (await git2(loc, "remote", "get-url", "origin")).stdout.trim();
-    await git2(place2, "clone", "--quiet", loc, copy);
+    await git2(place3, "clone", "--quiet", loc, copy);
     await git2(copy, "remote", "set-url", "origin", origin);
     await pullCheckout(copy);
   } catch (error) {
@@ -68186,13 +68186,13 @@ function listedPlugin(id) {
 }
 async function updatePlugin(id) {
   const { name, marketplace } = listedPlugin(id);
-  const place2 = () => installedPluginRows()[id]?.[0]?.installPath;
-  const before = place2();
+  const place3 = () => installedPluginRows()[id]?.[0]?.installPath;
+  const before = place3();
   const market = await refreshMarketplaceOnce(marketplace, reviewPublication);
   if (!market.ok && !market.lastUpdated) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`);
   const published2 = await publishPlugin({ name, marketplace, preserveEnabled: true, unlessSame: true, ...await declaredFiles(name, marketplace) });
   if (published2) await reviewPublication(published2);
-  return !!published2 || place2() !== before;
+  return !!published2 || place3() !== before;
 }
 async function uninstallPlugin(id, check2) {
   const { name, marketplace } = splitPluginId(id);
@@ -68958,11 +68958,11 @@ function connectorFrom(name, server, plugin = false) {
   const { command, args, env: env4, cwd, url, serverUrl, headers, oauth, disabled } = server;
   const { clientId, clientSecret } = objectOf(oauth);
   const at2 = String(cwd ?? "");
-  const place2 = plugin && !at2.startsWith(PLUGIN) && !import_node_path48.default.isAbsolute(at2) ? import_node_path48.default.posix.join(PLUGIN, at2) : cwd;
+  const place3 = plugin && !at2.startsWith(PLUGIN) && !import_node_path48.default.isAbsolute(at2) ? import_node_path48.default.posix.join(PLUGIN, at2) : cwd;
   const connector = connectorOf(name, {
     ...Object.fromEntries(Object.entries(server).filter(([key2]) => !CONNECTOR_FIELDS2.includes(key2))),
     // named as lost
-    ...url ?? serverUrl ? { url: url ?? serverUrl, http_headers: headers, oauth: clientId ? { client_id: clientId, client_secret: clientSecret } : void 0 } : { command, args, env: plugin ? { PLUGIN_ROOT: PLUGIN, PLUGIN_DATA: "${CLAUDE_PLUGIN_DATA}", ...objectOf(env4) } : env4, cwd: place2 },
+    ...url ?? serverUrl ? { url: url ?? serverUrl, http_headers: headers, oauth: clientId ? { client_id: clientId, client_secret: clientSecret } : void 0 } : { command, args, env: plugin ? { PLUGIN_ROOT: PLUGIN, PLUGIN_DATA: "${CLAUDE_PLUGIN_DATA}", ...objectOf(env4) } : env4, cwd: place3 },
     ...disabled === true ? { enabled: false } : {}
   });
   if (plugin) connector.entry = JSON.parse(JSON.stringify(connector.entry).replaceAll("${PLUGIN_", "${CLAUDE_PLUGIN_"));
@@ -69768,9 +69768,9 @@ var hasAntigravity = () => {
 async function fromFolders(folders, placesIn2, stays) {
   const all2 = /* @__PURE__ */ new Map();
   for (const folder of folders) {
-    for (const place2 of await placesIn2(folder)) {
-      if (all2.has(place2.id)) stays.push(`the ${place2.kind} ${place2.id} in ${folder}: there is another one with this name`);
-      else all2.set(place2.id, place2);
+    for (const place3 of await placesIn2(folder)) {
+      if (all2.has(place3.id)) stays.push(`the ${place3.kind} ${place3.id} in ${folder}: there is another one with this name`);
+      else all2.set(place3.id, place3);
     }
   }
   return [...all2.values()];
@@ -70073,10 +70073,10 @@ async function skills(config, stays, failed2) {
   const off = (Array.isArray(choices) ? choices : []).filter((choice) => isObject(choice) && choice.enabled === false);
   const all2 = /* @__PURE__ */ new Map();
   for (const folder of codexHome().skills) {
-    for (const place2 of await entries2("skill", folder, bridgeHome().skills, failed2)) {
-      if (place2.id.startsWith(".") || !isFolder(place2.from)) continue;
-      if (all2.has(place2.id)) stays.push(`the skill ${place2.id} in ${folder}: there is another one with this name`);
-      else all2.set(place2.id, { ...place2, off: off.some((one) => one.name === place2.id || typeof one.path === "string" && !import_node_path56.default.relative(place2.from, import_node_path56.default.dirname(one.path))) });
+    for (const place3 of await entries2("skill", folder, bridgeHome().skills, failed2)) {
+      if (place3.id.startsWith(".") || !isFolder(place3.from)) continue;
+      if (all2.has(place3.id)) stays.push(`the skill ${place3.id} in ${folder}: there is another one with this name`);
+      else all2.set(place3.id, { ...place3, off: off.some((one) => one.name === place3.id || typeof one.path === "string" && !import_node_path56.default.relative(place3.from, import_node_path56.default.dirname(one.path))) });
     }
   }
   return [...all2.values()];
@@ -70279,14 +70279,14 @@ function* placesIn(text8, { root, kinds }, there) {
   for (const match of mentions(text8, root)) {
     const from = match.index + match[0].length;
     const tail3 = text8.slice(from);
-    const place2 = { start: match.index, name: from - name.length, home: match[1], quote: match[2] };
-    let found = { ...place2, end: from };
+    const place3 = { start: match.index, name: from - name.length, home: match[1], quote: match[2] };
+    let found = { ...place3, end: from };
     for (const stop of [/["'`\r\n]|$/, /[\s"'`;|&<>]|$/]) {
       const said2 = tail3.slice(0, tail3.search(stop)).replace(/[\\/]+$/, "");
       const parts = said2.split(/[\\/]+/).filter(Boolean);
       if (!/^[\\/]/.test(said2) || parts.length < 2 || !Object.hasOwn(kinds, parts[0]) || parts.includes("..")) continue;
       if (!import_node_fs45.default.existsSync(import_node_path58.default.join(there, ...parts))) continue;
-      found = { ...place2, end: from + said2.length, parts };
+      found = { ...place3, end: from + said2.length, parts };
       break;
     }
     yield found;
@@ -70322,15 +70322,15 @@ function movedText(text8, folder) {
   const beside = import_node_path58.default.dirname(root) === import_node_path58.default.dirname(folder.root);
   let out = "";
   let end = 0;
-  for (const place2 of placesIn(text8, folder, root)) {
-    if (!place2.parts) continue;
-    const quoted = place2.start === 0 || place2.quote !== "" || /["'`]/.test(text8[place2.start - 1]);
-    if (beside) out += text8.slice(end, place2.name) + import_node_path58.default.basename(root);
+  for (const place3 of placesIn(text8, folder, root)) {
+    if (!place3.parts) continue;
+    const quoted = place3.start === 0 || place3.quote !== "" || /["'`]/.test(text8[place3.start - 1]);
+    if (beside) out += text8.slice(end, place3.name) + import_node_path58.default.basename(root);
     else if (quoted || !/\s/.test(root)) {
-      const slashes = text8.slice(place2.start, place2.end).includes("/");
-      out += text8.slice(end, place2.start) + (slashes ? root.replaceAll("\\", "/") : root) + place2.quote;
+      const slashes = text8.slice(place3.start, place3.end).includes("/");
+      out += text8.slice(end, place3.start) + (slashes ? root.replaceAll("\\", "/") : root) + place3.quote;
     } else continue;
-    end = place2.name + import_node_path58.default.basename(folder.root).length;
+    end = place3.name + import_node_path58.default.basename(folder.root).length;
   }
   return out + text8.slice(end);
 }
@@ -70539,16 +70539,16 @@ var pluginOf = (id) => /^plugin\/([^/]+)$/.exec(id)?.[1];
 var isConnector = (id) => /^(?:project\/|plugin\/[^/]+\/)?connector\//.test(id);
 var isComponent = (kind) => kind === "skill" || kind === "agent" || kind === "command";
 function ownPlace(id) {
-  const [, kind, place2] = /^(skill|agent|command|connector)\/(.+)$/.exec(id) ?? [];
-  if (kind && place2) return [kind, place2];
+  const [, kind, place3] = /^(skill|agent|command|connector)\/(.+)$/.exec(id) ?? [];
+  if (kind && place3) return [kind, place3];
   if (id.startsWith("plugin/")) throw new Error("It is a part of a plugin. Remove or turn off the plugin.");
   if (id.startsWith("project/")) throw new Error("It is one of the files of the project. Change it there.");
   throw missing2(id);
 }
 function ownComponent(id) {
-  const [kind, place2] = ownPlace(id);
+  const [kind, place3] = ownPlace(id);
   if (!isComponent(kind)) throw missing2(id);
-  return [kind, place2];
+  return [kind, place3];
 }
 
 // ../packages/host/main/extensions/folder-copy.ts
@@ -70574,8 +70574,8 @@ function repositoryOf({ git: git2, ref: ref2, path: folder }) {
   if (source.kind !== "git") throw new Error(source.kind === "unavailable" ? source.error : "Give the https address of a Git repository.");
   return { source, place: { git: url.href, ...ref2 ? { ref: ref2 } : {}, ...source.subdir ? { path: source.subdir } : {} } };
 }
-async function download({ source }, place2, onPercent) {
-  const top = import_node_path63.default.join(place2, import_node_path63.default.posix.basename(source.url).replace(/\.git$/, "").replace(/[^\w.-]+/g, "-").replace(/^[.-]+|[.]+$/g, "") || "repository");
+async function download({ source }, place3, onPercent) {
+  const top = import_node_path63.default.join(place3, import_node_path63.default.posix.basename(source.url).replace(/\.git$/, "").replace(/[^\w.-]+/g, "-").replace(/^[.-]+|[.]+$/g, "") || "repository");
   await import_node_fs50.default.promises.mkdir(top);
   let told2 = -1;
   const progress = (text8) => {
@@ -70631,12 +70631,12 @@ async function settleLinks(root, folder) {
 }
 
 // ../packages/host/main/extensions/folder-copy.ts
-async function copyFromWorkspace(folder, cwd, place2) {
+async function copyFromWorkspace(folder, cwd, place3) {
   const root = await import_node_fs51.default.promises.realpath(cwd);
   const from = await import_node_fs51.default.promises.realpath(import_node_path64.default.resolve(root, folder)).catch(() => null);
   if (!from || !(await import_node_fs51.default.promises.stat(from)).isDirectory()) throw new Error(`There is no folder ${folder} in the working directory.`);
   if (!inside(root, from)) throw new Error("Only a folder of the working directory can be installed. For another one the user has Customize in KBridge.");
-  const to = import_node_path64.default.join(place2, import_node_path64.default.basename(from));
+  const to = import_node_path64.default.join(place3, import_node_path64.default.basename(from));
   let files3 = 0;
   let bytes = 0;
   await import_node_fs51.default.promises.cp(from, to, {
@@ -70734,16 +70734,16 @@ function refuseTaken(id) {
 }
 async function writeComponent(kind, { name, text: text8 }, replace) {
   if (typeof name !== "string" || typeof text8 !== "string" || !text8.trim()) throw new Error(`A ${kind} needs a name and a text.`);
-  const place2 = (kind === "command" ? name.split("/") : [name]).map(skillSlug);
-  if (place2.includes("")) throw new Error(`The name of a ${kind} needs letters or digits.`);
-  const content = kind === "command" ? text8 : withSkillFrontmatter(place2[0], text8);
+  const place3 = (kind === "command" ? name.split("/") : [name]).map(skillSlug);
+  if (place3.includes("")) throw new Error(`The name of a ${kind} needs letters or digits.`);
+  const content = kind === "command" ? text8 : withSkillFrontmatter(place3[0], text8);
   if (Buffer.byteLength(content) > ENTRYPOINT_MAX_BYTES) throw new Error(`The text of a ${kind} can have ${ENTRYPOINT_MAX_BYTES / 1e3} KB at most.`);
-  const target = import_node_path66.default.join(folderOf(kind), ...place2);
+  const target = import_node_path66.default.join(folderOf(kind), ...place3);
   refuseLinkedAncestors(import_node_path66.default.dirname(target));
-  if (!replace && import_node_fs53.default.lstatSync(pathOf(kind, place2.join("/")), { throwIfNoEntry: false })) refuseTaken(`${kind}/${place2.join("/")}`);
+  if (!replace && import_node_fs53.default.lstatSync(pathOf(kind, place3.join("/")), { throwIfNoEntry: false })) refuseTaken(`${kind}/${place3.join("/")}`);
   await import_node_fs53.default.promises.mkdir(import_node_path66.default.dirname(target), { recursive: true });
   if (kind !== "skill") await replaceStateAsync(`${target}.md`, content, () => {
-    if (!replace && import_node_fs53.default.lstatSync(`${target}.md`, { throwIfNoEntry: false })) refuseTaken(`${kind}/${place2.join("/")}`);
+    if (!replace && import_node_fs53.default.lstatSync(`${target}.md`, { throwIfNoEntry: false })) refuseTaken(`${kind}/${place3.join("/")}`);
   });
   else {
     const ready = import_node_path66.default.join(bridgeHome().root, `.new-${(0, import_node_crypto28.randomUUID)()}`);
@@ -70755,31 +70755,31 @@ async function writeComponent(kind, { name, text: text8 }, replace) {
       await import_node_fs53.default.promises.rm(ready, { recursive: true, force: true });
     }
   }
-  return place2.join("/");
+  return place3.join("/");
 }
 function skillPlace(name, folder) {
-  const place2 = skillSlug(name) || skillSlug(import_node_path66.default.basename(folder));
-  if (!place2) throw new Error("The name of a skill needs letters or digits.");
-  return place2;
+  const place3 = skillSlug(name) || skillSlug(import_node_path66.default.basename(folder));
+  if (!place3) throw new Error("The name of a skill needs letters or digits.");
+  return place3;
 }
 async function adoptSkill(folder, name, replace) {
-  const place2 = skillPlace(name, folder);
-  const target = import_node_path66.default.join(folderOf("skill"), place2);
+  const place3 = skillPlace(name, folder);
+  const target = import_node_path66.default.join(folderOf("skill"), place3);
   refuseLinkedAncestors(import_node_path66.default.dirname(target));
-  if (!replace && import_node_fs53.default.lstatSync(target, { throwIfNoEntry: false })) refuseTaken(`skill/${place2}`);
+  if (!replace && import_node_fs53.default.lstatSync(target, { throwIfNoEntry: false })) refuseTaken(`skill/${place3}`);
   import_node_fs53.default.mkdirSync(import_node_path66.default.dirname(target), { recursive: true });
   await putFolder(folder, target);
-  return place2;
+  return place3;
 }
-function pathOf(kind, place2) {
-  const parts = place2.split("/");
-  if (!parts.every((part) => part && part !== "." && part !== ".." && !/[\\:\0]/.test(part))) throw new Error(`There is no extension ${kind}/${place2}.`);
+function pathOf(kind, place3) {
+  const parts = place3.split("/");
+  if (!parts.every((part) => part && part !== "." && part !== ".." && !/[\\:\0]/.test(part))) throw new Error(`There is no extension ${kind}/${place3}.`);
   return import_node_path66.default.join(folderOf(kind), ...parts) + (kind === "skill" ? "" : ".md");
 }
-var hasComponent = (kind, place2) => import_node_fs53.default.existsSync(pathOf(kind, place2));
-var componentPrint = async (kind, place2) => hasComponent(kind, place2) ? treePrint(pathOf(kind, place2)) : "";
-function removeComponent(kind, place2) {
-  const target = pathOf(kind, place2);
+var hasComponent = (kind, place3) => import_node_fs53.default.existsSync(pathOf(kind, place3));
+var componentPrint = async (kind, place3) => hasComponent(kind, place3) ? treePrint(pathOf(kind, place3)) : "";
+function removeComponent(kind, place3) {
+  const target = pathOf(kind, place3);
   refuseLinkedAncestors(import_node_path66.default.dirname(target));
   import_node_fs53.default.rmSync(target, { recursive: true, force: true });
 }
@@ -70826,9 +70826,9 @@ var ReceivedFolders = class {
   async dropStale() {
     for (const name of await import_node_fs54.default.promises.readdir(this.base).catch(() => [])) {
       if (this.lent.has(name)) continue;
-      const place2 = import_node_path67.default.join(this.base, name);
-      const stat2 = await import_node_fs54.default.promises.lstat(place2).catch(() => null);
-      if (stat2 && Date.now() - stat2.mtimeMs > STALE_MS2) await import_node_fs54.default.promises.rm(place2, { recursive: true, force: true });
+      const place3 = import_node_path67.default.join(this.base, name);
+      const stat2 = await import_node_fs54.default.promises.lstat(place3).catch(() => null);
+      if (stat2 && Date.now() - stat2.mtimeMs > STALE_MS2) await import_node_fs54.default.promises.rm(place3, { recursive: true, force: true });
     }
   }
 };
@@ -70984,10 +70984,10 @@ async function filesOf3(root, refs, accept, deep = true) {
     await Promise.all(below);
   };
   for (const ref2 of refs) {
-    const place2 = safeResolve(root, ref2);
-    const stat2 = place2 ? import_fs28.default.statSync(place2, { throwIfNoEntry: false }) : void 0;
-    if (stat2?.isDirectory()) await walk2(place2);
-    else if (stat2?.isFile()) files3.add(place2);
+    const place3 = safeResolve(root, ref2);
+    const stat2 = place3 ? import_fs28.default.statSync(place3, { throwIfNoEntry: false }) : void 0;
+    if (stat2?.isDirectory()) await walk2(place3);
+    else if (stat2?.isFile()) files3.add(place3);
   }
   return files3;
 }
@@ -71391,12 +71391,12 @@ function connectorItems(servers, cwd) {
   const found = /* @__PURE__ */ new Map();
   const nearest = servers.filter((server) => seenIn(cwd, server.projectRoot)).sort((a, b) => (b.projectRoot?.length ?? 0) - (a.projectRoot?.length ?? 0));
   for (const server of nearest) {
-    const place2 = placeOf(server);
-    if (found.has(place2.id)) continue;
-    found.set(place2.id, {
+    const place3 = placeOf(server);
+    if (found.has(place3.id)) continue;
+    found.set(place3.id, {
       server: server.id,
       item: {
-        ...place2,
+        ...place3,
         kind: "connector",
         enabled: server.enabled,
         ...server.description ? { description: server.description } : {},
@@ -71415,8 +71415,8 @@ var connectorNow = (id, { connectors, folder }) => connectorItems(connectors.get
 async function itemNow(action, id, sources) {
   const item2 = (await sources.extensions.refreshed()).items.find((one) => one.id === id);
   if (!item2) throw missing2(id);
-  const place2 = connectorNow(id, sources);
-  const server = sources.connectors.getServers().find((one) => one.id === place2);
+  const place3 = connectorNow(id, sources);
+  const server = sources.connectors.getServers().find((one) => one.id === place3);
   return { review: reviewItem(action, item2, server), print: server ? connectorPrint(server) : await componentPrint(...ownComponent(id)) };
 }
 
@@ -71466,7 +71466,7 @@ var ExtensionOperations = class {
   }
   /** A plugin or a skill in a folder of a chat's working directory. */
   installFromWorkspace(folder, cwd, replace, approve) {
-    return this.sources.received.lend(async (place2) => this.putReceived(await copyFromWorkspace(folder, cwd, place2), replace, `the folder ${folder}`, approve));
+    return this.sources.received.lend(async (place3) => this.putReceived(await copyFromWorkspace(folder, cwd, place3), replace, `the folder ${folder}`, approve));
   }
   async update(id, onDownload, approve) {
     const plugin = pluginOf(id);
@@ -71496,12 +71496,12 @@ var ExtensionOperations = class {
         return change;
       }, approve);
     }
-    const [kind, place2] = ownPlace(id);
+    const [kind, place3] = ownPlace(id);
     const same2 = approve && await askAbout(() => itemNow("remove", id, this.sources), approve);
     return this.next(async () => {
       await same2?.();
       if (isComponent(kind)) {
-        removeComponent(kind, place2);
+        removeComponent(kind, place3);
         await switchComponent(id, true);
       } else {
         const server = connectorNow(id, this.sources);
@@ -71519,12 +71519,12 @@ var ExtensionOperations = class {
         return this.pluginChanged(plugin);
       }, approve);
     }
-    const [kind, place2] = isConnector(id) ? ["connector", ""] : ownPlace(id);
+    const [kind, place3] = isConnector(id) ? ["connector", ""] : ownPlace(id);
     const same2 = approve && await askAbout(() => itemNow(action, id, this.sources), approve);
     return this.next(async () => {
       await same2?.();
       if (isComponent(kind)) {
-        if (!hasComponent(kind, place2)) throw missing2(id);
+        if (!hasComponent(kind, place3)) throw missing2(id);
         await switchComponent(id, on);
       } else {
         const server = connectorNow(id, this.sources);
@@ -71544,7 +71544,7 @@ var ExtensionOperations = class {
   }
   /** The download does not hold up the changes of others. */
   fetched(repository2, onDownload, use) {
-    return this.sources.received.lend(async (place2) => use(await download(repository2, place2, onDownload)));
+    return this.sources.received.lend(async (place3) => use(await download(repository2, place3, onDownload)));
   }
   updateFromRepository(plugin, repository2, onDownload, approve) {
     return this.fetched(repository2, onDownload, async ({ folder, commit }) => {
@@ -71568,8 +71568,8 @@ var ExtensionOperations = class {
   updateListed(plugin, approve) {
     const { name, marketplace } = listedPlugin(plugin);
     if (!rowOf(plugin)) throw missing2(`plugin/${plugin}`);
-    return this.sources.received.lend(async (place2) => {
-      const ahead = await marketplaceAhead(marketplace, place2);
+    return this.sources.received.lend(async (place3) => {
+      const ahead = await marketplaceAhead(marketplace, place3);
       const catalog = ahead ? new PluginCatalog({ [marketplace]: ahead }) : void 0;
       return this.plugin("update", `the marketplace ${marketplace}`, async (check2) => {
         if (ahead) await pullMarketplace(marketplace);
@@ -71583,11 +71583,11 @@ var ExtensionOperations = class {
     const found = await recognize(folder);
     if (found.kind === "skill") {
       await refuseOversized(found.root);
-      const place2 = skillPlace(found.name, found.root);
+      const place3 = skillPlace(found.name, found.root);
       const same2 = approve && await askAbout(async () => {
-        const print = await componentPrint("skill", place2);
-        if (print && !replace) refuseTaken(`skill/${place2}`);
-        return { review: await reviewSkill(found.root, found.name, `skill/${place2}`, source, print !== ""), print };
+        const print = await componentPrint("skill", place3);
+        if (print && !replace) refuseTaken(`skill/${place3}`);
+        return { review: await reviewSkill(found.root, found.name, `skill/${place3}`, source, print !== ""), print };
       }, approve);
       return this.next(async () => {
         await same2?.();
@@ -71683,7 +71683,7 @@ async function installedPlugins() {
     const isCached = !!installPath && import_fs30.default.existsSync(installPath);
     const market = marketplace && known2[marketplace]?.installLocation;
     const offered = market ? [["plugins"], ["plugins", "mcp"], ["external_plugins"]].map((folder) => import_path32.default.join(market, ...folder, name)) : [];
-    const contentDir = isCached ? installPath : offered.find((place2) => import_fs30.default.existsSync(place2)) ?? "";
+    const contentDir = isCached ? installPath : offered.find((place3) => import_fs30.default.existsSync(place3)) ?? "";
     rows3.push({
       name,
       marketplace,
@@ -71778,18 +71778,18 @@ async function readExtensionFiles(cwd) {
   unreadable.sort((a, b) => a.kinds[0].localeCompare(b.kinds[0]));
   return { cwd, running: running2, waiting: own?.waiting ?? [], plugins: own?.plugins ?? [], skills: skills2, agents: agents2, off: switchedOff(), unreadable };
 }
-function originOf2(kind, place2, source, running2) {
+function originOf2(kind, place3, source, running2) {
   if (source === "user" || source === "project")
-    return { id: `${source === "project" ? "project/" : ""}${kind}/${place2}`, from: source };
+    return { id: `${source === "project" ? "project/" : ""}${kind}/${place3}`, from: source };
   const name = source.replace(/^plugin:/, "");
   const plugin = running2.find((one) => one.name === name)?.key ?? name;
-  return { id: `plugin/${plugin}/${kind}/${place2}`, from: `plugin:${plugin}` };
+  return { id: `plugin/${plugin}/${kind}/${place3}`, from: `plugin:${plugin}` };
 }
 function skillItems({ skills: skills2, running: running2, off }) {
   const roots = new Set(running2.map((plugin) => import_node_path70.default.resolve(plugin.installPath)));
-  return skills2.map(({ kind, place: place2, item: item2 }) => {
+  return skills2.map(({ kind, place: place3, item: item2 }) => {
     const alone = roots.has(import_node_path70.default.resolve(import_node_path70.default.dirname(item2.path)));
-    const origin = originOf2(kind, alone ? item2.name : place2, item2.source, running2);
+    const origin = originOf2(kind, alone ? item2.name : place3, item2.source, running2);
     return {
       ...origin,
       kind,
@@ -77537,7 +77537,7 @@ function answerOfChat(page, channel, result) {
   switch (channel) {
     case "view:start": {
       const { activeSwitch: _, ...start } = result;
-      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null };
+      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place2(one) };
     }
     case "tab:list":
       return only(result, one);
@@ -77559,6 +77559,10 @@ function tellChat(host, view, page) {
 function tellName(host, view, page) {
   const { tabs: tabs2, revision: revision3, generation: generation3 } = host.getTabManager().tabListSnapshot();
   void host.sendTo(view, pageEventFrame("tab:list-changed", only(tabs2, page), revision3, generation3));
+}
+var place2 = (page) => ({ name: page.name?.() ?? "", front: page.front?.() ?? true });
+function tellPlace(host, view, page) {
+  void host.sendTo(view, pageEventFrame("page:one", place2(page)));
 }
 function only(list2, page) {
   const [chat, name] = [page.chat(), page.name?.()];
@@ -78551,6 +78555,7 @@ init_submission_contract();
 var CONSOLE_OUTPUT = "pty-output";
 var CONSOLE_MISSED = "pty-missed";
 var DRAFT_STATE = "workspace:draft:state";
+var TOKEN_STATE = "config-ready";
 var NEUTRAL = /* @__PURE__ */ new Set([
   "pty-output",
   "streaming-entry",
@@ -78583,8 +78588,9 @@ var ViewFrames = class {
   hooked = /* @__PURE__ */ new Set();
   /** Per view, the chats whose console output it was not given. */
   missed = /* @__PURE__ */ new WeakMap();
-  /** Per view and chat, the newest state of the draft it was not given. */
-  drafts = /* @__PURE__ */ new WeakMap();
+  /** Per view, the newest states it was not given: the draft of each chat, and
+   *  whether there is a token (under its channel). */
+  states = /* @__PURE__ */ new WeakMap();
   /** Per view and chat, the messages it may still show as on their way. */
   waiting = /* @__PURE__ */ new WeakMap();
   /** `view` shows this message as on its way: a catch-up says how it ended. */
@@ -78605,7 +78611,7 @@ var ViewFrames = class {
   }
   forgetChat(view, tabId) {
     this.waiting.get(view)?.delete(tabId);
-    this.drafts.get(view)?.delete(tabId);
+    this.states.get(view)?.delete(tabId);
   }
   /** `view` did not get this frame. Lost console output cannot be sent again
    *  from here: the view is told, and asks for the consoles it draws. */
@@ -78614,6 +78620,7 @@ var ViewFrames = class {
       const receipt = args[1];
       if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id);
     }
+    if (channel === TOKEN_STATE) this.missState(view, TOKEN_STATE, { kind: "event", channel, args });
     if (channel === DRAFT_STATE && Array.isArray(args) && typeof args[0] === "string") this.missDraft(view, args[0], args[1]);
     if (!Array.isArray(args) || channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED) return;
     const tabs2 = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0];
@@ -78623,17 +78630,20 @@ var ViewFrames = class {
   }
   /** Only the text is kept: a page reads other attachments by their manifest. */
   missDraft(view, tabId, state) {
-    let drafts = this.drafts.get(view);
-    if (!drafts) this.drafts.set(view, drafts = /* @__PURE__ */ new Map());
     const { value: { text: text8 }, ...rest } = state;
-    drafts.set(tabId, { kind: "event", channel: DRAFT_STATE, args: [tabId, { ...rest, value: { text: text8 } }] });
+    this.missState(view, tabId, { kind: "event", channel: DRAFT_STATE, args: [tabId, { ...rest, value: { text: text8 } }] });
   }
-  /** The drafts that changed while `view` was hidden, once. Without them the
+  missState(view, key2, frame) {
+    const states = this.states.get(view);
+    if (states) states.set(key2, frame);
+    else this.states.set(view, /* @__PURE__ */ new Map([[key2, frame]]));
+  }
+  /** The states that changed while `view` was hidden, once. Without the draft the
    *  person goes on from an old text, and the two texts are in conflict. */
-  takeDrafts(view) {
-    const drafts = [...this.drafts.get(view)?.values() ?? []];
-    this.drafts.delete(view);
-    return drafts;
+  takeStates(view) {
+    const states = [...this.states.get(view)?.values() ?? []];
+    this.states.delete(view);
+    return states;
   }
   /** The chats `views` missed console output of, once. */
   takeMissed(views) {
@@ -78997,7 +79007,7 @@ var ViewFeed = class {
     if (this.resync.setVisible(view, visible)) this.resyncs.need(view);
     if (!visible) return;
     this.tellFolderChange(view);
-    for (const frame of this.frames.takeDrafts(view)) void this.transport.send(view, frame).then((ok) => ok || this.frames.miss(view, frame));
+    for (const frame of this.frames.takeStates(view)) void this.transport.send(view, frame).then((ok) => ok || this.frames.miss(view, frame));
   }
   /** The open folder changed: the pages re-read what came from it. */
   folderChanged() {
@@ -84362,9 +84372,23 @@ var ChatViews = class {
     this.sessions = sessions13;
     this.register = register;
     this.follow();
-    this.subscription = kaminide11.sessions.onDidChangeSessions(() => {
-      this.follow();
+    const changes = [
+      kaminide11.sessions.onDidChangeSessions(() => {
+        this.follow();
+      }),
+      kaminide11.sessions.onDidChangeActiveSession(() => {
+        if (!this.host.getConfigStore().get().token) this.places();
+      })
+    ];
+    const token = this.host.getConfigStore().onDidChange((now, before) => {
+      if (!now.token === !before.token) return;
+      this.host.broadcast("config-ready", !!(now.serverUrl && now.token));
+      this.places();
+      for (const [id, page] of this.shown) this.draw(id, page);
     });
+    this.subscriptions = [...changes.map((change) => () => {
+      change.dispose();
+    }), token];
     sessions13.onBound = (sessionId) => {
       const page = this.shown.get(sessionId);
       if (!page) return;
@@ -84377,10 +84401,17 @@ var ChatViews = class {
   register;
   named = /* @__PURE__ */ new Map();
   shown = /* @__PURE__ */ new Map();
-  subscription;
+  subscriptions;
   /** What the page of a session is given. */
   of(sessionId) {
-    return { chat: () => this.sessions.chatOf(sessionId), name: () => nameOf(sessionId) };
+    return {
+      chat: () => this.sessions.chatOf(sessionId),
+      name: () => nameOf(sessionId),
+      front: () => (kaminide11.sessions.active?.id ?? sessionId) === sessionId
+    };
+  }
+  places() {
+    for (const [id, page] of this.shown) tellPlace(this.host, page.view.webview, this.of(id));
   }
   /** The page of a session starts. */
   show(sessionId, view) {
@@ -84389,6 +84420,7 @@ var ChatViews = class {
     this.draw(sessionId, page);
     const changes = view.onDidChangeVisibility(() => {
       this.draw(sessionId, page);
+      if (view.visible && !this.host.getConfigStore().get().token) tellPlace(this.host, view.webview, this.of(sessionId));
     });
     return {
       dispose: () => {
@@ -84425,7 +84457,7 @@ var ChatViews = class {
     for (const id of open) if (!this.named.has(id)) this.named.set(id, this.register(chatViewId(id), id));
   }
   dispose() {
-    this.subscription.dispose();
+    for (const stop of this.subscriptions) stop();
     for (const view of this.named.values()) view.dispose();
     this.named.clear();
   }

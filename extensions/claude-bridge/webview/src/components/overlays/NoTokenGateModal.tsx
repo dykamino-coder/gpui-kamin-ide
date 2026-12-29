@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
-import { hasToken, sidebarMode, activeCustomizePanel } from '../../signals/ui'
+import { hasToken, onePage, sidebarMode, activeCustomizePanel } from '../../signals/ui'
 import { ownErrors } from '../../lib/own-errors'
 import { Button } from '../ui/Button'
 
@@ -72,6 +72,12 @@ export function NoTokenGateModal(): JSX.Element | null {
   }, [])
 
   if (hasToken.value !== false) return null
+  // One of all the chats on the screen asks for it.
+  if (onePage.value?.front === false) return (
+    <div class={styles.page}>
+      <div class={styles.waiting}><strong>{onePage.value.name}</strong><p>Waiting for the bridge token</p></div>
+    </div>
+  )
 
   const canonicalUrl = normalizeServerUrl(serverUrl)
   const httpUrl = httpBaseFromServerUrl(serverUrl)

@@ -58,9 +58,12 @@ it('a page shown again gets the newest draft of each chat before anything is typ
   draft('b', 5, 'other')
   draft('gone', 1, 'closed since')
   f.bridge.broadcast('tab:closed', 'gone')
+  f.bridge.broadcast('config-ready', false)
+  f.bridge.broadcast('config-ready', true)
   await settle()
   expect(of(chat, 'workspace:draft:state')).toEqual([])
   await show(true)
+  expect(of(chat, 'config-ready'), 'another page has set the token up').toEqual([[true]])
   const missed = [['a', { revision: 2, manifest: 'm', value: { text: 'usual first' } }], ['b', { revision: 5, manifest: 'm', value: { text: 'other' } }]]
   expect(of(chat, 'workspace:draft:state')).toEqual(missed)
   await show(false)
