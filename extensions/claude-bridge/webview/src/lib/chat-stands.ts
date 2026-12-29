@@ -12,8 +12,8 @@ export function useLoading(): void {
     waiting++
     return () => {
       waiting--
-      // One cue may give way to the next one within a frame.
-      requestAnimationFrame(() => {
+      // One cue may give way to the next one in the same change of the page.
+      queueMicrotask(() => {
         if (told || waiting > 0) return
         told = true
         ;(window as { __kaminStands?: () => void }).__kaminStands?.()
