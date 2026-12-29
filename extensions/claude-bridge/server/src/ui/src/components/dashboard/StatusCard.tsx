@@ -1,3 +1,4 @@
+import { action as buttons } from '../shared/controls'
 import type { ComponentChildren } from 'preact'
 import { Card } from '../shared'
 import styles from './StatusCard.module.css'
@@ -37,7 +38,7 @@ export function StatusCard({
           <>
             {action.hint && <span class={styles.actionHint}>{action.hint}</span>}
             <button
-              class={styles.actionBtn}
+              class={buttons.icon}
               onClick={action.onClick}
               title={action.label}
               aria-label={action.label}

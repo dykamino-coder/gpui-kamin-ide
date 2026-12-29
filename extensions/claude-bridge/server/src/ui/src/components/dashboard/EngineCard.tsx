@@ -1,3 +1,4 @@
+import { action } from '../shared/controls'
 import { useEffect, useRef, useState } from 'preact/compat'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { saveEngineEnabled, requestedTerminalCommand } from '../../signals/engines'
@@ -132,7 +133,7 @@ export function EngineCard({
           {/* One account slot of one size on every card: sign in, or sign out once signed in. */}
           {signedIn ? (
             <button
-              class={styles.signIn}
+              class={action.secondary}
               data-engine-sign-out
               data-primary={false}
               type="button"
@@ -149,7 +150,7 @@ export function EngineCard({
             </p>
           ) : (
             <button
-              class={styles.signIn}
+              class={action.primary}
               data-engine-sign-in
               data-primary={true}
               type="button"
