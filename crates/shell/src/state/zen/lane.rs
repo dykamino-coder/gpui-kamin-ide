@@ -83,7 +83,7 @@ impl RootView {
                     .rounded(px(12.0))
                     .bg(tint(ink, 0.10))
                     .border_1()
-                    .border_color(rgba(p.line)),
+                    .border_color(tint(ink, 0.12)),
             )
             .children(marks)
             .on_mouse_down(

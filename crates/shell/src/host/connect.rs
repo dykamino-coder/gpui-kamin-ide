@@ -36,6 +36,12 @@ pub fn register_dynamic_webview(id: &str) {
     DYNAMIC.lock().unwrap().entry(id.into()).or_default();
 }
 
+/// The view is gone for good: a new link must not ask for it.
+pub(crate) fn forget_dynamic_webview(id: &str) {
+    DYNAMIC.lock().unwrap().remove(id);
+    super::webview_editor::close(id);
+}
+
 pub fn webview_known(id: &str) -> bool {
     KNOWN_WEBVIEWS.contains(&id) || DYNAMIC.lock().unwrap().contains_key(id)
 }

@@ -10,7 +10,7 @@ use kamin_theme::Palette;
 
 /// The buttons at the right of a head, and their place.
 const BUTTON: f32 = 30.0;
-const BUTTONS: f32 = 2.0 * BUTTON + 12.0;
+pub(super) const BUTTONS: f32 = 2.0 * BUTTON + 12.0;
 
 impl RootView {
     /// The head of a page belongs to the page; the program has its right end.
@@ -19,7 +19,6 @@ impl RootView {
         session: &Session,
         view: String,
         active: bool,
-        group: SharedString,
         p: &'static Palette,
     ) -> AnyElement {
         let place = canvas(
@@ -37,6 +36,7 @@ impl RootView {
         let (tx, id) = (self.tx.clone(), session.id.clone());
         let close = move || crate::ui::tabs::chip_action::put_to_sleep(&tx, &id);
         let buttons = div()
+            .id(SharedString::from(format!("zen-head-{}", session.id)))
             .absolute()
             .top_0()
             .right_0()
@@ -46,9 +46,7 @@ impl RootView {
             .flex()
             .items_center()
             .justify_end()
-            .when(!active, |d| {
-                d.invisible().group_hover(group, |s| s.visible())
-            })
+            .when(!active, |d| d.opacity(0.6).hover(|s| s.opacity(1.0)))
             .child(crate::ui::zen_button::head_button(
                 format!("zen-alone-{}", session.id),
                 "maximize-2",

@@ -39,8 +39,13 @@ pub(crate) struct Zen {
     slides: Slides,
     /// The head of a chat or the lane under the pressed button.
     held: Option<Held>,
-    /// The next frame brings this chat on the screen.
-    reveal: Option<String>,
+    /// The active chat of the last frame: another one is brought on the screen.
+    front: Option<String>,
+    /// The next frame brings this chat on the screen; it gets the keyboard
+    /// when the person chose it.
+    reveal: Option<(String, bool)>,
+    /// The size the canvas was laid out for.
+    size: (f32, f32),
 }
 
 impl Zen {
@@ -73,10 +78,11 @@ impl RootView {
             ZenEvent::Toggle => self.set_zen(!self.zen.on, cx),
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {
-                    self.apply_sessions(ShellEvent::ActivateSession(id), cx);
+                    self.apply_sessions(ShellEvent::ActivateSession(id.clone()), cx);
                 }
                 // It is under the pointer: the canvas stays where it is.
                 self.zen.reveal = None;
+                self.zen.front = Some(id);
             }
             ZenEvent::Alone(id) => {
                 self.set_zen(false, cx);
@@ -93,7 +99,7 @@ impl RootView {
 
     /// This chat was chosen in the strip or elsewhere outside of the canvas.
     pub(crate) fn zen_front(&mut self, id: &str) {
-        self.zen.reveal = Some(id.to_owned());
+        self.zen.reveal = Some((id.to_owned(), true));
     }
 
     /// Whether the page of the usual layout shows the active chat.
@@ -116,7 +122,7 @@ impl RootView {
         self.zen.on = on;
         self.zen.held = None;
         if on {
-            self.zen.reveal = active;
+            self.zen.front = None;
             self.chat_cover = None;
         } else if active.is_some() && !self.usual_page_follows() {
             // It is told already, and shows another chat until it has this one.

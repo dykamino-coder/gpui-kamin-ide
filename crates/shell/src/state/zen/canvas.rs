@@ -1,6 +1,7 @@
 //! The canvas of the Zen mode and the chats on it.
 
 use super::ZenEvent;
+use super::head::BUTTONS;
 use super::hold::Held;
 use super::lane::LANE;
 use super::order::ordered;
@@ -12,9 +13,7 @@ use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::ui::sessions::mark::own_color;
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, Context, MouseButton, MouseDownEvent, SharedString, Window, div, px,
-};
+use gpui::{AnyElement, Context, MouseButton, MouseDownEvent, SharedString, Window, div, px};
 use kamin_model::Session;
 use kamin_theme::Palette;
 use std::time::Instant;
@@ -50,10 +49,21 @@ impl RootView {
         let ids = open.iter().map(|session| session.id.clone()).collect();
         let order = ordered(ids, &self.zen.order);
         let laid = places(order.len(), w, h, LANE);
-        if self.zen.stand.is_empty() {
-            self.zen.reveal = self.active_session().cloned();
+        let active = self.active_session().cloned();
+        if active != self.zen.front {
+            self.zen.front.clone_from(&active);
+            self.zen.reveal = active.map(|id| (id, true));
+        } else if (w, h) != self.zen.size && self.zen.reveal.is_none() {
+            // Another number of columns: what was on the screen stays there.
+            self.zen.reveal = self.zen_kept(active).map(|id| (id, false));
         }
-        self.zen.all = order.iter().map(|id| chat_view_of(id)).collect();
+        self.zen.size = (w, h);
+        let all = order.iter().map(|id| chat_view_of(id)).collect();
+        for view in std::mem::replace(&mut self.zen.all, all) {
+            if !self.zen.all.contains(&view) {
+                crate::host::connect::forget_dynamic_webview(&view);
+            }
+        }
         self.zen.stand = order.into_iter().zip(laid.chats).collect();
         self.zen_reveal(h, laid.height);
         let top = self.zen.scrolled();
@@ -114,13 +124,24 @@ impl RootView {
             .into_any_element()
     }
 
-    /// Bring the chat that was chosen in the strip on the screen.
+    /// The chat to keep in view: the active one if it was, else the first.
+    fn zen_kept(&self, active: Option<String>) -> Option<String> {
+        let (top, height) = (self.zen.scrolled(), self.zen.size.1);
+        let seen = |place: &Place| place.y + place.h > top && place.y < top + height;
+        let mut seen = self.zen.stand.iter().filter(|(_, place)| seen(place));
+        let first = seen.clone().next();
+        seen.find(|(id, _)| Some(id) == active.as_ref())
+            .or(first)
+            .map(|(id, _)| id.clone())
+    }
+
+    /// Bring a chat on the screen.
     fn zen_reveal(&mut self, height: f32, whole: f32) {
-        let Some(id) = self.zen.reveal.take() else {
+        let Some((id, chosen)) = self.zen.reveal.take() else {
             return;
         };
         let view = chat_view_of(&id);
-        if crate::host::webview_documents::has_html(&view) {
+        if chosen && crate::host::webview_documents::has_html(&view) {
             self.pending_keyboard_view = Some(view);
         }
         if let Some((_, place)) = self.zen.stand.iter().find(|(chat, _)| *chat == id) {
@@ -154,16 +175,18 @@ impl RootView {
         let ring = active.then(|| {
             own_color(session, p).map_or_else(|| rgba(p.accent_primary), |color| tint(color, 0.8))
         });
-        let group = SharedString::from(format!("zen-{}", session.id));
         let (id, name) = (session.id.clone(), view.clone());
         let press = cx.listener(move |this, e: &MouseDownEvent, _, _| {
             if e.button != MouseButton::Left {
                 return;
             }
             let [_, top, ..] = this.zen_area();
-            let y = f32::from(e.position.y);
+            let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
             if y - top + this.zen.scrolled() - at.y <= kamin_metrics::PANEL_HEAD {
-                this.zen_press(&id, &name, (f32::from(e.position.x), y));
+                if x > at.x + at.w - BUTTONS {
+                    return; // the buttons do their own: a closed chat is not chosen
+                }
+                this.zen_press(&id, &name, (x, y));
             }
             let _ = this
                 .tx
@@ -171,7 +194,6 @@ impl RootView {
         });
         div()
             .id(SharedString::from(format!("zen:{view}")))
-            .group(group.clone())
             .absolute()
             .left(px(at.x))
             .top(px(at.y))
@@ -184,7 +206,7 @@ impl RootView {
             // The wheel over a chat scrolls the chat.
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
             .child(crate::ui::card::standing(p, ring, page))
-            .child(self.zen_head(session, view, active, group, p))
+            .child(self.zen_head(session, view, active, p))
             .into_any_element()
     }
 }
