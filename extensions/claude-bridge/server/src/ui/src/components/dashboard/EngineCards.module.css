@@ -18,28 +18,13 @@
   gap: 12px;
   margin-top: 16px;
 }
-.signIn {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.signIn {
-  width: 100%;
-}
 /* In the account slot, the height of the button it replaces. */
 .signInNote {
   margin: 0;
-  padding: 10px 12px;
+  display: grid;
+  place-items: center;
+  min-height: var(--button-height);
+  padding-inline: var(--space-3);
   font-size: 13px;
   line-height: 16px;
   text-align: center;
@@ -47,24 +32,6 @@
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
 }
-.signIn[data-primary='true'] {
-  color: var(--pill-ink);
-  background: var(--pill);
-}
-.signIn[data-primary='true']:hover:not(:disabled) {
-  background: var(--pill-hover);
-}
-.signIn[data-primary='true']:disabled {
-  opacity: 0.6;
-}
-.signIn:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-.signIn:disabled {
-  color: var(--text-secondary);
-  cursor: default;
-}
-.card button:focus-visible,
 .card summary:focus-visible,
 .card a:focus-visible {
   outline: 2px solid var(--accent-blue);

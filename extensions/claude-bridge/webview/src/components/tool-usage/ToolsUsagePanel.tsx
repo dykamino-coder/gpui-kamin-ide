@@ -2,6 +2,7 @@
 // time of the last one, newest first. A click shows the uses INSIDE the panel,
 // as in the Agents panel (Back returns to the list); the host sends the records
 // when asked.
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { askHost } from '../../lib/page-shown'
 import { useEffect, useState } from 'preact/hooks'
@@ -60,13 +61,12 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
     return (
       <div style="display:flex;flex-direction:column;flex:1;min-height:0">
         <div class={styles.head}>
-          <button
-            type="button"
+          <Button
             onClick={() => { setSelected(null) }}
             class={styles.back}
           >
             <i class="fas fa-arrow-left" aria-hidden="true" /> Tools
-          </button>
+          </Button>
           <span class={styles.title}>
             <JsonlToolIcon toolName={selected} />
             {selected}
@@ -104,9 +104,8 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
         {failed > 0 && <span class="tool-usage-failed" style="color:var(--accent-red)"> · {failed} failed</span>}
       </div>
       {usage.map((u) => (
-        <button
+        <Button size="bare"
           key={u.name}
-          type="button"
           title={`Show recent ${u.name} calls`}
           onClick={() => { setSelected(u.name) }}
           class={styles.row}
@@ -120,7 +119,7 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
             </span>
           )}
           <span class={styles.count}>{u.count}</span>
-        </button>
+        </Button>
       ))}
     </div>
   )

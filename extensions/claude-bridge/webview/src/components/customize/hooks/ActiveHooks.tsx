@@ -2,6 +2,7 @@
 // Owns: data fetch, filter, selection, editor modal. Detail card and
 // list-row rendering are in sibling modules to keep this thin.
 
+import { Strip } from '../../ui/Strip'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { activeTabId, tabs } from '../../../signals/tabs'
@@ -140,24 +141,27 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
             title={!sessionId ? 'No connected chat.' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
           />
         )}
-        {sortedGroups.map(([gkey, g]) => (
-          <div key={gkey}>
-            <div style="font-size:var(--fs-xs);letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">
-              {g.title}
+        <div style="position:relative;isolation:isolate">
+          <Strip items=".hook-row" />
+          {sortedGroups.map(([gkey, g]) => (
+            <div key={gkey}>
+              <div style="font-size:var(--fs-xs);letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">
+                {g.title}
+              </div>
+              {g.items.map(({ fh, idx }) => {
+                const key = hookKey(fh, idx)
+                return (
+                  <HookListRow
+                    key={key}
+                    fh={fh}
+                    selected={key === selectedKey}
+                    onSelect={() => { setSelectedKey(key); setShowTest(false) }}
+                  />
+                )
+              })}
             </div>
-            {g.items.map(({ fh, idx }) => {
-              const key = hookKey(fh, idx)
-              return (
-                <HookListRow
-                  key={key}
-                  fh={fh}
-                  selected={key === selectedKey}
-                  onSelect={() => { setSelectedKey(key); setShowTest(false) }}
-                />
-              )
-            })}
-          </div>
-        ))}
+          ))}
+        </div>
       </ThreeColumnList>
 
       <ThreeColumnDetail>

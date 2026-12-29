@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -71,7 +72,7 @@ export function MonitorsPanel(): JSX.Element {
 
       {failure && <div class={styles.failure} role="alert">
         <span>{failure.pluginId} · {failure.monitorName} — {failure.error}</span>
-        <button type="button" aria-label="Dismiss monitor error" onClick={() => setFailure(null)}>×</button>
+        <Button size="icon" variant="ghost" aria-label="Dismiss monitor error" onClick={() => setFailure(null)}>×</Button>
       </div>}
       {loadError && <PanelError message={loadError} kept={monitors.length > 0} onRetry={() => { setLoading(true); retry.current() }} />}
       {loading && monitors.length === 0 ? (
@@ -82,7 +83,7 @@ export function MonitorsPanel(): JSX.Element {
         <>
           <div class={styles.chips}>
             {monitors.map(m => (
-              <button
+              <Button size="bare" aria-pressed={m.id === selectedId}
                 key={m.id}
                 class={`${styles.chip} ${m.id === selectedId ? styles.chipActive : ''} ${styles[`chip-${m.status}`] ?? ''}`}
                 onClick={() => setSelectedId(m.id)}
@@ -91,7 +92,7 @@ export function MonitorsPanel(): JSX.Element {
                 <span class={styles.dot} />
                 <span class={styles.chipLabel}>{m.monitorName}</span>
                 <span class={styles.chipPlugin}>@{m.pluginName}</span>
-              </button>
+              </Button>
             ))}
           </div>
 

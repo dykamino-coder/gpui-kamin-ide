@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { cliPanelHeld } from '../../lib/cli-panel'
 import { tabs } from '../../signals/tabs'
@@ -17,9 +18,9 @@ export function CliPanelNotice({ bridge, tabId }: { bridge: KaminBridgeApi; tabI
   return (
     <div class={styles.notice} role="status" aria-live="polite" data-cli-panel-notice>
       <span>The CLI is waiting in a panel it opened, for example after /cost. Close it to continue.</span>
-      <button type="button" onClick={() => bridge.interruptSession(tabId)}>
+      <Button variant="danger" onClick={() => bridge.interruptSession(tabId)}>
         Close panel (Esc)
-      </button>
+      </Button>
     </div>
   )
 }

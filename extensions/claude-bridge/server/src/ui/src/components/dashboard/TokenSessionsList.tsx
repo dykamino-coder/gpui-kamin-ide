@@ -1,5 +1,6 @@
 // A user's chats with their counters: download or delete one.
 
+import { action } from '../shared/controls'
 import { useEffect, useMemo, useState } from 'preact/compat'
 import { ask, tell } from '../../signals/ask'
 import { TOKEN_KEY } from '../../services/http'
@@ -128,20 +129,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
           </table>
           {list.next.value && (
             <div style={{ padding: 10, textAlign: 'center' }}>
-              <button
-                type="button"
-                onClick={() => list.more()}
-                disabled={loading}
-                style={{
-                  padding: '4px 14px',
-                  borderRadius: 7,
-                  border: '1px solid var(--border-primary)',
-                  background: 'transparent',
-                  color: 'var(--text-secondary)',
-                  cursor: loading ? 'default' : 'pointer',
-                  fontSize: 13,
-                }}
-              >
+              <button type="button" onClick={() => list.more()} disabled={loading} class={action.compact}>
                 {loading ? 'Loading…' : 'Show more'}
               </button>
             </div>

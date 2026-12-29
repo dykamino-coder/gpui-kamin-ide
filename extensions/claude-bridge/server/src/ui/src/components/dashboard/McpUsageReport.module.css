@@ -12,32 +12,10 @@
   font-weight: 560;
   margin: 12px 0 6px;
 }
-.button {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  padding: 5px 10px;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.button:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-.button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .switch {
   display: flex;
   gap: 6px;
   margin: 12px 0;
-}
-.switch button[aria-pressed='true'] {
-  color: var(--text-primary);
-  background: var(--bg-hover);
 }
 .expand {
   background: transparent;

@@ -1,3 +1,4 @@
+import { TextArea } from '../../ui/Field'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -43,13 +44,13 @@ export function BasePromptEditor(): JSX.Element {
   if (prompt === null) return <span role="status">Loading base prompt…</span>
   return (
     <>
-      <textarea
+      <TextArea
         aria-label="Base prompt"
         value={prompt}
         placeholder="e.g. Always answer in Russian. Prefer podman over docker."
         rows={6}
         onInput={(e) => setPrompt(e.currentTarget.value)}
-        style="width:100%;box-sizing:border-box;background:var(--bg-raised);color:var(--text-primary);border:1px solid var(--control-border);border-radius:10px;padding:8px 10px;font-family:var(--font-mono);font-size:var(--fs-code);resize:vertical"
+        style="font-family:var(--font-mono);font-size:var(--fs-code)"
       />
       <div style="display:flex;align-items:center;gap:10px;padding-top:8px">
         <Button disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</Button>

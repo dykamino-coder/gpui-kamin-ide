@@ -1,3 +1,4 @@
+import modal from '@kamin/bridge-ui/Modal.module.css'
 import type { JSX } from 'preact'
 import { useCallback, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList, SourceOffer } from '@kamin/bridge-contracts/extension-source'
@@ -41,8 +42,8 @@ export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion
   }
 
   return (
-    <div class={styles.overlay}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1} class={styles.dialog}>
+    <div class={modal.overlay}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1} class={modal.modal} style="width:640px">
         <div class={styles.top}>
           <h2 id="source-offer-title">Bring your things from {from.name}</h2>
           <p>

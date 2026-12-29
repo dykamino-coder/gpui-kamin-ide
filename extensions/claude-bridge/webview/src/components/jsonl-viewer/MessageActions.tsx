@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { showToast } from '../../signals/toasts'
@@ -61,22 +62,20 @@ export function MessageActions({
 
   return (
     <span class="msg-actions">
-      <button
-        type="button"
+      <Button size="icon" variant="ghost"
         class="msg-action-btn"
         title={copied ? 'Copied!' : 'Copy message'}
         onClick={handleCopy}
       >
         <i class={copied ? 'fas fa-check' : 'fas fa-copy'} />
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button size="icon" variant="ghost"
         class="msg-action-btn"
         title={savedTo !== null ? `Saved${savedTo ? ` to ${savedTo}` : ''}` : 'Save as file…'}
         onClick={handleSave}
       >
         <i class={savedTo !== null ? 'fas fa-check' : 'fas fa-floppy-disk'} />
-      </button>
+      </Button>
     </span>
   )
 }

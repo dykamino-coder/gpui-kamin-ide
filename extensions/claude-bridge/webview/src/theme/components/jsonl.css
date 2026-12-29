@@ -344,6 +344,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
    wears the assistant-bubble shell instead of that card, and both must render
    the SAME header. */
 .tool-group-header {
+  width: calc(100% + 10px); border: 0; background: transparent; color: inherit; text-align: left; font: inherit;
   container: tool-summary / inline-size;
   flex-wrap: wrap;
   min-height: 32px; margin-left: -10px; padding: 0 10px; display: flex; align-items: center; gap: 9px;

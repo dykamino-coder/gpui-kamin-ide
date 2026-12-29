@@ -2,6 +2,8 @@
 // and badge of an engine, and the `engine` query parameter of the stats API.
 // 'claude' is Claude Code CLI; 'codex' is ChatGPT (codex app-server).
 
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { engineFilter, setEngineFilter, type Engine, type EngineFilterValue } from '../../signals/engine'
 import { dashboardEngines, engineLabel } from '../../signals/engines'
 export { engineLabel } from '../../signals/engines'
@@ -15,7 +17,8 @@ export function EngineFilterTabs() {
   const current = engineFilter.value
   const options: EngineFilterValue[] = ['all', ...dashboardEngines.value.map((engine) => engine.id)]
   return (
-    <div role="group" aria-label="Engine" style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+    <div class={action.group} role="group" aria-label="Engine" style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+      <Strip />
       {options.map((v) => (
         <button
           key={v}
@@ -23,16 +26,7 @@ export function EngineFilterTabs() {
           aria-pressed={v === current}
           onClick={() => setEngineFilter(v)}
           title={v === 'all' ? 'All engines' : `Only ${engineLabel(v)} chats`}
-          style={{
-            padding: '4px 8px',
-            borderRadius: 7,
-            border: 'none',
-            cursor: 'pointer',
-            background: v === current ? 'var(--bg-hover)' : 'transparent',
-            color: v === current ? 'var(--text-primary)' : 'var(--text-muted)',
-            fontSize: 13,
-            fontWeight: 560,
-          }}
+          class={action.option}
         >
           {v === 'all' ? 'All' : engineLabel(v)}
         </button>

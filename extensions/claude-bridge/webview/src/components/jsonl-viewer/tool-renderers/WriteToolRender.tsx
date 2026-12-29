@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import styles from './ToolCard.module.css'
@@ -29,9 +30,9 @@ export function WriteToolRender({ input }: { input: WriteInput }): JSX.Element {
       </div>
       {lines.length > PREVIEW_LINES && (
         <div class={styles.actions}>
-          <button class={styles.action} onClick={() => setExpanded(!expanded)} type="button">
+          <Button size="compact" variant="ghost" onClick={() => setExpanded(!expanded)} type="button">
             {expanded ? `Collapse (${PREVIEW_LINES} lines)` : `Show full (${lines.length - PREVIEW_LINES} more lines)`}
-          </button>
+          </Button>
         </div>
       )}
     </div>

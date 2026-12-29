@@ -1,3 +1,4 @@
+import { action } from '../shared/controls'
 import { signal } from '@preact/signals'
 import { useState } from 'preact/hooks'
 import { NetworkCheckModal } from '../dashboard/NetworkCheckModal'
@@ -38,7 +39,7 @@ export function Header() {
       </div>
       <div class={styles.right}>
         <button
-          class={styles.downloadBtn}
+          class={action.compact}
           onClick={() => setNetworkOpen(true)}
           aria-label="Network check"
           title="Check engine network access"
@@ -47,25 +48,15 @@ export function Header() {
           <span>Network check</span>
         </button>
         {installerAvailable.value && (
-          <a
-            href="/download"
-            target="_blank"
-            rel="noopener"
-            class={styles.downloadBtn}
-            title="Download KaminADE (Windows)"
-          >
+          <a href="/download" target="_blank" rel="noopener" class={action.compact} title="Download KaminADE (Windows)">
             <i class="fa-solid fa-download" />
             <span>KaminADE</span>
           </a>
         )}
-        <button class={styles.actionBtn} onClick={handleClearHistory} title="Clear all request history">
+        <button class={action.deleteIcon} onClick={handleClearHistory} title="Clear all request history">
           <i class="fa-solid fa-trash" />
         </button>
-        <button
-          class={styles.actionBtn}
-          onClick={toggleTheme}
-          title={theme.value === 'dark' ? 'Light theme' : 'Dark theme'}
-        >
+        <button class={action.icon} onClick={toggleTheme} title={theme.value === 'dark' ? 'Light theme' : 'Dark theme'}>
           <i class={`fa-solid ${theme.value === 'dark' ? 'fa-moon' : 'fa-sun'}`} />
         </button>
       </div>

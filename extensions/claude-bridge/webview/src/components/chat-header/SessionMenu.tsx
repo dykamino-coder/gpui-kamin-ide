@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { useBridge } from '../../hooks/useBridge'
@@ -88,11 +89,11 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   }
 
   return <>
-    <button class="session-title" aria-label={title} data-tooltip={title} type="button" ref={trigger} aria-expanded={open}
+    <Button size="bare" class="session-title" aria-label={title} data-tooltip={title} buttonRef={trigger} aria-expanded={open}
       onClick={() => open ? close() : setOpen(true)}
       onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}>
       <span>{title}</span><i class="fas fa-chevron-down" aria-hidden="true" />
-    </button>
+    </Button>
     <div class="session-actions" role="group" aria-label="Session actions" ref={panel} hidden={!open}
       onKeyDown={e => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -102,29 +103,29 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         list[(index + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus()
       }}>
       <TurnStepsButton />
-      <button type="button" aria-pressed={showSystemLines.value}
+      <Button size="bare" aria-pressed={showSystemLines.value}
         onClick={() => { showSystemLines.value = !showSystemLines.value }}>
         <i class="fas fa-filter" aria-hidden="true" />Show system lines
-      </button>
+      </Button>
       <hr />
-      <button type="button" disabled={pinned === undefined} onClick={() => void run(pinned ? 'unpin' : 'pin')}>
+      <Button size="bare" disabled={pinned === undefined} onClick={() => void run(pinned ? 'unpin' : 'pin')}>
         <i class="fas fa-thumbtack" />{pinned ? 'Unpin session' : 'Pin session'}
-      </button>
+      </Button>
       {connected && <RegenerateTitleButton onClick={() => { close(); bridge.regenerateTitle(tabId) }} />}
-      {conversationId && <button type="button" class="copy-id"
+      {conversationId && <Button size="bare" class="copy-id"
         onClick={() => void copyWithFeedback(conversationId, 'Copied')}>
         <i class="far fa-copy" aria-hidden="true" />Copy conversation ID
-      </button>}
+      </Button>}
       <DownloadJsonlButton menu onDownload={() => ownErrors(bridge).downloadJsonl(tabId)} />
       <DiagnosticButton tabId={tabId} />
       {!browser && <>
-        <button type="button" class="open-project" disabled={!state.hasFolder} aria-expanded={targets}
+        <Button size="bare" class="open-project" disabled={!state.hasFolder} aria-expanded={targets}
           onClick={() => setTargets(!targets)}>
           <i class="fas fa-arrow-up-right-from-square" />Open in<i class="fas fa-chevron-right" />
-        </button>
+        </Button>
         {targets && <div class="session-targets">
-          <button type="button" onClick={() => void run('explorer')}><i class="fas fa-folder-open" />File Explorer</button>
-          <button type="button" onClick={() => void run('terminal')}><i class="fas fa-terminal" />Terminal</button>
+          <Button size="bare" onClick={() => void run('explorer')}><i class="fas fa-folder-open" />File Explorer</Button>
+          <Button size="bare" onClick={() => void run('terminal')}><i class="fas fa-terminal" />Terminal</Button>
         </div>}
       </>}
       <hr />
@@ -132,8 +133,8 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
       {open && <MemoryInfoButton />}
       {open && <ChatStatistics key={tabId} tabId={tabId} />}
       <hr />
-      <button class="delete-session" type="button" disabled={browser ? !conversationId : pinned === undefined}
-        onClick={() => void run('delete')}><i class="far fa-trash-can" />Delete session</button>
+      <Button size="bare" class="delete-session" disabled={browser ? !conversationId : pinned === undefined}
+        onClick={() => void run('delete')}><i class="far fa-trash-can" />Delete session</Button>
     </div>
   </>
 }

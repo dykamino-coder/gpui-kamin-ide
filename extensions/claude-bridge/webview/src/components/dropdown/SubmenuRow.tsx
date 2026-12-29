@@ -2,13 +2,11 @@ import type { ComponentChildren, JSX } from 'preact'
 import { SubmenuPanel } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
 
-interface EngineRowProps {
+interface SubmenuRowProps {
   id: string
   icon: JSX.Element
   name: string
-  /** Why the engine cannot run, under its name. */
-  detail: string | null
-  /** The chat's model, right-aligned, on the row of the chat's engine. */
+  detail?: string | null
   current: string | null
   expanded: boolean
   inline: boolean
@@ -19,7 +17,7 @@ interface EngineRowProps {
 
 /** A first-level row and its submenu. Hover opens the submenu beside the menu,
  *  a click or Enter / → opens it (in place on a narrow screen). */
-export function EngineRow({ id, icon, name, detail, current, expanded, inline, onExpand, onToggle, children }: EngineRowProps): JSX.Element {
+export function SubmenuRow({ id, icon, name, detail, current, expanded, inline, onExpand, onToggle, children }: SubmenuRowProps): JSX.Element {
   return (
     <>
       <div

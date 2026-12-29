@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { useId, useMemo, useState } from 'preact/hooks'
 import styles from './PermissionWidget.module.css'
 
@@ -17,11 +18,11 @@ export function PermissionInputSummary({ input }: { input: unknown }) {
   return (
     <div class={styles.input}>
       {long && (
-        <button type="button" class={styles.toggle} aria-expanded={expanded} aria-controls={id}
+        <Button size="compact" variant="ghost" aria-expanded={expanded} aria-controls={id}
           onClick={() => setExpanded(!expanded)}>
           {expanded ? 'Show less' : 'Show full input'}
           <i class={expanded ? 'fas fa-chevron-up' : 'fas fa-chevron-down'} aria-hidden="true" />
-        </button>
+        </Button>
       )}
       <pre id={id} tabIndex={0}>{preview}</pre>
     </div>

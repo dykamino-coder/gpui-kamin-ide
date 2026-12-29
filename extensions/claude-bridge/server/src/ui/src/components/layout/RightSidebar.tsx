@@ -1,3 +1,4 @@
+import { action, field } from '../shared/controls'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
@@ -36,8 +37,7 @@ function timeAgo(iso: string | null): string {
 const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortMode }) {
   const total = totalTokens(u)
   const period = mode === 'tokens7d' ? u.periodTokens?.d7 : mode === 'tokens30d' ? u.periodTokens?.d30 : undefined
-  const handleDelete = async (e: MouseEvent) => {
-    e.stopPropagation()
+  const handleDelete = async () => {
     const agreed = await ask({
       title: 'Delete requests?',
       text: `All requests from “${u.userName}” will be deleted. This cannot be undone.`,
@@ -52,56 +52,65 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
     void refreshUsers()
   }
   return (
-    <button class={styles.userCard} onClick={() => selectTokenId(u.userName)} title={u.userName}>
-      <div class={styles.avatar} style={{ background: userColor(u.userName) }}>
-        {userInitial(u.userName)}
-      </div>
-      <div class={styles.userInfo}>
-        <div class={styles.userNameRow}>
-          <span class={styles.userName}>{u.userName}</span>
-          {u.activeSessions > 0 && (
-            <span class={styles.activeBadge}>
-              <span class={styles.activeDot} /> {u.activeSessions}
-            </span>
-          )}
+    <div class={styles.userRow}>
+      <button class={`${action.bare} ${styles.userCard}`} onClick={() => selectTokenId(u.userName)} title={u.userName}>
+        <div class={styles.avatar} style={{ background: userColor(u.userName) }}>
+          {userInitial(u.userName)}
         </div>
-        <div class={styles.userMeta}>
-          <span class={styles.userMetaItem} title="User inputs">
-            <i class="fa-solid fa-keyboard" />
-            {u.totalInputs}
-          </span>
-          {period !== undefined ? (
-            <span class={styles.userMetaItem} title={`${SORT_LABELS[mode]}: ${period.toLocaleString()}`}>
-              <i class="fa-solid fa-coins" />
-              {compactNumber(period)}
-            </span>
-          ) : (
-            total > 0 && (
-              <span class={styles.userMetaItem} title={engineTokensTooltip(u, total)}>
-                <i class="fa-solid fa-coins" />
-                {compactNumber(total)}
+        <div class={styles.userInfo}>
+          <div class={styles.userNameRow}>
+            <span class={styles.userName}>{u.userName}</span>
+            {u.activeSessions > 0 && (
+              <span class={styles.activeBadge}>
+                <span class={styles.activeDot} /> {u.activeSessions}
               </span>
-            )
-          )}
-          {u.contextTokens > 0 && (
-            <span class={styles.userMetaItem} title={`Real conversation context: ${u.contextTokens.toLocaleString()}`}>
-              <i class="fa-solid fa-layer-group" />
-              {compactNumber(u.contextTokens)}
+            )}
+          </div>
+          <div class={styles.userMeta}>
+            <span class={styles.userMetaItem} title="User inputs">
+              <i class="fa-solid fa-keyboard" />
+              {u.totalInputs}
             </span>
-          )}
-          {costLines(u).map((line) => (
-            <span key={line.engine} class={styles.userMetaItem} title={line.tooltip}>
-              <i class={styles.engineDot} style={{ background: engineColor(line.engine) }} />
-              {line.text}
-            </span>
-          ))}
+            {period !== undefined ? (
+              <span class={styles.userMetaItem} title={`${SORT_LABELS[mode]}: ${period.toLocaleString()}`}>
+                <i class="fa-solid fa-coins" />
+                {compactNumber(period)}
+              </span>
+            ) : (
+              total > 0 && (
+                <span class={styles.userMetaItem} title={engineTokensTooltip(u, total)}>
+                  <i class="fa-solid fa-coins" />
+                  {compactNumber(total)}
+                </span>
+              )
+            )}
+            {u.contextTokens > 0 && (
+              <span
+                class={styles.userMetaItem}
+                title={`Real conversation context: ${u.contextTokens.toLocaleString()}`}
+              >
+                <i class="fa-solid fa-layer-group" />
+                {compactNumber(u.contextTokens)}
+              </span>
+            )}
+            {costLines(u).map((line) => (
+              <span key={line.engine} class={styles.userMetaItem} title={line.tooltip}>
+                <i class={styles.engineDot} style={{ background: engineColor(line.engine) }} />
+                {line.text}
+              </span>
+            ))}
+          </div>
+          {u.lastSeen && <div class={styles.userTime}>{timeAgo(u.lastSeen)}</div>}
         </div>
-        {u.lastSeen && <div class={styles.userTime}>{timeAgo(u.lastSeen)}</div>}
-      </div>
-      <button class={styles.deleteBtn} onClick={(e) => void handleDelete(e)} title={`Delete ${u.userName} requests`}>
+      </button>
+      <button
+        class={`${action.deleteIcon} ${styles.deleteBtn}`}
+        onClick={() => void handleDelete()}
+        title={`Delete ${u.userName} requests`}
+      >
         <i class="fa-solid fa-trash-can" />
       </button>
-    </button>
+    </div>
   )
 })
 
@@ -161,7 +170,7 @@ export function RightSidebar() {
           <label class={styles.sortLabel}>
             Sort
             <select
-              class={styles.sortSelect}
+              class={`${field.input} ${field.compact}`}
               value={mode}
               onChange={(e) => pickMode((e.currentTarget as HTMLSelectElement).value as SortMode)}
               aria-label="Sort users"
@@ -179,11 +188,7 @@ export function RightSidebar() {
             </span>
           )}
           {building == null && stale && (
-            <button
-              class={styles.resortBtn}
-              onClick={() => setOrder(fresh)}
-              title="Apply the sort to the latest numbers"
-            >
+            <button class={action.quiet} onClick={() => setOrder(fresh)} title="Apply the sort to the latest numbers">
               <i class="fa-solid fa-arrows-rotate" /> Re-sort
             </button>
           )}

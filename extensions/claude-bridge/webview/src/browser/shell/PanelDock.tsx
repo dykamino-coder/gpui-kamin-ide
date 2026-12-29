@@ -1,3 +1,4 @@
+import { Button } from '../../components/ui/Button'
 import { Strip } from '../../components/ui/Strip'
 import type { ComponentChildren } from 'preact'
 import { useRef, useState } from 'preact/hooks'
@@ -44,13 +45,13 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
     {slots.map(slot => <div class={'ws-slot-header ws-slot-' + slot} key={slot}>
       <Strip items=".ws-panel-tab,.ws-slot-header > .ws-icon" />
       <div class="ws-panel-tabs" role="tablist" aria-label={slot + ' panels'}>{state.panels[slot].map(panel =>
-        <button class={'ws-panel-tab' + (state.active[slot] === panel ? ' selected' : '')} role="tab" aria-selected={state.active[slot] === panel}
+        <Button size="bare" class={'ws-panel-tab' + (state.active[slot] === panel ? ' selected' : '')} role="tab" aria-selected={state.active[slot] === panel}
           draggable onDragStart={e => { setDragging(panel); e.dataTransfer?.setData('application/x-workspace-panel', panel) }} onDragEnd={() => setDragging(null)}
-          onClick={() => updateShell({ type: 'activate', panel })}><i class={'fas ' + icons[panel]} />{titles[panel]}</button>)}</div>
-      <button class="ws-icon" aria-label={slot + ' panel menu'} onClick={e => { opener.current = e.currentTarget; setMenu(menu === slot ? null : slot) }}><i class="fas fa-ellipsis" /></button>
+          onClick={() => updateShell({ type: 'activate', panel })}><i class={'fas ' + icons[panel]} />{titles[panel]}</Button>)}</div>
+      <Button size="bare" class="ws-icon" aria-label={slot + ' panel menu'} onClick={e => { opener.current = e.currentTarget; setMenu(menu === slot ? null : slot) }}><i class="fas fa-ellipsis" /></Button>
       {menu === slot && <div ref={menuRef} class="ws-dock-menu" role="menu">
         {state.panels[slot].map(panel => <div key={panel}><strong>{titles[panel]}</strong>{slots.filter(s => s !== slot).map(target =>
-          <button onClick={() => { updateShell({ type: 'move', panel, slot: target }); setMenu(null) }}>Move to {target}</button>)}</div>)}
+          <Button size="bare" onClick={() => { updateShell({ type: 'move', panel, slot: target }); setMenu(null) }}>Move to {target}</Button>)}</div>)}
       </div>}
     </div>)}
     {(['chat', 'console', 'agents'] as Panel[]).map(panel => {

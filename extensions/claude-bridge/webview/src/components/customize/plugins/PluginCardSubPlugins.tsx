@@ -1,6 +1,7 @@
 // A plugin can be a marketplace itself (.claude-plugin/marketplace.json and no
 // plugin.json). Its card opens into the plugins inside, read when it is opened.
 
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { MarketplacePlugin } from '@kamin/bridge-contracts/types'
@@ -60,17 +61,16 @@ export function PluginCardSubPlugins({
 
   return (
     <>
-      <button
+      <Button variant="ghost"
         class={styles.subMarketplaceToggle}
         onClick={handleToggle}
-        type="button"
         aria-expanded={subExpanded}
       >
         <i class={`fas ${subExpanded ? 'fa-chevron-down' : 'fa-chevron-right'}`} style="margin-right:8px;width:10px" />
         <i class="fas fa-store" style="margin-right:8px;opacity:0.7" />
         <span>{label}</span>
         {subLoading && <i class="fas fa-spinner fa-spin" style="margin-left:auto" />}
-      </button>
+      </Button>
       {subExpanded && (
         <div class={styles.subPluginsPanel}>
           {subFailure && <div class={styles.placeholder} role="alert">Could not read the sub-plugins: {subFailure}</div>}

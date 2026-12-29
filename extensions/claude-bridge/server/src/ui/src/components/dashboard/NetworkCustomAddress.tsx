@@ -1,3 +1,4 @@
+import { action, field } from '../shared/controls'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api } from '../../services/api-client'
 import { AddressRow } from './NetworkAddressRow'
@@ -64,17 +65,20 @@ export function NetworkCustomAddress() {
   return (
     <>
       <form
-        class={styles.custom}
+        class={`${field.field} ${styles.custom}`}
         aria-label="Check an address"
         onSubmit={(event) => {
           event.preventDefault()
           if (!customRunning) void submitCustom()
         }}
       >
-        <label for="network-custom-address">Check an address</label>
+        <label class={field.label} for="network-custom-address">
+          Check an address
+        </label>
         <div class={styles.customField}>
           <input
             id="network-custom-address"
+            class={`${field.input} ${field.compact}`}
             type="text"
             inputMode="url"
             autoComplete="off"
@@ -89,16 +93,14 @@ export function NetworkCustomAddress() {
               if (custom.invalid) setCustom((state) => ({ ...state, invalid: '' }))
             }}
           />
-          <button type="submit" class={styles.check} disabled={customRunning}>
+          <button type="submit" class={action.primary} disabled={customRunning}>
             <i class={`fa-solid ${customRunning ? 'fa-spinner fa-spin' : 'fa-magnifying-glass'}`} />{' '}
             {customRunning ? 'Checking…' : 'Check'}
           </button>
         </div>
         <p
           id="network-custom-message"
-          class={
-            customState.kind === 'invalid' || customState.kind === 'failed' ? styles.customError : styles.customHint
-          }
+          class={customState.kind === 'invalid' || customState.kind === 'failed' ? field.error : field.hint}
           role={customState.kind === 'invalid' || customState.kind === 'failed' ? 'alert' : 'status'}
           data-custom-state={customState.kind}
         >

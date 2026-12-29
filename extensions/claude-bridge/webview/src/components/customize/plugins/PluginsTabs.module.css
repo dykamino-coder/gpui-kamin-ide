@@ -26,20 +26,4 @@
   pointer-events: none;
 }
 
-.search {
-  height: 34px;
-  background: var(--bg-raised);
-  border: 1px solid var(--ring-soft);
-  border-radius: 10px;
-  padding: 0 12px 0 32px;
-  color: var(--text-primary);
-  font-size: var(--fs-sm);
-  width: 200px;
-  max-width: 100%;
-  outline: none;
-  transition: border-color var(--motion-fast);
-}
-
-.search:focus {
-  border-color: var(--accent-primary);
-}
+.searchWrapper .search { padding-left: 32px; width: 200px; max-width: 100%; }

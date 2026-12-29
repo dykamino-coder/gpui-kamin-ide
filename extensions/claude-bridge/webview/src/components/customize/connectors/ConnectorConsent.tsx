@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
@@ -35,9 +36,9 @@ export function ConnectorConsent({ server }: { server: ExternalMcpServerInfo }):
       {variables.length > 0 && <p class={styles.note}>Environment variables: {variables.join(', ')}</p>}
       {headers.length > 0 && <p class={styles.note}>Headers: {headers.join(', ')}</p>}
       <div class={styles.actions}>
-        <button type="button" class={styles.allow} disabled={starting} onClick={() => { void allow() }}>
+        <Button variant="primary" disabled={starting} onClick={() => { void allow() }}>
           {starting ? 'Starting…' : 'Allow and start'}
-        </button>
+        </Button>
         <span class={styles.note}>If the project changes this entry, you are asked again.</span>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { action, field } from '../shared/controls'
 import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { copyText } from '@kamin/bridge-ui/copy-text'
@@ -98,7 +99,7 @@ export function ApiTokens() {
         <i class={`fa-solid fa-key ${styles.headerIcon}`} />
         API Tokens
         <span class={styles.subtitle}>{tokens.value.length} tokens</span>
-        <button class={styles.createBtn} onClick={openCreate}>
+        <button class={action.primary} onClick={openCreate}>
           <i class="fa-solid fa-plus" />
           Create Token
         </button>
@@ -154,23 +155,23 @@ export function ApiTokens() {
         footer={
           <>
             <button
-              class={styles.cancelBtn}
+              class={action.ghost}
               onClick={() => {
                 showModal.value = false
               }}
             >
               Cancel
             </button>
-            <button class={styles.submitBtn} onClick={handleCreate} disabled={creating.value || !newName.value.trim()}>
+            <button class={action.primary} onClick={handleCreate} disabled={creating.value || !newName.value.trim()}>
               {creating.value ? 'Creating...' : 'Create'}
             </button>
           </>
         }
       >
-        <div class={styles.formGroup}>
-          <label class={styles.label}>Name</label>
+        <div class={field.field}>
+          <label class={field.label} for="token-name">Name</label>
           <input
-            class={styles.input}
+            id="token-name" class={field.input}
             type="text"
             placeholder="e.g. My Laptop, John, Work PC"
             value={newName.value}

@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import type { PluginCompatibility } from '@kamin/bridge-contracts/plugin-compatibility'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
@@ -53,9 +54,9 @@ export function PluginCompatibilityCard(props: {
           <span>
             {waiting.length === 1 ? '1 hook waits' : `${waiting.length} hooks wait`} for your approval and {waiting.length === 1 ? 'does' : 'do'} not run on any engine until you allow {waiting.length === 1 ? 'it' : 'them'}.
           </span>
-          <button type="button" class={styles.approve} onClick={() => requestHookApproval(plugin.id)}>
+          <Button variant="primary" onClick={() => requestHookApproval(plugin.id)}>
             Approve…
-          </button>
+          </Button>
         </div>
       )}
       {plugin.hooks.length === 0 && waiting.length === 0 ? (

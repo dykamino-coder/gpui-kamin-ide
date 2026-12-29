@@ -37,22 +37,14 @@
   color: var(--text-muted);
   cursor: pointer;
   position: relative;
-  transition: var(--transition-fast);
+  transition: color var(--transition-fast);
   border: none;
   background: transparent;
   font-size: 16px;
 }
 
-.navItem:hover {
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-}
-
-.navItemActive {
-  composes: navItem;
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-}
+.navItem:is(:hover, [aria-current]) { color: var(--text-primary); }
+.sidebar > .navItem:hover { background: var(--bg-tertiary); }
 
 .badge {
   position: absolute;
@@ -89,7 +81,6 @@
   z-index: var(--z-dropdown);
 }
 
-.navItem:hover .tooltip,
-.navItemActive:hover .tooltip {
+.navItem:is(:hover, :focus-visible) .tooltip {
   display: block;
 }

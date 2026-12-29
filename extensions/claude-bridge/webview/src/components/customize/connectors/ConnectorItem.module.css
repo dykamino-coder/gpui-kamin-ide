@@ -12,14 +12,6 @@
   transition: background var(--motion-fast);
 }
 
-.item:hover {
-  background: var(--bg-mantle);
-}
-
-.active {
-  background: var(--bg-mantle);
-}
-
 .icon {
   width: 32px;
   height: 32px;

@@ -2,6 +2,8 @@
 // of everyone) in a range. Memoized: it re-renders only when its own data,
 // range or state change.
 
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { memo } from 'preact/compat'
 import type { CardData, StatsRange } from '../../signals/users-stats'
 import { Card } from '../shared'
@@ -27,22 +29,10 @@ export const StatsCard = memo(function StatsCard({ data, range, onRange, loading
       <div style={{ padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Stats</span>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div class={action.group} style={{ display: 'flex', gap: 6 }}>
+            <Strip />
             {(['all', '30d', '7d'] as StatsRange[]).map((r) => (
-              <button
-                key={r}
-                onClick={() => onRange(r)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 7,
-                  border: 'none',
-                  cursor: 'pointer',
-                  background: r === range ? 'var(--bg-hover)' : 'transparent',
-                  color: r === range ? 'var(--text-primary)' : 'var(--text-muted)',
-                  fontSize: 13,
-                  fontWeight: 560,
-                }}
-              >
+              <button key={r} onClick={() => onRange(r)} class={action.option} aria-pressed={r === range}>
                 {r === 'all' ? 'All' : r}
               </button>
             ))}

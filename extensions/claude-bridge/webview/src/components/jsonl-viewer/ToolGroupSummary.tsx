@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { JsonlTimestamp } from './JsonlTimestamp'
 
@@ -42,13 +43,9 @@ export function ToolGroupSummary({
 }: ToolGroupSummaryProps): JSX.Element {
   const showTurns = turns !== undefined && turns > 1
   return (
-    <div
-      class="tool-group-header"
-      role="button"
-      tabIndex={0}
+    <Button size="bare" class="tool-group-header"
       aria-expanded={expanded}
       onClick={onToggle}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
     >
       <i class="fas fa-layer-group tool-group-icon" aria-hidden="true" />
       <span class="tool-group-title">
@@ -66,6 +63,6 @@ export function ToolGroupSummary({
       </span>
       {timestamp && <JsonlTimestamp timestamp={timestamp} />}
       <span class="tool-arrow"><i class="fas fa-chevron-right" /></span>
-    </div>
+    </Button>
   )
 }

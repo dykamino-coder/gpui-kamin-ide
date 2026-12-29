@@ -61,8 +61,8 @@ export function SourceTransferBar({ view, children, onDone, onBring }: Props): J
         : (
           <div class={styles.actions}>
             {chosen.size > 0
-              ? <button type="button" class={styles.link} onClick={() => view.choose([...chosen], false)}>Clear selection</button>
-              : free.length > 0 && <button type="button" class={styles.link} onClick={() => view.choose(free, true)}>Select all {free.length}</button>}
+              ? <Button variant="ghost" size="compact" onClick={() => view.choose([...chosen], false)}>Clear selection</Button>
+              : free.length > 0 && <Button variant="ghost" size="compact" onClick={() => view.choose(free, true)}>Select all {free.length}</Button>}
             <span class={styles.spring} />
             {done
               ? <Button variant="primary" icon="fa-check" onClick={onDone}>Done</Button>

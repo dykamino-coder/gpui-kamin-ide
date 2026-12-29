@@ -60,55 +60,14 @@
   margin-top: 4px;
 }
 
-.openMarketplaceBtn,
-.uninstallBtn {
-  flex: 1 1 auto;
-  min-height: 30px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  border: 0;
-  border-radius: 9px;
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
+.grow { flex: 1 1 auto; }
 
-.openMarketplaceBtn:hover {
-  background: var(--bg-overlay);
-}
-
-.uninstallBtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-red) 14%, transparent);
-  color: var(--accent-red);
-}
-
-.uninstallBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.subMarketplaceToggle {
-  display: flex;
-  align-items: center;
+button.subMarketplaceToggle {
+  justify-content: flex-start;
   width: 100%;
-  background: var(--bg-raised);
-  border: 0;
-  border-radius: 9px;
-  padding: 8px 10px;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: left;
-}
-
-.subMarketplaceToggle:hover {
-  background: var(--bg-surface);
+  white-space: normal;
+  height: auto;
+  min-height: var(--button-height);
 }
 
 .subPluginsPanel {

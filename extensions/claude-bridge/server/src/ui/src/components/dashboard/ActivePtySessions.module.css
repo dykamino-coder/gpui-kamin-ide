@@ -6,17 +6,7 @@
   padding: 14px 16px 0;
   flex-wrap: wrap;
 }
-.header label {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.header select {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  padding: 4px;
-}
+.header select { width: auto; }
 .scroll {
   overflow-x: auto;
 }
@@ -58,14 +48,6 @@
 .group td:not(:first-child) {
   text-align: right;
 }
-.toggle {
-  color: var(--text-primary);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  padding: 4px 0;
-  font: inherit;
-}
 .badge {
   border: 1px solid var(--border-primary);
   border-radius: 10px;
@@ -94,16 +76,6 @@
 }
 .table .attached {
   color: var(--accent-green);
-}
-.kill {
-  padding: 3px 10px;
-  font-size: 12px;
-  font-weight: 560;
-  cursor: pointer;
-  color: var(--accent-red);
-  background: var(--accent-red-bg);
-  border: 0;
-  border-radius: var(--radius-sm);
 }
 .empty {
   padding: 24px;

@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { ActionItem, ActionMenu } from '../../dropdown/ActionMenu'
@@ -18,9 +19,9 @@ export function MarketplaceChipMenu({ name, autoUpdate, onUpdate, onToggleAutoUp
   const pick = (act: () => void) => () => { setOpen(false); act() }
   const label = `Actions for ${name}`
   const trigger = (
-    <button type="button" class={styles.dotsMenu} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
+    <Button size="bare" class={styles.dotsMenu} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
       <i class="fas fa-ellipsis-h" aria-hidden="true" />
-    </button>
+    </Button>
   )
   return (
     <Dropdown trigger={trigger} open={open} onToggle={() => setOpen(!open)} placement="auto">

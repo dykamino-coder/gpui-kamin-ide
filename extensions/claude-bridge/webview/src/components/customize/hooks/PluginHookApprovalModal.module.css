@@ -1,3 +1,11 @@
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
 /* The chat page is exactly as wide as its panel. In a narrow panel Reject and
    Allow take a line of their own and share it (or stack at full width when
    one line cannot hold both), instead of hanging ragged at the right edge. */

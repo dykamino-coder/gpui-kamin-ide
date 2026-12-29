@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import { useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { useBridge } from '../../../hooks/useBridge'
@@ -36,15 +37,15 @@ export function SkillActions({ path, onDeleted }: Props): JSX.Element {
   return (
     <div class={styles.actions}>
       {isBrowserHost() ? <ContainerPathButton path={path} /> : <>
-        <button class={styles.primary} onClick={() => void openOutside(ownErrors(bridge).openSkill(path), 'The file was not opened')}>
+        <Button variant="primary" onClick={() => void openOutside(ownErrors(bridge).openSkill(path), 'The file was not opened')}>
           Open in editor
-        </button>
-        <button class={styles.secondary} onClick={() => void openOutside(ownErrors(bridge).showSkillInFolder(path), 'The folder was not opened')}>
+        </Button>
+        <Button onClick={() => void openOutside(ownErrors(bridge).showSkillInFolder(path), 'The folder was not opened')}>
           <i class="fas fa-folder-open" /> Show in Explorer
-        </button>
+        </Button>
       </>}
       {onDeleted && (
-        <button class={styles.danger} disabled={deleting} onClick={handleDelete}>Delete</button>
+        <Button variant="danger" disabled={deleting} onClick={handleDelete}>Delete</Button>
       )}
       {error && <span class={styles.error} role="alert">{error}</span>}
     </div>

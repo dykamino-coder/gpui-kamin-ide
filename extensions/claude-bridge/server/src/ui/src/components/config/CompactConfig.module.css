@@ -55,106 +55,30 @@
   text-align: right;
 }
 
-/* --- URL sections --- */
-
-.copyBtn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 2px 4px;
-  font-size: 12px;
-  opacity: 0.4;
-  transition: all var(--transition-fast);
-  flex-shrink: 0;
-}
-.copyBtn:hover {
-  opacity: 1;
-  color: var(--text-primary);
-}
-
 /* --- Proxy settings form --- */
 .proxyForm {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.proxyField {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.proxyLabel {
-  font-size: 12px;
-  color: var(--text-muted);
-  font-weight: 560;
-}
-.proxyInput {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  padding: 7px 10px;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  outline: none;
-}
-.proxyInput:focus {
-  border-color: var(--accent-blue);
-}
-.proxyInput::placeholder {
-  color: var(--text-muted);
-  opacity: 0.7;
-}
 
 .certRow {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .certPath {
+  align-content: center;
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
   background: var(--bg-tertiary);
-  padding: 7px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.certUploadBtn {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  padding: 7px 12px;
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-.certUploadBtn:hover {
-  background: var(--border-primary);
-  color: var(--text-primary);
-}
-.certClearBtn {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  padding: 5px 8px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-size: 12px;
-}
-.certClearBtn:hover {
-  color: var(--accent-red);
-  background: var(--bg-hover);
 }
 
 .proxyActions {
@@ -162,26 +86,6 @@
   align-items: center;
   gap: 10px;
   margin-top: 4px;
-}
-.proxySaveBtn {
-  background: var(--pill);
-  color: var(--pill-ink);
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 6px 16px;
-  font-size: 13px;
-  font-weight: 560;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.proxySaveBtn:hover {
-  background: var(--pill-hover);
-}
-.proxySaveBtn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 .editable {
   padding: 0;
@@ -193,24 +97,6 @@
   color: var(--accent-yellow);
   font-size: 13px;
   line-height: 1.5;
-}
-.proxyHint {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.resetBtn {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  border-radius: var(--radius-md);
-  padding: 6px 12px;
-  font-size: 12px;
-  cursor: pointer;
-  margin-left: auto;
-}
-.resetBtn:hover {
-  color: var(--accent-red);
-  background: var(--bg-hover);
 }
 
 /* --- Two-column layout --- */
@@ -225,46 +111,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-}
-.settingsField {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.settingsLabel {
-  font-size: 12px;
-  color: var(--text-muted);
-  font-weight: 560;
-}
-.settingsInput {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  padding: 7px 10px;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  outline: none;
-  width: 100%;
-  box-sizing: border-box;
-}
-.settingsInput:focus {
-  border-color: var(--accent-blue);
-}
-.settingsSelect {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  padding: 7px 10px;
-  color: var(--text-primary);
-  font-size: 13px;
-  outline: none;
-  cursor: pointer;
-  width: 100%;
-  box-sizing: border-box;
-}
-.settingsSelect:focus {
-  border-color: var(--accent-blue);
 }
 
 /* Dirty (unsaved) field highlight */
@@ -289,11 +135,6 @@
   width: 100%;
   font-variant-numeric: tabular-nums;
   resize: vertical;
-}
-.certError {
-  margin: 0;
-  font-size: 12px;
-  color: var(--accent-red);
 }
 
 @media (max-width: 900px) {

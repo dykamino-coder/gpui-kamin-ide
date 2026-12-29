@@ -1,5 +1,6 @@
 // The chosen hook of the Active tab, in the right column.
 
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 import { HookEventSupport } from './HookEventSupport'
@@ -111,17 +112,15 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
       )}
 
       <div style="display:flex;gap:var(--space-2)">
-        <button type="button" onClick={onToggleTest} style={`padding:8px 16px;background:${showTest ? 'var(--accent-yellow)' : 'var(--bg-surface)'};color:${showTest ? 'var(--bg-mantle)' : 'var(--accent-yellow)'};border:none;border-radius:var(--radius-sm);cursor:pointer;font-weight:600`}>
+        <Button aria-expanded={showTest} onClick={onToggleTest}>
           <i class={`fas ${showTest ? 'fa-chevron-up' : 'fa-play'}`} /> {showTest ? 'Hide test' : 'Test'}
-        </button>
-        <button type="button" onClick={onEdit} disabled={!editable}
-          style={`padding:8px 16px;background:${editable ? 'var(--accent-primary)' : 'var(--bg-surface)'};color:${editable ? 'var(--bg-mantle)' : 'var(--text-disabled)'};border:none;border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
+        </Button>
+        <Button variant="primary" onClick={onEdit} disabled={!editable}>
           <i class="fas fa-pen" /> Edit
-        </button>
-        <button type="button" onClick={onDelete} disabled={!editable}
-          style={`margin-left:auto;padding:8px 16px;background:transparent;color:${editable ? 'var(--accent-red)' : 'var(--text-disabled)'};border:1px solid ${editable ? 'var(--accent-red)' : 'var(--bg-surface)'};border-radius:var(--radius-sm);cursor:${editable ? 'pointer' : 'not-allowed'};font-weight:600`}>
+        </Button>
+        <Button variant="danger" onClick={onDelete} disabled={!editable} style="margin-left:auto">
           <i class="fas fa-trash" /> Delete
-        </button>
+        </Button>
       </div>
     </div>
   )

@@ -15,6 +15,15 @@
   display: flex;
 }
 
+.fill {
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .terminalArea {
   flex: 1;
   position: relative;

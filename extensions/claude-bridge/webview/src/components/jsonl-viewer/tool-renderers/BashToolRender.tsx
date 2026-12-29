@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -119,9 +120,9 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
         <BlockAction icon="fa-share-nodes" label="Share" onClick={shareAsMarkdown} disabled={!text} title="Copy as markdown for paste into chat / docs" />
         <BlockAction icon="fa-angles-down" label="Use as input" onClick={useOutputAsInput} disabled={!text} title="Paste this output into the input bar (last 2000 chars)" />
         {totalLines > RESULT_PREVIEW_LINES && (
-          <button class={styles.action} onClick={() => setExpanded(!expanded)} type="button">
+          <Button size="compact" variant="ghost" onClick={() => setExpanded(!expanded)} type="button">
             {expanded ? 'Collapse' : `Show all ${totalLines} lines`}
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -133,10 +134,10 @@ function BlockAction({ icon, label, onClick, disabled, title }: {
   icon: string; label: string; onClick: () => void; disabled?: boolean; title?: string
 }): JSX.Element {
   return (
-    <button type="button" class={styles.action} onClick={onClick} disabled={disabled} title={title ?? label}>
+    <Button size="compact" variant="ghost" onClick={onClick} disabled={disabled} title={title ?? label}>
       <i class={`fas ${icon}`} />
       {label}
-    </button>
+    </Button>
   )
 }
 

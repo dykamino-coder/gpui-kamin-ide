@@ -107,39 +107,6 @@
   margin: 0;
 }
 
-.formGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.label {
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--text-secondary);
-}
-
-.input {
-  padding: 8px 12px;
-  font-size: 14px;
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  outline: none;
-  transition: var(--transition-fast);
-}
-
-.input:focus {
-  border-color: var(--border-focus);
-}
-
-
-
-
-
-
-
 .error {
   font-size: 13px;
   color: var(--accent-red);

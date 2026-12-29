@@ -1,3 +1,4 @@
+import { action } from '../shared/controls'
 import styles from './TokensTable.module.css'
 
 export interface ApiToken {
@@ -40,14 +41,14 @@ export function TokensTable(props: {
               <td>
                 <div class={styles.cellToken}>
                   <code class={styles.tokenCode}>{maskToken(token.token)}</code>
-                  <button class={styles.copyBtn} onClick={() => props.onCopy(token)} title="Copy token">
+                  <button class={action.icon} onClick={() => props.onCopy(token)} title="Copy token">
                     <i class={props.copiedId === token.id ? 'fa-solid fa-check' : 'fa-solid fa-copy'} />
                   </button>
                 </div>
               </td>
               <td class={styles.cellDate}>{formatDate(token.createdAt)}</td>
               <td class={styles.cellActions}>
-                <button class={styles.deleteBtn} onClick={() => props.onDelete(token)} title="Delete token">
+                <button class={action.deleteIcon} onClick={() => props.onDelete(token)} title="Delete token">
                   <i class="fa-solid fa-trash" />
                 </button>
               </td>

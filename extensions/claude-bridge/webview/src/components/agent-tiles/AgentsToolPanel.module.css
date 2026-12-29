@@ -165,22 +165,7 @@
   border-bottom: 1px solid var(--divider-soft);
 }
 
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 9px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.back:hover { background: color-mix(in srgb, var(--text-primary) 10%, var(--bg-surface)); color: var(--text-primary); }
+.back { flex-shrink: 0; }
 
 .readerTitle {
   flex: 1;

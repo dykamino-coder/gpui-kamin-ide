@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
-
+vi.mock('../shared/Strip', () => ({ Strip: 'strip' }))
 vi.mock('preact/jsx-runtime', () => ({
   Fragment: 'fragment',
   jsx: (type: unknown, props: unknown) => ({ type, props }),
