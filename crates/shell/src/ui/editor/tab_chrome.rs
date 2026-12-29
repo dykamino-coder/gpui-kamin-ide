@@ -20,15 +20,22 @@ pub(crate) fn fades(
                 |_, _, _| {},
                 move |at, (), window, _| {
                     let width = f32::from(at.size.width);
+                    // From the end inwards: a part of a pixel stays there otherwise.
                     for line in 0..width as usize {
-                        let x = px(line as f32);
-                        let part = Bounds::new(
-                            point(at.left() + x, at.top()),
-                            size(px(1.0), at.size.height),
-                        );
-                        let share = (line as f32 + 0.5) / width;
+                        let (x, broad) = if line == 0 {
+                            (-1.0, 2.0)
+                        } else {
+                            (line as f32, 1.0)
+                        };
+                        let left = if to_left {
+                            at.left() + px(x)
+                        } else {
+                            at.right() - px(x + broad)
+                        };
+                        let part =
+                            Bounds::new(point(left, at.top()), size(px(broad), at.size.height));
                         // Its last part hides all: no edge of an icon stays there.
-                        let to_end = if to_left { 1.0 - share } else { share };
+                        let to_end = 1.0 - (line as f32 + 0.5) / width;
                         let hidden = (to_end * 1.4).min(1.0);
                         window.with_element_opacity(Some(hidden), |window| {
                             paint_cut(window, part, panel_wash(p), p);
