@@ -21,5 +21,8 @@
    and gives way to the input. */
 @media (max-height: 520px) {
   .panel { max-height: calc(100vh - 140px); flex-shrink: 1; min-height: 96px; }
-  .panel :global(.widget-body) { max-height: max(96px, calc(100vh - 235px)); }
+  .panel { padding-block: 4px 8px; }
+  .panel :global(.widget-header) { padding-top: 8px; }
+  .panel :global(.widget-body) { max-height: max(96px, calc(100vh - 235px)); padding-top: 6px; }
+  .panel :global(.widget-actions) { padding-block: 6px 8px; }
 }

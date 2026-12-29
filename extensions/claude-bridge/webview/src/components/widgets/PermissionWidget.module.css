@@ -30,6 +30,6 @@
   overflow: auto;
 }
 
-.input [aria-expanded="true"] + pre {
+.input .full {
   max-height: min(34vh, 360px);
 }
