@@ -15,7 +15,7 @@ use crate::layout::float::band_host::{band_edge, band_em, band_margins};
 use crate::layout::float::band_measured::{band_float_m, lead_probes};
 use crate::layout::options::RenderOpts;
 use crate::style::computed::writing_mode::WritingMode;
-use crate::style::computed::{BoxStyle, Computed, Display};
+use crate::style::computed::{BoxStyle, Computed, Display, Position};
 use crate::style::values::value::Len;
 
 /// Прогон-продолжение после `<br>` (`cont`, `band_flow_rest`): его первая
@@ -52,11 +52,16 @@ pub(super) fn band_nest_block(c: &Element, em: f32, wm: WritingMode) -> bool {
         && c.tag != "caption"
         && matches!(c.style.used().reset_box_layout.display, None | Some(Display::Block))
         && (c.style.used().reset_box_layout.clear.is_none() || band_clear_supported(c))
-        && c.style.used().reset_positioned.position.is_none()
-        // A paint group is painted with all its descendants; an absolute
-        // descendant may need it as its containing block (transform,
-        // filter) and would otherwise leave the group with its lift.
-        && !(paint_group(&c.style.used()) && positioned_inside(&c.children))
+        && matches!(
+            c.style.used().reset_positioned.position,
+            None | Some(Position::Relative)
+        )
+        // The box of a group is painted with all its descendants; an absolute
+        // descendant may need it as its containing block (a positioned box, a
+        // transform, a filter) and would otherwise leave the group with its lift.
+        && !((c.style.used().reset_positioned.position.is_some()
+            || paint_group(&c.style.used()))
+            && positioned_inside(&c.children))
         && (matches!(c.style.used().reset_box_layout.width, None | Some(Len::Auto))
             || (band_em(&c.style.used(), em).and_then(|em| band_edge(&c.style.used().reset_box_layout.width, em)).is_some()
                 && !sizes.border_box))
