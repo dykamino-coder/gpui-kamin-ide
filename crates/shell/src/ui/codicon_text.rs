@@ -30,6 +30,15 @@ pub enum Piece<'a> {
     Icon(&'a str),
 }
 
+/// The text without its icons.
+pub fn words(text: &str) -> String {
+    let words = split(text).into_iter().filter_map(|piece| match piece {
+        Piece::Text(text) => Some(text.trim()),
+        Piece::Icon(_) => None,
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// Ряд «глиф + текст» тем же кеглем, что у строки. Неизвестное имя иконки
 /// печатается как есть — в оригинале пустой `<span class="codicon codicon-…">`
 /// тоже ничего не рисует, но текст терять нельзя.
@@ -67,6 +76,7 @@ mod tests {
         assert_eq!(shape("$(check)"), "I[check]");
         assert_eq!(shape("a $(check) b"), "T[a ]I[check]T[ b]");
         assert_eq!(shape("$(a)$(b)"), "I[a]I[b]");
+        assert_eq!(words("$(sync) origin $(x) main"), "origin main");
         // Незакрытая скобка — это просто текст
         assert_eq!(shape("$(oops"), "T[$(oops]");
     }

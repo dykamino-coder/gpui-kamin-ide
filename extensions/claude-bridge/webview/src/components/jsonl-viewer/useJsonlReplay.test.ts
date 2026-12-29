@@ -63,7 +63,7 @@ describe("viewer replay subscription and request lifecycle", () => {
       expect(done.has("a")).toBe(true);
       expect(replaying).toBeNull();
       expect(fixture.bound.value).toBe("a");
-      cleanup.forEach((dispose) => (dispose as () => void)());
+      cleanup.forEach((dispose) => (dispose as (() => void) | undefined)?.());
       expect(unsubscribe).toHaveBeenCalledOnce();
     },
   );

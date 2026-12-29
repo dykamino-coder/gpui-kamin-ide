@@ -1,7 +1,7 @@
 // `vscode.TextDocument` (B5) — line/offset maths over the live mirrored
 // content. Reads the host document state lazily via `read()` so version/content
-// always reflect the latest editor buffer; returns the closed shape once the
-// document leaves the mirror. EOL is detected from content (CRLF vs LF).
+// always reflect the latest editor buffer; a document that left the mirror is
+// closed and reads as it was left. EOL is detected from content (CRLF vs LF).
 import type { URI } from "vscode-uri"
 import type { HostDocument } from "../host-services.js"
 import { Position, Range } from "./classes-core.js"
@@ -9,23 +9,25 @@ import { Position, Range } from "./classes-core.js"
 const WORD_RE = /[A-Za-z0-9_]+/g
 
 export class TextDocument {
-  // `saver` persists the document's CURRENT mirror content to disk (backs
-  // `save()`). Optional: untitled / content-provider snapshots have no disk
-  // target, so their `save()` honestly resolves `false` instead of the old
-  // always-`true` no-op that silently dropped the write.
+  // Saving requires a live editor owner. Detached snapshots have no saver.
   constructor(
     private readonly _uri: URI,
     private readonly read: () => HostDocument | undefined,
     private readonly saver?: () => Promise<boolean>,
   ) {}
 
+  private left: HostDocument | undefined
+  /** The document was closed in this state. */
+  leave(state: HostDocument): void { this.left = state }
+  private state(): HostDocument | undefined { return this.read() ?? this.left }
+
   get uri(): URI { return this._uri }
   get fileName(): string { return this._uri.fsPath }
   get isUntitled(): boolean { return this._uri.scheme === "untitled" }
-  get languageId(): string { return this.read()?.languageId ?? "plaintext" }
-  get version(): number { return this.read()?.version ?? 0 }
+  get languageId(): string { return this.state()?.languageId ?? "plaintext" }
+  get version(): number { return this.state()?.version ?? 0 }
   get isClosed(): boolean { return this.read() === undefined }
-  readonly isDirty: boolean = false // dirty tracking arrives with B5b editors
+  get isDirty(): boolean { return this.state()?.dirty === true }
   readonly encoding: string = "utf8"
   get eol(): number { return this.parsed().eolLen === 2 ? 2 : 1 } // CRLF=2, LF=1
   save(): Promise<boolean> { return this.saver ? this.saver() : Promise.resolve(false) }
@@ -35,7 +37,7 @@ export class TextDocument {
   // cache invalidates whenever the live content string changes (new version).
   private cache: { content: string; lines: string[]; eolLen: number; lineStarts: number[] } | null = null
   private parsed(): { content: string; lines: string[]; eolLen: number; lineStarts: number[] } {
-    const content = this.read()?.content ?? ""
+    const content = this.state()?.content ?? ""
     if (this.cache?.content !== content) {
       const eol = content.includes("\r\n") ? "\r\n" : "\n"
       const lines = content.split(eol)

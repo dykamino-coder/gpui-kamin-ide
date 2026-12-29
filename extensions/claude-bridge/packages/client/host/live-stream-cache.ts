@@ -20,8 +20,9 @@ function writableStream(entry: Stream): Stream {
 }
 type ImageProgress = { __imageGeneration: true; __streaming: boolean }
 
-// A lost final frame must not retain one answer per turn indefinitely.
-const MAX_PENDING = 16
+// Ordinary streams expire by idle time. Only compaction markers have no
+// deadline, so cap those separately without losing another answer's base.
+const MAX_COMPACTIONS = 16
 
 /** The two hosts replay the same pending turns, in opening order. A tab that
  * was merely hidden only needs streams that changed while it was away. */
@@ -64,13 +65,9 @@ export class LiveStreamCache {
       return
     }
     const now = Date.now()
-    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
-      let oldest: string | undefined
-      let time = Infinity
-      for (const [key, slot] of this.pending) {
-        if (slot.updated < time) { oldest = key; time = slot.updated }
-      }
-      if (oldest !== undefined) this.pending.delete(oldest)
+    if (entry.__compaction && !this.pending.has(id) && this.pending.size >= MAX_COMPACTIONS) {
+      const markers = [...this.pending].filter(([, slot]) => slot.entry.__compaction)
+      if (markers.length >= MAX_COMPACTIONS) this.pending.delete(markers[0]![0])
     }
     this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted })
     if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1)

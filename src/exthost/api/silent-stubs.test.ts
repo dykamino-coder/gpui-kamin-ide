@@ -4,7 +4,9 @@
 // getLanguages reads the registry, showWorkspaceFolderPick reflects the open
 // folder, applyEdit forwards edits to the editor host, and env.openExternal /
 // clipboard.readText reach their hooks instead of resolving ""/true.
+import { resolve } from "node:path"
 import { describe, expect, it, vi } from "vitest"
+import { URI } from "vscode-uri"
 import { Range, WorkspaceEdit } from "./classes-core.js"
 import type { NsHooks } from "./ns-builders.js"
 import { buildWindow } from "./ns-builders.js"
@@ -24,7 +26,7 @@ const noopDocs = { list: () => [], get: () => undefined, open: noop, onDidOpen: 
 function wsHost(over: Record<string, unknown>): Record<string, unknown> {
   return {
     getFolderPath: () => null, onDidChangeFolder: noopSub,
-    listFiles: () => Promise.resolve([]), watchFiles: noopSub,
+    watchFiles: noopSub,
     documents: noopDocs, fs: {},
     config: { registerDefaults: noop, getAll: () => ({}), inspect: () => ({}), update: () => Promise.resolve(), onDidChange: noopSub },
     ...over,
@@ -62,23 +64,43 @@ describe("window.showWorkspaceFolderPick (was undefined-when-open)", () => {
 })
 
 describe("workspace.applyEdit (was silent no-op)", () => {
-  it("forwards each replace to editors.applyEdits with a converted range", async () => {
-    const applyEdits = vi.fn().mockResolvedValue(true)
-    const showDocument = vi.fn().mockResolvedValue(undefined)
-    const hooks = { workspaceHost: wsHost({ editors: { applyEdits, showDocument } }) } as unknown as NsHooks
+  it("routes a text batch to one versioned editor", async () => {
+    const requestEditor = vi.fn().mockResolvedValue(true)
+    const get = (uri: string) => ({ uri, owner: "editor", complete: true, dirty: false, version: 2 })
+    const hooks = { workspaceHost: wsHost({ documents: { ...noopDocs, get, requestEditor } }) } as unknown as NsHooks
     const ws = buildWorkspace(hooks, buildDocuments(hooks))
-
     const edit = new WorkspaceEdit()
-    const uri = { fsPath: "C:/proj/a.ts", toString: () => "file:///proj/a.ts" }
-    edit.replace(uri, new Range(1, 2, 3, 4), "renamed")
+    edit.replace("file:///proj/a.ts", new Range(1, 2, 3, 4), "renamed")
+    expect(await ws.applyEdit(edit)).toBe(true)
+    expect(requestEditor).toHaveBeenCalledWith("kamin:editor:applyVersionedEdits", {
+      uri: URI.parse("file:///proj/a.ts").fsPath, owner: "editor", version: 2, complete: true,
+      edits: [{ range: { startLine: 1, startChar: 2, endLine: 3, endChar: 4 }, text: "renamed" }],
+    })
+  })
 
-    const ok = await ws.applyEdit(edit)
-    expect(ok).toBe(true)
-    expect(showDocument).toHaveBeenCalledOnce()
-    expect(applyEdits).toHaveBeenCalledWith(
-      expect.any(String),
-      [{ range: { startLine: 1, startChar: 2, endLine: 3, endChar: 4 }, text: "renamed" }],
-    )
+  it("refuses a mixed plan before an unsupported text operation can lose files", async () => {
+    const remove = vi.fn()
+    const fs = { stat: vi.fn().mockResolvedValue({}), delete: remove }
+    const hooks = { workspaceHost: wsHost({ fs, editors: {} }) } as unknown as NsHooks
+    const ws = buildWorkspace(hooks, buildDocuments(hooks))
+    const edit = new WorkspaceEdit()
+    edit.replace("file:///a", new Range(0, 0, 0, 1), "x")
+    edit.deleteFile("file:///b")
+    expect(await ws.applyEdit(edit)).toBe(false)
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it("logs the failed step and error code without the message", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const failure = Object.assign(new Error("private contents"), { code: "EIO" })
+    const fs = { stat: vi.fn().mockRejectedValue(failure) }
+    const hooks = { workspaceHost: wsHost({ fs }) } as unknown as NsHooks
+    const edit = new WorkspaceEdit()
+    edit.deleteFile("file:///example")
+    try {
+      expect(await buildWorkspace(hooks, buildDocuments(hooks)).applyEdit(edit)).toBe(false)
+      expect(log).toHaveBeenCalledWith("WorkspaceEdit delete failed (EIO)")
+    } finally { log.mockRestore() }
   })
 
   it("resolves false when a sub-edit fails", async () => {
@@ -108,9 +130,9 @@ describe("env silent stubs (was ''/true)", () => {
 })
 
 describe("TextDocument.save (was a no-op that returned true, wrote nothing)", () => {
-  it("writes the document's current mirror content to disk", async () => {
+  it("refuses to write an unowned mirror to disk", async () => {
     const writeFile = vi.fn().mockResolvedValue(undefined)
-    const doc = { uri: "C:/proj/f.ts", content: "export const x = 1\n", version: 3, languageId: "typescript" }
+    const doc = { uri: resolve("/proj/f.ts"), content: "export const x = 1\n", version: 3, languageId: "typescript" }
     const hooks = {
       workspaceHost: {
         documents: { ...noopDocs, get: () => doc },
@@ -120,11 +142,8 @@ describe("TextDocument.save (was a no-op that returned true, wrote nothing)", ()
     const docs = buildDocuments(hooks)
     const td = await docs.openTextDocument(doc.uri) as { save: () => Promise<boolean> }
 
-    const ok = await td.save()
-    expect(ok).toBe(true)
-    const [path, bytes] = (writeFile.mock.calls[0] ?? []) as [string, Uint8Array]
-    expect(path.replace(/\\/g, "/")).toContain("proj/f.ts")
-    expect(new TextDecoder().decode(bytes)).toBe(doc.content)
+    expect(await td.save()).toBe(false)
+    expect(writeFile).not.toHaveBeenCalled()
   })
 })
 

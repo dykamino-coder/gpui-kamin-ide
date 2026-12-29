@@ -1,8 +1,6 @@
 // One engine switch, once the chat's identity is held (engine-switch.ts): the
 // joining engine gets the conversation while the leaving one still works, the
 // manifest moves, the leaving engine stops and its last records follow.
-import type { WebSocket as WS } from 'ws'
-import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession } from '../types/pty'
 import { infoLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -11,13 +9,14 @@ import { commitSwitch, stageSwitchLog } from '../conversation/switch-commit'
 import { deliverOpened } from '../conversation/switch-delivery'
 import { deliverSwitchTail, switchTailHasTurns } from '../conversation/switch-tail'
 import { discardSeeded } from '../conversation/switch-seed'
-import { engineEffortIn, startSegmentPump } from '../conversation/running-segment'
+import { engineEffortIn } from '../conversation/running-segment'
 import { planSwitch } from '../conversation/switch-plan'
 import { resumeLostInPlan } from '../conversation/switch-resume'
-import { activeSegment, type ConversationManifest } from '../conversation/manifest'
+import type { ConversationManifest } from '../conversation/manifest'
 import { withWorkspaceAttachments } from './conversation-media'
 import { nativeStoreFree } from './conversation-sync'
 import { engineDriver } from './engine-drivers'
+import type { SwitchRequest } from './engine-switch'
 import { handOverChat } from './engine-switch-finish'
 import { switchedEffort } from './engine-switch-launch'
 import { SwitchTarget } from './engine-switch-target'
@@ -25,8 +24,8 @@ import type { holdConversationIdentity } from './session-conversation-identity'
 import type { RetiredSubmissions } from './session-exit-queue'
 import { sendToClient } from './session-io'
 import { holdSessionPublication } from './session-publication'
-import { retireSwitchedSession } from './session-retire'
 import { destroySession } from './session-teardown'
+import type { SwitchSource } from './switch-source'
 
 export interface EngineSwitchResult {
   session: PtySession
@@ -51,39 +50,35 @@ export interface EngineSwitchResult {
   carried: RetiredSubmissions
 }
 
-export interface EngineSwitchStep {
+export interface EngineSwitchStep extends SwitchRequest {
   /** The chat's identity is published by the switch's outcome only. */
   identity: ReturnType<typeof holdConversationIdentity>
   settle(interrupt: boolean): Promise<{ file: string; nativeEnd: number } | undefined>
-  old: PtySession
+  source: SwitchSource
+  /** The manifest before the switch; null: the chat has had one engine. */
   known: ConversationManifest | null
-  fromEngine: AgentEngineId
+  /** The leaving engine's own conversation. */
+  nativeId: string | null
   sessionsDir: string
-  target: { engine: AgentEngineId; model: string | null }
-  ws: WS
-  userName: string
-  tokenId: string
   t0: number
-  /** The client keeps the chat it shows across the switch. */
-  keepHistory: boolean
 }
 
-const EXITED = 'The target engine exited before accepting the conversation. The current engine is still running.'
-
 export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwitchResult> {
-  const { old, known, fromEngine, target: chosen, ws, userName, tokenId, t0 } = step
-  const driver = withWorkspaceAttachments(engineDriver(chosen.engine), old)
+  const { source, known, target: chosen, ws, userName, tokenId, t0 } = step
+  const { chat } = source
+  const exited = `The target engine exited before accepting the conversation. ${source.unchanged}`
+  const driver = withWorkspaceAttachments(engineDriver(chosen.engine), source.attachments)
   const { continuation } = driver
   const plan = await planSwitch({
     manifest: known,
     sessionsDir: step.sessionsDir,
     from: {
-      engine: fromEngine,
-      nativeId: known ? activeSegment(known).nativeId : old.cliConversationId,
-      settingsDir: old.settingsDir,
-      model: old.model ?? null,
-      effort: old.effort ?? null,
-      cwd: old.cwd,
+      engine: chat.engine,
+      nativeId: step.nativeId,
+      settingsDir: chat.settingsDir,
+      model: chat.model ?? null,
+      effort: chat.effort ?? null,
+      cwd: chat.cwd,
     },
     target: chosen,
     driver,
@@ -99,13 +94,13 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
   }
   const spent = { prepareMs: lap(), startMs: 0, deliveryMs: 0, settleMs: 0, retireMs: 0, tailMs: 0 }
   const target = await SwitchTarget.open({
-    old,
+    source,
     plan,
     driver,
     ...chosen,
     // An engine that ran in this chat starts on its own last level (an Antigravity level must not become
     // Claude's); an engine new to the chat takes the level the chat shows.
-    effort: engineEffortIn(known, chosen.engine) ?? switchedEffort(old.effort, chosen.engine),
+    effort: engineEffortIn(known, chosen.engine) ?? switchedEffort(chat.effort, chosen.engine),
     ws,
     userName,
     tokenId,
@@ -120,9 +115,9 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
   const deliveryTimings: NativeDeliveryTimings = {}
   if (plan) plan.deliveryTimings = deliveryTimings
   // What the client has shown: from the hold on, the leaving engine's frames never reach it.
-  const shownEnd = old.jsonlWatcher?.historyEnd?.()
+  source.cut()
   try {
-    publication = holdSessionPublication(old.id)
+    publication = holdSessionPublication(chat.id)
     // The engine started a new session instead of its earlier one: that one gets the whole conversation.
     if (plan?.segment.nativeId && (target.session.resumeNotFound || target.session.resumedOnFreshThread)) {
       await discardSeeded(plan, continuation)
@@ -137,7 +132,7 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
     if (restartTarget) await target.close()
     if (plan) await deliverOpened(plan, continuation, target.nativeId)
     target.requireDelivery()
-    if (!restartTarget && !target.running) throw new Error(EXITED)
+    if (!restartTarget && !target.running) throw new Error(exited)
     // Freeze publication, not generation: a failed late delivery leaves the source's turn intact.
     if (plan) {
       await target.refresh()
@@ -146,32 +141,27 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
     }
     target.requireDelivery()
     if (target.closed) await target.reopen()
-    if (!target.running) throw new Error(EXITED)
+    if (!target.running) throw new Error(exited)
     spent.deliveryMs = lap()
     if (plan) delete plan.deliveryTimings
     publication.seal()
     // Persist the accepted target before interrupting a working source (a failed replace rolls back).
     if (plan) {
       target.committed = commitSwitch(plan)
-      if (!known) {
-        old.conversation = plan.ref
-        old.segmentPump = startSegmentPump(plan.ref, undefined, target.committed.active - 1) ?? undefined
-      }
+      if (!known) source.joined(plan.ref, target.committed.active - 1)
       plan.existing = true
     }
-    const working = () => Boolean(engineDriver(fromEngine).switchTurn?.working(old))
-    const wasWorking = working()
+    const wasWorking = source.working()
     progress('stopping')
     await step.settle(true)
-    old.segmentPump?.flush()
-    old.isRestarting = true
+    source.flush()
     // Always wait for the leaving CLI to exit and complete its final segment
     // pump flush BEFORE deliverSwitchTail / attachTranscript so late native
     // writes can never land in the new engine's segment. With no turn in flight
     // (idle, or its interruption settled) one that ignores the stop request is
     // killed after IDLE_KILL_ESCALATE_MS, not after the longer KILL_ESCALATE_MS.
     spent.settleMs = lap()
-    await retireSwitchedSession(old, { idle: !wasWorking || !working() })
+    await source.stop({ idle: !wasWorking || !source.working() })
     spent.retireMs = lap()
     sourceStopped = true
     progress('finishing')
@@ -182,7 +172,7 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
       await deliverSwitchTail(plan, continuation, target.nativeId, true, true)
       if (target.closed) await target.reopen()
       spent.tailMs = lap()
-      if (!known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
+      if (!known) engineDriver(chat.engine).conversationAssigned?.(chat, plan.ref.id)
     }
     publication.finish(true)
   } catch (err) {
@@ -191,6 +181,7 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
       target.session.isRestarting = true
       destroySession(target.session.id, 'engine_switch')
       publication?.finish(false)
+      source.goOn()
       return target.discard(err)
     }
     engineNotice = await target.keepPending(err)
@@ -198,20 +189,19 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
   }
   const { session, committed } = target
   const { carried, historyKept } = handOverChat({
-    old,
+    source,
     session,
     ws,
     plan,
     known,
     committed,
     keepHistory: step.keepHistory,
-    shownEnd,
     sourceStopped,
   })
   const timings = { ...deliveryTimings, ...spent, finishMs: lap(), totalMs: elapsed }
   const contextBytes = plan?.segment.contextBytes ?? 0
   infoLog('Engine switched', {
-    from: fromEngine,
+    from: chat.engine,
     to: chosen.engine,
     conversation: plan?.ref.id ?? null,
     contextBytes,

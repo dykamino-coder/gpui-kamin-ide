@@ -15,7 +15,7 @@ export async function incompleteInstall(state: McpServerState): Promise<string |
       c.command !== 'node' || c.args?.length !== 1 || !c.args[0]) return
   const root = path.resolve(path.dirname(c.args[0]))
   if (!path.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) ||
-      !/^cache-[a-f0-9-]{36}$/i.test(path.basename(root)) ||
+      !/^cache-(?:[a-f0-9-]{36}|[a-f0-9]{36}-[1-9]\d*)$/i.test(path.basename(root)) ||
       path.basename(c.args[0]) !== 'boot.cjs' ||
       path.resolve(c.sourcePath) !== path.join(root, '.mcp.json')) return
   const modules = path.join(root, 'node_modules')
@@ -48,7 +48,9 @@ export async function connectPluginStdio(ctx: TransportContext, id: string, sign
   try {
     await connectStdio(ctx, id)
   } catch (error) {
-    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error
+    // The exited child has already released its transport slot. Only the
+    // failure of this launch can authorize the one bootstrap retry.
+    if (!state.permanentFailure || signal.aborted || (error as { exitCode?: number } | null)?.exitCode !== 1) throw error
     const modules = await incompleteInstall(state)
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error
     // No retry loop: keep the old tree intact, let the same launcher perform

@@ -2,7 +2,6 @@
 // change of it is announced here, so a page never has to guess when to read it.
 import type { SavedSession } from '../../shared/types'
 
-const LIMIT = 50
 /** Older clients stored `messageCount: 0` in every entry; it never was a count. */
 const withoutCount = ({ messageCount: _, ...entry }: SavedSession & { messageCount?: unknown }): SavedSession => entry
 
@@ -14,7 +13,7 @@ export interface SavedSessionData {
 
 export interface SavedSessionPort {
   read(): SavedSessionData
-  write(patch: Partial<SavedSessionData>): void
+  write(patch: Partial<SavedSessionData>): void | Promise<boolean>
   /** The key of the token in use. */
   token(): string
 }
@@ -36,13 +35,13 @@ export class SavedSessionList {
   /** `continues`: the identity of the same chat this entry takes over. */
   add(session: SavedSession, continues?: string): void {
     const others = this.own().filter(({ conversationId: id }) => id !== session.conversationId && id !== continues)
-    this.save([session, ...others].slice(0, LIMIT))
+    this.save([session, ...others])
   }
 
-  remove(conversationId: string): void {
+  remove(conversationId: string) {
     const own = this.own()
     const rest = own.filter((entry) => entry.conversationId !== conversationId)
-    if (rest.length !== own.length) this.save(rest)
+    if (rest.length !== own.length) return this.save(rest)
   }
 
   /** Called after each change: an entry added, renamed or removed, or the list of another token. */
@@ -59,8 +58,9 @@ export class SavedSessionList {
     return this.port.read().savedSessionsByToken[this.port.token()] ?? []
   }
 
-  private save(own: SavedSession[]): void {
-    this.port.write({ savedSessionsByToken: { ...this.port.read().savedSessionsByToken, [this.port.token()]: own } })
+  private save(own: SavedSession[]) {
+    const saved = this.port.write({ savedSessionsByToken: { ...this.port.read().savedSessionsByToken, [this.port.token()]: own } })
     this.changed()
+    return saved
   }
 }

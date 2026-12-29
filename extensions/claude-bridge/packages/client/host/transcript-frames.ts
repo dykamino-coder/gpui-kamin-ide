@@ -31,18 +31,16 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       ctx.streams?.append(d, muted)
       if (muted) break
       emitPageEvent(ctx.window.webContents, 'streaming-delta', ctx.tabId, {
+        ...(d.offset !== undefined ? { offset: d.offset } : {}),
         msgId: d.msgId, blockIdx: d.blockIdx, appendText: d.appendText, kind: d.kind,
       })
       break
     }
 
     case 'streaming:status': {
-      // Rate-limit (429) / overload (5xx) from the MITM proxy — the CLI is
-      // retrying under the hood; surface it so the chat isn't silently stalled.
-      emitPageEvent(ctx.window.webContents, 'streaming-status', ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs,
-      })
+      emitPageEvent(ctx.window.webContents, 'streaming-status', ctx.tabId, 'reconnect' in msg
+        ? { reconnect: msg.reconnect }
+        : { code: msg.code, retryAfterMs: msg.retryAfterMs })
       break
     }
 
@@ -84,8 +82,8 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // lets a local mirror prove, on the next launch, that its copy is still a
       // prefix of the server's file rather than of one that has been rewritten.
       if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead)
-      // C17: settle-окно idle-трекера держится до конца реплея — фикс. 4с не
-      // хватало крупным сессиям, и stale-блип тостил «finished».
+      // The idle tracker stays quiet until the replay ends: a fixed time is
+      // too short for a large session, and an old status would say "finished".
       if (statusData.replayComplete) ctx.noteReplayComplete()
       // On compaction, clear cached entries (new JSONL file). Also drop any
       // in-flight batch — those entries belong to the pre-compact file. The
@@ -127,11 +125,15 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       const { compacted: _oneShot, replayProgress: _transient, ...cacheableStatus } = statusData
       // A reveal replays this cached lifecycle state after the cached rows.
       // Replacing it with index/progress metadata would strand the new renderer
-      // without the completion (or reset a replay still being assembled).
-      if (statusData.status !== 'watching' || replayComplete !== undefined) {
+      // without the completion (or reset a replay still being assembled). A server
+      // that only looks for the transcript, as after a reconnection, says nothing
+      // of its end either: kept, it held an empty chat behind the loading cover.
+      const looking = statusData.status === 'watching' || statusData.status === 'searching'
+      if (!looking || replayComplete !== undefined) {
         ctx.setCachedJsonlStatus(cacheableStatus)
       }
-      const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, statusData)
+      const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId,
+        ctx.historyId && replayComplete ? { ...statusData, historyId: ctx.historyId() } : statusData)
       if (statusData.compacted) ctx.batcher.replaceMain(announce)
       else announce()
       break

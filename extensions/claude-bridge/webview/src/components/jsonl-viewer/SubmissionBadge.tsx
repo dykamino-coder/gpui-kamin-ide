@@ -5,6 +5,8 @@ import { activeTabId } from '../../signals/tabs'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { useBridge } from '../../hooks/useBridge'
 import { resendUndelivered } from '../../lib/undelivered'
+import { returnToDraft } from '../../lib/draft-owner'
+import { showToast } from '../../signals/toasts'
 import { Button } from '../ui/Button'
 import styles from './SubmissionBadge.module.css'
 import { queueLabels } from './queue-labels'
@@ -86,6 +88,20 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
           onClick={() => action('dismiss')}
         >
           Dismiss
+        </Button>
+      )}
+      {uncertain && allows('dismiss') && (
+        <Button variant="ghost" class={styles.action}
+          title="Copy the original draft. Check the conversation before sending it again."
+          onClick={async () => {
+            try {
+              const draft = await bridge.submissionDraft(tabId, item.id)
+              if (!submissions.peek().get(tabId)?.includes(item) || item.committed) return
+              if (draft && returnToDraft(tabId, `submission:${item.id}:restore`, draft)) return
+            } catch { /* A failed read leaves the receipt in place. */ }
+            showToast({ type: 'error', title: 'Check the input', message: 'The message could not be added to the input again.' })
+          }}>
+          Return to input
         </Button>
       )}
       {uncertain && item.retryable && allows('push') && (

@@ -80,12 +80,28 @@ describe('the rail of a long conversation', () => {
     expect(root.querySelector('[aria-current]')!.getAttribute('aria-label')).toMatch(/^Current/)
   })
 
-  it('leaves a group open that the person opened', () => {
+  it('closes the open group when another one opens', () => {
     history(40)
     click(heads()[0]!)
-    read(5)
+    click(heads()[2]!)
+    expect(open()).toEqual([false, false, true])
+    read(15)
+    expect(open()).toEqual([false, true, false])
+    click(heads()[0]!)
+    read(16)
+    expect(open()).toEqual([true, false, false])
     read(25)
-    expect(open()).toEqual([true, false, true])
+    expect(open()).toEqual([false, false, true])
+  })
+
+  it('keeps a group open that the person opened from the newest part', () => {
+    history(40)
+    read(15)
+    click(heads()[0]!)
+    act(() => { readingSegment.value = null })
+    expect(open()).toEqual([true, false, false])
+    read(5)
+    expect(open()).toEqual([true, false, false])
   })
 
   it('lets the person close the group being read, and opens it again on the way back', () => {

@@ -1,5 +1,67 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.9 / Bridge 6.3.286 delivery — 2026-12-28
+
+Release commit `67a8fa9cb`, published in [kaminide-v1.1.9](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.9). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: [0253](runtime-issues/INC-2026-0253.md), [0280](runtime-issues/INC-2026-0280.md), [0304](runtime-issues/INC-2026-0304.md), [0318](runtime-issues/INC-2026-0318.md), [0322](runtime-issues/INC-2026-0322.md), [0328](runtime-issues/INC-2026-0328.md), [0334](runtime-issues/INC-2026-0334.md), [0346](runtime-issues/INC-2026-0346.md), [0347](runtime-issues/INC-2026-0347.md), [0348](runtime-issues/INC-2026-0348.md), [0350](runtime-issues/INC-2026-0350.md), [0351](runtime-issues/INC-2026-0351.md), [0358](runtime-issues/INC-2026-0358.md), [0359](runtime-issues/INC-2026-0359.md).
+- Published, but a check is missing, named in each card: [0281](runtime-issues/INC-2026-0281.md), [0289](runtime-issues/INC-2026-0289.md), [0323](runtime-issues/INC-2026-0323.md), [0337](runtime-issues/INC-2026-0337.md), [0343](runtime-issues/INC-2026-0343.md), [0349](runtime-issues/INC-2026-0349.md).
+- Accepted for the next release in [#2556](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2556): [0230](runtime-issues/INC-2026-0230.md) (records missed without a mark), [0333](runtime-issues/INC-2026-0333.md), [0335](runtime-issues/INC-2026-0335.md), [0361](runtime-issues/INC-2026-0361.md), [0363](runtime-issues/INC-2026-0363.md), [0352](runtime-issues/INC-2026-0352.md), [0353](runtime-issues/INC-2026-0353.md), [0354](runtime-issues/INC-2026-0354.md), [0356](runtime-issues/INC-2026-0356.md), [0357](runtime-issues/INC-2026-0357.md), [0360](runtime-issues/INC-2026-0360.md), [0298](runtime-issues/INC-2026-0298.md), [0355](runtime-issues/INC-2026-0355.md), [0362](runtime-issues/INC-2026-0362.md).
+- Checked live on the candidate of that release: [0230](runtime-issues/INC-2026-0230.md), [0298](runtime-issues/INC-2026-0298.md), [0363](runtime-issues/INC-2026-0363.md).
+- New: [0366](runtime-issues/INC-2026-0366.md), a tab character has no width in the editor. The fix comes after 1.1.10; owner: opcode2, next: its pull request.
+- Not checked live: Antigravity, which has no sign-in on the test server, and what needs a turn of ChatGPT before 2027-01-03.
+
+## KaminIDE 1.1.8 / Bridge 6.3.285 delivery — 2026-12-28
+
+Release commit `c28988b8f`, published in [kaminide-v1.1.8](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.8). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: [0176](runtime-issues/INC-2026-0176.md), [0235](runtime-issues/INC-2026-0235.md), [0236](runtime-issues/INC-2026-0236.md), [0237](runtime-issues/INC-2026-0237.md), [0238](runtime-issues/INC-2026-0238.md), [0239](runtime-issues/INC-2026-0239.md), [0240](runtime-issues/INC-2026-0240.md), [0242](runtime-issues/INC-2026-0242.md), [0243](runtime-issues/INC-2026-0243.md), [0244](runtime-issues/INC-2026-0244.md), [0247](runtime-issues/INC-2026-0247.md), [0248](runtime-issues/INC-2026-0248.md), [0249](runtime-issues/INC-2026-0249.md), [0251](runtime-issues/INC-2026-0251.md), [0252](runtime-issues/INC-2026-0252.md), [0254](runtime-issues/INC-2026-0254.md), [0255](runtime-issues/INC-2026-0255.md), [0256](runtime-issues/INC-2026-0256.md), [0257](runtime-issues/INC-2026-0257.md), [0258](runtime-issues/INC-2026-0258.md), [0259](runtime-issues/INC-2026-0259.md), [0260](runtime-issues/INC-2026-0260.md), [0261](runtime-issues/INC-2026-0261.md), [0262](runtime-issues/INC-2026-0262.md), [0263](runtime-issues/INC-2026-0263.md), [0264](runtime-issues/INC-2026-0264.md), [0265](runtime-issues/INC-2026-0265.md), [0266](runtime-issues/INC-2026-0266.md), [0267](runtime-issues/INC-2026-0267.md), [0268](runtime-issues/INC-2026-0268.md), [0269](runtime-issues/INC-2026-0269.md), [0273](runtime-issues/INC-2026-0273.md), [0274](runtime-issues/INC-2026-0274.md), [0275](runtime-issues/INC-2026-0275.md), [0276](runtime-issues/INC-2026-0276.md), [0277](runtime-issues/INC-2026-0277.md), [0278](runtime-issues/INC-2026-0278.md), [0286](runtime-issues/INC-2026-0286.md), [0287](runtime-issues/INC-2026-0287.md), [0288](runtime-issues/INC-2026-0288.md), [0297](runtime-issues/INC-2026-0297.md), [0299](runtime-issues/INC-2026-0299.md), [0300](runtime-issues/INC-2026-0300.md), [0301](runtime-issues/INC-2026-0301.md), [0302](runtime-issues/INC-2026-0302.md), [0305](runtime-issues/INC-2026-0305.md), [0306](runtime-issues/INC-2026-0306.md), [0307](runtime-issues/INC-2026-0307.md), [0308](runtime-issues/INC-2026-0308.md), [0309](runtime-issues/INC-2026-0309.md), [0310](runtime-issues/INC-2026-0310.md), [0311](runtime-issues/INC-2026-0311.md), [0312](runtime-issues/INC-2026-0312.md), [0313](runtime-issues/INC-2026-0313.md), [0314](runtime-issues/INC-2026-0314.md), [0315](runtime-issues/INC-2026-0315.md), [0316](runtime-issues/INC-2026-0316.md), [0317](runtime-issues/INC-2026-0317.md), [0319](runtime-issues/INC-2026-0319.md), [0320](runtime-issues/INC-2026-0320.md), [0321](runtime-issues/INC-2026-0321.md), [0324](runtime-issues/INC-2026-0324.md), [0325](runtime-issues/INC-2026-0325.md), [0326](runtime-issues/INC-2026-0326.md), [0327](runtime-issues/INC-2026-0327.md), [0329](runtime-issues/INC-2026-0329.md), [0330](runtime-issues/INC-2026-0330.md), [0331](runtime-issues/INC-2026-0331.md), [0332](runtime-issues/INC-2026-0332.md), [0336](runtime-issues/INC-2026-0336.md), [0338](runtime-issues/INC-2026-0338.md), [0340](runtime-issues/INC-2026-0340.md), [0341](runtime-issues/INC-2026-0341.md), [0342](runtime-issues/INC-2026-0342.md), [0344](runtime-issues/INC-2026-0344.md), [0345](runtime-issues/INC-2026-0345.md).
+- Published, but a check is missing, named in each card: [0233](runtime-issues/INC-2026-0233.md), [0245](runtime-issues/INC-2026-0245.md), [0246](runtime-issues/INC-2026-0246.md), [0250](runtime-issues/INC-2026-0250.md), [0296](runtime-issues/INC-2026-0296.md).
+- Closed by the live round on Bridge 6.3.286: [0231](runtime-issues/INC-2026-0231.md), [0232](runtime-issues/INC-2026-0232.md), [0234](runtime-issues/INC-2026-0234.md), [0241](runtime-issues/INC-2026-0241.md).
+- Open and named in the release notes: [0280](runtime-issues/INC-2026-0280.md), [0289](runtime-issues/INC-2026-0289.md), [0334](runtime-issues/INC-2026-0334.md), [0337](runtime-issues/INC-2026-0337.md), [0346](runtime-issues/INC-2026-0346.md), [0347](runtime-issues/INC-2026-0347.md). The fixes are in [#2536](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2536), [#2540](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2540) and [#2541](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2541).
+- Not checked live: Antigravity, which has no sign-in on the test server, a change of the ChatGPT model in the middle of an answer, a second person in the same chat, a network disk and AMD graphics.
+
+## Draft recovery — 2026-12-27
+
+- [INC-0337](runtime-issues/INC-2026-0337.md) Verify Enter and reload while a returned message or another page’s draft awaits a choice.
+
+- [INC-2026-0340](runtime-issues/INC-2026-0340.md) — Cancel can lose a waiting message during CLI startup. The stand owner will verify draft recovery after a model change.
+
+## ChatGPT verification — 2026-12-27
+
+- [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.
+- The stand owner checks recall after compaction for [INC-0127](runtime-issues/INC-2026-0127.md) (#1067), application of a discovered skill for [INC-0146](runtime-issues/INC-2026-0146.md) (#1245), a native folder drop for [INC-0176](runtime-issues/INC-2026-0176.md) (#1793) and recall across engines for [INC-0222](runtime-issues/INC-2026-0222.md) (#2233). The source checks passed.
+- [INC-0131](runtime-issues/INC-2026-0131.md) needs a trace on recurrence. #1244 addressed the stale warning only.
+
+## KaminIDE 1.1.7 / Bridge 6.3.284 delivery — 2026-12-26
+
+Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.7). It ships [#2302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2302). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: the rest of [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- New: [INC-2026-0230](runtime-issues/INC-2026-0230.md), a short loss of the connection loses the reader's place. The fixes are merged in [#2325](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2325) and [#2362](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2362); a loss between the client and its server that hides more than 200 records is fixed in the next release. The same change removes "No messages yet" at the first opening of a disconnected chat.
+- New: [INC-2026-0231](runtime-issues/INC-2026-0231.md), after `/branch` the original chat opens as its branch. Merged in [#2334](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2334), checked live, not released yet.
+- New: [INC-2026-0232](runtime-issues/INC-2026-0232.md), transcript repair and recovery can lose confirmed messages. Merged in [#2340](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2340), not released yet.
+- New: [INC-2026-0234](runtime-issues/INC-2026-0234.md), draft recovery, ownership and unintended sends. Merged in [#2342](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2342), not released yet.
+- New: [INC-2026-0233](runtime-issues/INC-2026-0233.md), returning to a prompt can revive a discarded answer or hide its replacement. Merged in [#2344](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2344), not released yet.
+- New: [INC-2026-0235](runtime-issues/INC-2026-0235.md), missing messages at archive page boundaries. The fix is merged in [#2348](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2348).
+- New: [INC-2026-0236](runtime-issues/INC-2026-0236.md), open files, unsaved text and layout have no owning session in the shell. The fix is merged in [#2358](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2358) and accepted on Windows; it waits for its release.
+- New: [INC-2026-0237](runtime-issues/INC-2026-0237.md), a read failure at startup can erase stored state such as the list of projects. The fix is merged in [#2351](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2351) and passed its live checks.
+- New: [INC-2026-0238](runtime-issues/INC-2026-0238.md), file operations of extensions can delete or replace unrelated files. The fix is merged in [#2354](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2354) and passed its live check.
+- New: [INC-2026-0239](runtime-issues/INC-2026-0239.md), extension storage and saves are not bound to their owners.
+- New: [INC-2026-0240](runtime-issues/INC-2026-0240.md), the shell shows an unavailable list of sessions as an empty one.
+- New: [INC-2026-0242](runtime-issues/INC-2026-0242.md), a reopened branch can turn into the chat it was made of.
+- New: [INC-2026-0241](runtime-issues/INC-2026-0241.md), saving Bridge state can stall unrelated chats.
+- New: [INC-2026-0250](runtime-issues/INC-2026-0250.md), an interrupted turn can still show Working after a Bridge server restart.
+- New: [INC-2026-0253](runtime-issues/INC-2026-0253.md), losing the workspace connection at Enter can strand or lose a message before host acceptance.
+- Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
+
+## Bridge verification on 2026-12-27
+
+- [INC-0020](runtime-issues/INC-2026-0020.md) needs an attributed renderer failure. [INC-0023](runtime-issues/INC-2026-0023.md) and [INC-0025](runtime-issues/INC-2026-0025.md) need disposable Windows recovery runs after #216. [INC-0156](runtime-issues/INC-2026-0156.md) needs a real focus and keyboard round trip after #1716.
+- The reporting owners still need to check resumed hooks for [INC-0081](runtime-issues/INC-2026-0081.md) (#520), the antivirus verdict for [INC-0213](runtime-issues/INC-2026-0213.md) and the previously overfilled chat for [INC-0214](runtime-issues/INC-2026-0214.md) (both #2247).
+- The lead owns delivery and live verification of long disconnects for [INC-0230](runtime-issues/INC-2026-0230.md) (#2325 and #2362) and branch identity across restart for [INC-0231](runtime-issues/INC-2026-0231.md) (#2334).
+
 ## KaminIDE 1.1.6 / Bridge 6.3.283 delivery — 2026-12-26
 
 Release commit `1d029be15`, published in [kaminide-v1.1.6](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.6). It ships [#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292), which joins [#2281](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2281), [#2282](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2282), [#2283](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2283), [#2287](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2287), [#2290](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2290), [#2291](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2291) and [#1149](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1149). The candidate started eight times of eight with its chat loaded.

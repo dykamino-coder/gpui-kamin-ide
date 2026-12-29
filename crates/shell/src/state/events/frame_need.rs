@@ -28,7 +28,7 @@ pub(super) fn needs_frame(
                 && !alive.contains(&crate::host::webview_owner::key(id))
         }
         // Вывод меняет только сетку терминала.
-        ShellEvent::Term(TermEvent::TermWakeup) => terminal_shown,
+        ShellEvent::Term(TermEvent::TermWakeup { .. }) => terminal_shown,
         _ => !matches!(
             event,
             // JS в страницы: исполняется в CEF, поля RootView не трогает.
@@ -39,7 +39,43 @@ pub(super) fn needs_frame(
                 // Перечитка листингов: только исходящие запросы, мутации
                 // придут отдельными DirListing.
                 | ShellEvent::Tree(TreeEvent::RefreshTree)
+                // The same, and the open files are named in an event of their own.
+                | ShellEvent::Tree(TreeEvent::DiskChanged(_))
         ),
+    }
+}
+
+impl crate::root::RootView {
+    pub(super) fn needs_event_frame(&self, event: &ShellEvent) -> bool {
+        match event {
+            // A tooltip reports itself each time it is drawn. A frame for a
+            // report that changes nothing would draw it again, without end.
+            ShellEvent::TooltipShow(text, ..) => return self.shows_new_tooltip(text),
+            ShellEvent::TooltipHide => return self.tooltip_live.is_some(),
+            ShellEvent::PressReleased => return self.pressed(),
+            _ => {}
+        }
+        needs_frame(
+            event,
+            &self.webviews_alive,
+            self.terminal_output_visible(event),
+        )
+    }
+
+    pub(super) fn terminal_output_visible(&self, event: &ShellEvent) -> bool {
+        match event {
+            ShellEvent::Term(TermEvent::TermWakeup { id, title: false }) => {
+                self.term
+                    .terminals
+                    .get(self.term.term_active)
+                    .is_some_and(|t| t.id == *id)
+                    && self.terminal_shown()
+            }
+            ShellEvent::Term(TermEvent::TermWakeup { id, title: true }) => {
+                self.term.terminals.iter().any(|t| t.id == *id) && self.terminal_shown()
+            }
+            _ => false,
+        }
     }
 }
 
@@ -78,7 +114,10 @@ mod tests {
 
     #[test]
     fn terminal_output_is_drawn_while_the_terminal_is_shown() {
-        let output = ShellEvent::Term(TermEvent::TermWakeup);
+        let output = ShellEvent::Term(TermEvent::TermWakeup {
+            id: 1,
+            title: false,
+        });
         assert!(needs_frame(&output, &alive(&[]), true));
         assert!(!needs_frame(&output, &alive(&[]), false));
     }

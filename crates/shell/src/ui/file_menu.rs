@@ -75,15 +75,8 @@ pub fn file_menu(
         // `.menu { max-height: calc(100vh - 16px) }`
         // `.menu { max-width: calc(100vw - 16px); overflow-y: auto }` —
         // переполнение скроллится, а не обрезается
-        .flex()
-        .flex_col()
-        .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown());
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
+        .gap(px(1.0));
 
     // ── Open In ▸ (первым, group "open"; каскад по ховеру)
     {

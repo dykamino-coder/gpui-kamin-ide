@@ -24,6 +24,7 @@ import { CodexThreadEvents } from './codex-thread-events'
 import { CodexTranscripts } from './codex-transcripts'
 import { CodexTurnWatch } from './codex-turn-watch'
 import { endCompaction } from './compaction-progress'
+import type { ConversationRef } from '../conversation/conversation-ref'
 import { leaveSharedConversation } from './leave-conversation'
 import { CodexUsageRow } from './codex-usage-row'
 import { declareConversationIdentity } from './session-conversation-identity'
@@ -146,7 +147,7 @@ export class CodexSessionBinding implements SessionAgentInput {
     if (this.transcripts.journal.behind) throw new Error('The server cannot save this chat now. Try again when it can.')
   }
 
-  async replaceThread(resumeThreadId: string | undefined): Promise<void> {
+  async replaceThread(resumeThreadId: string | undefined, branch?: ConversationRef): Promise<void> {
     this.refuseWhileBusy()
     const replaced = await this.thread.replace(resumeThreadId)
     if (!replaced) return
@@ -157,8 +158,7 @@ export class CodexSessionBinding implements SessionAgentInput {
     session.model = this.agent.model ?? session.model
     this.transcripts.open(threadId, session.model)
     if (resumeThreadId) this.transcripts.restoreSubagents(this.agent)
-    // The thread left must not lead a later resume to this one (no successor link).
-    if (!resumeThreadId) leaveSharedConversation(session, threadId, true)
+    leaveSharedConversation(session, threadId, true, branch)
     declareConversationIdentity(session, threadId, undefined, false)
     if (!session.conversation) session.jsonlWatcher?.followFixedTranscript?.(this.transcriptPath)
     this.toConsole((console) =>
@@ -173,8 +173,6 @@ export class CodexSessionBinding implements SessionAgentInput {
     void runObservedLifecycle(session, { event: 'SessionStart', source: resumeThreadId ? 'resume' : 'clear' })
     this.pushPlanLimits()
   }
-
-  // ── What the person sends ──────────────────────────────────────────────
 
   submit(text: string, submissionId?: string, userText = text, prepare?: PrepareSubmission): void {
     // An answer sent instead of the plan card is the answer to it.
@@ -207,11 +205,10 @@ export class CodexSessionBinding implements SessionAgentInput {
     return nextTurnContext(this.session, this.agent, this.runtime, this.hooks?.instructions)
   }
 
-  // ── What the client is told ────────────────────────────────────────────
-
-  /** A turn that ended while no client was attached must not stay `working`. */
+  /** Restore live progress, including a retry that ended while detached. */
   replay(): void {
     this.activity(this.turnRuns)
+    this.events.replayRetry()
     this.pushPlanLimits()
     this.messages.showNavigation()
   }

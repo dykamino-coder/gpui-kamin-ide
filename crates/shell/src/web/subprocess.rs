@@ -33,7 +33,7 @@ pub(super) fn prepare() -> Option<std::path::PathBuf> {
     }
     // libcef.dll и его свита лежат рядом с ГЛАВНЫМ exe; дети из подпапки
     // найдут их через PATH (наследуется).
-    let path = std::env::var("PATH").unwrap_or_default();
+    let path = crate::environment::var("PATH").unwrap_or_default();
     let dir_s = dir.to_string_lossy();
     if !path.split(';').any(|p| p == dir_s) {
         unsafe { std::env::set_var("PATH", format!("{dir_s};{path}")) };

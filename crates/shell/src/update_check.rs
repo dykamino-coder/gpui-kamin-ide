@@ -101,11 +101,8 @@ fn outcome_events(outcome: Outcome) -> Vec<ShellEvent> {
         ShellEvent::Toast(crate::ui::toasts::Toast {
             id: "updater-check".into(),
             severity: severity.into(),
-            title: None,
             message,
-            actions: Vec::new(),
-            duration_ms: None,
-            sticky: false,
+            ..Default::default()
         })
     };
     match outcome {

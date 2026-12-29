@@ -44,6 +44,7 @@ const CATEGORY_DEFAULTS: Record<ToolCategory, PermissionDecision> = {
   'task': 'allow',
   'team': 'allow',
   'ui': 'allow',
+  'extension': 'allow', // it asks itself
 }
 
 export class PermissionManager {

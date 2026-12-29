@@ -2,6 +2,8 @@ import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { copyWithFeedback } from '../../../lib/clipboard'
+import { errorText, ownErrors } from '../../../lib/own-errors'
+import { PanelError } from '../../ui/PanelError'
 import styles from './TestLogPane.module.css'
 
 interface LogEntry { ts: number; level: string; msg: string }
@@ -20,6 +22,8 @@ function formatTime(ts: number): string {
 export function TestLogPane({ serverId }: Props): JSX.Element {
   const bridge = useBridge()
   const [entries, setEntries] = useState<LogEntry[]>([])
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
 
@@ -28,12 +32,13 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
   // the last connect trace even if the user didn't press Test again.
   useEffect(() => {
     let cancelled = false
-    bridge.getMcpTestLog(serverId).then((log) => {
+    setLoadError('')
+    ownErrors(bridge).getMcpTestLog(serverId).then((log) => {
       // Unimplemented host channel resolves null — render an empty log, not a crash.
       if (!cancelled) setEntries(log ?? [])
-    }).catch(() => {})
+    }).catch((error: unknown) => { if (!cancelled) setLoadError(errorText(error)) })
     return () => { cancelled = true }
-  }, [serverId])
+  }, [serverId, attempt])
 
   useEffect(() => {
     const offLog = bridge.onMcpTestLog(({ id, entry }) => {
@@ -81,7 +86,8 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
         <button class={styles.btn} onClick={handleClear} disabled={entries.length === 0}>Clear</button>
       </div>
       <div class={styles.list} ref={listRef} onScroll={handleScroll}>
-        {entries.length === 0 && (
+        {loadError && <PanelError message={loadError} kept={entries.length > 0} onRetry={() => setAttempt(attempt + 1)} />}
+        {entries.length === 0 && !loadError && (
           <div class={styles.empty}>No log yet. Hit Test to see what happens during connect.</div>
         )}
         {entries.map((e, i) => (

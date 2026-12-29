@@ -1,5 +1,6 @@
 //! Модель дерева файлов: записи, декорации, состояние, пути.
 
+pub use crate::file_names::same_path;
 use kamin_theme::Palette;
 use std::collections::{BTreeSet, HashMap};
 
@@ -7,6 +8,8 @@ use std::collections::{BTreeSet, HashMap};
 pub struct DirEntry {
     pub name: String,
     pub is_dir: bool,
+    /// A symbolic link or a junction. `is_dir` describes what it leads to.
+    pub linked: bool,
 }
 /// FileDecorationDto хоста (badge + ThemeColor id); tooltip не показываем.
 #[derive(Clone)]
@@ -44,8 +47,6 @@ pub struct TreeState {
     pub expanded: BTreeSet<String>,
     /// Пути с запрошенным, но не пришедшим листингом → chevron-spinner.
     pub loading: BTreeSet<String>,
-    /// Хост индексирует воркспейс (kamin:index:status) — бейдж в хедере.
-    pub indexing: bool,
     /// Мультиселект: выбранные пути (клик = один, Ctrl+клик = toggle).
     pub selected: BTreeSet<String>,
     /// Якорь Shift-диапазона ( из `file-selection.ts`).
@@ -74,24 +75,6 @@ impl TreeState {
             .flat_map(|(_, entries)| entries)
             .any(|entry| entry.is_dir && same_path(&entry.name, name))
     }
-}
-/// Сравнение путей без учёта регистра и вида слэшей: пути дерева строятся
-/// из листингов хоста, пути табов редактора приходят из его ответов, и
-/// регистр диска у них может отличаться — сравнение «как есть» рвало
-/// выделение.
-pub fn same_path(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_ascii() && b.is_ascii() {
-        return a.len() == b.len()
-            && a.bytes().zip(b.bytes()).all(|(left, right)| {
-                left.eq_ignore_ascii_case(&right)
-                    || matches!((left, right), (b'/', b'\\') | (b'\\', b'/'))
-            });
-    }
-    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
-    norm(a) == norm(b)
 }
 pub fn join(dir: &str, name: &str) -> String {
     let sep = if dir.ends_with('\\') || dir.ends_with('/') {
@@ -178,7 +161,11 @@ mod tests {
 
     #[test]
     fn a_long_folder_is_listed_whole_and_notes_count_as_lines() {
-        let entry = |name: String, is_dir| DirEntry { name, is_dir };
+        let entry = |name: String, is_dir| DirEntry {
+            name,
+            is_dir,
+            linked: false,
+        };
         let mut tree = TreeState::default();
         let mut root = vec![entry("empty".into(), true), entry("new".into(), true)];
         root.extend((0..5000).map(|n| entry(format!("{n}.txt"), false)));

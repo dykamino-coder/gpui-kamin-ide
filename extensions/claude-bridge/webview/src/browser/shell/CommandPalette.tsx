@@ -11,7 +11,7 @@ export interface WorkspaceCommand {
   run(): void | Promise<unknown>
 }
 
-// Реестр и доступность команд принадлежат оболочке; палитра только выбирает действие.
+// The shell owns the list of commands and says which are available; the palette only picks one.
 export function CommandPalette({ commands }: { commands: WorkspaceCommand[] }): JSX.Element | null {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')

@@ -98,3 +98,26 @@ it("a new server session drops the cards the old one asked; a reattach to the sa
   expect(receipts()).toEqual([['tab', { requestId: 'old', closed: 'connection-lost' }]])
   expect(manager.respondElicitation('old', 'accept')).toBe('unknown')
 })
+
+it('restores a saved Plan once and sends the pre-Plan policy with approval', () => {
+  const frames: any[] = []
+  const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', engine: 'codex' } as any,
+    { webContents: { send: vi.fn() } } as any, 'tab', undefined, 'readOnly',
+    { workspace: 'readOnly', engine: 'readOnly', origin: 'manual', beforePlan: { workspace: 'ask', engine: 'ask' } })
+  managers.push(manager)
+  const session = (manager as any).session
+  session.link.adopt({ readyState: 1, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() })
+  const report = (selected: string) => ({ sessionId: 's', codexCollaboration: { available: ['default', 'plan'], selected } })
+  session.dispatchMessage({ type: 'session:created', ...report('default') })
+  expect(frames.filter(f => f.type === 'session:codex-collaboration')).toEqual([
+    { type: 'session:codex-collaboration', mode: 'plan', sessionId: 's' },
+  ])
+  session.dispatchMessage({ type: 'session:codex-collaboration', ...report('plan') })
+  session.dispatchMessage({ type: 'elicitation:request', requestId: 'asked', toolName: 'ExitPlanMode', message: 'Plan' })
+  manager.respondElicitation('asked', 'accept')
+  expect(frames.at(-1)).toMatchObject({ type: 'elicitation:response', content: { workspacePermission: 'ask' } })
+  session.dispatchMessage({ type: 'session:codex-collaboration', ...report('default') })
+  expect(manager.getWorkspacePermission()).toBe('ask')
+  manager.selectPermissionMode('readOnly', true)
+  expect(frames.filter(f => f.type === 'session:codex-collaboration')).toHaveLength(1)
+})

@@ -25,9 +25,10 @@ impl RootView {
         ) {
             let cols = (w / TERM_CELL_W).floor() as u16;
             let rows = (h / TERM_CELL_H).floor() as u16;
-            term.resize(cols, rows);
+            if term.exit.is_none() {
+                term.resize(cols, rows);
+            }
         }
-        let found = self.term_find_visible();
         let height = crate::probe::registry::bounds_of("terminal").map_or(0.0, |[.., h]| h);
         // Локальный PTY-терминал (создаётся лениво при первом показе)
         let Some(t) = self.term.terminals.get(self.term.term_active) else {
@@ -40,6 +41,7 @@ impl RootView {
                 self.term.term_menu_open,
                 self.term.term_default_shell.as_deref(),
                 &self.term.term_tab_scroll,
+                std::mem::take(&mut self.term.reveal_active),
                 crate::probe::registry::bounds_of("terminal")
                     .map(|[_, _, w, _]| w)
                     .unwrap_or(280.0),
@@ -60,7 +62,7 @@ impl RootView {
                             .min_h(px(0.))
                             .overflow_hidden()
                             .bg(rgba(p.bg_mantle))
-                            .rounded(px(m::RADIUS_MD))
+                            .rounded(px(m::RADIUS_PANEL_BODY))
                             .child(toolbar)
                             .child(
                                 div()
@@ -72,7 +74,7 @@ impl RootView {
                                     .justify_center()
                                     .gap(px(m::SPACE_2))
                                     .bg(rgba(p.editor_bg))
-                                    .rounded(px(m::RADIUS_MD))
+                                    .rounded(px(m::RADIUS_PANEL_BODY))
                                     .text_color(rgba(p.text_muted))
                                     .child(crate::ui::icon::codicon("\u{ea85}", 28.0).opacity(0.6))
                                     .child(div().text_size(px(m::FS_SM)).child(
@@ -83,7 +85,11 @@ impl RootView {
                     .into_any_element(),
             );
         };
-        let grid_el = crate::state::term_grid::term_grid(self, t, found, p, cx);
+        let screen = t.screen(
+            &crate::state::term_grid::ink(p),
+            self.term.find.as_mut().map(|f| &mut f.find),
+        );
+        let grid_el = crate::state::term_grid::term_grid(self, t, screen.clone(), p, cx);
         let find = self
             .term
             .find
@@ -98,6 +104,7 @@ impl RootView {
             self.term.term_menu_open,
             self.term.term_default_shell.as_deref(),
             &self.term.term_tab_scroll,
+            std::mem::take(&mut self.term.reveal_active),
             panel_w,
             self.main_viewport.0,
             self.main_viewport.1,
@@ -118,37 +125,13 @@ impl RootView {
                         // Внутренний drag из дерева → путь в PTY
                         .on_drop(cx.listener(
                             |this, f: &crate::ui::file_list::DraggedFile, _, cx| {
-                                if let Some(term) =
-                                    this.term.terminals.get_mut(this.term.term_active)
-                                {
-                                    // Мультивыбор: все пути через пробел
-                                    // (`dragPaths`)
-                                    let line = f
-                                        .paths
-                                        .iter()
-                                        .map(|p| {
-                                            let s = p.replace('/', "\\");
-                                            if s.contains(' ') {
-                                                format!("\"{s}\"")
-                                            } else {
-                                                s
-                                            }
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .join(" ");
-                                    term.paste(&line);
-                                    cx.notify();
-                                }
-                            },
-                        ))
-                        // Drop файла → путь в PTY (пробел в пути → кавычки)
-                        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
-                            if let Some(term) = this.term.terminals.get_mut(this.term.term_active) {
-                                let joined = paths
-                                    .paths()
+                                // Мультивыбор: все пути через пробел
+                                // (`dragPaths`)
+                                let line = f
+                                    .paths
                                     .iter()
                                     .map(|p| {
-                                        let s = p.display().to_string();
+                                        let s = p.replace('/', "\\");
                                         if s.contains(' ') {
                                             format!("\"{s}\"")
                                         } else {
@@ -157,9 +140,27 @@ impl RootView {
                                     })
                                     .collect::<Vec<_>>()
                                     .join(" ");
-                                term.paste(&joined);
+                                this.terminal_paste(line);
                                 cx.notify();
-                            }
+                            },
+                        ))
+                        // Drop файла → путь в PTY (пробел в пути → кавычки)
+                        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                            let joined = paths
+                                .paths()
+                                .iter()
+                                .map(|p| {
+                                    let s = p.display().to_string();
+                                    if s.contains(' ') {
+                                        format!("\"{s}\"")
+                                    } else {
+                                        s
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            this.terminal_paste(joined);
+                            cx.notify();
                         }))
                         .on_mouse_down(gpui::MouseButton::Left, {
                             let fh = self.terminal_focus.clone();
@@ -174,7 +175,7 @@ impl RootView {
                         // отступы даёт обёртка ниже (padding), иначе карта выезжает
                         // за правый край панели
                         .bg(rgba(p.bg_mantle))
-                        .rounded(px(m::RADIUS_MD))
+                        .rounded(px(m::RADIUS_PANEL_BODY))
                         .font_family(crate::ui::term_canvas::FONT)
                         .text_size(px(crate::ui::term_canvas::FONT_SIZE))
                         .line_height(px(TERM_CELL_H))
@@ -188,7 +189,7 @@ impl RootView {
                                 .min_h(px(0.))
                                 .relative()
                                 .bg(rgba(p.editor_bg))
-                                .rounded(px(m::RADIUS_MD))
+                                .rounded(px(m::RADIUS_PANEL_BODY))
                                 .overflow_hidden()
                                 .pt(px(8.0))
                                 .pr(px(22.0))
@@ -197,19 +198,24 @@ impl RootView {
                                 .flex()
                                 .flex_col()
                                 .child(
-                                    div()
-                                        .relative()
-                                        .flex_1()
-                                        .min_h(px(0.))
-                                        .flex()
-                                        .flex_col()
-                                        .child(grid_el)
-                                        .child(crate::ui::term_scrollbar::term_scrollbar(
-                                            t, height,
-                                        )),
+                                    viewport::slot(
+                                        grid_el,
+                                        t.exit.map(|_| t.term.clone()),
+                                        viewport::updated(t.id, cx.weak_entity()),
+                                    )
+                                    .child(
+                                        crate::ui::term_scrollbar::term_scrollbar(
+                                            t, height, &screen,
+                                        ),
+                                    ),
                                 )
+                                .when_some(t.error.clone(), |el, message| {
+                                    el.child(div().text_color(rgba(p.accent_red)).child(message))
+                                })
                                 .when_some(t.exit, |el, code| {
-                                    el.child(crate::ui::term_exit::term_exit(code, p, &self.tx))
+                                    el.child(crate::ui::term_exit::term_exit(
+                                        t.id, code, p, &self.tx,
+                                    ))
                                 }),
                         ),
                 )
@@ -219,3 +225,6 @@ impl RootView {
         )
     }
 }
+
+#[path = "terminal_viewport.rs"]
+mod viewport;

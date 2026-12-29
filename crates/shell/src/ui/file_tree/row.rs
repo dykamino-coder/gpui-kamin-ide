@@ -169,28 +169,7 @@ pub(crate) fn row_of(
         ));
     // `.flash` — `treeFlash 0.9s ease-out 1`: accent 40 % → transparent
     let row = match &tree.flash {
-        Some((fp, seq)) if *fp == path => {
-            use gpui::AnimationExt as _;
-            let accent = rgba(p.accent_primary);
-            row.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .rounded(px(m::RADIUS_XS))
-                    .with_animation(
-                        SharedString::from(format!("tree-flash-{seq}")),
-                        gpui::Animation::new(std::time::Duration::from_millis(900)),
-                        move |d, delta| {
-                            let mut c = accent;
-                            c.a = 0.40 * (1.0 - delta);
-                            d.bg(c)
-                        },
-                    ),
-            )
-        }
+        Some((fp, seq)) if *fp == path => row.child(super::flash::flash("tree-flash", *seq, p)),
         _ => row,
     };
     crate::ui::focus_ring::focusable(

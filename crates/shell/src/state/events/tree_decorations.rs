@@ -5,7 +5,6 @@
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
 use crate::events::{CzEvent, EdEvent, TreeEvent};
-use crate::file_names::norm_path;
 use crate::host_link::{self, ShellEvent};
 use crate::root::RootView;
 use crate::state::fs_ops::{fs_paste, report_failure};
@@ -14,8 +13,9 @@ use gpui::Context;
 impl RootView {
     /// Copy или Cut: пути уходят в буфер ОС, у себя помним, вырезаны ли они.
     fn take_files(&mut self, paths: Vec<String>, is_cut: bool) {
+        self.fs_clipboard = None;
         match crate::os_clipboard::write_files(&paths) {
-            Ok(()) => self.fs_clipboard = Some((paths, is_cut)),
+            Ok(sequence) => self.fs_clipboard = is_cut.then_some((sequence, paths)),
             Err(error) => {
                 let first = paths.first().map_or("", String::as_str);
                 report_failure(&self.tx, "put on the clipboard", first, &error);
@@ -23,19 +23,32 @@ impl RootView {
         }
     }
 
-    /// Копия или перенос файлов в папку: в фоне, с undo на каждый путь.
+    /// Offer undo only for copies and moves reversible by rename.
     fn put_files(&self, sources: Vec<String>, target_dir: String, is_cut: bool) {
         let tx = self.tx.clone();
+        let project = self.undo_project();
         std::thread::spawn(move || {
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
-                    Ok(dst) => {
-                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
+                    Ok(paste) => {
+                        let dst = paste.path;
+                        if is_cut {
+                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
+                                src.clone(),
+                                dst.display().to_string(),
+                            )));
+                        }
+                        if !paste.undoable {
+                            continue;
+                        }
+                        crate::file_undo::record(
+                            &tx,
+                            project.as_deref(),
                             crate::host_link::FsUndo::Paste {
                                 dst: dst.display().to_string(),
                                 cut_src: is_cut.then_some(src),
                             },
-                        )));
+                        );
                     }
                     Err(e) => {
                         let what = if is_cut { "move" } else { "copy" };
@@ -87,9 +100,6 @@ impl RootView {
                 };
                 host_link::request_decorations(self.tx.clone(), paths);
             }
-            ShellEvent::Cz(CzEvent::IndexStatus(indexing)) => {
-                self.tree_mut(cx, |tree| tree.indexing = indexing);
-            }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
                 if ctrl {
                     // Ctrl/Cmd — тоггл; кликнутый путь становится якорем
@@ -127,33 +137,19 @@ impl RootView {
             ShellEvent::Ed(EdEvent::FsCut(paths)) => self.take_files(paths, true),
             ShellEvent::Ed(EdEvent::FsCopy(paths)) => self.take_files(paths, false),
             ShellEvent::Ed(EdEvent::FsPaste(target_dir)) => {
-                // Буфер ОС — источник правды: Copy и Cut дерева кладут пути и
-                // туда. Свой буфер помнит только, что те же пути вырезаны.
-                let os_files = crate::os_clipboard::read_files();
-                let own = self.fs_clipboard.take_if(|(paths, _)| {
-                    os_files.is_empty()
-                        || paths
-                            .iter()
-                            .map(|p| norm_path(p))
-                            .eq(os_files.iter().map(|p| norm_path(p)))
-                });
-                let (sources, is_cut) = own.unwrap_or((os_files, false));
+                let (sequence, sources) = crate::os_clipboard::snapshot();
+                let is_cut =
+                    crate::os_clipboard::consume_cut(&mut self.fs_clipboard, sequence, &sources);
                 if sources.is_empty() {
                     let _ = self
                         .tx
                         .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "paste-empty".into(),
                             severity: "info".into(),
-                            title: None,
                             message: "Clipboard is empty".into(),
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
+                            ..Default::default()
                         }));
                     return;
-                }
-                if !is_cut {
-                    self.fs_clipboard = Some((sources.clone(), false)); // cut одноразовый
                 }
                 self.put_files(sources, target_dir, is_cut);
             }
@@ -179,11 +175,7 @@ impl RootView {
                 parent,
                 nodes,
             }) => {
-                self.trees
-                    .entry(view)
-                    .or_default()
-                    .levels
-                    .insert(parent, Some(nodes));
+                self.trees.entry(view).or_default().set_level(parent, nodes);
             }
             ShellEvent::Tree(TreeEvent::TreeMetaSet { view, meta }) => {
                 self.trees.entry(view).or_default().meta = meta;
@@ -193,9 +185,9 @@ impl RootView {
                 if let Some(st) = self.trees.get(&view) {
                     // Старое содержимое остаётся на экране до прихода нового —
                     // оригинал не сбрасывает состояние уровня
-                    let parents: Vec<String> = st.levels.keys().cloned().collect();
-                    for parent in parents {
-                        host_link::request_tree_children(self.tx.clone(), view.clone(), parent);
+                    for parent in st.parents() {
+                        let (tx, parent) = (self.tx.clone(), parent.clone());
+                        host_link::request_tree_children(tx, view.clone(), parent);
                     }
                 }
             }

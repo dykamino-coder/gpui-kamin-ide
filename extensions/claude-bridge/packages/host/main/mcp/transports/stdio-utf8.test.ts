@@ -156,6 +156,10 @@ it('rejects the handshake when the peer closes its input before tools/list', asy
     process.platform === 'win32'
       ? await fixture(CLOSING_POWERSHELL_PEER, WINDOWS_POWERSHELL)
       : await fixture(CLOSING_NODE_PEER)
+  // The peer accepts just initialize. Skip discovery so a cold PowerShell
+  // launch cannot consume its probe deadline before it closes stdin.
+  const { type, url, command, args } = state.config
+  state.mcpHandshakeOnly = JSON.stringify([type, url, command, args])
   await expect(connectStdio(ctx, 's')).rejects.toThrow(/stdin/i)
   expect(logs.some(line => /stdin/i.test(line))).toBe(true)
   expect(state.pendingRequests.size).toBe(0)
@@ -186,3 +190,16 @@ it('stops a child that repeatedly reports a failed connection', async () => {
   await expect(connectStdio(ctx, 's')).rejects.toThrow('Circuit breaker')
   expect(await exit).toBe('stderr-flood')
 }, 30_000)
+
+it('drains a final tool reply still buffered at peer exit', async () => {
+  const { ctx, state } = await fixture(SERVER.replace(
+    "if (msg.method === 'fixture/exit') process.exit(0)",
+    "if (msg.method === 'fixture/exit') return process.stdout.write(JSON.stringify({ id: msg.id, result: 'last' }) + '\\n', () => process.exit(0))",
+  ))
+  await connectStdio(ctx, 's')
+  const child = state.process!
+  child.stdout!.pause()
+  child.once('exit', () => child.stdout!.resume())
+  await expect(stdioJsonRpc(ctx, 's', 'fixture/exit', {})).resolves.toBe('last')
+  expect(state.pendingRequests.size).toBe(0)
+}, 15_000)

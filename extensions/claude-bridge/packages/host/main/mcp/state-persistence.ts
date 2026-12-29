@@ -1,5 +1,4 @@
-// State persistence for `McpServerManager` — extracted from `manager.ts`
-// (Sprint 2 / Stage C, C3). Owns:
+// State persistence for `McpServerManager`. Owns:
 //   1. Legacy electron-store cache (gradual deprecation, kept for migration).
 //   2. The tool schemas of stdio connectors, kept between runs.
 // The connectors themselves live in `mcp.json`: ./own-connectors.ts.
@@ -8,10 +7,9 @@
 // FS-touching code can be unit-tested in isolation.
 
 import { createHash } from 'node:crypto'
-import path from 'path'
+import { enqueueState, jsonChunks, replaceFile } from '../../state-writer'
 import fs from 'fs'
 import type { ExternalMcpServerConfig } from '../../shared/types'
-import { replaceState } from '../../atomic-state'
 import { bridgeStatePath } from '../bridge-state'
 
 /** Tiny JSON-file store replacing electron-store (KaminIDE VSIX). This is the
@@ -30,13 +28,11 @@ class McpLegacyStore {
     }
   }
   get(key: 'mcpServers'): ExternalMcpServerConfig[] { return this.data[key] }
-  set(key: 'mcpServers', value: ExternalMcpServerConfig[]): void {
+  async set(key: 'mcpServers', value: ExternalMcpServerConfig[]): Promise<void> {
     this.data[key] = value
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true })
-      const tmp = `${this.file}.tmp`
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8')
-      fs.renameSync(tmp, this.file)
+      const snapshot = structuredClone(this.data)
+      await enqueueState(this.file, () => replaceFile(this.file, jsonChunks(snapshot, true), false), this)
     } catch { /* best-effort */ }
   }
 }
@@ -79,8 +75,7 @@ export function loadToolSchemaCache(): ToolSchemas {
     for (const [key, tools] of Object.entries(parsed)) if (isWhole(tools)) kept[isKey(key) ? key : toolSchemaKey(key)] = tools
     // Versions before 1.1.5 named an entry by the connection itself, env and all.
     if (!Object.keys(parsed).every(isKey)) {
-      saveToolSchemaCache(kept)
-      fs.rmSync(`${file}.tmp`, { force: true })
+      void saveToolSchemaCache(kept, true)
     }
     return kept
   } catch (error) {
@@ -88,17 +83,22 @@ export function loadToolSchemaCache(): ToolSchemas {
     // Without them each connector starts once and its tools are kept anew.
     console.warn('[MCP] The kept tool schemas are unreadable:', error instanceof SyntaxError ? 'the file is not JSON' : error)
     // What cannot be read can still hold the env of a connector.
-    if (error instanceof SyntaxError) fs.rmSync(file, { force: true })
+    if (error instanceof SyntaxError) void enqueueState(file, () => fs.promises.rm(file, { force: true }))
+      .catch(() => console.warn('[MCP] Could not remove the damaged schema file'))
     return {}
   }
 }
 
-/** Only this user reads the file. */
-export function saveToolSchemaCache(cache: ToolSchemas): void {
+/** Only this user reads the file. Preserve a private snapshot across yields.
+ * Legacy cleanup stays ordered with later discovery writes for this profile. */
+export async function saveToolSchemaCache(cache: ToolSchemas, migrate = false): Promise<void> {
   try {
     const file = schemaFile()
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    replaceState(file, JSON.stringify(cache, null, 2))
+    const snapshot = structuredClone(cache)
+    await enqueueState(file, async () => {
+      try { await replaceFile(file, jsonChunks(snapshot, true)) }
+      finally { if (migrate) await fs.promises.rm(`${file}.tmp`, { force: true }) }
+    }, migrate ? undefined : schemaFile)
   } catch (error) {
     console.warn('[MCP] The tool schemas were not kept; their connectors start with the next launch:', error)
   }

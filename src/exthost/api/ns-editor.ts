@@ -9,8 +9,11 @@ import { Position, Selection } from "./classes-core.js"
 import { decorationOptions } from "./decoration-registry.js"
 import type { NsHooks } from "./ns-builders.js"
 import type { DocumentsApi } from "./ns-documents.js"
+import { mirroredPath } from "./owner-requests.js"
 import { EventEmitter, noopEvent } from "./shared.js"
 import type { TextDocument } from "./text-document.js"
+
+const REVEAL_CENTER_IF_OUTSIDE = 2 // vscode.TextEditorRevealType
 
 function toSelection(s: HostSelection): Selection {
   return new Selection(new Position(s.anchor.line, s.anchor.character), new Position(s.active.line, s.active.character))
@@ -113,16 +116,16 @@ function makeTextEditor(uri: string, document: TextDocument, liveSelections: () 
 export function buildEditors(h: NsHooks, docs: DocumentsApi) {
   const editorHost = h.workspaceHost.editors
   const docMirror = h.workspaceHost.documents
-  // One stable TextEditor per uri (VS Code's identity contract). Bounded by the
-  // set of opened files; selection stays live via the getter above.
+  // Reuse the editor only while the same document owns this path.
   const cache = new Map<string, ReturnType<typeof makeTextEditor>>()
   const editorFor = (uri: string | null) => {
     // Honest VS Code behaviour: no editor until its document is actually open
     // (avoids caching a TextDocument that reads `undefined` on an open race).
     if (!uri || !docMirror.get(uri)) return undefined
     let editor = cache.get(uri)
-    if (!editor) {
-      editor = makeTextEditor(uri, docs.docFor(uri), () => editorHost.getSelections(uri).map(toSelection), editorHost)
+    const current = docs.docFor(uri)
+    if (editor?.document !== current) {
+      editor = makeTextEditor(uri, current, () => editorHost.getSelections(uri).map(toSelection), editorHost)
       cache.set(uri, editor)
     }
     return editor
@@ -147,10 +150,16 @@ export function buildEditors(h: NsHooks, docs: DocumentsApi) {
     onDidChangeVisibleTextEditors: noopEvent,
     // `window.showTextDocument(doc|uri)` — open in the editor, then return the
     // (now-mirrored) TextEditor. Accepts a Uri, a TextDocument, or an fsPath.
-    showTextDocument: async (target: unknown) => {
-      const uri = fsPathOf(target)
-      if (!uri) throw new Error("showTextDocument: no uri")
-      await editorHost.showDocument(uri)
+    showTextDocument: async (target: unknown, options?: unknown) => {
+      const asked = fsPathOf(target)
+      if (!asked) throw new Error("showTextDocument: only files on disk can be shown")
+      await editorHost.showDocument(asked)
+      const uri = mirroredPath(docMirror, asked)
+      const at = (options as { selection?: RangeLike } | undefined)?.selection
+      if (at) {
+        editorHost.setSelections(uri, [toHostSelection({ anchor: at.start, active: at.end })])
+        await editorHost.revealRange(uri, locRange(at), REVEAL_CENTER_IF_OUTSIDE)
+      }
       return editorFor(uri) ?? makeTextEditor(uri, docs.docFor(uri), () => editorHost.getSelections(uri).map(toSelection), editorHost)
     },
   }
@@ -160,6 +169,7 @@ export function buildEditors(h: NsHooks, docs: DocumentsApi) {
 function fsPathOf(target: unknown): string | undefined {
   if (typeof target === "string") return target
   if (!target || typeof target !== "object") return undefined
+  if ("scheme" in target && target.scheme !== "file") return undefined
   if ("fsPath" in target && typeof target.fsPath === "string") return target.fsPath
   if ("uri" in target) return fsPathOf(target.uri)
   return undefined

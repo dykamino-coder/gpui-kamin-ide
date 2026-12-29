@@ -18,11 +18,31 @@ use crate::host_link::ShellEvent;
 
 mod outline;
 
-use gpui_component::input::Rope;
+use gpui_component::input::{Rope, TabSize};
+
+/// Строка заголовка пробелами вместо табуляций: её рисует обычный текст,
+/// который позиций табуляции не знает.
+fn spaced(line: String, tab: TabSize) -> String {
+    if !line.contains('\t') {
+        return line;
+    }
+    let (mut out, mut column) = (String::new(), 0);
+    for c in line.chars() {
+        if c == '\t' {
+            let stop = tab.next_stop(column);
+            out.extend(std::iter::repeat_n(' ', stop - column));
+            column = stop;
+        } else {
+            out.push(c);
+            column += if c >= '\u{3000}' { 2 } else { 1 };
+        }
+    }
+    out
+}
 
 #[derive(Default)]
 pub(crate) struct Cache {
-    source: Option<(gpui::EntityId, u64)>,
+    source: Option<((gpui::EntityId, u64), TabSize)>,
     outline: outline::Outline,
     rows: Vec<(usize, SharedString)>,
 }
@@ -31,15 +51,16 @@ impl Cache {
     pub(crate) fn rows(
         &mut self,
         source: (gpui::EntityId, u64),
+        tab: TabSize,
         text: &Rope,
         first: usize,
     ) -> &[(usize, SharedString)] {
-        if self.source != Some(source) {
-            self.source = Some(source);
+        if self.source != Some((source, tab)) {
+            self.source = Some((source, tab));
             self.outline = outline::Outline::default();
             self.rows.clear();
         }
-        if self.outline.update(text, first) {
+        if self.outline.update(text, first, tab) {
             self.rows.clear();
             self.rows.extend(self.outline.rows.iter().map(|&index| {
                 let mut title = text.line(index, ropey::LineType::LF).to_string();
@@ -49,7 +70,7 @@ impl Cache {
                         title.pop();
                     }
                 }
-                (index, SharedString::from(title))
+                (index, SharedString::from(spaced(title, tab)))
             }));
         }
         &self.rows
@@ -84,19 +105,7 @@ pub fn sticky_overlay(
             c.a = 0.08;
             c
         })
-        .shadow(vec![gpui::BoxShadow {
-            color: gpui::Rgba {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 0.25,
-            }
-            .into(),
-            offset: gpui::point(px(0.), px(2.)),
-            blur_radius: px(6.),
-            spread_radius: px(0.),
-            inset: false,
-        }]);
+        .shadow(crate::ui::shadows::mini());
     let path = SharedString::from(path.to_owned());
     for (idx, text) in rows {
         let line_1based = (idx + 1) as u32;
@@ -155,12 +164,17 @@ pub fn sticky_overlay(
 
 #[cfg(test)]
 mod tests {
-    use super::Cache;
+    use super::{Cache, TabSize};
     use ropey::Rope;
+
+    const TAB: TabSize = TabSize {
+        tab_size: 4,
+        hard_tabs: true,
+    };
 
     fn compute(text: &str, first: usize) -> Vec<usize> {
         Cache::default()
-            .rows((1.into(), 0), &Rope::from_str(text), first)
+            .rows((1.into(), 0), TAB, &Rope::from_str(text), first)
             .iter()
             .map(|row| row.0)
             .collect()
@@ -171,13 +185,32 @@ mod tests {
         let mut cache = Cache::default();
         for (id, revision, name) in [(1, 0, "first"), (1, 1, "changed"), (2, 1, "other")] {
             let text = Rope::from_str(&format!("{name}\r\n    inside\r\n"));
-            let rows = cache.rows((id.into(), revision), &text, 1);
+            let rows = cache.rows((id.into(), revision), TAB, &text, 1);
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].1.as_ref(), name);
         }
     }
 
     const SRC: &str = "fn outer() {\n    let a = 1;\n    if a > 0 {\n        for i in 0..3 {\n            println!(\"{i}\");\n            let b = i;\n            let c = b;\n            let d = c;\n        }\n    }\n}\n";
+
+    #[test]
+    fn tabs_count_to_their_stops() {
+        // Два пробела и таб — та же глубина, что один таб.
+        let text = Rope::from_str("\tif a\tthen\n  \tx\n\t\ty\n\t\tz\n");
+        let mut cache = Cache::default();
+        let source = (1.into(), 0);
+        assert_eq!(cache.rows(source, TAB, &text, 1), []);
+        let [(1, title)] = cache.rows(source, TAB, &text, 3) else {
+            panic!("the nearest line less indented")
+        };
+        assert_eq!(title.as_ref(), "    x");
+        assert_eq!(
+            super::spaced("\tif a\tthen".into(), TAB),
+            "    if a    then"
+        );
+        let eight = TabSize { tab_size: 8, ..TAB };
+        assert_eq!(super::spaced("ab\tc".into(), eight), "ab      c");
+    }
 
     #[test]
     fn ancestors_by_indent() {

@@ -6,6 +6,11 @@ import type { LogEntry } from '@kamin/bridge-contracts/bridge-log'
 import { LogsPanel } from './LogsPanel'
 
 const root = document.createElement('div')
+// Effects run when act ends, and what they asked for answers after that.
+async function step(action: () => void): Promise<void> {
+  act(action)
+  await act(async () => { await new Promise(done => setTimeout(done)) })
+}
 afterEach(() => {
   act(() => render(null, root))
   vi.unstubAllGlobals()
@@ -43,4 +48,17 @@ it('a late snapshot cannot undo a clear or lose a newer log', async () => {
   act(() => { append(row(1)); clear(1); append(row(2)) })
   await act(async () => { resolve([row(1)]) })
   expect(root.textContent!.match(/record-\d/g)).toEqual(['record-2'])
+})
+
+it('says why the log did not load, keeps the live rows and reads again on Retry', async () => {
+  let append!: (entry: LogEntry) => void
+  const listLogs = vi.fn().mockRejectedValueOnce(new Error('host is gone')).mockResolvedValue([row(1)])
+  vi.stubGlobal('kaminBridge', { listLogs, onLogEntry(fn: typeof append) { append = fn; return () => {} } })
+  await step(() => render(<LogsPanel />, root))
+  expect(root.querySelector('[role=alert]')!.textContent).toContain('host is gone')
+  expect(root.textContent).not.toContain('No events captured yet')
+  act(() => append(row(2)))
+  await step(() => root.querySelector<HTMLButtonElement>('[role=alert] button')!.click())
+  expect(root.querySelector('[role=alert]')).toBeNull()
+  expect(root.textContent!.match(/record-\d/g)).toEqual(['record-1', 'record-2'])
 })

@@ -5,6 +5,7 @@ import { EngineIcon } from '../common/EngineIcon'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
+import { useEngineCatalogs } from './useEngineCatalogs'
 import { EngineRow } from './EngineRow'
 import { submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
@@ -14,6 +15,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { getJsonlEntries } from '../../signals/jsonl'
 import { switchChatEngine } from '../../lib/switch-chat-engine'
 import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
+import { pickWaits, waitingLabel, waitingPickByTab } from '../../signals/waiting-pick'
 import {
   catalogRequest,
   catalogsLoading,
@@ -26,15 +28,12 @@ import {
   namingModels,
   noEngineNotice,
   offeredEngines,
-  orphanedCatalogs,
-  releaseCatalogs,
-  requestingCatalog,
-  serverListsEngines,
 } from '../../signals/agent'
 import {
   DEFAULT_MODEL_ID,
   effortMenuOptions,
   effortShown,
+  levelOption,
   modelOptions,
   modelsOf,
   pickedModel,
@@ -74,8 +73,9 @@ export function ModelDropdown(): JSX.Element {
   // chat reports none: its history's last answer or switch names it. A fresh chat without either shows its engine's
   // default; `currentModel` is only consulted when there is no active tab.
   const shownModels = models(shownEngine)
+  const waiting = tabId ? waitingPickByTab.value.get(tabId) : undefined
   const model = activeTab
-    ? (activeTab.model || historyModel(getJsonlEntries(activeTab.id), shownEngine) ||
+    ? (waiting?.model || activeTab.model || historyModel(getJsonlEntries(activeTab.id), shownEngine) ||
       shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
     : currentModel.value
   const shownEngineInfo = engineInfo(shownEngine, engines)
@@ -86,34 +86,14 @@ export function ModelDropdown(): JSX.Element {
   const runningNote = running && runningInfo ? engineSwitchLabel(running.step, runningInfo.name, shownEngineInfo.name) : null
   const currentEntry = model ? entryOf(model, shownModels) : undefined
   const effortEntry = currentEntry ?? shownModels.find(m => m.isDefault)
-  const effortCurrent = effortShown(shownEngineInfo, activeTab, pickedEffortFor(tabId), effortEntry)
+  // The level of another model is not known before the server changes it.
+  const effortTab = waiting?.model && activeTab ? { ...activeTab, effort: null } : activeTab
+  const effortCurrent = waiting?.effort ? levelOption(waiting.effort) : effortShown(shownEngineInfo, effortTab, pickedEffortFor(tabId), effortEntry)
   const effortOptions = effortMenuOptions(effortEntry, shownEngineInfo, effortCurrent)
   const showEffort = effortOptions.length > 0
 
-  const lost = orphanedCatalogs(tabs.value)
   const tabConnected = activeTab?.status === 'connected'
-  const listsEngines = serverListsEngines.value
-  function ask(id: AgentEngine, preferences: boolean): boolean {
-    if (!tabId || catalogsLoading.peek().has(id)) return false
-    const request = catalogRequest(id)
-    if (!request) return false
-    if (!(request === 'codex:models' ? bridge.requestCodexModels : bridge.requestEngineModels)) return false
-    requestingCatalog(id, undefined, tabConnected ? tabId : undefined)
-    if (request === 'codex:models') bridge.requestCodexModels?.(tabId)
-    else bridge.requestEngineModels?.(tabId, id, preferences)
-    return true
-  }
-  useEffect(() => {
-    if (lost.length) releaseCatalogs(orphanedCatalogs(tabs.peek()))
-    if (!tabId || !tabConnected) return
-    let preferences = listsEngines === null
-    for (const { id } of engines) {
-      if (listsEngines === null && !lost.includes(id)) continue
-      const cached = engineCatalogs.peek()[id]
-      if (cached && !cached.error && !lost.includes(id)) continue
-      if (ask(id, preferences)) preferences = false
-    }
-  }, [tabId, tabConnected, listsEngines, engines.map(info => info.id).join(), lost.join()])
+  const ask = useEngineCatalogs(bridge, tabId, tabConnected, engines)
 
   function toggle(): void {
     const next = !open
@@ -137,9 +117,9 @@ export function ModelDropdown(): JSX.Element {
     const picked = entry ? pickedModel(entry, activeTab?.effort) : value
     const plan = planModelSelection(tabEngine, picked, engine)
     close()
-    // Another engine's model continues this chat on that engine at once, for every engine alike: the submenu
-    // says so above its models, the switch can be undone the same way, and the transcript marks where it happened.
-    if (plan.kind === 'switch') {
+    // Another engine's model continues this chat there at once, as the submenu says above its models. A chat that
+    // never opened has not named its engine: the pick is this one, whichever that was.
+    if (plan.kind === 'switch' || (activeTab && !activeTab.engine && !tabConnected)) {
       if (tabId) switchChatEngine(bridge, tabId, picked, engine)
       return
     }
@@ -154,7 +134,9 @@ export function ModelDropdown(): JSX.Element {
     // The chat's own family again: its variant is the Effort menu's.
     if (entry && entry === currentEntry) return
     currentModel.value = picked
-    if (tabId) bridge.changeModel(tabId, picked, engine)
+    if (!tabId) return
+    if (tabConnected) pickWaits(tabId, { model: picked })
+    bridge.changeModel(tabId, picked, engine)
   }
 
   function openDashboard(): void {
@@ -192,6 +174,7 @@ export function ModelDropdown(): JSX.Element {
       if (variant) currentModel.value = variant
       return
     }
+    if (tabConnected) pickWaits(tabId, { effort: value })
     bridge.changeEffort(tabId, value)
   }
 
@@ -215,7 +198,7 @@ export function ModelDropdown(): JSX.Element {
           // Which engine runs the chat, named beside its model whenever there is a choice (two engines list one model).
           owner={engines.length > 1 ? (runningInfo ?? shownEngineInfo).name : null}
           label={running && runningInfo ? selectedOption(running.model, namingModels(running.engine), runningInfo).name : current.name}
-          secondaryLabel={runningNote ?? (showEffort ? effortCurrent.name : null)}
+          secondaryLabel={runningNote ?? waitingLabel(waiting, tabId, showEffort ? effortCurrent.name : null)}
           open={open}
         />
       }

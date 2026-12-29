@@ -22,12 +22,13 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
 ) -> E {
     let mut tabs = tabs;
     let is_active = i == active;
+    let id = t.id;
     // .tab: h30, px10, скругление только сверху 8, fs FS_LABEL / 500 / .02em
     let hover_bg = tint(rgba(p.bg_surface), 0.5);
-    let group = SharedString::from(format!("term-tab-g-{i}"));
+    let group = SharedString::from(format!("term-tab-g-{id}"));
     let mut tab = div()
-        .id(SharedString::from(format!("term-tab-{i}")))
-        .focus_ring(&format!("term-tab-{i}"), 4.0, rgba(p.accent_primary))
+        .id(SharedString::from(format!("term-tab-{id}")))
+        .focus_ring(&format!("term-tab-{id}"), 4.0, rgba(p.accent_primary))
         .group(group.clone())
         .relative()
         .flex()
@@ -44,7 +45,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
         .text_size(px(m::FS_LABEL))
         .letter_spacing(px(m::FS_LABEL * 0.02))
         .font_weight(gpui::FontWeight::MEDIUM)
-        .font_family(crate::root::UI_FONT)
+        .font_family(crate::ui::typo::UI_FONT)
         .text_color(rgba(p.text_secondary))
         .whitespace_nowrap()
         .cursor_pointer()
@@ -52,7 +53,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
             let tx = tx.clone();
             move |_, cx| {
                 cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::Term(TermEvent::TermSelect(i)));
+                let _ = tx.try_send(ShellEvent::Term(TermEvent::TermSelect(id)));
             }
         })
         .child(match t.exit {
@@ -81,8 +82,8 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
     // Close ×: скрыт (opacity 0), виден на hover таба и на активном
     let txc = tx.clone();
     let mut close = div()
-        .id(SharedString::from(format!("term-tabx-{i}")))
-        .focus_ring(&format!("term-tabx-{i}"), 4.0, rgba(p.accent_primary))
+        .id(SharedString::from(format!("term-tabx-{id}")))
+        .focus_ring(&format!("term-tabx-{id}"), 4.0, rgba(p.accent_primary))
         .w(px(16.0))
         .h(px(16.0))
         .flex()
@@ -96,7 +97,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
         .tooltip(crate::ui::tooltip::tooltip("Close"))
         .on_press(move |_, cx| {
             cx.stop_propagation();
-            let _ = txc.try_send(ShellEvent::Term(TermEvent::TermClose(i)));
+            let _ = txc.try_send(ShellEvent::Term(TermEvent::TermClose(id)));
         })
         .child(crate::ui::icon::codicon("\u{ea76}", 11.0));
     close = if is_active {
@@ -105,7 +106,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
         close.opacity(0.0).group_hover(group, |s| s.opacity(0.7))
     };
     close = close.when(
-        crate::ui::focus_ring::focused_id().as_deref() == Some(&format!("term-tabx-{i}")),
+        crate::ui::focus_ring::focused_id().as_deref() == Some(&format!("term-tabx-{id}")),
         |c| c.opacity(0.7),
     );
     tab = tab.child(close);

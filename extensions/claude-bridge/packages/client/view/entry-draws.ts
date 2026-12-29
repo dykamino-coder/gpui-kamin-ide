@@ -8,7 +8,9 @@
 // source for both: the components bail out with them, and JsonlEntry returns
 // null up front, which is what the drawable render window counts.
 
+import { promptDisplayText, promptEnding, promptEndingText } from '@kamin/bridge-submissions'
 import type { ChatBlock, ChatRow } from './chat-row.js'
+import { providerNetworkFailure } from './turn-end-notice.js'
 
 const NOTICE_STOP_REASONS = new Set(['refusal', 'max_tokens', 'model_context_window_exceeded'])
 
@@ -32,9 +34,23 @@ export function assistantBlockDraws(block: ChatBlock): boolean {
   return true
 }
 
+/** The line of a prompt that ended before the model was called. The CLI prints
+ *  the hook's whole command into the row; the reader needs the reason, and the
+ *  message itself where it did not stay. Plain text: a hook wrote part of it. */
+export function endedPromptLine(entry: ChatRow): string | undefined {
+  const ended = promptEnding(entry)
+  if (!ended) return undefined
+  const prompt = ended.kept ? '' : promptDisplayText(ended.prompt ?? '')
+  return prompt ? `${promptEndingText(ended)}\n\n${prompt}` : promptEndingText(ended)
+}
+
 /** SystemEntry's own null conditions. */
 export function systemEntryDraws(entry: ChatRow): boolean {
   const sub = entry.subtype
+  // Older journals persisted transient transport notices. The turn's actual
+  // outcome (an answer or a terminal error) is already a separate record.
+  if (!sub && entry.level === 'warning' && entry.uuid?.startsWith('notice:') &&
+      typeof entry.content === 'string' && providerNetworkFailure(entry.content)) return false
   if (sub === 'compact_boundary' || sub === 'engine_switch' || sub === 'api_error' || sub === 'model_fallback')
     return true
   if (sub === 'turn_duration') return false

@@ -1,6 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { WebSocketServer, type WebSocket } from 'ws'
-import type { AddressInfo } from 'node:net'
 
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('./mcp/permission-manager', () => ({ PermissionManager: class {} }))
@@ -10,51 +8,11 @@ vi.mock('./sync/sync-client', () => ({
   resetSyncTimers: vi.fn(), refreshComponents: vi.fn(async () => {}),
 }))
 import { TabManager } from './tab-manager'
+import { Server } from './restarted-server.test-support'
 import type { ConnectionConfig } from '../shared/types'
 
 // The Bridge server restarts: its sessions are gone and every tab reconnects by
 // itself. Only chats the user sees, or that something waits on, start an engine.
-
-/** A server that runs a session per conversation until it stops. `lazy`: it knows attachOnly. */
-class Server {
-  started: string[] = []
-  asleep: string[] = []
-  sent: Array<[string, string]> = []
-  private readonly running = new Map<string, WebSocket>()
-  private readonly opened = new Map<string, WebSocket>()
-  private constructor(private readonly wss: WebSocketServer, lazy: boolean) {
-    wss.on('connection', socket => socket.on('message', raw => {
-      const frame = JSON.parse(String(raw))
-      if (frame.type === 'session:ping') return void socket.send(JSON.stringify({ type: 'session:pong' }))
-      if (frame.type === 'session:submitText') return void this.sent.push([[...this.running, ...this.opened].find(([, held]) => held === socket)![0], frame.data])
-      if (frame.type === 'session:end') return void socket.send(JSON.stringify({ type: 'session:handoff', sessionId: `${[...this.opened].find(([, held]) => held === socket)?.[0]}-asleep`, transferable: [] }))
-      if (frame.type !== 'session:resume') return
-      const id = frame.conversationId as string
-      if (lazy && frame.startAsleep && !this.running.has(id)) {
-        this.asleep.push(id)
-        this.opened.set(id, socket)
-        const sessionId = `${id}-asleep`
-        socket.send(JSON.stringify({ type: 'session:created', sessionId, cliPending: true }))
-        return void socket.send(JSON.stringify({ type: 'session:activity', sessionId, hookDriven: true, rawTitle: '', isWorking: false, promptReady: true, hibernation: 'asleep' }))
-      }
-      if (lazy && frame.attachOnly && !this.running.has(id)) return void socket.send(JSON.stringify({ type: 'session:not-running' }))
-      this.started.push(id)
-      this.running.set(id, socket)
-      this.tell(id, { type: 'session:created', sessionId: `${id}@${this.port}` })
-    }))
-  }
-  static async start(port = 0, lazy = true): Promise<Server> {
-    const wss = new WebSocketServer({ port, host: '127.0.0.1' })
-    await new Promise(resolve => wss.once('listening', resolve))
-    return new Server(wss, lazy)
-  }
-  get port(): number { return (this.wss.address() as AddressInfo).port }
-  tell(id: string, frame: object): void { this.running.get(id)!.send(JSON.stringify(frame)) }
-  async stop(): Promise<void> {
-    for (const socket of this.wss.clients) socket.terminate()
-    await new Promise(resolve => this.wss.close(resolve))
-  }
-}
 
 let tabs: TabManager, server: Server
 afterEach(async () => { tabs.closeAllTabs(); await server.stop() })
@@ -64,11 +22,11 @@ const names = (count: number) => Array.from({ length: count }, (_, i) => `chat-$
 const up = (tab: { status: string; sessionId?: string }) => tab.status === 'connected' && !!tab.sessionId
 const info = (id: string) => tabs.listTabs().find(tab => tab.conversationId === id)!
 /** `count` connected chats; the last one opened is on screen. */
-async function open(count: number): Promise<void> {
+async function open(count: number, send = vi.fn(), engines: string[] = []): Promise<void> {
   server = await Server.start()
-  tabs = new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as never)
-  for (const conversationId of names(count))
-    tabs.resumeSession({ serverUrl: `http://127.0.0.1:${server.port}`, token: 'synthetic', cwd: '/synthetic', conversationId } as ConnectionConfig & { conversationId: string })
+  tabs = new TabManager({ isDestroyed: () => false, webContents: { send } } as never)
+  for (const [i, conversationId] of names(count).entries())
+    tabs.resumeSession({ serverUrl: `http://127.0.0.1:${server.port}`, token: 'synthetic', cwd: '/synthetic', conversationId, engine: engines[i] } as ConnectionConfig & { conversationId: string })
   await expect.poll(() => tabs.listTabs().every(up), { timeout: 10_000 }).toBe(true)
 }
 async function restart(lazy = true): Promise<void> {
@@ -94,9 +52,40 @@ it('starts only the chat on screen after a restart, and another one when the use
   expect(server.started).toEqual(['chat-9', 'chat-3'])
 }, 30_000)
 
+it('retires interrupted activity on all three engines when a replacement sends no idle frame', async () => {
+  const send = vi.fn()
+  await open(3, send, ['claude', 'codex', 'antigravity'])
+  const ids = names(3)
+  const latest = (id: string) => send.mock.calls.filter(([channel, tab]) =>
+    channel === 'session:activity' && tab === info(id).id).at(-1)?.[2]
+  for (const id of ids) server.tell(id, {
+    type: 'session:activity', sessionId: server.session(id), hookDriven: true,
+    isWorking: true, promptReady: false, waiting: true, rawTitle: 'Working',
+  })
+  await expect.poll(() => ids.every(id => latest(id)?.isWorking)).toBe(true)
+  await restart()
+  await settled()
+  expect(server.started.sort()).toEqual(ids)
+  for (const id of ids) expect(latest(id)).toMatchObject({
+    hookDriven: true, isWorking: false, promptReady: true, waiting: false, rawTitle: '',
+  })
+}, 30_000)
+
+it('keeps a running turn on a live reattachment until the engine reports its state', async () => {
+  const send = vi.fn()
+  await open(1, send)
+  const id = 'chat-0'
+  const activity = () => send.mock.calls.filter(([channel]) => channel === 'session:activity')
+  server.tell(id, { type: 'session:activity', sessionId: server.session(id), hookDriven: true, isWorking: true })
+  server.tell(id, { type: 'session:created', sessionId: 'live', reattached: true })
+  server.tell(id, { type: 'session:activity', sessionId: 'live', hookDriven: true, isWorking: true })
+  await expect.poll(() => activity().length).toBeGreaterThanOrEqual(2)
+  expect(activity().map(([, , state]) => state.isWorking)).toEqual([true, true])
+}, 30_000)
+
 it('brings back at once a background chat that was in a turn or has a message waiting', async () => {
   await open(4)
-  server.tell('chat-0', { type: 'session:activity', sessionId: `chat-0@${server.port}`, isWorking: true, rawTitle: '' })
+  server.tell('chat-0', { type: 'session:activity', sessionId: server.session('chat-0'), isWorking: true, rawTitle: '' })
   await expect.poll(() => (tabs.getConnection(info('chat-0').id) as any).session.turn.open).toBe(true)
   const { port } = server
   await server.stop()

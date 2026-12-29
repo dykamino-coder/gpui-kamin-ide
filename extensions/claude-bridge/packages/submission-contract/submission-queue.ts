@@ -1,4 +1,5 @@
 import { withoutBridgeContext } from './bridge-context.js'
+import type { EndedPrompt } from './prompt-ending.js'
 import { matchSubmissionQueue, type LocalQueueItem, type QueueEntry } from './submission-match.js'
 export {
   matchSubmissionQueue,
@@ -11,8 +12,9 @@ export {
 import type { SubmissionUpdate } from './submission-wire.js'
 export type { SubmissionContext, SubmissionUpdate } from './submission-wire.js'
 
-// РџРѕР·РґРЅРёР№ receipt РЅРµ РґРѕР»Р¶РµРЅ РІРѕР·РІСЂР°С‰Р°С‚СЊ РѕС‡РµСЂРµРґСЊ РїРѕСЃР»Рµ Escape РёР»Рё РїСЂРёРЅСЏС‚РѕРіРѕ JSONL.
+// A late receipt must not bring the queue back after Escape or an accepted journal entry.
 export function retainDeliveryProgress(previous: SubmissionUpdate | undefined, receipt: SubmissionUpdate): void {
+  if (previous?.requireSubmissionId) receipt.requireSubmissionId = true
   if (previous?.committed) receipt.committed = true
   receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue)
 }
@@ -85,7 +87,7 @@ export function matchReceiptsToTranscript(
   entries: readonly QueueEntry[],
   consumed: ReadonlySet<string>,
   owner: 'host' | 'view',
-): Array<{ id: string; entry: QueueEntry }> {
+): Array<{ id: string; entry: QueueEntry; ended?: EndedPrompt }> {
   const items: LocalQueueItem[] = []
   for (const receipt of receipts) {
     const queue = receipt.fallbackQueue
@@ -104,10 +106,11 @@ export function matchReceiptsToTranscript(
         engine: receipt.engine,
         content: receipt.text!,
         enqueuedAt: 0,
+        ...(receipt.requireSubmissionId ? { requireSubmissionId: true } : {}),
         afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
         ...(receipt.createdAt !== undefined ? { notBefore: receipt.createdAt } : { requireOrdinal: true }),
       })
     }
   }
-  return matchSubmissionQueue(items, entries, consumed).map(({ item, entry }) => ({ id: item.id, entry }))
+  return matchSubmissionQueue(items, entries, consumed).map(({ item, ...match }) => ({ id: item.id, ...match }))
 }

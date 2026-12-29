@@ -9,8 +9,8 @@
   min-height: 0;
 }
 
-/* Записи и хвост занимают естественную высоту; пустая заглушка получает
-   остаток вместо height:100% поверх padding и хвостового отступа. */
+/* Records and the tail take their natural height; the empty placeholder gets
+   the rest, not height:100% on top of the padding and the space at the end. */
 .container > * {
   flex-shrink: 0;
 }
@@ -32,6 +32,13 @@
    would update the DOM but not repaint until the canonical entry forces layout.
    The inner card (.jsonl-entry, jsonl.css) has its own content-visibility, so
    both layers are lifted. */
+/* The rows next to a gap keep their place as others come between: it is not what the browser holds. */
+.entryWrapper:has(> .gap) {
+  overflow-anchor: none;
+}
+
+/* The gap always reserves its full height, even before the near-row observer runs. */
+.entryWrapper:has(> .gap),
 .entryWrapper[data-near],
 .entryWrapper[data-near] :global(.jsonl-entry),
 .liveEntry,
@@ -48,4 +55,44 @@
   flex: 1;
   gap: 12px;
   color: var(--text-disabled);
+}
+
+/* Most of a screen: a turn of the wheel does not pass over rows that are still being read. */
+.gap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: max(calc(100px + 2lh), 70vh);
+}
+
+/* The space of the status row above the oldest rows, kept while a page is read. */
+.archiveHead {
+  min-height: var(--history-page-height);
+}
+
+.archiveHead,
+.empty.pageCue {
+  --history-page-height: calc(100px + 2lh);
+  font-size: var(--fs-md);
+}
+
+.empty.pageCue {
+  height: var(--history-page-height);
+}
+
+/* The cue stays in view as long as a large part of the gap is. */
+.empty.gapCue {
+  position: sticky;
+  top: 25%;
+  bottom: 30%;
+}
+
+.empty.gapCue,
+.empty.pageCue {
+  flex: none;
+  gap: var(--space-2, 6px);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  text-align: center;
 }

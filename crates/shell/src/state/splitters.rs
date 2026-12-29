@@ -7,11 +7,11 @@ use crate::root::{DragKind, DragState, PanelSide, RootView};
 impl RootView {
     pub(crate) fn max_panel_w(&self, viewport_w: f32, side: PanelSide) -> f32 {
         let sidebar_w = if self.layout.sidebar_visible {
-            (self.layout.sidebar_width_px as f32).round()
+            self.panel_widths().0
         } else {
             0.0
         };
-        let file_w = if self.layout.file_panel_visible {
+        let file_w = if crate::layout_visibility::file_column_visible(&self.layout) {
             self.file_w_live.unwrap_or_else(|| {
                 m::layout_math::width_from_ratio(
                     self.layout.file_panel_width_ratio as f32,
@@ -23,7 +23,7 @@ impl RootView {
             0.0
         };
         let right_w = if crate::layout_visibility::right_column_visible(&self.layout) {
-            (self.layout.right_panel_width_px as f32).round()
+            self.panel_widths().1
         } else {
             0.0
         };
@@ -36,6 +36,9 @@ impl RootView {
 
     /// Начало драга сплиттера: снять стартовые размеры пары.
     pub(crate) fn begin_drag(&mut self, kind: DragKind, pos: f32, viewport_w: f32) {
+        if matches!(kind, DragKind::Sidebar | DragKind::FileRight) {
+            self.begin_panel_resize(viewport_w);
+        }
         crate::drag_flag::set(true);
         // Открытый тултип/пилюля не должны пережить начало драга.
         self.tooltip_live = None;
@@ -51,9 +54,9 @@ impl RootView {
             )
         });
         let init = match kind {
-            DragKind::Sidebar => (self.layout.sidebar_width_px as f32, 0.0),
+            DragKind::Sidebar => (self.panel_widths().0, 0.0),
             DragKind::MainFile => (file_w, 0.0),
-            DragKind::FileRight => (file_w, self.layout.right_panel_width_px as f32),
+            DragKind::FileRight => (file_w, self.panel_widths().1),
             DragKind::FileBottom => (self.layout.file_panel_bottom_height_ratio as f32, 0.0),
             DragKind::MainBottom => (self.layout.main_split as f32, 0.0),
             DragKind::RightSplit => (self.right_split, 0.0),
@@ -147,11 +150,8 @@ impl RootView {
     pub(crate) fn end_drag(&mut self) {
         crate::drag_flag::set(false);
         if self.drag.take().is_some() {
-            // px-поля храним ЦЕЛЫМИ: дробные значения из persist давали
-            // ±1px скачок на первом кадре после рестарта
-            self.layout.sidebar_width_px = self.layout.sidebar_width_px.round();
-            self.layout.right_panel_width_px = self.layout.right_panel_width_px.round();
             crate::layout_store::save_patch(serde_json::json!({
+                "panelViewportWidthPx": self.layout.panel_viewport_width_px,
                 "sidebarWidthPx": self.layout.sidebar_width_px,
                 "filePanelWidthRatio": self.layout.file_panel_width_ratio,
                 "rightPanelWidthPx": self.layout.right_panel_width_px,
@@ -192,10 +192,7 @@ impl RootView {
     /// дерева/поиска/симболов): панель вкл + Web→Files, с персистом.
     pub(crate) fn reveal_file_panel(&mut self) {
         self.ed.panels.select_files();
-        if !self.layout.file_panel_visible {
-            self.layout.file_panel_visible = true;
-            crate::layout_store::save_patch(serde_json::json!({ "filePanelVisible": true }));
-        }
+        self.apply_layout_flags(crate::layout_visibility::FILE_CARD, true);
         if self.layout.file_panel_mode != "files" {
             self.layout.file_panel_mode = "files".to_string();
             crate::layout_store::save_patch(serde_json::json!({ "filePanelMode": "files" }));
@@ -209,7 +206,7 @@ impl RootView {
     }
 
     /// Показ грипа: ховер ручки ИЛИ активный драг этого сплиттера.
-    pub(crate) fn handle_show(&self, id: &'static str, kind: DragKind) -> bool {
-        self.dragging(kind) || (self.drag.is_none() && self.hovered_handle == Some(id))
+    pub(crate) fn handle_show(&self, kind: DragKind) -> bool {
+        self.dragging(kind) || (self.drag.is_none() && self.hovered_handle == Some(kind))
     }
 }

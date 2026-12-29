@@ -4,6 +4,7 @@ const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, observe
 vi.mock('preact/hooks', () => ({
   useRef: (current: unknown) => ({ current }),
   useEffect: (effect: () => unknown) => harness.effects.push(effect),
+  useLayoutEffect: (effect: () => unknown) => harness.effects.push(effect),
 }))
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
@@ -92,6 +93,7 @@ it('releases the pin on the first upward scroll after a no-op bottom snap', () =
 it('follows the shrinking viewport on attachment drop only while pinned', () => {
   const frames: Array<() => void> = []
   const flush = () => { while (frames.length) frames.shift()!() }
+  vi.stubGlobal('cancelAnimationFrame', () => {})
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb))
   vi.stubGlobal('window', WINDOW)
   const observe = vi.fn()

@@ -36,6 +36,7 @@ export { assistantBlocks, mergeAssistantEntry, foldAssistantEntries, foldAssista
 export { progressNotes, type NoteRecord, type ProgressNote } from './session/progress-notes.js'
 export { compactionAfter, endsCompaction, type CompactionMarker, type RunningCompaction } from './session/compaction-progress.js'
 export { orderEntries, appendInOrder, prependInOrder, carryOrder, minimumOrdinal, recordTime } from './session/order-entries.js'
+export { heldBefore } from './session/held-before.js'
 export { asked, type Asked } from './session/asked-calls.js'
 export { lateAnswerKind, planAnswerMessage, questionAnswerMessage } from './session/late-answer.js'
 export { QUESTION_CHANNELS, QuestionLedger, uniqueQuestionOwner, type QuestionFrame } from './session/question-ledger.js'
@@ -47,9 +48,11 @@ export { TranscriptDiagnostics, diagnosticPreview, diagnosticRow } from './sessi
 export { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS } from './session/transcript-noise.js'
 export { projectAgentReplayRow, projectForTools } from './session/tools-projection.js'
 export { RESUME_NOT_FOUND, resumeNotFoundError } from './session/resume-not-found.js'
+export { STOPPED_CALL } from './session/stopped-call.js'
 export { recentToolUsage } from './session/recent-tool-usage.js'
 export { activeBranchIds, branchView, type BranchRow, type BranchView } from './session/active-branch.js'
 export { BranchSegments } from './session/branch-segments.js'
+export { rewoundFrom } from './session/rewind-row.js'
 export { ConversationMessageCounter, countConversationMessages } from './session/conversation-messages.js'
 export {
   asUserRecord, conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,

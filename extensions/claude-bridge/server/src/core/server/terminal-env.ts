@@ -24,7 +24,7 @@ export function terminalEnv(
   injectProxy(env)
   for (const engine of Object.keys(ENGINE_CAPABILITIES) as NetworkEngine[]) engineNetworkEnvironment(engine, env)
   env.CODEX_HOME = home
-  // The Antigravity login command (engines.ts loginCommand) signs in inside
+  // The Antigravity login command (antigravity-descriptor.ts loginCommand) signs in inside
   // this shared server home, never the shell's own HOME.
   env[ANTIGRAVITY_HOME_ENV] = defaultAntigravityHome(base)
   return env

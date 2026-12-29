@@ -1,3 +1,4 @@
+import { enqueueState, jsonChunks, replaceFile } from '@kamin/bridge-host/state-writer'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -7,6 +8,8 @@ import { workspaceScope } from '@kamin/bridge-host/workspace-credentials'
 export interface OpenSession {
   id: string
   cwd: string
+  chatKey?: string
+  continuedFrom?: string[]
   conversationId?: string
   sessionTitle?: string
   workspacePermission?: string
@@ -18,6 +21,34 @@ export interface OpenSession {
   effort?: string
   label: string
   createdAt: string
+}
+
+/** Only an unavailable directory can be retried at the next start. A resume
+ * from history takes over both the saved membership and the previous draft. */
+export class SkippedProjects {
+  private readonly records = new Map<string, OpenSession>()
+  private readonly warned = new Set<string>()
+
+  remember(tab: OpenSession): void { this.records.set(tab.id, tab) }
+  close(id: string): boolean { return this.records.delete(id) }
+
+  async reconcile(live: OpenSession[], transfer: (from: string, to: string) => void | Promise<void>): Promise<OpenSession[]> {
+    const byConversation = new Map(live.filter(tab => tab.conversationId).map(tab => [tab.conversationId, tab.id]))
+    for (const [id, tab] of this.records) {
+      const replacement = tab.conversationId && byConversation.get(tab.conversationId)
+      if (!replacement) continue
+      try {
+        if (replacement !== id) await transfer(id, replacement)
+      } catch (error) {
+        // Retain the source for another attempt without blocking other chats.
+        if (!this.warned.has(id)) console.warn('Could not transfer a saved draft. Keeping the original chat.', error)
+        this.warned.add(id)
+        continue
+      }
+      this.records.delete(id)
+    }
+    return [...live, ...this.records.values()]
+  }
 }
 
 interface SessionState {
@@ -44,6 +75,9 @@ function project(tab: OpenSession): OpenSession {
   for (const key of ['conversationId', 'sessionTitle', 'workspacePermission', 'engine', 'model', 'effort'] as const) {
     if (tab[key] !== undefined) result[key] = tab[key]
   }
+  if (typeof tab.chatKey === 'string' && /^conversation-[a-f0-9-]{36}$/.test(tab.chatKey)) result.chatKey = tab.chatKey
+  if (!result.chatKey && Array.isArray(tab.continuedFrom))
+    result.continuedFrom = tab.continuedFrom.filter(id => text(id, 128))
   // Only a well-formed choice is kept; anything else restores as before.
   const selection = permissionSelection(tab.permissionSelection)
   if (selection) result.permissionSelection = selection
@@ -66,6 +100,8 @@ export class WorkspaceSessionState {
     this.scope = workspaceScope(root, serverUrl, token)
   }
 
+  get canPersist(): boolean { return this.writable }
+
   recordSkippedSession(id: string, reason: string): void {
     this.recovery.skipped++
     this.recovery.reasons[reason] = (this.recovery.reasons[reason] ?? 0) + 1
@@ -79,6 +115,8 @@ export class WorkspaceSessionState {
 
   load(): Pick<SessionState, 'active' | 'tabs'> {
     this.last = undefined
+    this.keys = new Map()
+    this.committed = new Map()
     this.recovery.skipped = 0
     this.recovery.reasons = {}
     this.recovery.notices = []
@@ -107,6 +145,8 @@ export class WorkspaceSessionState {
         const active = state.active === null ? null : ids.has(state.active) ? state.active as string : tabs[0]?.id ?? null
         if (state.active !== active) this.notice('Active session unavailable; selected first readable session')
         this.writable = true
+        this.keys = new Map(tabs.map(tab => [tab.id, tab.chatKey]))
+        this.committed = new Map(tabs.map(tab => [tab.id, tab.conversationId]))
         if (file !== this.file) this.notice('Recovered sessions from last readable backup')
         return { active, tabs }
       } catch (error) {
@@ -120,40 +160,62 @@ export class WorkspaceSessionState {
     return empty
   }
 
-  private stamp(bytes: number): string | undefined {
-    const main = fs.statSync(this.file, { throwIfNoEntry: false })
-    const backup = fs.statSync(this.file + '.bak', { throwIfNoEntry: false })
+  private async stamp(bytes: number): Promise<string | undefined> {
+    const stat = async (file: string) => {
+      try { return await fs.promises.stat(file) }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    }
+    const [main, backup] = await Promise.all([stat(this.file), stat(this.file + '.bak')])
     if (main?.size !== bytes || backup?.size !== bytes) return
     return [main, backup].map(s => [s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':')).join('/')
   }
 
-  save(tabs: OpenSession[], active: string | null): void {
+  private snapshot(tabs: OpenSession[], active: string | null): SessionState {
     if (tabs.length > 500 || tabs.some(tab => !validTab(tab)) || new Set(tabs.map(tab => tab.id)).size !== tabs.length ||
         (active !== null && !tabs.some(tab => tab.id === active))) throw new Error('Invalid session snapshot; existing data preserved')
-    const state: SessionState = { version: 1, scope: this.scope, active, tabs: tabs.map(project) }
-    const serialized = JSON.stringify(state)
-    const bytes = Buffer.byteLength(serialized)
-    if (bytes > MAX_BYTES) throw new Error('Session snapshot exceeds 1 MiB; existing data preserved')
+    return { version: 1, scope: this.scope, active, tabs: tabs.map(project) }
+  }
+
+  save(tabs: OpenSession[], active: string | null, reconcile?: (live: OpenSession[]) => Promise<OpenSession[]>): Promise<void> {
+    const snapshot = this.snapshot(tabs, active)
     if (!this.checked) this.load()
     if (!this.writable) throw new Error('Unreadable session snapshot; refusing to overwrite recovery data')
+    return enqueueState(this.file, async () => {
+      // Transfer a recovered chat's draft before dropping its old id from
+      // membership. Running inside the queue keeps a slow transfer in order.
+      const state = reconcile ? this.snapshot(await reconcile(snapshot.tabs), active) : snapshot
+      await this.commit(state)
+      this.keys = new Map(state.tabs.map(tab => [tab.id, tab.chatKey]))
+      this.committed = new Map(state.tabs.map(tab => [tab.id, tab.conversationId]))
+    }, this)
+  }
+
+  // Only the actual writer knows which of several queued snapshots won.
+  keys: ReadonlyMap<string, string | undefined> = new Map()
+  committed: ReadonlyMap<string, string | undefined> = new Map()
+
+  private async commit(state: SessionState) {
+    let serialized = '', bytes = 0
+    for await (const part of jsonChunks(state)) {
+      bytes += Buffer.byteLength(part)
+      if (bytes > MAX_BYTES) throw new Error('Session snapshot exceeds 1 MiB; existing data preserved')
+      serialized += part
+    }
     // List and selection events often project to the same durable state.
     // Verify on the first repeat, so actual tab switches need no extra I/O.
     const key = bytes <= 32768 ? serialized : createHash('sha256').update(serialized).digest('base64url')
     if (this.last?.key === key) {
-      const stamp = this.stamp(bytes)
+      const stamp = await this.stamp(bytes)
       if (stamp && this.last.stamp === stamp) return
-      if (stamp && fs.readFileSync(this.file, 'utf8') === serialized && fs.readFileSync(this.file + '.bak', 'utf8') === serialized) {
+      if (stamp && await fs.promises.readFile(this.file, 'utf8') === serialized && await fs.promises.readFile(this.file + '.bak', 'utf8') === serialized) {
         this.last.stamp = stamp
         return
       }
     }
     this.last = undefined
-    const temporary = `${this.file}.tmp`
-    // Keep a readable recovery point even if a later write/file edit is corrupt.
-    fs.writeFileSync(`${this.file}.bak.tmp`, serialized, { mode: 0o600 })
-    fs.renameSync(`${this.file}.bak.tmp`, `${this.file}.bak`)
-    fs.writeFileSync(temporary, serialized, { mode: 0o600 })
-    fs.renameSync(temporary, this.file)
+    // An interrupted second replacement leaves a complete backup.
+    await replaceFile(this.file + '.bak', serialized)
+    await replaceFile(this.file, serialized)
     this.last = { key }
   }
 }

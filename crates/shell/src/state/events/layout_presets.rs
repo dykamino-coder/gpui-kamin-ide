@@ -8,14 +8,12 @@ use crate::events::CzEvent;
 use crate::events::EdEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::{request_extensions, request_extensions_blocking};
-use gpui::Context;
 
 use crate::root::RootView;
 
 impl RootView {
     /// Раскладка: пресеты (сохранение, применение, экспорт и импорт).
-    pub(crate) fn apply_layout_presets(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
+    pub(crate) fn apply_layout_presets(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::Cz(CzEvent::ToggleCustomize) => {
                 if self.cz.legacy_bridge.is_none() {
@@ -77,15 +75,21 @@ impl RootView {
                     Some(sev)
                 };
             }
-            ShellEvent::Cz(CzEvent::PrefsLoaded(toasts, conpty, skip_delete_confirm)) => {
-                self.cz.app_prefs = Some((toasts, conpty, skip_delete_confirm));
+            ShellEvent::Cz(CzEvent::PrefsLoaded(toasts, skip_delete_confirm)) => {
+                self.cz.app_prefs = Some((toasts, skip_delete_confirm));
             }
             ShellEvent::Cz(CzEvent::SetPref(key, value)) => {
+                if key == "skipTerminalPasteWarning" {
+                    self.term.skip_paste_warning = value;
+                    crate::layout_store::save_patch(
+                        serde_json::json!({"skipTerminalPasteWarning":value}),
+                    );
+                    return;
+                }
                 // Оптимистично + RPC в фоне
-                if let Some((toasts, conpty, skip_delete_confirm)) = self.cz.app_prefs.as_mut() {
+                if let Some((toasts, skip_delete_confirm)) = self.cz.app_prefs.as_mut() {
                     match key {
                         "backgroundToasts" => *toasts = value,
-                        "useConptyDll" => *conpty = value,
                         "skipDeleteConfirm" => *skip_delete_confirm = value,
                         _ => {}
                     }
@@ -113,6 +117,10 @@ impl RootView {
                 let patch = crate::slot_toggle::toggle_slot(&mut self.layout, slot);
                 self.persist_layout_patch(patch);
             }
+            ShellEvent::ToggleFileCard => {
+                let patch = crate::slot_toggle::toggle_file_card(&mut self.layout);
+                self.persist_layout_patch(patch);
+            }
             ShellEvent::ApplyLayoutPreset(name) => {
                 let presets = crate::layout_store::load_presets();
                 if let Some(pr) = presets.iter().find(|p| p.name == name) {
@@ -120,10 +128,11 @@ impl RootView {
                     // все вне-схемные ключи (открытые файлы, тему, раскладку
                     // тулов, порядок чипов) одним кликом (аудит персиста, P0).
                     let mut patch = pr.snapshot.clone();
-                    // A preset saved before the right top card had its own
-                    // flag shows that card, in the file as on screen.
+                    // A preset saved before a top card had its own flag
+                    // shows that card, in the file as on screen.
                     if let Some(obj) = patch.as_object_mut() {
                         obj.entry("rightPanelTopVisible").or_insert(true.into());
+                        obj.entry("filePanelTopVisible").or_insert(true.into());
                     }
                     crate::layout_store::save_patch(patch.clone());
                     if let Ok(snap) = serde_json::from_value::<kamin_model::LayoutSnapshot>(patch) {

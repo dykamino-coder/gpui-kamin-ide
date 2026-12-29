@@ -1,7 +1,7 @@
 // Whether agy came up for a chat. A start that asks for a sign-in, for an
 // answer in the terminal or that never ends is refused: the chat is told why,
 // gets its messages back, and agy is stopped.
-import { AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_STARTUP_TIMEOUT_MS } from '../engine/antigravity-cli'
 import { warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
 import type { AntigravityChat } from './antigravity-chat'
@@ -41,9 +41,10 @@ export class AntigravityStartGuard {
    *  - `token`: agy reports `authenticating` and the shared home holds no token file;
    *  - `start`: a token exists, but agy stayed `authenticating` past its start limit;
    *  - `unverified`: agy printed the link but could not check the account. */
-  // Общий аккаунт сервера не входит из чата: иначе первый пользователь привязал
-  // бы серверу свой Google. Чату — понятный отказ без ссылки и кода; процесс,
-  // ждущий код, завершается. Вход — администратор в консоли дашборда (loginCommand).
+  // Nobody signs the server's shared account in from a chat: the first person would
+  // tie their own Google account to the server. The chat gets a clear refusal without
+  // the link and the code, and the process that waits for the code ends. The
+  // administrator signs in from the dashboard's console (loginCommand).
   refuse(trigger: keyof typeof SIGN_IN_REFUSALS): void {
     const { chat } = this
     const { session } = chat
@@ -52,7 +53,7 @@ export class AntigravityStartGuard {
     this.started()
     chat.diagnostic(trigger === 'start' ? 'start refusal' : 'sign-in refusal', { trigger })
     warnLog('Antigravity chat refused before its start', { sessionId: chat.launch.sessionId, trigger })
-    // Неотправленный вывод консоли (с запросом входа) отбрасывается.
+    // Console output that was not sent yet (it holds the sign-in request) is dropped.
     session.outputDebounce?.dispose()
     if (signedOut) observeAntigravitySignIn(false)
     // A signed-out account refuses every next start the same way: the
@@ -99,6 +100,8 @@ export class AntigravityStartGuard {
     const { session } = chat
     if (!session) return
     chat.refused = true
+    // The chat opens anew: no client joins a session that is being stopped.
+    session.state = 'exiting'
     chat.control?.refuseStartup(unsent)
     beforeError()
     sendToClient(session.ws, {

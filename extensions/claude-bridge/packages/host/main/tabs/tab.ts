@@ -1,6 +1,9 @@
 import type { AgentEngine, ConnectionConfig, TabInfo } from '../../shared/types'
 import type { ConnectionManager } from '../ws/kaminide-tab'
 
+type Projection = { chatKey: string; continuedFrom?: string[] }
+export const chatReaders = new WeakMap<object, (id: string) => Projection | undefined>()
+
 export interface Tab {
   id: string
   config: ConnectionConfig
@@ -13,6 +16,9 @@ export interface Tab {
   model?: string // current model
   sessionTitle?: string // auto-generated topic from CLI ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume)
+  restoredKey?: string
+  predecessor?: string
+  chatRecord?: () => Projection | undefined
   settingsDir?: string // server-side settings directory path
   /** Why the tab has no connection of its own yet. `dormant`: restored, it must
    *  not attach to a server session until the user acts. `syncing`: its start
@@ -27,6 +33,7 @@ export function tabInfo(tab: Tab): TabInfo {
   // One atomic read: status/sessionId/retry metadata must describe the same
   // connection revision or a list snapshot can manufacture a hybrid state.
   const connection = tab.connection.getState()
+  const next = tab.connection.goesTo?.()
   return {
     id: tab.id,
     cwd: tab.config.cwd ?? '',
@@ -51,6 +58,7 @@ export function tabInfo(tab: Tab): TabInfo {
     dormant: tab.waits === 'dormant' || undefined,
     asks: tab.asks || undefined,
     engine: tab.connection.getEngine(),
+    goesTo: next && { engine: next.engine, model: next.model ?? undefined },
     workspacePermission: tab.connection.getWorkspacePermission(),
     permissionSelection: tab.connection.getPermissionSelection(),
     permissionPending: tab.connection.permissionPending?.() || undefined,
@@ -58,6 +66,7 @@ export function tabInfo(tab: Tab): TabInfo {
     codexCollaboration: tab.connection.codexCollaboration,
     sessionTitle: tab.sessionTitle,
     conversationId: tab.conversationId,
+    ...tab.chatRecord?.(),
     sessionId: connection.sessionId,
     settingsDir: tab.settingsDir,
   }

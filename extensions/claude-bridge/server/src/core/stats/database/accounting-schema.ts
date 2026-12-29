@@ -1,6 +1,6 @@
-// Учёт ответов API отдельно от сырого зеркала JSONL: split-строки одного
-// message.id оплачиваются один раз; proxy-only side-calls сохраняются до JSONL.
-// `engine` — движок строки ('claude' | 'codex'); NULL в старых строках = Claude.
+// Counts API answers apart from the raw mirror of the JSONL: the split lines of one
+// message.id are paid once; side calls that only the proxy saw are kept before the JSONL.
+// `engine`: the engine of the row ('claude' | 'codex'); NULL in old rows is Claude.
 import type { DuckDBConnection } from '@duckdb/node-api'
 
 /** A short session list resolved through the indexes; `proxyMessageIds` are the
@@ -23,8 +23,8 @@ export function accountingEventsSelect(filter = 'TRUE', indexed?: IndexedFilter)
   // short list the JSONL twins of the proxy rows come from the message_id index.
   const q = (s: string) => `'${s.replace(/'/g, "''")}'`
   const twins = !indexed ? 'jsonl_events' : 'tw'
-  // Сырой журнал не меняется: повторы нужны для восстановления дерева чата.
-  // MAX сохраняет финальные счётчики при неполных split/stream записях.
+  // The raw journal does not change: the tree of the chat is restored from its repeats.
+  // MAX keeps the final counters when split or streamed records are not complete.
   return `
     WITH ${
       indexed

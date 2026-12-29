@@ -2,6 +2,8 @@ import { root, rows, chat, stepLine } from './antigravity-test-env.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import type { PtySession } from '../types/pty'
+import { previewStream, replayStreams } from './stream-delivery'
 import { AntigravityTranscript } from './antigravity-transcript'
 
 describe('Antigravity transcript projection', () => {
@@ -22,7 +24,12 @@ describe('Antigravity transcript projection', () => {
         output = path.join(root, 'projected.jsonl')
       const mapper = new AntigravityTranscript(input, output, 'native', vi.fn())
       const streaming = vi.fn()
-      mapper.streaming = streaming
+      const send = vi.fn()
+      const session = { id: 'live', ws: { readyState: 1, bufferedAmount: 0, send } } as unknown as PtySession
+      mapper.streaming = (entry) => {
+        streaming(entry)
+        return previewStream(session, entry)
+      }
       mapper.thinking = () => ({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
       for (const content of ['Hello', 'Hello', 'Hello world']) {
         if (source === 'native DB') mapper.preview({ step_index: 3, content, thinking: 'Native thought' })
@@ -35,12 +42,19 @@ describe('Antigravity transcript projection', () => {
         }
       }
       expect(streaming).toHaveBeenCalledTimes(2)
+      send.mockClear()
+      replayStreams(session)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send.mock.calls[0]![0]).toContain('Hello world')
       expect(rows(output)).toEqual([])
       fs.appendFileSync(
         input,
         stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'Hello world', thinking: 'Native thought' }),
       )
       mapper.drain()
+      send.mockClear()
+      replayStreams(session)
+      expect(send).not.toHaveBeenCalled()
       const final = rows(output).filter((entry) => entry.type === 'assistant')
       expect(final).toHaveLength(1)
       expect(streaming.mock.calls.map(([entry]) => entry.message.id)).toEqual([

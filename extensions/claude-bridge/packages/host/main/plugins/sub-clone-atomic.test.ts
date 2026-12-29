@@ -41,19 +41,23 @@ it.each(['1.0.0', '2.0.0'].flatMap(version =>
 ))('preserves the working cache and metadata after $failure ($version), then converges', async ({ version, failure }) => {
   fs.writeFileSync(path.join(source, '.claude-plugin', 'plugin.json'), JSON.stringify({ version }))
   const before = fs.readFileSync(installed, 'utf8')
-  const copy = fs.promises.copyFile.bind(fs.promises), write = fs.writeFileSync.bind(fs), rename = fs.renameSync.bind(fs)
+  const copy = fs.promises.copyFile.bind(fs.promises), open = fs.promises.open.bind(fs.promises), rename = fs.promises.rename.bind(fs.promises)
   if (failure === 'copy') vi.spyOn(fs.promises, 'copyFile').mockImplementation(async (from, to, mode) => {
     await copy(from, to, mode)
     throw new Error('Synthetic partial copy failure')
   })
-  if (failure === 'metadata write') vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
-    write(file, '{', options)
-    throw new Error('Synthetic partial metadata write failure')
+  if (failure === 'metadata write') vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+    const handle = await open(...args)
+    if (String(args[0]).startsWith(installed + '.')) vi.spyOn(handle, 'writeFile').mockImplementationOnce(async () => {
+      await handle.write('{')
+      throw new Error('Synthetic partial metadata write failure')
+    })
+    return handle
   })
   if (failure === 'payload rename') vi.spyOn(fs.promises, 'rename').mockRejectedValue(new Error('Synthetic Windows rename lock'))
-  if (failure === 'metadata rename') vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+  if (failure === 'metadata rename') vi.spyOn(fs.promises, 'rename').mockImplementation((from, to) => {
     if (String(to) === installed) throw new Error('Synthetic Windows rename lock')
-    rename(from, to)
+    return rename(from, to)
   })
   const result = await syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)
   expect(result.ok).toBe(false)
@@ -74,4 +78,30 @@ it.each(['1.0.0', '2.0.0'].flatMap(version =>
   const repeatedCopy = vi.spyOn(fs.promises, 'copyFile')
   expect((await syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)).changed).toBe(false)
   expect(repeatedCopy).not.toHaveBeenCalled()
+})
+
+it('holds the registry queue through rollback when a dependent switch fails', async () => {
+  const { PluginRegistry } = await import('./registry')
+  const { changeOwn } = await import('../own-files')
+  const settings = path.join(root, '.kbridge', 'settings.json')
+  fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: { 'synthetic@fixture': true } }))
+  const before = JSON.parse(fs.readFileSync(installed, 'utf8'))
+  let release!: () => void, ready!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const blocked = new Promise<void>(resolve => { ready = resolve })
+  const rename = fs.promises.rename
+  vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+    if (to !== settings) return rename(from, to)
+    ready()
+    await gate
+    throw new Error('Disk full')
+  })
+  const removal = new PluginRegistry().uninstall('synthetic', 'fixture')
+  await blocked
+  const next = changeOwn('installedPlugins', data => { data.marker = true })
+  release()
+  await expect(removal).rejects.toThrow('Disk full')
+  await next
+  expect(JSON.parse(fs.readFileSync(installed, 'utf8'))).toEqual({ ...before, marker: true })
+  expect(fs.existsSync(oldCache)).toBe(true)
 })

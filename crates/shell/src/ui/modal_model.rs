@@ -23,11 +23,29 @@ pub struct Modal {
 }
 
 impl Modal {
+    /// Пустая модалка с этим действием: вызывающий задаёт только своё.
+    pub(crate) fn of(action: ModalAction) -> Self {
+        Self {
+            title: SharedString::default(),
+            body: SharedString::default(),
+            confirm_label: "OK".into(),
+            danger: false,
+            prompt: None,
+            cancel_label: None,
+            placeholder: None,
+            validate: None,
+            action,
+        }
+    }
+
     pub(crate) fn default_button(&self) -> &'static str {
         match self.action {
-            ModalAction::QuitWithoutSaving
-            | ModalAction::DiscardAndQuit
+            ModalAction::WorkspaceEdit(..)
+            | ModalAction::QuitWithoutSaving
+            | ModalAction::DiscardAndQuit(_)
+            | ModalAction::DiscardOrphan(..)
             | ModalAction::DiscardEditorTabs(_)
+            | ModalAction::TerminalPaste(..)
             | ModalAction::OverwriteEditor { .. } => "modal-cancel",
             _ => "modal-confirm",
         }
@@ -39,9 +57,13 @@ impl Modal {
 pub enum ModalAction {
     /// Демо-модалка Design-панели — подтверждение без побочных эффектов.
     Noop,
+    WorkspaceEdit(u64, std::sync::Arc<super::modal::workspace::Question>),
+    TerminalPaste(u64, std::sync::Arc<str>),
     QuitWithoutSaving,
     /// Выйти, отбросив несохранённые правки редактора.
-    DiscardAndQuit,
+    DiscardAndQuit(std::sync::Arc<[(gpui::EntityId, u64)]>),
+    RecoverOwner(String),
+    DiscardOrphan(String, u64),
     /// Снести старый Electron-Bridge (реимпорт сессий → uninstall).
     RemoveLegacyBridge,
     DiscardEditorTabs(std::sync::Arc<[(gpui::EntityId, u64)]>),

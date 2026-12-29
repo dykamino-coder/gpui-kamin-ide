@@ -274,6 +274,7 @@ describe('idle hibernation on the session socket', () => {
       return fresh
     })
     await socket.message({ type: 'session:warm' })
+    await vi.advanceTimersByTimeAsync(0)
     expect(h.acquire).toHaveBeenLastCalledWith({ urgent: false })
     // A second warm-up while one runs starts nothing new.
     await socket.message({ type: 'session:warm' })
@@ -480,12 +481,19 @@ describe('sleepAction', () => {
       'session:conversation-id-ack',
       'mcp:executor-ready',
       'mcp:receipt',
-      'mcp:response',
       'elicitation:response',
       'mcp:register-external-tools',
     ])
       expect(sleepAction(type)).toBe('ignore')
-    for (const type of ['hook:response', 'commands:list', 'commands:report', 'codex:models', 'engine:models'])
+    for (const type of [
+      'hook:response',
+      'mcp:response',
+      'session:switch-engine',
+      'commands:list',
+      'commands:report',
+      'codex:models',
+      'engine:models',
+    ])
       expect(sleepAction(type)).toBe('pass')
     for (const type of ['session:end', 'session:create', 'session:resume']) expect(sleepAction(type)).toBe('release')
   })

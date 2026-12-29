@@ -1,5 +1,6 @@
 import type { Hono } from 'hono'
-import { ADMIN_ENGINES, type EngineDescriptor } from '../../engine/engines'
+import type { EngineDescriptor } from '../../engine/engine-descriptor'
+import { ADMIN_ENGINES } from '../../engine/engines'
 import { registeredAdminEngine } from '../../engine/admin-commands'
 import { EngineAccountActionError } from '../../engine/admin-driver'
 import { denyApiToken } from '../authz'

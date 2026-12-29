@@ -70,8 +70,13 @@ export function shownHistory(old: SleepingChat): SessionConfig['history'] {
   return old.unstarted ? old.launchConfig?.history : old.history
 }
 
+/** The id the chat's clients share. */
+export const conversationName = (
+  chat: Pick<SleepingChat, 'conversation' | 'cliConversationId' | 'launchConfig'>,
+): string | undefined => chat.conversation?.id ?? chat.cliConversationId ?? chat.launchConfig?.resumeConversationId
+
 /** The running session that goes on with this chat, on any socket. */
-function continuation(old: SleepingChat): PtySession | undefined {
+export function continuation(old: SleepingChat): PtySession | undefined {
   const launch = old.launchConfig ?? {}
   for (const id of [
     old.conversation?.id,
@@ -95,6 +100,20 @@ export function endUnlessContinued(chat: {
   chat.pendingEnd.runUnlessContinued(detachGraceMs(), chat.done, () => !!continuation(chat.session))
 }
 
+/** The conversation the chat's stopped session wrote; undefined: it is empty. */
+export async function resumableId(old: SleepingChat): Promise<string | undefined> {
+  const { cliConversationId: id, settingsDir } = old
+  // Engines can name an empty chat before writing its transcript.
+  if (
+    id &&
+    (old.conversation ||
+      (await engineDriver(engineOrLegacy(old.engine)).hasNativeConversation?.(settingsDir, id)) !== false)
+  )
+    return id
+  const { pristineClaudeId } = old.launchConfig ?? {}
+  return pristineClaudeId && flushedPristineTranscript(settingsDir, pristineClaudeId) ? pristineClaudeId : undefined
+}
+
 /** A wake races with resumes on other sockets just as two cold resumes do.
  * Reuse the owner found before admission or published while admission waits. */
 export async function wakeConversationSession(
@@ -113,19 +132,7 @@ export async function wakeConversationSession(
     const resume = { ...launch, cols, rows, carryRegistrations: old }
     return ownedOrCreated(() => createSession(ws, user, old.tokenId, resume, signal))
   }
-  // Engines can name an empty chat before writing its transcript.
-  const nativeId =
-    old.cliConversationId &&
-    (old.conversation ||
-      engineDriver(engineOrLegacy(old.engine)).hasNativeConversation?.(old.settingsDir, old.cliConversationId) !==
-        false)
-      ? old.cliConversationId
-      : undefined
-  const resumeId =
-    nativeId ??
-    (launch.pristineClaudeId && flushedPristineTranscript(old.settingsDir, launch.pristineClaudeId)
-      ? launch.pristineClaudeId
-      : undefined)
+  const resumeId = await resumableId(old)
   return ownedOrCreated(async () => {
     const session = await createSession(
       ws,

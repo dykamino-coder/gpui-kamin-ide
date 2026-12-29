@@ -81,7 +81,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     readonly window: TabView,
     readonly tabId: string,
     readonly ports: SessionTabPorts<S>,
-    readonly tabHooks: TabHooks<any>,
+    readonly tabHooks: TabHooks<never>,
     { conversationId, permission, selection }: TabOpening,
     /** The session is authenticated; the host hears of it with its own tab. */
     readonly authenticated: () => void,
@@ -186,12 +186,12 @@ export class TabSession<S extends TabSocket = TabSocket> {
   /** A message of the user. None waits for, or is refused by, component publication
    *  (main's contract for every engine): expansion uses the server's current snapshot,
    *  and a slash message only refreshes it in the background for later commands. */
-  submitText(text: string, submissionId?: string, original?: unknown): boolean {
+  submitText(text: string, submissionId?: string, original?: unknown, journaled = false): boolean {
     if (/^\s*\//.test(text))
       void this.ports.refreshComponents(this.config).catch((error) =>
         console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`),
       )
-    return this.core.desk.submit(text, submissionId, original)
+    return this.core.desk.submit(text, submissionId, original, journaled)
   }
 
   /** The todo list of the session that ended stays with it. */
@@ -219,7 +219,8 @@ export class TabSession<S extends TabSocket = TabSocket> {
       this.console.started(msg)
     }
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
-      this.hibernating = this.start.toRead = false
+      this.hibernating = false
+      this.start.opened(msg.type !== 'session:created')
       this.tools.mcp.owner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'

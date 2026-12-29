@@ -9,14 +9,16 @@ import { runtimeCounter } from '../utils/runtime-counters'
 import { OpeningAgentPreview } from './opening-agent-preview'
 import { isDisposableUnattached } from './session-disposable'
 import { sendSessionError } from './session-error'
-import { destroySession, detachSession, getSession } from './session-manager'
+import { destroySession, detachSession, getSession, hibernateSession } from './session-manager'
 import { PendingDelivery } from './session-pending-delivery'
 import { startupScope } from './session-startup'
 import type { SleepingChat } from './session-wake'
-import type { SocketContext, SocketStartup } from './session-ws-context'
+import type { OpeningChat, SocketContext, SocketStartup } from './session-ws-context'
 import { ConfigMailbox } from './session-ws-opening'
 import { SocketSleep } from './session-ws-sleep'
+import { WaitingLine } from './session-ws-waiting'
 import { leaveToken, sessionSockets, tokenSockets } from './session-ws-sockets'
+import type { TranscriptSource } from './transcript-reader'
 
 /** Source bytes one segment response may carry. The reply is a single frame by
  *  protocol and must stay well under the 16 MiB per-connection send cap. */
@@ -33,15 +35,18 @@ export class ChatSocket implements SocketContext {
   authenticatedTokenId: string | null = null
   socketGone = false
   cliPending: string | null = null
+  opening: OpeningChat | null = null
   startLost: string | null = null
   // Why the chat has no session after a restart that could start neither the
   // new nor the previous settings: messages that waited for it are refused
   // with this text, not with a fatal 'Not authenticated'.
   restartLost: string | null = null
+  openingTranscript: TranscriptSource | undefined
   readonly openingAgent = new OpeningAgentPreview()
   readonly configMailbox = new ConfigMailbox()
   readonly deliveries: PendingDelivery
   readonly sleep: SocketSleep
+  readonly line = new WaitingLine()
   readonly liveAttach: SocketContext['liveAttach']
   readonly sessionWsMap = sessionSockets
   readonly tokenWsMap = tokenSockets
@@ -77,6 +82,10 @@ export class ChatSocket implements SocketContext {
     this.sleep.refresh()
   }
 
+  get startGate(): Promise<unknown> | null {
+    return this.opening?.gate ?? this.sleep.waking?.run ?? null
+  }
+
   get startup(): SocketStartup | undefined {
     return this.starting
   }
@@ -94,11 +103,26 @@ export class ChatSocket implements SocketContext {
     this.deliveries.returnAll(warning)
   }
 
-  get sleepingTranscript(): SleepingChat['transcript'] | undefined {
-    return this.sleep.asleep?.session.transcript
+  get storedTranscript(): TranscriptSource | undefined {
+    return this.sleep.asleep?.session.transcript ?? this.openingTranscript
   }
   fallAsleep(session: SleepingChat, show: () => void): void {
     this.sleep.fallAsleep(session, show)
+  }
+  get asleep(): SocketSleep['asleep'] {
+    return this.sleep.asleep
+  }
+  wake(): Promise<boolean> {
+    return this.sleep.wake(true)
+  }
+  join(live: PtySession): void {
+    this.sleep.join(live)
+  }
+  leaveSleep(): void {
+    this.sleep.moved()
+  }
+  showAsleep(): void {
+    this.sleep.show()
   }
 
   beginStartup(reason: DestroyReason): SocketStartup {
@@ -129,7 +153,9 @@ export class ChatSocket implements SocketContext {
   releaseLateSession(session: PtySession, operation: SocketStartup): void {
     // A newer socket may already have stolen this registered session.
     if (session.ws !== this.ws || (sessionSockets.get(session.id) ?? this.ws) !== this.ws) return
-    if (operation.reason === 'ended' || operation.reason === 'replaced')
+    // Nobody spoke to it yet, and the client is not told: its chat goes on with another engine.
+    if (operation.destroyReason === 'engine_switch') operation.stopping = hibernateSession(session.id)
+    else if (operation.reason === 'ended' || operation.reason === 'replaced')
       destroySession(session.id, operation.destroyReason)
     // A session that finished starting after its socket left was never
     // delivered to any client. One that carries no conversation (a new

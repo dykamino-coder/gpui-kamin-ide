@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 let release: (() => void) | undefined
 vi.mock('../lib/git-async', () => ({
-  runGit: () => new Promise(resolve => { release = () => resolve({ stdout: 'Updating 1..2', stderr: '', code: 0 }) }),
+  runGit: ([command]: string[]) => new Promise(resolve => {
+    const done = () => resolve({ stdout: '', stderr: '', code: 0 })
+    if (command === 'fetch') release = done
+    else done()
+  }),
 }))
 vi.mock('../plugins/sub-clone', () => ({ updateInstalledSources: async () => [], syncPluginCacheFromSubClone: () => ({ ok: true }) }))
 
@@ -46,7 +50,7 @@ describe('known marketplaces file', () => {
     write('{ half written')
     write({ theirs: entry('theirs') }, '.claude')
     expect(knownMarketplaces()).toEqual({})
-    updateOwnMarketplaces(known => { known.added = entry('added') })
+    await updateOwnMarketplaces(known => { known.added = entry('added') })
     const kept = readdirSync(dirname(file())).find(name => name.includes('.unreadable-'))!
     expect(readFileSync(join(dirname(file()), kept), 'utf8')).toBe('{ half written')
   })
@@ -56,8 +60,8 @@ describe('known marketplaces file', () => {
     write({ kept: entry('kept') })
     const previous = readFileSync(file(), 'utf8')
     const fs = await import('node:fs')
-    const rename = vi.spyOn(fs.default, 'renameSync').mockImplementationOnce(() => { throw new Error('EPERM') })
-    expect(() => updateOwnMarketplaces(known => { delete known.kept })).toThrow(/EPERM/)
+    const rename = vi.spyOn(fs.default.promises, 'rename').mockImplementationOnce(() => { throw new Error('EPERM') })
+    await expect(updateOwnMarketplaces(known => { delete known.kept })).rejects.toThrow(/EPERM/)
     rename.mockRestore()
     expect(readFileSync(file(), 'utf8')).toBe(previous)
     expect(readdirSync(dirname(file())).filter(name => name !== 'known_marketplaces.json')).toEqual([])

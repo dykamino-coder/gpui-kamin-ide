@@ -43,7 +43,7 @@ pub struct RootView {
     /// Сплит правой колонки (0.55 default; НЕ персистится — как в оригинале)
     pub right_split: f32,
     pub drag: Option<DragState>,
-    pub hovered_handle: Option<&'static str>,
+    pub hovered_handle: Option<crate::root::DragKind>,
     /// Раскрытые группы проектов (projectId). Свёрнутая (по умолчанию)
     /// группа показывает только активные сессии, раскрытая — все.
     pub expanded_projects: std::collections::HashSet<String>,
@@ -86,8 +86,8 @@ pub struct RootView {
     pub tool_menu_sub: bool,
     /// Открытое контекст-меню узла дерева.
     pub file_menu: Option<crate::ui::file_menu::FileMenu>,
-    /// Файловый буфер Cut/Copy: (paths, is_cut) — мультиселект поддержан.
-    pub fs_clipboard: Option<(Vec<String>, bool)>,
+    /// Одноразовый Cut: номер изменения буфера ОС и исходные пути.
+    pub fs_clipboard: Option<(u32, Vec<String>)>,
     /// Панельная модель: pinned/active per слот.
     pub activity: crate::activity::ActivityModel,
     /// Открытый пикер тулзов: (слот, x, y, вверх).
@@ -114,7 +114,7 @@ pub struct RootView {
     /// RMB-меню таба тула: (слот, id, x, y).
     pub tool_tab_menu: Option<(crate::activity::PanelSlot, String, f32, f32)>,
     /// Undo-стек файл-операций (Ctrl+Z), кап 50.
-    pub fs_undo: Vec<crate::host_link::FsUndo>,
+    pub fs_undo: Vec<crate::file_undo::Record>,
     /// Сессия в процессе открытия (спиннер на чипе до open в снапшоте).
     pub switching_to: Option<String>,
     /// Шторка переключения чата: (когда поднята, когда чат подтвердил показ).
@@ -224,9 +224,8 @@ pub struct RootView {
     /// кламп FILE_RATIO_MAX=0.6 НЕ душит драг (юзер: «не могу сильнее
     /// уменьшить чат»). None → derive из ratio (после ресайза окна).
     pub(crate) file_w_live: Option<f32>,
-    /// Ширина вьюпорта прошлого кадра — смена = пересчёт live-ширин из ratio
-    /// (viewport adapter оригинала).
-    pub(crate) last_viewport_w: f32,
+    /// Reference size for legacy layouts and the last settled window width.
+    pub(crate) panel_scale: super::metrics::PanelScale,
     /// Дебаунс адаптера (`RESIZE_SETTLE_MS`): свёртывание/восстановление
     /// сыплют очередью промежуточных размеров, реагировать надо на
     /// УСТОЯВШИЙСЯ — иначе накопительный фактор уезжает.

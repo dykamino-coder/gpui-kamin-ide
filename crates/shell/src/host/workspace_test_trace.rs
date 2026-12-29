@@ -18,8 +18,8 @@ impl Recording {
         record(format_args!(
             "runner cpus={:?} NUMBER_OF_PROCESSORS={:?} RUST_TEST_THREADS={:?}",
             std::thread::available_parallelism(),
-            std::env::var("NUMBER_OF_PROCESSORS"),
-            std::env::var("RUST_TEST_THREADS")
+            crate::environment::var("NUMBER_OF_PROCESSORS"),
+            crate::environment::var("RUST_TEST_THREADS")
         ));
         Self
     }

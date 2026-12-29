@@ -17,7 +17,7 @@ use std::{ops::Range, rc::Rc};
 
 use crate::{
     Scrollbar,
-    input::{RopeExt as _, blink_cursor::CURSOR_WIDTH, display_map::LineLayout},
+    input::{RopeExt as _, TabSize, blink_cursor::CURSOR_WIDTH, display_map::LineLayout},
 };
 
 use super::{
@@ -130,6 +130,7 @@ pub(super) struct LongestLineKey {
     len: usize,
     font: gpui::Font,
     text_size: Pixels,
+    tab: TabSize,
     wrap_width: Option<Pixels>,
 }
 
@@ -1212,11 +1213,12 @@ impl<M: InputModeKind> TextElement<M> {
     /// - ghost_lines: Shaped lines for subsequent lines (shift content down)
     fn layout_inline_completion(
         state: &InputBaseState<M>,
-        visible_range: &Range<usize>,
+        last_layout: &LastLayout,
         font_size: Pixels,
         window: &mut Window,
         _cx: &App,
     ) -> (Option<ShapedLine>, Vec<ShapedLine>) {
+        let visible_range = &last_layout.visible_range;
         // Must be focused to show inline completion
         if !state.focus_handle.is_focused(window) {
             return (None, vec![]);
@@ -1246,6 +1248,10 @@ impl<M: InputModeKind> TextElement<M> {
         }
 
         // Shape first line (goes after cursor)
+        let tabs = state.mode.tab_stops(last_layout.space_width);
+        let before_cursor = last_layout.line(cursor_row).map_or(px(0.), |line| {
+            line.advance_to(state.cursor() - state.text.line_start_offset(cursor_row))
+        });
         let first_text: SharedString = lines[0].to_string().into();
         let first_line = if !first_text.is_empty() {
             let first_run = TextRun {
@@ -1263,11 +1269,12 @@ impl<M: InputModeKind> TextElement<M> {
                 underline: None,
                 strikethrough: None,
             };
-            Some(
-                window
-                    .text_system()
-                    .shape_line(first_text, font_size, &[first_run], None),
-            )
+            Some(window.text_system().shape_line_tabbed(
+                first_text,
+                font_size,
+                &[first_run],
+                tabs.after(before_cursor),
+            ))
         } else {
             None
         };
@@ -1297,7 +1304,7 @@ impl<M: InputModeKind> TextElement<M> {
                 let shaped_text = if text.is_empty() { " ".into() } else { text };
                 window
                     .text_system()
-                    .shape_line(shaped_text, font_size, &[run], None)
+                    .shape_line_tabbed(shaped_text, font_size, &[run], tabs)
             })
             .collect();
 
@@ -2040,6 +2047,7 @@ impl<M: InputModeKind> TextElement<M> {
         whitespace_indicators: Option<WhitespaceIndicators>,
         window: &mut Window,
     ) -> Vec<LineLayout> {
+        let tabs = state.mode.tab_stops(last_layout.space_width);
         let is_single_line = state.is_single_line();
         if state.tokens_visible() {
             return Self::layout_token_lines(state, last_layout, font_size, runs, window);
@@ -2051,7 +2059,7 @@ impl<M: InputModeKind> TextElement<M> {
             let line_runs = aligned_runs.as_deref().unwrap_or(runs);
             let shaped_line = window
                 .text_system()
-                .shape_line(text, font_size, line_runs, None);
+                .shape_line_tabbed(text, font_size, line_runs, tabs);
 
             let line_layout = LineLayout::new()
                 .lines(smallvec::smallvec![shaped_line])
@@ -2067,11 +2075,11 @@ impl<M: InputModeKind> TextElement<M> {
             let mut line_has_background = false;
 
             for (line, line_runs) in placeholder_line_runs(&placeholder_text, runs) {
-                let shaped_line = window.text_system().shape_line(
+                let shaped_line = window.text_system().shape_line_tabbed(
                     line.to_string().into(),
                     font_size,
                     &line_runs,
-                    None,
+                    tabs,
                 );
                 line_has_background |= has_background(&line_runs);
                 placeholder_lines.push(shaped_line);
@@ -2109,6 +2117,8 @@ impl<M: InputModeKind> TextElement<M> {
 
             let mut wrapped_lines: SmallVec<[ShapedLine; 1]> = SmallVec::with_capacity(1);
             let mut line_has_background = false;
+            // Tabs count their stops from the start of the source line, not of the row.
+            let mut row_tabs = tabs;
 
             for range in &line_item.wrapped_lines {
                 // KaminIDE patch (#76): эквивалент runs_for_range(runs, run_offset, range)
@@ -2147,7 +2157,8 @@ impl<M: InputModeKind> TextElement<M> {
                     align_runs_to_char_boundaries(&sub_line, &line_runs).unwrap_or(line_runs);
                 let shaped_line = window
                     .text_system()
-                    .shape_line(sub_line, font_size, &line_runs, None);
+                    .shape_line_tabbed(sub_line, font_size, &line_runs, row_tabs);
+                row_tabs = row_tabs.after(shaped_line.width);
 
                 line_has_background |= has_background(&line_runs);
                 wrapped_lines.push(shaped_line);
@@ -2591,6 +2602,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
 
         self.state.update(cx, |state, cx| {
             state.display_map.set_font(font, text_size, cx);
+            state.display_map.set_tab_size(state.mode.tab_size(), cx);
             state.display_map.ensure_text_prepared(&state.text, cx);
         });
 
@@ -2820,6 +2832,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 len: longest_line.len(),
                 font: style.font(),
                 text_size,
+                tab: state.mode.tab_size(),
                 wrap_width,
             };
             let cached = state
@@ -2832,7 +2845,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
                     let longest_line: SharedString = longest_line.to_string().into();
                     window
                         .text_system()
-                        .shape_line(
+                        .shape_line_tabbed(
                             longest_line.clone(),
                             text_size,
                             &[TextRun {
@@ -2850,7 +2863,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
                                 underline: None,
                                 strikethrough: None,
                             }],
-                            wrap_width,
+                            state.mode.tab_stops(space_width),
                         )
                         .width
                 }
@@ -2871,13 +2884,8 @@ impl<M: InputModeKind> Element for TextElement<M> {
         }
         last_layout.lines = Rc::new(lines);
 
-        let (ghost_first_line, ghost_lines) = Self::layout_inline_completion(
-            state,
-            &last_layout.visible_range,
-            text_size,
-            window,
-            cx,
-        );
+        let (ghost_first_line, ghost_lines) =
+            Self::layout_inline_completion(state, &last_layout, text_size, window, cx);
         let ghost_line_count = ghost_lines.len();
         let ghost_lines_height = ghost_line_count as f32 * line_height;
 
@@ -3728,6 +3736,52 @@ mod tests {
             DecorationHarness(state)
         });
         (editor.unwrap(), window)
+    }
+
+    #[gpui::test]
+    fn tabs_place_text_caret_clicks_and_width_alike(cx: &mut TestAppContext) {
+        let text = "\tone\nab\ttwo\n\t\t\tthree";
+        let (editor, window) = decoration_editor(cx, text, false);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            for size in [4, 8] {
+                editor.update(cx, |state, cx| {
+                    state.set_tab_size(
+                        TabSize {
+                            tab_size: size,
+                            hard_tabs: true,
+                        },
+                        cx,
+                    )
+                });
+                window.draw(cx).clear(cx);
+                let state = editor.read(cx);
+                let layout = state.last_layout.as_ref().unwrap();
+                let space = layout.space_width;
+                let column = |row: usize, offset| {
+                    let x = layout.lines[row]
+                        .position_for_index(offset, layout, false)
+                        .unwrap()
+                        .x;
+                    (x / space).round() as usize
+                };
+                assert_eq!(column(0, 1), size);
+                assert_eq!((column(1, 2), column(1, 3)), (2, size));
+                assert_eq!(column(2, 3), size * 3);
+                let click = |row: usize, columns: f32| {
+                    let at = point(space * columns, px(1.));
+                    layout.lines[row]
+                        .closest_index_for_position(at, layout)
+                        .unwrap()
+                        .0
+                };
+                assert_eq!(click(0, size as f32 * 0.4), 0);
+                assert_eq!(click(0, size as f32 * 0.6), 1);
+                assert_eq!(click(1, size as f32), 3);
+                let (_, width) = state.longest_line_width.take().unwrap();
+                assert_eq!((width / space).round() as usize, size * 3 + 5);
+            }
+        });
     }
 
     #[gpui::test]

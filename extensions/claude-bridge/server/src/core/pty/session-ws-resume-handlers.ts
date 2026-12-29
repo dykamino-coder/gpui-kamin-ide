@@ -1,4 +1,5 @@
-import { acquireResumeLock } from './session-resume-lock'
+import { storageFailure } from '../utils/file-state'
+import { acquireResumeLock, resumeLockKey as lockKey } from './session-resume-lock'
 import { sendFrameNow } from './session-wire'
 import { loadCompactLinksFor } from './compact-links'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
@@ -11,7 +12,7 @@ import type { SessionConfig } from '../types/pty'
 import { EngineConfigurationError } from './engine-driver'
 import { SessionAdmissionError } from './session-admission'
 import { conversationIdentityStamp } from './session-conversation-identity'
-import { sendConfigurationError } from './session-error'
+import { retryOpening, sendConfigurationError } from './session-error'
 import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
 import { UnreadableManifestError } from '../conversation/manifest'
@@ -55,7 +56,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         msg.conversationId = canonical
       }
     }
-    const resumeLockKey = msg.conversationId ? `${resolved.tokenId}:${msg.conversationId}` : null
+    const resumeLockKey = msg.conversationId ? lockKey(resolved.tokenId, msg.conversationId) : null
     if (resumeLockKey) {
       if (ctx.resumeLocks.has(resumeLockKey)) lifecycleLog('resume_wait')
       releaseResumeLock = await acquireResumeLock(ctx.resumeLocks, resumeLockKey, operation.signal)
@@ -87,26 +88,24 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       // engine it does not run is refused, not resumed as Claude.
       const resumeEngine = requestedEngine(msg.engine)
       const bearerHash = tokenHash(msg.token)
-      const sessionConfig: SessionConfig = {
+      const launchConfig = (): SessionConfig => ({
         // The CLI is respawned, so it gets the prompt too, as a new session does.
         ...clientLaunchConfig(msg, bearerHash),
         resumeConversationId: msg.conversationId,
         noSpawnOnNotFound: msg.noSpawnOnNotFound === true,
         ...(resumeEngine ? { engine: resumeEngine } : {}),
-      }
+      })
       if (msg.startAsleep && !unfinished) {
-        await openAsleep(ctx, msg, sessionConfig, requestedId, resolved, operation)
+        await openAsleep(ctx, msg, launchConfig(), requestedId, resolved, operation)
         resumeEnd = 'asleep'
         return
       }
-      const { session, openGate, opening } = await createOpeningSession(
-        ctx,
-        msg,
-        sessionConfig,
-        requestedId,
-        resolved,
-        operation,
-      )
+      const opened = await createOpeningSession(ctx, msg, launchConfig(), requestedId, resolved, operation)
+      if (!opened) {
+        resumeEnd = 'engine_disabled'
+        return
+      }
+      const { session, openGate, opening } = opened
 
       if (!ctx.ownsStartup(operation)) {
         openGate?.()
@@ -128,7 +127,14 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         try {
           await untilChatTakesInput(session, operation.signal)
         } catch (error) {
-          ctx.startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`
+          if (operation.destroyReason === 'engine_switch') {
+            // Another engine's pick stopped this start. No message has reached its session.
+            ctx.releaseLateSession(session, operation)
+            ctx.sessionWsMap.delete(session.id)
+            ctx.authenticatedSessionId = null
+            throw error
+          }
+          ctx.startLost = retryOpening('The chat could not start', error)
           ctx.returnHeldForStart(ctx.startLost)
           ctx.retireBinding('startup_unclaimed')
           throw error
@@ -190,7 +196,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       errorLog('Failed to resume session', { error: errMsg })
       ctx.sendError(
         ctx.ws,
-        `Failed to resume session: ${errMsg}`,
+        storageFailure(err) ?? `Failed to resume session: ${errMsg}`,
         err instanceof SessionAdmissionError && err.kind === 'token' ? 4002 : undefined,
         'Max sessions reached',
       )
@@ -201,10 +207,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
   } catch (error) {
     if (ctx.ownsStartup(operation)) {
       resumeEnd = 'auth_failed'
-      ctx.sendError(
-        ctx.ws,
-        `Session startup failed: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`,
-      )
+      ctx.sendError(ctx.ws, storageFailure(error) ?? retryOpening('Session startup failed', error))
     }
   } finally {
     releaseResumeLock()

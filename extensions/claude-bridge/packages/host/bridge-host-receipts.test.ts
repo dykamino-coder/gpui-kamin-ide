@@ -17,15 +17,21 @@ import { joinParts } from '@kamin/bridge-contracts/message-parts'
 // ("pending message quota") and its row stayed Queued forever.
 
 let dir: string
+const ledgers: NativeSubmissions[] = []
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-receipts-'))
 })
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+afterEach(async () => {
+  // A receipt can still be saving when the last assertion runs.
+  for (const ledger of ledgers.splice(0)) expect(await ledger.flush()).not.toBe(false)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
 
 async function host(partedPosts = false, storage?: ConstructorParameters<typeof NativeSubmissions>[0]['storage']) {
   const { host: bridge, attach, file } = pageHostOf({ partedPosts })
   const { view, seen: page } = attach()
   const submissions = await submissionsFor((channel, ...args) => bridge.broadcast(channel, ...args), dir, { storage })
+  ledgers.push(submissions)
   file({ submissions })
   return { bridge, submissions, file, page, posts: page as unknown[], view }
 }
@@ -47,7 +53,6 @@ it('rejects a stale refusal before it can put a delivered prompt back in the dra
   expect(receipts).toHaveLength(1)
   expect(receipts[0].args[1]).toMatchObject({ state: 'read', committed: true, snapshot: true })
   expect(f.page.filter(frame => frame.channel === 'session:submission' && frame.args[0] === 'sent')).toHaveLength(1)
-  f.submissions.flush()
 })
 
 it('late receipts for a retired identity reach neither a live page nor its next catch-up', async () => {
@@ -62,7 +67,6 @@ it('late receipts for a retired identity reach neither a live page nor its next 
   for (const frames of [f.page, f.bridge.catchUpFrames()]) {
     expect(frames.filter(frame => frame.channel === 'session:submission').map(frame => frame.args[0])).toEqual(['other'])
   }
-  f.submissions.flush()
 })
 
 it('pages get receipts of any size without the text; the host ledger keeps it whole', async () => {

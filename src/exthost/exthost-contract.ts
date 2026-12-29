@@ -8,7 +8,7 @@ import type { RangeDto } from "./api/range-dto.js"
 import type { StatusBarItemState } from "./api/status-bar.js"
 import type { WebviewStore } from "./api/webview.js"
 import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
-import type { EnvHost, SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
+import type { SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
 
 export interface StartOptions {
   builtinDir: string
@@ -22,6 +22,7 @@ export interface StartOptions {
   onHostReady?: () => void
   /** The extensions that start with the host are active, or failed. */
   onStarted?: () => void
+  requestRestart?: () => void
   /** Promise-returning UX hooks. Host implements them by routing
    *  through IPC into the renderer's overlay system. We require them
    *  rather than synthesising fallbacks so a missing wiring fails
@@ -54,7 +55,6 @@ export interface StartOptions {
   /** Extension persistence backing globalState/workspaceState/secrets (B9). */
   storage: StorageHost
   /** environmentVariableCollection sink — applied to integrated-terminal spawns (#11). */
-  env: EnvHost
   /** Disk persistence of open webview panels (WebviewPanelSerializer restore). */
   webviewStore: WebviewStore
   /** Projects + Sessions store backing `require('kaminide')` (Phase 3). */
@@ -62,6 +62,7 @@ export interface StartOptions {
 }
 
 export interface ExtHost extends Disposable {
+  shutdown(): Promise<void>
   snapshot(): RegistrySnapshot
   executeCommand(id: string, ...args: unknown[]): Promise<unknown>
   listExtensions(): ExtensionDescriptor[]

@@ -31,10 +31,13 @@ export interface ElicitationPort {
 }
 
 export interface PlanPort {
+  /** The engine can start implementation as soon as it receives approval. */
+  previousPermission?(): string | undefined
   /** The chat the plans are about. */
   conversation(): string | null | undefined
   /** Leaves Plan (for `mode`, when the person picked one) and tells the chat that
    *  its plan is approved; false: the chat could not take the message now. */
+  saveDecision?(id: string, plan: string, approve: boolean, mode: unknown): Promise<boolean>
   approve(plan: string, mode: unknown): boolean
   /** Tells the chat, which stays in Plan, that its plan is not approved; false as above. */
   reject(plan: string): boolean
@@ -108,9 +111,28 @@ export class TabElicitations {
     if (answer) this.late(requestId, answer.action, answer.content)
   }
 
+  private readonly saving = new Set<string>()
+
   private late(requestId: string, action: ElicitationAction, content?: Record<string, unknown>): void {
     const plans = this.port.plans!
-    const plan = this.pending.get(requestId)!.message
+    const question = this.pending.get(requestId)!
+    const plan = question.message
+    if (this.saving.has(requestId)) return
+    if (!question.chat || question.chat !== plans.conversation()) return plans.undelivered(requestId)
+    if (action !== 'dismiss' && plans.saveDecision) {
+      this.saving.add(requestId)
+      const finish = (ok: boolean) => {
+        this.saving.delete(requestId)
+        if (this.pending.get(requestId) !== question) return
+        if (!ok) return plans.undelivered(requestId)
+        this.gone(requestId)
+        this.port.resolved(requestId)
+      }
+      try {
+        void plans.saveDecision(requestId, plan, action === 'accept', content?.mode).then(finish, () => finish(false))
+      } catch { finish(false) }
+      return
+    }
     // Dismiss takes the card away and tells the chat nothing.
     const told = action === 'accept' ? plans.approve(plan, content?.mode) : action === 'dismiss' || plans.reject(plan)
     if (!told) return plans.undelivered(requestId)
@@ -150,6 +172,10 @@ export class TabElicitations {
     if (question.kept) {
       this.late(requestId, action, content)
       return 'answered'
+    }
+    if (question.toolName === PLAN_TOOL && action === 'accept') {
+      const previous = this.port.plans?.previousPermission?.()
+      if (previous) content = { ...content, workspacePermission: previous }
     }
     this.answers.set(requestId, { frame: { type: 'elicitation:response', requestId, action, ...(content ? { content } : {}) }, sent: false })
     this.deliver(requestId)

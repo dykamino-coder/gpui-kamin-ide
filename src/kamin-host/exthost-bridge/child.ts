@@ -6,20 +6,24 @@
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
+import { settleWithin } from "../../exthost/loader-lifetime.js"
+import { JsonStore } from "../json-store.js"
 import { reviveCommandArg } from "../mcp-uri.js"
 import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_REVEAL_PATH, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
+import { setStoreReporter } from "../store-recovery.js"
 import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
-import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
+import { shareEditorOptions } from "./editor-options.js"
 import {
-  CHILD_INVOKE, CHILD_READY,
+  CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, CHILD_WATCHES,
   type ExtHostSeed,
   HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
@@ -28,6 +32,12 @@ import {
 const MAX_EARLY_REJECTIONS = 512
 
 export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
+  const lifetime: { shutdown?: () => Promise<void>; stopping?: boolean } = {}
+  endpoint.handle(CHILD_STOP, async () => {
+    lifetime.stopping = true
+    if (lifetime.shutdown && !await settleWithin(lifetime.shutdown(), CHILD_STOP_MS)) console.warn("Extension shutdown timed out")
+    JsonStore.flushAllSync()
+  })
   keepCompiledCode(process.env.KAMIN_CACHE_DIR)
   const call = <T,>(method: string, ...params: unknown[]): Promise<T> => endpoint.call<T>(method, ...params)
   const requestRenderer = <T,>(method: string, ...params: unknown[]): Promise<T> =>
@@ -43,6 +53,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
 
   const seed = await call<ExtHostSeed>(HOST_SEED)
   setWorkspaceFolderMirror(seed.workspaceFolder)
+  setStoreReporter(broadcast)
   config.initConfig(seed.dataDir)
   storage.initStorage(seed.dataDir)
 
@@ -67,7 +78,11 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const deps: ChildDeps = {
     call,
     requestRenderer,
-    watchFiles: (fn) => { watchSinks.add(fn); return () => watchSinks.delete(fn) },
+    watchFiles: (fn) => {
+      if (!watchSinks.size) endpoint.emit(CHILD_WATCHES, true)
+      watchSinks.add(fn)
+      return () => { if (watchSinks.delete(fn) && !watchSinks.size) endpoint.emit(CHILD_WATCHES, false) }
+    },
     sessions: {
       snapshot: () => sessionsSnap,
       active: () => sessionsActive,
@@ -76,10 +91,31 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     },
   }
 
+  // Install mirror listeners first. The parent keeps serving workspace RPCs
+  // while the extension registry waits for authoritative synchronous getters.
+  const waiting = [...storage.pendingStorage(), config.pendingConfig()].filter(task => task !== undefined)
+  if (!sessionsSnap) {
+    waiting.push(new Promise<void>(resolve => {
+      const loaded = () => { sessionChange.delete(loaded); resolve() }
+      sessionChange.add(loaded)
+    }))
+  }
+  if (waiting.length) {
+    const id = "storage:activation"
+    broadcast("kamin:notification:show", {
+      id, severity: "warning", title: "Waiting for extension data",
+      message: "Extensions will start automatically when storage is available. You can browse files now.",
+    })
+    await Promise.all(waiting)
+    broadcast("kamin:notification:show", { id, severity: "info", message: "Storage recovered. Starting extensions." })
+  }
+
   // Диагностика бюджета старта: сколько занимает подъём exthost до момента,
   // когда становится доступна таблица CHILD_INVOKE (до этого ВСЕ RPC ждут).
   const tStart = Date.now()
+  if (lifetime.stopping) return
   const host = await startExtHost({
+    requestRestart: () => { endpoint.emit(CHILD_RESTART, null) },
     onHostReady: markBooted, // contain extension async errors during activation
     onStarted: flushCompiledCode,
     builtinDir: seed.builtinDir,
@@ -107,8 +143,9 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     emitOutputEvent: (event) => { broadcast("kamin:output:event", event) },
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),
-    env: buildEnvHost(deps),
     webviewStore: {
+      available: storage.panelsAvailable,
+      onRecovery: storage.onPanelsRecovered,
       load: (root) => storage.loadWebviewPanels(root),
       save: (panels, root) => { storage.saveWebviewPanels(panels, root) },
       loadViewState: storage.loadWebviewState,
@@ -118,6 +155,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     sessionsHost: buildSessionsHost(deps),
   })
 
+  lifetime.shutdown = () => host.shutdown()
   const rejectPosts = (payload: unknown): void => {
     const frame = payload as { batch?: { targets?: Record<string, { owner: string; document: string; sequence: number }> }[] }
     for (const group of frame.batch ?? []) for (const [id, target] of Object.entries(group.targets ?? {})) {
@@ -132,6 +170,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   console.error(`[boot] startExtHost ${Date.now() - tStart}ms`)
   const table = buildInvokeTable(host, reviveCommandArg)
   endpoint.handle(CHILD_INVOKE, (method, ...params) => {
+    if (lifetime.stopping) throw new Error("Extension host is stopping")
     const fn = table[method as string]
     if (!fn) throw new Error(`exthost child: unknown invoke "${String(method)}"`)
     return fn(...params)
@@ -151,4 +190,5 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   // `extensions:list` шёл 12-13 с (очередь за блокировками родителя), и клиент
   // узнавал об активации через 35 с при том, что она заняла меньше секунды.
   broadcast("kamin:extensions:changed", { initial: true, list: host.listExtensions() })
+  shareEditorOptions(broadcast)
 }

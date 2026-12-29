@@ -3,16 +3,16 @@ import { forgetCompaction } from '../../signals/compaction'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { markOpen } from '../../signals/open-timeline'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
-import { tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
+import { notePendingPlugins, tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
 import { clearStreamRetry } from '../../signals/stream-retry'
 import { noteCliLink } from '../../signals/cli-link'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
 import type { ListenerPage } from './page'
 
 // Hook-driven activity survives a reconnect. Falling back to terminal output can turn Stop into Send.
-// Табы с детерминированными lifecycle-хуками CLI: OSC-эвристика для них лишь косметика.
+// Tabs whose CLI reports its own events: the guess by the console title is only cosmetic for them.
 export const hookDrivenTabs = new Set<string>()
-// Дебаунс-страховка от потерянного Stop-хука.
+// A timer in case the Stop hook is lost.
 const stuckIdleTimers = new Map<string, ReturnType<typeof setTimeout>>()
 function cancelStuckIdle(tabId: string): void {
   const t = stuckIdleTimers.get(tabId)
@@ -44,6 +44,7 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
     if (hasTabSnapshot() && !tabs.peek().some(tab => tab.id === tabId) && activeTabId.peek() !== tabId) return
     setTabHibernation(tabId, d.hibernation === 'asleep' || d.hibernation === 'waking' ? d.hibernation : null)
     noteCliLink(tabId, d.cliLink)
+    notePendingPlugins(tabId, d.pluginsPending)
 
     // Deterministic path — the CLI's own lifecycle hooks (UserPromptSubmit /
     // Stop / SessionStart / Notification). These beat the OSC-spinner + prompt-

@@ -39,10 +39,10 @@ export interface CustomizeSection {
  */
 export const SECTIONS: CustomizeSection[] = [
   { panel: 'settings', icon: 'fas fa-gear', label: 'Settings', desc: 'Model, effort, permissions', Component: SettingsPanel },
-  { panel: 'skills', icon: 'fas fa-wand-magic-sparkles', label: 'Skills', desc: 'Custom slash commands', Component: SkillsPanel },
-  { panel: 'agents', icon: 'fas fa-users', label: 'Agents', desc: 'Available subagents', Component: AgentsPanel },
-  { panel: 'mcp', icon: 'fas fa-plug', label: 'MCP Servers', desc: 'External tool servers', Component: ConnectorsPanel },
-  { panel: 'hooks', icon: 'fas fa-link', label: 'Hooks', desc: 'Pre/post tool, session lifecycle handlers', Component: HooksPanel },
+  { panel: 'skills', icon: 'fas fa-wand-magic-sparkles', label: 'Skills', desc: 'Custom slash commands', Component: SkillsPanel, ownScroll: true },
+  { panel: 'agents', icon: 'fas fa-users', label: 'Agents', desc: 'Available subagents', Component: AgentsPanel, ownScroll: true },
+  { panel: 'mcp', icon: 'fas fa-plug', label: 'MCP Servers', desc: 'External tool servers', Component: ConnectorsPanel, ownScroll: true },
+  { panel: 'hooks', icon: 'fas fa-link', label: 'Hooks', desc: 'Pre/post tool, session lifecycle handlers', Component: HooksPanel, ownScroll: true },
   { panel: 'plugins', icon: 'fas fa-puzzle-piece', label: 'Plugins', desc: 'Community extensions', Component: PluginsPanel },
   { panel: 'sources', icon: 'fas fa-download', label: 'Sources', desc: 'What to bring from other programs', Component: SourcesPanel, ownScroll: true },
   { panel: 'compatibility', icon: 'fas fa-table-cells', label: 'Compatibility', desc: 'What each plugin gives each engine', Component: CompatibilityPanel },

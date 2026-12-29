@@ -13,6 +13,8 @@ import type { SubmissionLedger } from './handoff.js'
 import { SubmissionDesk } from './desk.js'
 import { ConversationIdentity, type IdentityRecord } from './identity.js'
 
+const DISCONNECTED_NOTICE = 'This chat is disconnected. Choose Reconnect to see the models.'
+
 export type Frame = { type: string; [field: string]: unknown }
 
 export class CoreBase<S extends SessionSocket, M extends { type: string }> {
@@ -42,6 +44,7 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     this.identity = new ConversationIdentity(conversationId, log)
     this.link = new SessionLink(socket, this.linkHost(), heartbeat)
     this.desk = new SubmissionDesk({
+      destination: () => ({ session: host.sessionId() ?? '', conversation: this.identity.conversationId ?? '' }),
       emit: (update) => host.desk.emit(update),
       keep: (id, text, drafts) => host.desk.keep(id, text, drafts),
       resubmit: (text, id, original) => host.desk.resubmit(text, id, original),
@@ -52,6 +55,21 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
       refusing: () => !!this.identity.hold || !!this.handoffWait,
       holdFor: () => this.identity.holdFor(this.link.intentional),
     }, handoff)
+  }
+
+  /** The confirmed session is the one the last confirmed socket had (a reattach). */
+  sameSession(): boolean {
+    const sessionId = this.host.sessionId()
+    return sessionId !== undefined && sessionId === this.authenticatedSessionId
+  }
+
+  /** Start the inventory check before releasing messages waiting for this conversation. */
+  reattached(before?: () => void): void {
+    this.desk.reattach(this.sameSession())
+    this.authenticatedSessionId = this.host.sessionId()
+    before?.()
+    // The chat is back: what waited goes out, in order, into the same conversation only.
+    this.desk.flush(this.identity.hold ? null : this.identity.conversationId)
   }
 
   /** A frame for the server; refused while the identity is on hold (except a resume). */
@@ -120,6 +138,21 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     this.link.establishFailures = 0
     this.link.attempt = 0
     this.reconnectNow()
+  }
+
+  /** The person acts in a chat that has no session: it opens now, and what held or delayed it is over. */
+  openNow(): void {
+    this.identity.retry()
+    this.host.closeChoice()
+    this.link.establishFailures = 0
+    this.link.attempt = 0
+    this.redial()
+  }
+
+  /** Why the chat is closed until the person acts in it: another window took it, or they disconnected it. */
+  staysClosed(): string | null {
+    if (this.heldRefusal === SESSION_TAKEN_NOTICE) return SESSION_TAKEN_NOTICE
+    return this.link.intentional && !this.reconnectAfterHandoff ? DISCONNECTED_NOTICE : null
   }
 
   reconnectNow(): void {

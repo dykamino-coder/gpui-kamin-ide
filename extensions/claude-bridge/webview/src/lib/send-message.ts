@@ -1,12 +1,12 @@
-// The ONE path a message takes from any caller to the CLI. Extracted from
-// `useTabSend` so the composer and the command API (`lib/command-api.ts`) cannot
+// The ONE path a message takes from any caller to the CLI. It is shared so the composer and the command API (`lib/command-api.ts`) cannot
 // drift: a scripted send must exercise exactly what a click does, or testing it
 // proves nothing about the button.
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { tabPromptReady, lastSendAt } from '../signals/connection'
-import { optimisticSubmission } from '../signals/submissions'
+import { optimisticSubmission, receiveSubmission } from '../signals/submissions'
 import { sentAttachment, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { sendSizeRefusal } from './send-size'
+import { vscodeApi } from './webview-api'
 
 const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
 /** The draft a message is sent from, complete by the draft contract, so a
@@ -34,7 +34,9 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   // already reports receipts/fallback with this same ID. The id keeps the
   // composer's draft (its own text and attachments) until the outcome is known.
   const draft = original?.message === message ? original.draft : undefined
-  const submissionId = optimisticSubmission(tabId, message, draft)
+  // Only the browser has an outbox before the host receipt. The first
+  // receipt replaces these actions with the ones the host actually offers.
+  const submissionId = optimisticSubmission(tabId, message, draft, vscodeApi.onHostMessage ? ['cancel'] : [])
 
   const nextSend = new Map(lastSendAt.value)
   nextSend.set(tabId, Date.now())
@@ -43,8 +45,14 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   next.set(tabId, false)
   tabPromptReady.value = next
 
-  bridge.submitText(tabId, message, submissionId,
-    draft && (draft.text !== message || draft.attachments.length) ? draft : undefined)
+  try {
+    bridge.submitText(tabId, message, submissionId,
+      draft && (draft.text !== message || draft.attachments.length) ? draft : undefined)
+  } catch (error) {
+    // The editor retains this draft. Retire only its optimistic row.
+    receiveSubmission(tabId, { id: submissionId, state: 'cancelled', rejected: true, text: message })
+    throw error
+  }
   if (steer) bridge.submissionAction(tabId, submissionId, 'steer')
   return submissionId
 }

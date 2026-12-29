@@ -53,19 +53,7 @@ pub(crate) fn menu(
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(vec![gpui::BoxShadow {
-            color: gpui::Rgba {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 0.3,
-            }
-            .into(),
-            offset: gpui::point(px(0.), px(6.)),
-            blur_radius: px(24.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
+        .shadow(crate::ui::shadows::dropdown())
         .p(px(m::SPACE_1))
         .flex()
         .flex_col()

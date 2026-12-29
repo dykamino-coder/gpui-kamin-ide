@@ -17,7 +17,6 @@ pub(crate) fn tab_item(
     i: usize,
     tabs: &[(String, bool, bool)],
     active: usize,
-    _widths: &[f32],
     dragging: Option<usize>,
     drag_over: Option<usize>,
     p: &Palette,

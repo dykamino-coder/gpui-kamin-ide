@@ -28,14 +28,7 @@ impl RootView {
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleQuickOpen, _, cx| {
-            this.sov.quickopen_open = !this.sov.quickopen_open;
-            if this.sov.quickopen_open {
-                host_link::request_find_file(this.tx.clone(), String::new(), this.sov.qo_gen);
-            } else {
-                this.sov.quickopen_input = None;
-                this.sov.quickopen_sub = None;
-                this.sov.quickopen_results.clear();
-            }
+            this.toggle_quick_open();
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleFindInFiles, _, cx| {
@@ -49,9 +42,14 @@ impl RootView {
             }
             cx.notify();
         }))
+        .on_action(cx.listener(|this, _: &crate::actions::SaveFile, _, cx| {
+            this.save_editor(cx);
+        }))
         .on_action(
-            cx.listener(|this, _: &crate::actions::SaveFile, window, cx| {
-                this.save_editor(window, cx);
+            cx.listener(|this, _: &crate::actions::CloseEditorFile, _, cx| {
+                let active = this.ed.editor_active;
+                this.request_editor_close(|index| index == active);
+                cx.notify();
             }),
         )
         .on_action(cx.listener(|this, _: &crate::actions::UndoFileOp, _, cx| {
@@ -64,7 +62,8 @@ impl RootView {
             crate::web::frame_rhythm::input("input/key");
         }))
         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-            if this.tree_key(ev, cx) {
+            if this.tree_key(ev, window, cx) || this.contributed_tree_key(ev, window, cx) {
+                cx.stop_propagation();
                 return;
             }
             let norm = crate::contrib_keys::normalize_keystroke(&ev.keystroke);
@@ -74,19 +73,23 @@ impl RootView {
                 crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
             }
         }))
-        .on_action(
-            cx.listener(|this, _: &crate::actions::RenameActiveSession, _, cx| {
+        .on_action(cx.listener(
+            |this, _: &crate::actions::RenameActiveSession, window, cx| {
+                if this.rename_tree_row(window, cx) {
+                    return;
+                }
                 // `onKeyDown` висит на САМОЙ строке (`SessionItem.tsx:98`):
                 // F2 переименовывает строку ПОД ФОКУСОМ, а не активную
                 // сессию. Фокуса на строке нет — F2 не делает ничего
                 if let Some(id) = crate::ui::focus_ring::focused_id()
+                    .filter(|id| crate::ui::focus_ring::is_focused(id, window))
                     .and_then(|f| f.strip_prefix("srow:").map(str::to_string))
                 {
                     let _ = this.tx.try_send(ShellEvent::BeginRename(id));
                     cx.notify();
                 }
-            }),
-        )
+            },
+        ))
         .on_action(
             cx.listener(|this, _: &crate::actions::ToggleSidebarAction, _, cx| {
                 let show = !this.layout.sidebar_visible;
@@ -110,6 +113,11 @@ impl RootView {
             }),
         )
         .on_action(cx.listener(|this, _: &CloseOverlay, _, cx| {
+            if this.modal.is_some() {
+                this.cancel_modal();
+                cx.notify();
+                return;
+            }
             if let Some(qp) = this.quick_pick.take() {
                 this.qp_input = None;
                 let _ = this
@@ -124,16 +132,11 @@ impl RootView {
             } else if this.sov.fif_open {
                 this.sov.close_find();
             } else if this.sov.quickopen_open {
-                this.sov.quickopen_open = false;
-                this.sov.quickopen_input = None;
-                this.sov.quickopen_sub = None;
-                this.sov.quickopen_results.clear();
+                this.sov.close_quick_open();
             } else if this.palette_open {
                 this.palette_open = false;
                 this.palette_input = None;
                 this.palette_sub = None;
-            } else if this.modal.is_some() {
-                this.modal = None;
             } else if this.session_menu.is_some() {
                 this.session_menu = None;
             } else if this.file_menu.is_some() {

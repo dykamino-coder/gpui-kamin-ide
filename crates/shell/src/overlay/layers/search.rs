@@ -6,7 +6,6 @@ use crate::root::RootView;
 use crate::ui::overlay_cover::OverlayLayer;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn add_search(
     mut layer: OverlayLayer,
     r: &RootView,
@@ -14,7 +13,6 @@ pub(crate) fn add_search(
     tx: &smol::channel::Sender<ShellEvent>,
     vw: f32,
     vh: f32,
-    _window: &mut gpui::Window,
     cx: &gpui::App,
 ) -> OverlayLayer {
     if r.palette_open
@@ -38,11 +36,13 @@ pub(crate) fn add_search(
     if r.sov.quickopen_open
         && let Some(input) = r.sov.quickopen_input.clone()
     {
+        let query = input.read(cx).value();
         layer = layer.child(crate::ui::quick_open::quick_open(
             &r.sov.quickopen_results,
             r.qo_active_idx(),
+            r.sov.qo_gen,
             r.theme == kamin_theme::ThemeKind::Light,
-            input.read(cx).value().as_ref(),
+            r.sov.files.says(query.as_ref()),
             &r.sov.reveal,
             &input,
             vw,
@@ -59,6 +59,8 @@ pub(crate) fn add_search(
             r.fif_active_idx(),
             r.sov.fif_query_len,
             r.sov.fif_busy,
+            r.sov.fif_gen,
+            &r.sov.fif_summary,
             &r.sov.reveal,
             &input,
             vw,

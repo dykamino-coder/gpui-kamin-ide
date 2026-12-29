@@ -44,7 +44,7 @@ export interface ChatRowMessage {
 }
 
 /** `| undefined`: a view makes its copy of a row without the field. */
-export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile'> {
+export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile' | 'attachmentKinds'> {
   navigation?: NavigationPanel | undefined
   /** Engine supplied by the transcript normalizer or local reply; legacy Claude entries omit it. */
   engine?: string | undefined
@@ -70,6 +70,9 @@ export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile'> {
   _ord?: number
   /** Stable byte offset in the session JSONL file (absent on legacy rows). */
   _pos?: number
+  _posEnd?: number
+  /** No record of the chat lies between this byte and `_pos`. */
+  _since?: number
   timestamp?: string | undefined
   message?: ChatRowMessage
   /** For system entries */

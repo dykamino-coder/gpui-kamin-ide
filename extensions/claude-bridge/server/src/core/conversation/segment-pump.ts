@@ -1,30 +1,19 @@
-// Copies a segment's native transcript into unified-log.ts as the engine writes it.
-// The native transcript lives in the segment's own slug directory: the Claude
-// CLI's JSONL, or the normalized transcript Bridge writes for a codex thread.
-// The copy position (file + byte offset) is reported after every copied batch
-// and kept in the manifest, so a restarted server continues where it stopped
-// instead of duplicating or skipping entries. A Claude compaction continues
-// the session in a NEW file of the same directory: once the current file is
-// copied to its end, the pump moves on to the next newer file from its start,
-// one file at a time, so no rotated file in between is skipped.
-//
-// A copy runs when the directory reports a change (pump-trigger.ts); nothing
-// runs while nothing changes, apart from one slow asynchronous safety check.
-// The directory is listed only when its mtime changed or on a reconciliation.
-// A failing copy stays inside this pump and is retried with growing delay.
-//
-// A pass copies at most `passBytes` of source; stop() still drains everything.
-// A line longer than `maxLineBytes` is skipped without being buffered. A skipped
-// line is kept next to the unified log BEFORE the copy position moves past it.
+// Copy native journals into the shared log in file order. Persist a byte
+// position after each committed batch so a restart can safely replay it.
+// Compaction may rotate the journal. The directory trigger reconciles
+// missed changes and retries failures with backoff (pump-trigger.ts).
+// A timer pass has a byte budget. stop() drains all outstanding work.
+// Oversized rows are kept separately before advancing the position.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { infoLog, warnLog } from '../logging'
 import { anchorHolds, relocate } from './pump-anchor'
-import { anchorAt, firstNewline, lastNewline, lineBatches } from './pump-lines'
+import { firstNewline, lastNewline, copyBatches } from './pump-lines'
 import { ListingClock, pendingWork, successors } from './pump-listing'
 import type { PumpPosition, SegmentPumpOptions } from './pump-options'
 import { CopyRetry } from './pump-retry'
+import { PumpParents, moreParents } from './pump-parents'
 import { PumpTrigger } from './pump-trigger'
 import { SkippedLines } from './skipped-lines'
 
@@ -32,8 +21,6 @@ import { SkippedLines } from './skipped-lines'
 const CONTINUE_MS = 10
 /** Source bytes one timer pass may copy. */
 const PASS_BYTES = 16 * 1024 * 1024
-/** A longer line is skipped instead of buffered. */
-const MAX_LINE_BYTES = 64 * 1024 * 1024
 export class SegmentPump {
   private position: PumpPosition
   private trigger: PumpTrigger | null = null
@@ -48,6 +35,7 @@ export class SegmentPump {
   /** Source bytes the running flush may still copy. */
   private budget = Infinity
   private listingOwed = false
+  private readonly parents = new PumpParents()
   private readonly skipped: SkippedLines
   private accepts: SegmentPumpOptions['accepts']
 
@@ -73,19 +61,19 @@ export class SegmentPump {
   start(): void {
     if (this.trigger) return
     const { dir, since } = this.options
-    const copied = () => ({
-      dir,
-      since,
-      accepts: this.accepts,
-      file: this.position.file,
-      size: this.seenSize,
-      mtime: this.seenMtime,
-      ctime: this.seenCtime,
-    })
     this.trigger = new PumpTrigger(
       dir,
       () => this.tick(),
-      () => pendingWork(copied()),
+      () =>
+        pendingWork({
+          dir,
+          since,
+          accepts: this.accepts,
+          file: this.position.file,
+          size: this.seenSize,
+          mtime: this.seenMtime,
+          ctime: this.seenCtime,
+        }),
     )
     this.trigger.start()
   }
@@ -156,6 +144,9 @@ export class SegmentPump {
       }
       this.listingOwed = false
       return true
+    } catch (error) {
+      if (error === moreParents) return false
+      throw error
     } finally {
       this.copying = false
     }
@@ -240,6 +231,7 @@ export class SegmentPump {
       to: pos,
       anchored: this.position.tail !== undefined,
     })
+    this.parents.clear()
     this.position = { file, pos }
     this.scanned = pos
     this.options.onProgress?.(this.at)
@@ -247,19 +239,10 @@ export class SegmentPump {
 
   /** Append the complete lines of [from, to); the position follows each batch. */
   private copyLines(fd: number, file: string, from: number, to: number): void {
-    const { log, maxLineBytes = MAX_LINE_BYTES, onCopiedRange, onProgress } = this.options
-    for (const { entries, skipped, end, last } of lineBatches(fd, file, from, to, maxLineBytes)) {
-      // The skipped lines are kept before the position moves past them.
-      this.skipped.keep(skipped)
-      if (entries.length > 0) {
-        const before = log.size()
-        log.append(entries)
-        const after = log.size()
-        if (after > before) onCopiedRange?.({ from: before, to: after })
-      }
-      this.position = { file, pos: end, ...(last && { tail: anchorAt(fd, last) }) }
-      this.skipped.committed()
-      onProgress?.(this.at)
+    const limited = this.budget !== Infinity
+    for (const position of copyBatches(fd, file, from, to, this.options, this.skipped, this.parents, limited)) {
+      this.position = position
+      this.options.onProgress?.(this.at)
     }
   }
 }

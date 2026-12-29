@@ -1,9 +1,14 @@
 //! События редактора и файловых операций.
 
-use super::FsUndo;
+use crate::file_undo::Record;
 
 #[derive(Clone)]
 pub enum EdEvent {
+    Document {
+        generation: u64,
+        id: u64,
+        action: Box<crate::state::extension_documents::Action>,
+    },
     /// Каскад «Open In ▸» файлового меню (true = открыт).
     FileMenuOpenIn(bool),
     /// Locate: раскрыть предков выбранного файла в дереве и выделить его.
@@ -41,7 +46,7 @@ pub enum EdEvent {
     /// «N ▾» скрытых файл-табов.
     ToggleFileTabsOverflow,
     /// Успешная файл-операция → запись в undo-стек (пуш только по факту).
-    PushFsUndo(FsUndo),
+    PushFsUndo(Record),
     /// Ctrl+Z — откат последней файл-операции.
     UndoFsOp,
     /// Удаление в корзину (подтверждённое модалкой или probe-эмитом).
@@ -50,6 +55,8 @@ pub enum EdEvent {
     TogglePinEditorTab(usize),
     /// Изменившиеся на диске пути (watcher) — reload чистых открытых табов.
     FilesChanged(Vec<String>),
+    /// A completed move, including the reverse move performed by undo.
+    PathMoved(String, String),
     /// «Open In ▸» в файл-меню: развернуть/свернуть подпункты.
     /// Открыть терминал-тул с cwd = каталог узла дерева.
     OpenInTerminal(String),
@@ -67,11 +74,11 @@ pub enum EdEvent {
     OpenFileAt(String, u32),
     /// Файл, строка и столбец (1-based) по ссылке из чата.
     OpenTextLocation(String, u32, u32),
-    /// Содержимое файла прочитано: (path, text, целевая строка 1-based).
-    FileOpened(String, crate::editor_file::Document, Option<(u32, u32)>),
+    /// Ticket identifies the session, path and navigation target.
+    FileOpened(u64, crate::editor_file::Document),
     /// Чтение файла не удалось — вкладка рисует карточку `.error`
     /// вместо редактора (`MonacoEditor.tsx:345`).
-    FileOpenFailed(String, String),
+    FileOpenFailed(u64, String),
     /// Открыть панель поиска активного таба редактора (Ctrl+F). Нужно
     /// парити-гейту: клавиши probe в gpui не доставляет, а панель рисует
     /// вендорный `Input`, и снять её кадром иначе нечем.

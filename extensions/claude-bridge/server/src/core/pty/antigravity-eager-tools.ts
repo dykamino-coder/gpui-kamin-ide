@@ -19,7 +19,7 @@
 // antigravity-tool-gate.ts).
 import { open } from 'node:fs/promises'
 import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
-import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
+import { startupTools, WORKSPACE_SKILLS_GUIDANCE } from './session-tool-guidance'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
 import { antigravityAllEager, TOOL_SCHEMA_MODE, upFrontTool, type ToolSchemaMode } from '../config/tool-schemas'
 
@@ -36,7 +36,10 @@ export function eagerBuiltin(tool: { name: string }): boolean {
   return antigravityAllEager() || agyUpFront(tool.name)
 }
 
-const ALWAYS_LOADED = new Set([...GATEWAY_PLAN_TOOLS.map((tool) => tool.name), WORKSPACE_SKILLS_TOOL.name])
+const ALWAYS_LOADED = new Set([
+  ...GATEWAY_PLAN_TOOLS.map((tool) => tool.name),
+  ...startupTools(WORKSPACE_SKILLS_GUIDANCE),
+])
 
 export interface AntigravityToolLoading {
   /** Loaded up front: declared to the model at the start of the turn. */

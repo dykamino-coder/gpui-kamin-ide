@@ -4,7 +4,7 @@ import type { SubmissionQueue } from './cli-submission-queue'
 import type { Submission } from './cli-submission-state'
 import { getSessionInputSnapshot, sessionInputPanelOpen } from './session-input-coordinator'
 import { LINK_NOTICE_MS, PROMPT_NOTICE_MS, STUCK_TURN_MS } from './submission-deadline'
-import { BEHIND_EARLIER, TURN_WAIT, mayCutIn } from './submission-cut-in'
+import { BEHIND_EARLIER, DRAFT_WAIT, TURN_WAIT, mayCutIn } from './submission-cut-in'
 import { logSubmissionHold } from './submission-hold-log'
 import { hasPendingTerminalCommand } from './terminal-command-receipts'
 
@@ -35,8 +35,7 @@ export class SubmissionHolds {
         item,
         'Waiting for the CLI to confirm an earlier message. Check its delivery status in the chat.',
       )
-    if (input.rawInputDirty)
-      return this.hold(item, 'The terminal composer has a draft. Clear or send it before delivering this message.')
+    if (input.rawInputDirty) return this.hold(item, DRAFT_WAIT)
     // Pending maintenance waits for idle; user input must not wait behind it during a long turn.
     if (input.activeKind || input.queuedSubmissions)
       return this.hold(item, 'Waiting for the current terminal input transaction to finish.')

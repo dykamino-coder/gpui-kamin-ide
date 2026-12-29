@@ -1,7 +1,7 @@
 // Starts one Antigravity chat: agy in a terminal, the parts that follow it,
 // and their end when agy exits.
 import { randomUUID } from 'node:crypto'
-import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/antigravity-cli'
 import { withAntigravityUserHooks } from '../hooks/antigravity-hook-gate'
 import type { PtySession } from '../types/pty'
 import { AntigravityChat } from './antigravity-chat'
@@ -46,7 +46,7 @@ export async function launchAntigravity(launch: EngineLaunch): Promise<PtySessio
   await startupStep(signal, 'Waiting for Antigravity', () => waitForDevCliStartup(devCli(), signal))
   const chat = new AntigravityChat(launch, prepareAntigravityHome().appDir)
   const mcpEndpoint = await startupStep(signal, 'Preparing MCP', () => mcpIdentity(launch.tokenId, settingsDir))
-  // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
+  // The usual session token of Bridge (as for Claude): the same route for hooks and MCP.
   const mcpToken = randomUUID()
   const parts = createParts(chat)
   try {
@@ -194,7 +194,7 @@ function connectTerminal(chat: AntigravityChat, session: PtySession, parts: Part
 function connectOutput(chat: AntigravityChat, session: PtySession, parts: Parts): void {
   const { guard, footer, screenText, commands } = parts
   const { pty } = session
-  // Слушатель стоит ДО пересылки вывода: ссылка входа не успевает уйти в чат.
+  // It listens BEFORE the output is passed on: a sign-in link never gets into the chat.
   const signInLinks = watchSignInLinks({
     hold: (on) => session.outputDebounce?.hold(on),
     refuse: (trigger) => guard.refuse(trigger),

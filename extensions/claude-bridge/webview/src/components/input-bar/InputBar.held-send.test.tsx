@@ -34,9 +34,12 @@ vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 import { InputBar } from './InputBar'
 import { HELD_SEND_LIMIT_MS, HELD_SEND_NOTICE } from './send-gate'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { tabActivity } from '../../signals/ui'
+import { toasts } from '../../signals/toasts'
+import { beginEngineSwitch, endEngineSwitch } from '../../signals/engine-switch'
 import { REPLAY_STALL_MS, setReplayProgress } from '../../signals/replay-progress'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -72,6 +75,7 @@ beforeEach(async () => {
   })
   f.sent.mockClear()
   f.warm.mockClear()
+  toasts.value = []
   id = 'held-send-' + ++serial
   tabs.value = [{ id, status: 'connected', engine: 'claude', dormant: true } as TabInfo]
   activeTabId.value = id
@@ -83,6 +87,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  endEngineSwitch(id)
   setReplayProgress(id, null)
   await act(() => render(null, root))
   root.remove()
@@ -90,6 +95,56 @@ afterEach(async () => {
 })
 
 describe('Enter while the chat still loads', () => {
+  it('sends the editor context captured on Enter even if the editor moves on', async () => {
+    const before = attachActiveFile.peek()
+    try {
+      await type('review this')
+      attachActiveFile.value = true
+      hostEditorSelection.value = { path: '/first', startLine: 1, endLine: 2, text: 'original selection' }
+      await act(() => setReplayProgress(id, 10))
+      await enter()
+      hostEditorSelection.value = { path: '/later', startLine: 3, endLine: 4, text: 'later selection' }
+      await act(() => setReplayProgress(id, null))
+      await tick()
+      expect(f.sent).toHaveBeenCalledOnce()
+      expect(f.sent.mock.calls[0]![2]).toContain('original selection')
+      expect(f.sent.mock.calls[0]![2]).not.toContain('/later')
+      expect(field().value).toBe('')
+    } finally {
+      hostEditorSelection.value = null
+      attachActiveFile.value = before
+    }
+  })
+
+  it.each([false, true])('does not authorize replacement text (synchronized: %s)', async (restored) => {
+    await type('confirmed')
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    await act(() => {
+      field().value = 'unconfirmed'
+      field().dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { draftRestore: restored }))
+    })
+    await act(() => setReplayProgress(id, null))
+    await tick()
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(field().value).toBe('unconfirmed')
+    expect(notice()).toBeNull()
+    await enter()
+    expect(f.sent).toHaveBeenCalledOnce()
+  })
+
+  it('leaves candidate confirmation to the input method', async () => {
+    await type('unfinished')
+    const event = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })
+    await act(() => { field().dispatchEvent(event) })
+    expect(f.sent).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    expect(field().value).toBe('unfinished')
+    field().dispatchEvent(new CompositionEvent('compositionend'))
+    await enter()
+    expect(f.sent).toHaveBeenCalledOnce()
+  })
+
   it('holds the message, says so, and sends it once the chat has loaded', async () => {
     await type('hello after restart')
     expect(f.warm).toHaveBeenCalledOnce()
@@ -105,6 +160,43 @@ describe('Enter while the chat still loads', () => {
     expect(f.sent).toHaveBeenCalledOnce()
     expect(JSON.stringify(f.sent.mock.calls[0])).toContain('hello after restart')
     expect(notice()).toBeNull()
+    // Emptying the input it was sent from is no change of the held message.
+    expect(field().value).toBe('')
+    expect(toasts.peek()).toEqual([])
+  })
+
+  it.each(['moved', 'refused'])('a message held while the chat goes to a picked engine: %s', async (outcome) => {
+    beginEngineSwitch(id, 'codex', 'gpt-6.3-astra', 'ChatGPT')
+    await type('for the picked engine')
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    await act(() => {
+      endEngineSwitch(id)
+      if (outcome === 'moved') tabs.value = tabs.value.map((tab) => ({ ...tab, engine: 'codex' }))
+      setReplayProgress(id, null)
+    })
+    await tick()
+    expect(f.sent).toHaveBeenCalledTimes(outcome === 'moved' ? 1 : 0)
+    expect(field().value).toBe(outcome === 'moved' ? '' : 'for the picked engine')
+    expect(notice()).toBeNull()
+    expect(toasts.peek()).toHaveLength(outcome === 'moved' ? 0 : 1)
+  })
+
+  it('a pick made after Enter takes the held message along', async () => {
+    await type('written before the pick')
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    await act(() => { beginEngineSwitch(id, 'codex', 'gpt-6.3-astra', 'ChatGPT') })
+    await tick()
+    expect(notice()).not.toBeNull()
+    await act(() => {
+      endEngineSwitch(id)
+      tabs.value = tabs.value.map((tab) => ({ ...tab, engine: 'codex' }))
+      setReplayProgress(id, null)
+    })
+    await tick()
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(toasts.peek()).toEqual([])
   })
 
   // Live after a restart: Enter came before the wake had connected the

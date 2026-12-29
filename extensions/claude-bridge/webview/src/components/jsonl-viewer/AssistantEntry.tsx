@@ -86,8 +86,8 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           : null
 
   // Color based on session title hash
-  // Узкий computed вместо широкого tabs: запись tabs (флап соединения)
-  // ререндерила все баблы ленты (аудит #70 D3).
+  // A narrow computed, not the wide `tabs`: every write to that one (a
+  // connection that flickers) rendered all bubbles of the chat again.
   const agentColor = getAgentColor(activeSessionTitle.value)
   const roleColor = entry.localCommand ? 'var(--text-subtext)' : agentColor || 'var(--accent-green)'
   // Propagate the agent accent through a CSS variable so nested `.tool-name`

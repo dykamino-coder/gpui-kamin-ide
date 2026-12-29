@@ -9,6 +9,7 @@
 // them the same way for symmetry — Phase B will need it for things
 // like `extensionContributesView` checks.
 import type { QuickPickItemDto, QuickPickOptionsDto, OpenDialogOptionsDto, SaveDialogOptionsDto } from "../../api/types.js"
+import type { ShowMessageHook } from "../api-kaminide.js"
 import type { DecorationRenderOptionsDto, WorkspaceHost } from "../host-services.js"
 import type { Registry } from "../registry.js"
 import { createDecorationKey, disposeDecorationKey } from "./decoration-registry.js"
@@ -57,7 +58,9 @@ const DECO_STRING_FIELDS = ["backgroundColor", "border", "borderRadius", "color"
 /** Map vscode DecorationRenderOptions → the string-only DTO the renderer turns
  *  into a CSS class. ThemeColor objects (non-string colors) are dropped. */
 function toDecoOptions(o: unknown): DecorationRenderOptionsDto {
-  const opt = (o ?? {}) as Record<string, unknown>
+  const given = (o ?? {}) as Record<string, unknown>
+  // `activeColorTheme` is dark, so its overrides apply.
+  const opt = { ...given, ...(given.dark as Record<string, unknown> | undefined) }
   const out: DecorationRenderOptionsDto = {}
   if (typeof opt.isWholeLine === "boolean") out.isWholeLine = opt.isWholeLine
   if (typeof opt.overviewRulerLane === "number") out.overviewRulerLane = opt.overviewRulerLane
@@ -77,11 +80,7 @@ export interface NsHooks {
    *  label of the action button the user clicked, or undefined on
    *  dismissal. With no items the toast auto-dismisses and resolves
    *  undefined. With items, the toast is sticky until clicked. */
-  showMessage: (
-    severity: "info" | "warning" | "error",
-    message: string,
-    items: string[],
-  ) => Promise<string | undefined>
+  showMessage: ShowMessageHook
   /** Real `vscode.window.showInputBox` — returns user-entered text
    *  or undefined on dismissal. */
   showInputBox: (opts: { prompt?: string; placeHolder?: string; value?: string }) => Promise<string | undefined>
@@ -221,7 +220,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
       const name = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? p
       return Promise.resolve({ uri: Uri.file(p), name, index: 0 })
     },
-    showTextDocument: (target: unknown) => editors.showTextDocument(target),
+    showTextDocument: editors.showTextDocument,
     createOutputChannel: (name: string) => createOutputChannel(h.emitOutputEvent, extId, name),
     // Overloads: (id, alignment?, priority?) | (alignment?, priority?).
     createStatusBarItem: (a?: unknown, b?: unknown, c?: unknown) => {

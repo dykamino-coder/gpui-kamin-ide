@@ -7,14 +7,15 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { conversationFiles } from '../conversation/delete-conversation'
 import { manifestLayout } from '../conversation/manifest'
 import { projectsDir, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
-import { projectOwner, settingsDirs } from '../conversation/project-owner'
+import { settingsDirs } from '../conversation/project-owner'
 import { forgetDigest } from '../engine/transcript-digest'
 import type { PtySession } from '../types/pty'
 import { purgePromptHistory, removeTracesIn } from './conversation-traces'
 import { SESSIONS_BASE } from './session-paths'
-import { dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
+import { lockDeletion } from './archive-deletion'
 
 const CONVERSATION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
@@ -32,7 +33,7 @@ export async function conversationOf(tokenId: string, id: string): Promise<Conve
     for await (const { dir } of settingsDirs(SESSIONS_BASE, tokenId, false)) {
       const manifest = manifestOf(dir)
       if (!manifest || path.resolve(manifest.dir) !== path.resolve(dir)) continue
-      const ids = [manifest.id, ...manifest.segments.flatMap(({ nativeId }) => nativeId ?? [])]
+      const ids = conversationFiles(manifest).map(({ id }) => id)
       if (ids.includes(id)) return { id: manifest.id, ids: [...new Set(ids)] }
     }
   return { id, ids: [id] }
@@ -49,7 +50,7 @@ function manifestOf(dir: string) {
 /** The list of engines in a session directory, when it is this chat's own. */
 export function layoutOf(settingsDir: string, id: string): ReturnType<typeof manifestLayout> {
   const layout = manifestLayout(settingsDir)
-  return layout && (layout.id === id || layout.segments.some(({ nativeId }) => nativeId === id)) ? layout : null
+  return layout && (layout.id === id || conversationFiles(layout).some((file) => file.id === id)) ? layout : null
 }
 
 /** The last step of a chat's deletion, its transcripts already gone: its
@@ -69,7 +70,7 @@ export function removeSessionDirectory(
     [...live].some(({ settingsDir: dir, conversation }) =>
       [dir, conversation?.dir].some((used) => used && path.resolve(used) === here),
     ) ||
-    (layout && ![layout.id, ...layout.segments.map(({ nativeId }) => nativeId ?? '')].some((id) => ids.has(id))) ||
+    (layout && !conversationFiles(layout).some(({ id }) => ids.has(id))) ||
     (fs.existsSync(slugDir) && fs.readdirSync(slugDir).some(transcriptIdOf))
   for (const entry of fs.readdirSync(settingsDir)) {
     const file = path.join(settingsDir, entry)
@@ -86,24 +87,18 @@ export function removeSessionDirectory(
 export async function removeOrphanTranscript(tokenId: string, id: string, file?: string): Promise<boolean> {
   if (!CONVERSATION_ID.test(id)) return false
   const projects = path.resolve(projectsDir())
-  const slugs = new Set<string>()
-  if (file && path.basename(file) === `${id}.jsonl`) {
-    const folder = path.resolve(path.dirname(file))
-    if (path.dirname(folder) === projects) slugs.add(path.basename(folder))
-  }
-  const archived = readArchiveMeta(id)?.slug
-  const owned =
-    archived !== undefined && (slugs.has(archived) || (await projectOwner(SESSIONS_BASE, tokenId)).owns(archived))
-  if (owned) slugs.add(archived)
-  if (slugs.size === 0) return false
-  await purgePromptHistory([id])
-  let removed = false
-  for (const slug of slugs) {
-    const transcript = path.join(projects, slug, `${id}.jsonl`)
-    await removeTracesIn(path.dirname(transcript), id)
-    removed ||= fs.existsSync(transcript)
-    await fsp.rm(transcript, { force: true })
-    forgetDigest(transcript)
-  }
-  return (owned && dropArchivedTranscript(id)) || removed
+  return lockDeletion({ tokenId, id, file }, async (archives) => {
+    const slugs = archives.locations(id)
+    if (!slugs.size) return false
+    await purgePromptHistory([id])
+    let removed = false
+    for (const slug of slugs) {
+      const transcript = path.join(projects, slug, `${id}.jsonl`)
+      await removeTracesIn(path.dirname(transcript), id)
+      removed ||= fs.existsSync(transcript)
+      await fsp.rm(transcript, { force: true })
+      forgetDigest(transcript)
+    }
+    return archives.drop(id) || removed
+  })
 }

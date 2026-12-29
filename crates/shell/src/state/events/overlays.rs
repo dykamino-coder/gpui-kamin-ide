@@ -13,19 +13,24 @@ use super::toast_stack::{pending_shell_reply, respond_to_host};
 use crate::root::RootView;
 
 impl RootView {
+    /// A press or a drag keeps tooltips away until the mouse moves on.
+    pub(super) fn shows_new_tooltip(&self, text: &str) -> bool {
+        self.popovers.tooltip_blocked_at.is_none()
+            && !crate::drag_flag::active()
+            && self
+                .tooltip_live
+                .as_ref()
+                .is_none_or(|(shown, _)| shown != text)
+    }
+
     /// Оверлеи: палитра, quick-open, quick-pick, модалки, тосты, тултипы.
     pub(crate) fn apply_overlays(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
             ShellEvent::TooltipShow(text, x, y) => {
-                if crate::drag_flag::active() {
-                    return; // драг ручки: тултипы молчат (мерцали под мышью)
-                }
-                let text = gpui::SharedString::from(text);
                 // Позиция фиксируется ПРИ ПОКАЗЕ (иначе бегает за мышью);
                 // повторные show того же текста позицию не двигают
-                let same = self.tooltip_live.as_ref().is_some_and(|(t, _)| *t == text);
-                if !same {
-                    self.tooltip_live = Some((text, (x, y)));
+                if self.shows_new_tooltip(&text) {
+                    self.tooltip_live = Some((text.into(), (x, y)));
                 }
             }
             ShellEvent::TooltipHide => {
@@ -35,10 +40,7 @@ impl RootView {
                 self.palette_open = false;
                 self.palette_input = None;
                 self.palette_sub = None;
-                self.sov.quickopen_open = false;
-                self.sov.quickopen_input = None;
-                self.sov.quickopen_sub = None;
-                self.sov.quickopen_results.clear();
+                self.sov.close_quick_open();
                 self.sov.close_find();
                 self.sov.ws_open = false;
                 self.close_ws();
@@ -92,10 +94,8 @@ impl RootView {
                 .detach();
             }
             ShellEvent::QuickPickToggle(i) => {
-                if let Some(qp) = self.quick_pick.as_mut()
-                    && !qp.checked.remove(&i)
-                {
-                    qp.checked.insert(i);
+                if let Some(qp) = self.quick_pick.as_mut() {
+                    qp.toggle(i);
                 }
             }
             ShellEvent::QuickPickResolve(req_id, indices) => {
@@ -113,7 +113,9 @@ impl RootView {
                     self.run_modal_action(modal, Some(value), cx);
                 }
             }
-            ShellEvent::CloseModal => self.modal = None,
+            ShellEvent::CloseModal => {
+                self.cancel_modal();
+            }
             ShellEvent::CloseToolPicker => {
                 self.tool_picker = None;
                 self.file_panel_menu = None;

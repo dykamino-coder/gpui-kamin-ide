@@ -20,7 +20,7 @@ struct Fixture {
 }
 
 impl Render for Fixture {
-    fn render(&mut self, window: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vw = f32::from(window.viewport_size().width);
         let vh = f32::from(window.viewport_size().height);
         let p = kamin_theme::ThemeKind::Dark.palette();
@@ -39,8 +39,9 @@ impl Render for Fixture {
             Picker::Files => crate::ui::quick_open::quick_open(
                 &[],
                 0,
+                0,
                 false,
-                "query",
+                Some("No matches"),
                 &Default::default(),
                 &self.input,
                 vw,
@@ -65,6 +66,8 @@ impl Render for Fixture {
                 0,
                 5,
                 false,
+                0,
+                "0 hits",
                 &Default::default(),
                 &self.input,
                 vw,
@@ -79,6 +82,7 @@ impl Render for Fixture {
                     &serde_json::json!({"ignoreFocusOut": true}),
                 );
                 crate::ui::quick_pick::quick_pick(
+                    cx.entity(),
                     &state,
                     Some(&self.input),
                     true,
@@ -86,6 +90,7 @@ impl Render for Fixture {
                     &Default::default(),
                     vw,
                     vh,
+                    window.scale_factor(),
                     &self.tx,
                     p,
                 )

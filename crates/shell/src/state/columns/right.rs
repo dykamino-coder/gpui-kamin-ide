@@ -9,7 +9,6 @@ use crate::activity::PanelSlot;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
-use crate::ui::splitter::h_handle;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Window, div, px};
 use kamin_metrics as m;
@@ -75,31 +74,11 @@ impl RootView {
                         }
                     })
                     .w_full()
-                    .child(crate::ui::right_column::card_with_rail(p, card, rail)),
+                    .child(crate::ui::right_column::card_with_rail(card, rail)),
             );
         }
         if both {
-            right_col = right_col.child(h_handle(
-                "right-split-handle",
-                p,
-                self.handle_show("right-split-handle", DragKind::RightSplit),
-                self.drag.is_some(),
-                // pr = рейл 48; pl = 4 — компенсация того, что обёртка
-                // колонки шире карты на 4 (`right_w + 4`), иначе грип
-                // уезжает на 2px левее центра карты
-                m::ACTIVITY_BAR_WIDTH,
-                4.0,
-                cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
-                    let vw = f32::from(window.viewport_size().width);
-                    this.begin_drag(DragKind::RightSplit, f32::from(e.position.y), vw);
-                    cx.notify();
-                }),
-                cx.listener(move |this, hovered: &bool, _, cx| {
-                    if this.hover_handle("right-split-handle", *hovered) {
-                        cx.notify();
-                    }
-                }),
-            ));
+            right_col = right_col.child(self.splitter(DragKind::RightSplit, p, cx));
         }
         if bottom_on {
             let rail = if both {
@@ -113,7 +92,7 @@ impl RootView {
                     .flex_1()
                     .min_h(px(0.))
                     .min_w(px(0.))
-                    .child(crate::ui::right_column::card_with_rail(p, card, rail)),
+                    .child(crate::ui::right_column::card_with_rail(card, rail)),
             );
         }
         right_col.into_any_element()

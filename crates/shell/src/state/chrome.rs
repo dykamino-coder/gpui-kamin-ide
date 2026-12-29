@@ -5,7 +5,7 @@ use crate::state::consts::CHIP_W_RESERVE;
 use crate::state::model::RootView;
 use crate::ui::session_tabs::session_tabs;
 use crate::ui::titlebar::{TitlebarState, titlebar};
-use gpui::{Bounds, Context, Window, px};
+use gpui::{Bounds, Window, px};
 use kamin_theme::Palette;
 
 impl RootView {
@@ -14,7 +14,6 @@ impl RootView {
         root: E,
         p: &'static Palette,
         window: &mut Window,
-        cx: &mut Context<Self>,
         viewport_w: f32,
     ) -> E
     where
@@ -54,8 +53,7 @@ impl RootView {
                 tx: self.tx.clone(),
             },
             match &self
-                .sessions
-                .as_ref()
+                .visible_list()
                 // Ноль открытых чипов → `SessionTabs` возвращает `null`
                 // целиком: ни стрипа, ни «+», ни спейсера
                 .filter(|snap| {
@@ -92,6 +90,7 @@ impl RootView {
                         self.switching_to.as_deref(),
                         tabs_w,
                         self.tabs_overflow_open.is_some(),
+                        self.session_select.store.waiting,
                         {
                             let tx = tx.clone();
                             move |x, y| {
@@ -106,7 +105,6 @@ impl RootView {
                 None => None,
             },
             window,
-            cx,
         ))
     }
 }

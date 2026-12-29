@@ -114,10 +114,10 @@ describe('Antigravity model and effort through its driver', { timeout: 120_000 }
     const { antigravityDriver } = await import('./antigravity-driver')
     const id = cli.session.cliConversationId!
     // Named at start, written by the first turn: an empty chat starts afresh.
-    expect(antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(false)
+    expect(await antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(false)
     cli.session.pty.write('hello\r')
     await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end hello')
-    expect(antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(true)
+    expect(await antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(true)
     h.models.set(id, 'fake-pro-low')
     const done = exited(cli.session)
     cli.session.pty.kill()

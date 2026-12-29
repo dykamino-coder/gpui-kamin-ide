@@ -5,7 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({ listeners: new Map<string, (...args: any[]) => void>(), invoke: vi.fn() }))
 vi.mock('../lib/bridge-transport', () => ({ invShown: f.invoke, sub: (name: string, fn: (...args: any[]) => void) => f.listeners.set(name, fn) }))
 vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => null, setState: vi.fn() } }))
-import { connectDrafts, DraftNotice } from './drafts'
+import { connectDrafts, DraftNotice, returnSubmission } from './drafts'
+import { activateSession } from './shell/session-actions'
+vi.mock('./shell/session-actions', () => ({ activateSession: vi.fn() }))
 import { bindOwnedDraft, draftOwner, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
 import { useInputDraft } from '../components/input-bar/useInputDraft'
 import { activeTabId, tabs } from '../signals/tabs'
@@ -17,6 +19,26 @@ function list(ids: string[]) {
   act(() => { tabs.value = ids.map(id => ({ id, engine: 'claude', status: 'connected' } as typeof tabs.value[number])); render(<RetainOwners />, root) })
   f.listeners.get('tab:list-changed')!(ids.map(id => ({ id })))
 }
+
+it.each([true, false])('recovers into the original folder if it still exists (%s)', async exists => {
+  const createTab = vi.fn(async () => 'rescue')
+  const prior = window.kaminBridge
+  window.kaminBridge = { createTab, getConfig: async () => ({ engine: 'codex', model: 'default', effort: 'high' }), pathExists: async () => exists } as unknown as typeof prior
+  f.invoke.mockImplementation(async (channel, _id, _base, value) => channel === 'workspace:draft:update'
+    ? { accepted: true, state: { revision: 1, value } }
+    : { revision: 0, value: { text: '', attachments: [] } })
+  try {
+    connectDrafts()
+    const selection = { engine: 'claude', model: exists ? 'claude-haiku-5-5' : 'removed-model', effort: 'low' }
+    await returnSubmission(['closed', 'pending', 'id'], true, '/work/sub', 1, selection)
+    expect(createTab).toHaveBeenCalledWith({ cwd: exists ? '/work/sub' : '', backgroundDraft: true, ...selection })
+    expect(activateSession).not.toHaveBeenCalled()
+    act(() => { activeTabId.value = 'rescue'; render(<DraftNotice />, root) })
+    const notice = root.textContent
+    if (!exists) expect(notice).toMatch(/removed-model.*unavailable/i)
+    else expect(notice).not.toMatch(/unavailable/i)
+  } finally { window.kaminBridge = prior }
+})
 
 it('A4 releases the closed owner and its host watch before reconnect', async () => {
   f.invoke.mockResolvedValue({ revision: 0, value: { text: '', attachments: [] } })
@@ -32,6 +54,23 @@ it('A4 releases the closed owner and its host watch before reconnect', async () 
   await Promise.resolve(); await Promise.resolve()
   expect(f.invoke).not.toHaveBeenCalled()
   expect(draftOwner('closed-chat')).not.toBe(owner)
+})
+
+it('returns the unconfirmed head before the local tail, including the original files', async () => {
+  const id = 'local-cancel'
+  let value = { text: '', attachments: [] }
+  f.invoke.mockImplementation(async (channel, _id, base, patch) => {
+    if (channel !== 'workspace:draft:update') return { revision: 0, value }
+    value = { ...value, ...patch }
+    return { accepted: true, state: { revision: base + 1, value } }
+  })
+  connectDrafts()
+  const file = { path: '/work/note.txt', name: 'note.txt', ext: 'txt' }
+  await returnSubmission([id, 'second', 'two'], false, '', 2)
+  await returnSubmission([id, 'third', 'three'], false, '', 3)
+  await returnSubmission([id, 'wire', 'one', { text: 'first', attachments: [file] }], false, '', 1)
+  expect(value.text).toBe('first\nsecond\nthird')
+  expect(value.attachments).toMatchObject([file])
 })
 
 it('round3 B2 closing a tab releases failed file tasks and the host watch before reconnect', async () => {
@@ -172,7 +211,7 @@ it('the reason does not hide that the draft is not saved', async () => {
   const unbind = await refusedIntoInput('reason-and-unsaved')
   f.invoke.mockRejectedValue(new Error('disk full'))
   await save('reason-and-unsaved', 'mine')
-  expect(notice()).toBe('Blocked by a hook.Draft could not be saved: disk full. Keep this page open.')
-  expect(buttons()).toEqual(['Check saved draft'])
+  expect(notice()).toBe('Blocked by a hook.Draft could not be saved: disk full. It will be tried again. Keep this page open.')
+  expect(buttons()).toEqual(['Try now'])
   unbind()
 })

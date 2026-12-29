@@ -1,21 +1,9 @@
-//! Диспетчер событий: по варианту `ShellEvent` выбирает домен-обработчик.
-//!
-//! Тела армов живут в модулях рядом, здесь только выбор адресата — видно
-//! с одного экрана, кто за что отвечает.
+//! Route each shell event to a single domain handler.
+use crate::events::{CzEvent, EdEvent, ShellEvent, TermEvent, TreeEvent};
 
-use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
-use gpui::Context;
-
-use crate::host_link::ShellEvent;
-use crate::root::RootView;
-
-impl RootView {
-    /// Разбор события состояния: находим домен и передаём ему событие.
-    /// Применить событие. Возвращает `false`, если состояние ИНТЕРФЕЙСА оно
-    /// не меняет и кадр заказывать незачем (`frame_need`).
-    pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
-        let needs_frame =
-            super::frame_need::needs_frame(&event, &self.webviews_alive, self.terminal_shown());
+impl crate::root::RootView {
+    pub fn apply(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) -> bool {
+        let needs_frame = self.needs_event_frame(&event);
         match &event {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),
@@ -24,7 +12,12 @@ impl RootView {
             | ShellEvent::WsConnected
             | ShellEvent::WsDisconnected
             | ShellEvent::HostEvent { .. } => self.apply_connection(event, cx),
-            ShellEvent::LocalSessionPinned { .. }
+            ShellEvent::SessionListFailed(..)
+            | ShellEvent::SessionListRetry(..)
+            | ShellEvent::InitialSessionList(..)
+            | ShellEvent::SessionRefresh
+            | ShellEvent::SessionMutationFailed(..)
+            | ShellEvent::LocalSessionPinned { .. }
             | ShellEvent::LocalSessionClosed { .. }
             | ShellEvent::Sessions { .. }
             | ShellEvent::ToggleProjectCollapse { .. }
@@ -40,7 +33,7 @@ impl RootView {
             | ShellEvent::CancelRename
             | ShellEvent::ChipPress { .. }
             | ShellEvent::ChipDragOver { .. }
-            | ShellEvent::ChipRelease
+            | ShellEvent::PressReleased
             | ShellEvent::ChatBound(_)
             | ShellEvent::SessionSelectSettled(..)
             | ShellEvent::RetryChatSwitch => self.apply_sessions(event, cx),
@@ -48,6 +41,7 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::FileMenuOpenIn { .. })
             | ShellEvent::Tree(TreeEvent::RefreshTreeHard)
             | ShellEvent::Tree(TreeEvent::RefreshTree)
+            | ShellEvent::Tree(TreeEvent::DiskChanged(_))
             | ShellEvent::Tree(TreeEvent::CollapseTree)
             | ShellEvent::Tree(TreeEvent::DirListing { .. })
             | ShellEvent::Tree(TreeEvent::ToggleDir { .. })
@@ -56,7 +50,6 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::FileOpenFailed { .. }) => self.apply_tree_listing(event, cx),
             ShellEvent::Tree(TreeEvent::DecoSet { .. })
             | ShellEvent::Tree(TreeEvent::DecoInvalidate { .. })
-            | ShellEvent::Cz(CzEvent::IndexStatus { .. })
             | ShellEvent::Tree(TreeEvent::SelectTreeNode { .. })
             | ShellEvent::Ed(EdEvent::FsCut { .. })
             | ShellEvent::Ed(EdEvent::FsCopy { .. })
@@ -85,13 +78,16 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::PushFsUndo { .. })
             | ShellEvent::Ed(EdEvent::UndoFsOp)
             | ShellEvent::Ed(EdEvent::FsDeletePermanent { .. }) => {
-                self.apply_tree_interaction(event, cx)
+                self.apply_tree_interaction(event)
             }
-            ShellEvent::Ed(EdEvent::FsDelete { .. })
+            ShellEvent::Ed(EdEvent::Document { .. })
+            | ShellEvent::Ed(EdEvent::FsDelete { .. })
+            | ShellEvent::Ed(EdEvent::PathMoved { .. })
             | ShellEvent::Ed(EdEvent::FilesChanged { .. }) => self.apply_editor(event, cx),
             ShellEvent::ToggleFindInFiles
             | ShellEvent::CloseFindInFiles
-            | ShellEvent::FindInFilesResults { .. } => self.apply_find_in_files(event, cx),
+            | ShellEvent::ActivateFindHit { .. }
+            | ShellEvent::FindInFilesResults { .. } => self.apply_find_in_files(event),
             ShellEvent::OpenDevtools { .. }
             | ShellEvent::Cz(CzEvent::DiagSnapshot { .. })
             | ShellEvent::Cz(CzEvent::DiagSet { .. })
@@ -112,6 +108,7 @@ impl RootView {
             | ShellEvent::OpenSaveLayoutPrompt
             | ShellEvent::ToggleQuickOpen
             | ShellEvent::CloseQuickOpen
+            | ShellEvent::ActivateQuickHit { .. }
             | ShellEvent::QuickOpenResults { .. }
             | ShellEvent::Ed(EdEvent::EditorFind) => self.apply_editor(event, cx),
             ShellEvent::TooltipShow { .. }
@@ -174,10 +171,11 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::TabDragOver { .. })
             | ShellEvent::ToggleLayoutFlag { .. }
             | ShellEvent::ToggleSlotPanel { .. }
+            | ShellEvent::ToggleFileCard
             | ShellEvent::ApplyLayoutPreset { .. }
             | ShellEvent::DeleteLayoutPreset { .. }
             | ShellEvent::SetDefaultLayoutPreset { .. }
-            | ShellEvent::ToolDragOverTab { .. } => self.apply_layout_presets(event, cx),
+            | ShellEvent::ToolDragOverTab { .. } => self.apply_layout_presets(event),
             ShellEvent::Cz(CzEvent::ExtensionIcon { .. })
             | ShellEvent::Cz(CzEvent::StatusBarSnapshot { .. })
             | ShellEvent::Cz(CzEvent::StatusBarUpsert { .. })
@@ -191,7 +189,7 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::CustomizePages { .. })
             | ShellEvent::Tree(TreeEvent::RevealView { .. })
             | ShellEvent::Cz(CzEvent::SetCustomizeContribPage { .. }) => {
-                self.apply_customize_pages(event, cx)
+                self.apply_customize_pages(event)
             }
             ShellEvent::Cz(CzEvent::ExtensionsLoaded { .. })
             | ShellEvent::Cz(CzEvent::ExtensionsStatus { .. })
@@ -199,6 +197,7 @@ impl RootView {
             | ShellEvent::Commands { .. }
             | ShellEvent::Cz(CzEvent::StatusCounts { .. })
             | ShellEvent::Cz(CzEvent::StartUpdateInstall)
+            | ShellEvent::Cz(CzEvent::UpdateReady { .. })
             | ShellEvent::Cz(CzEvent::UpdateProgress { .. })
             | ShellEvent::Cz(CzEvent::UpdateInstallFailed { .. })
             | ShellEvent::Cz(CzEvent::GracefulQuit { .. })
@@ -207,12 +206,13 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::ThemeRead { .. })
             | ShellEvent::RunCommand { .. }
             | ShellEvent::Cz(CzEvent::CheckForUpdates) => self.apply_extensions_updates(event, cx),
-            ShellEvent::Term(TermEvent::TermWakeup)
+            ShellEvent::Term(TermEvent::TermWakeup { .. })
+            | ShellEvent::Term(TermEvent::TermError { .. })
             | ShellEvent::Term(TermEvent::TermInput { .. })
             | ShellEvent::Term(TermEvent::TermProfilesChanged)
             | ShellEvent::Term(TermEvent::TermEnsureShell)
             | ShellEvent::Term(TermEvent::TermExited { .. })
-            | ShellEvent::Term(TermEvent::TermRestart)
+            | ShellEvent::Term(TermEvent::TermRestart { .. })
             | ShellEvent::Term(TermEvent::TermClipboard { .. })
             | ShellEvent::Term(TermEvent::TermTabScroll { .. })
             | ShellEvent::Term(TermEvent::TermSetDefaultShell { .. })
@@ -245,6 +245,7 @@ impl RootView {
             | ShellEvent::ToolPress { .. }
             | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
+        self.checkpoint_if_changed(cx);
         needs_frame
     }
 }

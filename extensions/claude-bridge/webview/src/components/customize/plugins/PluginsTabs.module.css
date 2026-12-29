@@ -28,7 +28,7 @@
 
 .search {
   background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   padding: 6px 12px 6px 32px;
   color: var(--text-primary);
@@ -40,5 +40,5 @@
 }
 
 .search:focus {
-  border-color: var(--bg-overlay);
+  border-color: var(--accent-primary);
 }

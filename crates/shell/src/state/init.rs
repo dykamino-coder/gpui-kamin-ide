@@ -10,7 +10,9 @@ use kamin_metrics as m;
 use kamin_theme::ThemeKind;
 impl RootView {
     pub fn new(tx: smol::channel::Sender<ShellEvent>, cx: &mut Context<Self>) -> Self {
-        let state = Self::initial_state(tx.clone(), cx);
+        let mut state = Self::initial_state(tx.clone(), cx);
+        Self::start_list_deadline(cx);
+        state.ed.owners.journal = super::editor_journal::Journal::start(tx.clone(), cx);
         // Расширения поднимаются НЕЗАВИСИМО от сессий (как в VS Code:
         // активация по `onStartupFinished`, а не по открытию чего-либо):
         // тянем список сразу при старте, загрузчик сам ретраит до ответа.
@@ -21,6 +23,7 @@ impl RootView {
                 crate::events::TermEvent::TermProfilesChanged,
             ));
         });
+        crate::update_leftovers::clear_in_background();
         crate::updater::check_in_background(tx);
         state
     }
@@ -195,7 +198,7 @@ impl RootView {
             },
             ed: Default::default(),
             term: crate::state::model_term::TerminalState {
-                // Persist-дефолтный шелл («звёздочка» в пикере)
+                skip_paste_warning: crate::state::term_paste::skip_warning(),
                 term_default_shell: crate::layout_store::load_raw_key("defaultShellId")
                     .and_then(|v| v.as_str().map(str::to_string)),
                 ..Default::default()
@@ -227,7 +230,7 @@ impl RootView {
 
             browser_url_stash: std::collections::HashMap::new(),
             file_w_live: None,
-            last_viewport_w: 0.0,
+            panel_scale: Default::default(),
             viewport_settle: None,
             problems_filter: None,
             problems_collapsed: std::collections::HashSet::new(),

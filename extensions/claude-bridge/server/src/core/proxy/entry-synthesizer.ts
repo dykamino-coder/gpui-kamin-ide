@@ -181,7 +181,7 @@ export class EntrySynthesizer {
     // Sonnet turns as side-quests and HID them from the chat entirely (they
     // still streamed to the raw CLI terminal). A non-Haiku response is the
     // user's own model → never a side-quest by input size.
-    const u = msg.usage as any | undefined
+    const u = msg.usage
     const inputCtx = (u?.input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0)
     const respFam = (msg.model || '').toLowerCase()
     const mainFam = (this.mainModel || '').toLowerCase()
@@ -229,8 +229,8 @@ export class EntrySynthesizer {
         input: { __streaming: true, __partial: '' },
       }
       this.partialJson.set(idx, '')
-    } else if ((cb as any).type === 'redacted_thinking') {
-      block = { type: 'redacted_thinking', data: (cb as any).data ?? '' }
+    } else if (cb.type === 'redacted_thinking') {
+      block = { type: 'redacted_thinking', data: cb.data ?? '' }
     } else {
       // Unknown content type (e.g. a future server_tool_use / web_search
       // block). Insert an EMPTY text placeholder rather than skipping —
@@ -268,7 +268,7 @@ export class EntrySynthesizer {
       // Write/Edit tool calls.
       const full = next.length > 1_048_576 ? next.slice(0, 1_048_576) : next
       this.partialJson.set(idx, full)
-      ;(block.input as any).__partial = full.length > 256 ? full.slice(0, 256) : full
+      block.input.__partial = full.length > 256 ? full.slice(0, 256) : full
     }
     this.current.__streamingActiveBlock = idx
     this.cb.onUpdate(this.current)

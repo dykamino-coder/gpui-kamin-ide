@@ -11,6 +11,7 @@ use crate::host_link::ShellEvent;
 ///`true` — канал обработан здесь.
 pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &Value) -> bool {
     match channel {
+        "kamin:prefs:changed" => crate::host::prefs::deliver(on_event_tx, payload),
         "kamin:sessions:changed" => {
             let _ = on_event_tx.try_send(ShellEvent::Sessions(payload.clone()));
         }
@@ -38,13 +39,6 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             };
             let _ = on_event_tx.try_send(ShellEvent::Tree(TreeEvent::DecoInvalidate(uris)));
         }
-        "kamin:index:status" => {
-            let ind = payload
-                .get("indexing")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let _ = on_event_tx.try_send(ShellEvent::Cz(CzEvent::IndexStatus(ind)));
-        }
         "kamin:diag:set" => {
             let _ = on_event_tx.try_send(ShellEvent::Cz(CzEvent::DiagSet(payload.clone())));
         }
@@ -57,4 +51,22 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    #[test]
+    fn delayed_preferences_restore_delete_policy() {
+        let (tx, rx) = smol::channel::unbounded();
+        assert!(handle(
+            &tx,
+            "kamin:prefs:changed",
+            &serde_json::json!({"backgroundToasts":false,"skipDeleteConfirm":true})
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ShellEvent::Cz(CzEvent::PrefsLoaded(false, true)))
+        ));
+    }
 }

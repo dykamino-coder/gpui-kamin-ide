@@ -1,3 +1,4 @@
+import { flushStateWrites } from '../../packages/host/state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -97,12 +98,13 @@ function start() {
   return tm
 }
 const draft = (tab: string) => (k.handlers.get('workspace:draft:get')!({}, tab) as { value: { text: string } }).value.text
-function type(tab: string, text: string) {
+async function type(tab: string, text: string) {
   const { revision } = k.handlers.get('workspace:draft:get')!({}, tab) as { revision: number }
-  expect(k.handlers.get('workspace:draft:update')!({}, tab, revision, { text, attachments: [] })).toMatchObject({ accepted: true })
+  expect(await k.handlers.get('workspace:draft:update')!({}, tab, revision, { text, attachments: [] })).toMatchObject({ accepted: true })
 }
 const settle = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
+  await flushStateWrites()
 }
 
 beforeEach(() => {
@@ -115,15 +117,16 @@ beforeEach(() => {
   k.created = 0
   k.handlers.clear()
 })
-afterEach(() => {
+afterEach(async () => {
+  await flushStateWrites()
   bridge?.dispose()
   bridge = undefined
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-it('a draft comes back with its chat after KaminIDE starts again, although the tab id is new', () => {
+it('a draft comes back with its chat after KaminIDE starts again, although the tab id is new', async () => {
   const before = start().getActiveTabId()!
-  type(before, 'half a thought')
+  await type(before, 'half a thought')
   const tm = start()
   const after = tm.getActiveTabId()!
   expect(after).not.toBe(before)
@@ -133,7 +136,7 @@ it('a draft comes back with its chat after KaminIDE starts again, although the t
 it('a draft typed before the chat had its session moves with it, and survives the next start', async () => {
   const tm = start()
   const created = tm.createTab({ ...cfg })
-  type(created, 'typed at once')
+  await type(created, 'typed at once')
   await settle()
   const owner = k.sessions.find((s) => !['native-a', 'native-b'].includes(s.id))!
   expect(draft(created)).toBe('typed at once')
@@ -143,10 +146,10 @@ it('a draft typed before the chat had its session moves with it, and survives th
 
 it('closing a tab keeps the draft of a chat still in the strip; deleting the chat drops it', async () => {
   let tm = start()
-  type(tm.getActiveTabId()!, 'kept')
+  await type(tm.getActiveTabId()!, 'kept')
   k.active = k.sessions[1]
   k.activeListener?.(k.active)
-  type(tm.getActiveTabId()!, 'other chat')
+  await type(tm.getActiveTabId()!, 'other chat')
   // The first chat's tab closes; its session stays in the strip.
   const first = tm.listTabs().find((tab) => draft(tab.id) === 'kept')!.id
   tm.closeTab(first)

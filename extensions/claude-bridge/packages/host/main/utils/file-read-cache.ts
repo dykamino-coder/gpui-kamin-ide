@@ -1,3 +1,4 @@
+import { fileVersion } from '../mcp/tools/file-versions'
 // File identity and change time also catch same-size replacements that preserve
 // mtime. Explicit invalidation still covers Bridge writes on coarse filesystems.
 import { MAX_READ_BYTES } from '../mcp/tools/fs-shared'
@@ -8,10 +9,10 @@ import type { Stats } from 'node:fs'
 import { decodeText, detectEncoding, looksBinary, type TextEncoding } from '../mcp/tools/text-codec'
 
 const CACHE_CAP = 1024
-// Суммарный бюджет — как у CLI 2.1.208.
+// The budget for all entries, the same as in CLI 2.1.208.
 const CACHE_BYTES_BUDGET = 16 * 1024 * 1024
-// Файл крупнее порога кэшировать бессмысленно: одна запись вытеснит пол-кэша,
-// а перечитывание больших файлов редкое.
+// A larger file is not worth keeping: one entry would push out half of the cache,
+// and large files are rarely read again.
 export const MAX_CACHEABLE_FILE_BYTES = 2 * 1024 * 1024
 // The stream threshold measures file bytes. LRU accounting uses decoded
 // UTF-16 bytes, up to twice the input for ASCII. Keep both bounds explicit.
@@ -19,6 +20,7 @@ const MAX_DECODED_BYTES = 2 * MAX_CACHEABLE_FILE_BYTES
 
 /** File text without its BOM, plus what is needed to write it back unchanged. */
 export interface CachedText {
+  version?: string
   /** Decoded text; empty for a binary file. */
   content: string
   encoding: TextEncoding
@@ -77,7 +79,7 @@ export function rememberStreamPage(path: string, stat: Stats, page: StreamPage, 
 interface CachedFile extends CachedText, Revision {
   range?: CachedRange
   rendered: boolean
-  /** UTF-16 длина строки ×2 ≈ байты в куче — дешёвая оценка без Buffer. */
+  /** The UTF-16 length × 2 ≈ bytes on the heap: a cheap estimate without a Buffer. */
   bytes: number
 }
 
@@ -110,11 +112,12 @@ export async function readTextCached(filePath: string, stat?: Stats, readBytes?:
 
 // Rendered notebooks share the LRU budget with plain files. Retain only the
 // returned text, never the parsed JSON graph or large embedded media.
-export async function readNotebookCached(file: string, stat: Stats, render: () => Promise<string>): Promise<string> {
-  return (await cachedRead(file, stat, { render })).content
+export async function readNotebookCached(file: string, stat: Stats, render: SourceRender): Promise<CachedText> {
+  return cachedRead(file, stat, { render })
 }
 
-type Source = { render: () => Promise<string> } | { readBytes?: ReadBytes }
+type SourceRender = () => Promise<{ text: string; version: string }>
+type Source = { render: SourceRender } | { readBytes?: ReadBytes }
 
 async function cachedRead(filePath: string, stat: Stats, source: Source): Promise<CachedText> {
   const rendered = 'render' in source
@@ -146,15 +149,18 @@ async function loadText(filePath: string, stat: Stats, source: Source): Promise<
   let binary = false
   let text = ''
   let encoding: TextEncoding = 'utf8'
-  if ('render' in source) text = await source.render()
+  let version: string | undefined
+  if ('render' in source) ({ text, version } = await source.render())
   else {
     const raw = await (source.readBytes ? source.readBytes(filePath, stat) : readSnapshot(filePath, stat))
+    version = fileVersion(raw)
     binary = looksBinary(raw, detectEncoding(raw))
     if (!binary) ({ text, encoding } = decodeText(raw))
   }
   return {
     rendered: 'render' in source,
     content: text,
+    version,
     encoding,
     binary,
     mtimeMs: stat.mtimeMs,
@@ -170,7 +176,7 @@ function remember(filePath: string, entry: CachedFile): void {
   dropCached(filePath)
   if (!entry.rendered && entry.size > MAX_CACHEABLE_FILE_BYTES) return
   if (entry.bytes > (entry.rendered ? MAX_CACHEABLE_FILE_BYTES : MAX_DECODED_BYTES)) return
-  // Evict до влезания: по числу записей И по байтовому бюджету.
+  // Drop entries until it fits, by the number of entries AND by bytes.
   while (cache.size >= CACHE_CAP || (cache.size > 0 && cacheBytes + entry.bytes > CACHE_BYTES_BUDGET)) {
     evictOldest()
   }

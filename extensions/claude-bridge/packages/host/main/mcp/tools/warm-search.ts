@@ -8,23 +8,13 @@
 // replicate (`unsupported`), or the process dying under a request. After
 // three deaths within a minute it stays off for this host.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
+import { findWarmSearch } from '../../../search-binary'
 import { validAnswer, type Answer, type WarmSearchOptions, type WarmSearchResult } from './warm-search-protocol'
 export type { WarmSearchOptions, WarmSearchResult } from './warm-search-protocol'
 
-/** The binary next to the bundled `rg.exe`; Windows only unless configured. */
-export function findWarmSearch(env: NodeJS.ProcessEnv = process.env, execPath = process.execPath, platform = process.platform): string | null {
-  if (env.KAMIN_SEARCH === '0') return null
-  if (env.KAMIN_SEARCH_PATH) return existsSync(env.KAMIN_SEARCH_PATH) ? env.KAMIN_SEARCH_PATH : null
-  if (platform !== 'win32') return null
-  const hostDir = dirname(execPath)
-  for (const candidate of [join(hostDir, '..', 'kamin-search.exe'), join(hostDir, 'kamin-search.exe')]) {
-    if (existsSync(candidate)) return candidate
-  }
-  return null
-}
+export { findWarmSearch } from '../../../search-binary'
 
 const DEATHS_ALLOWED = 3
 const DEATH_WINDOW_MS = 60_000
@@ -37,7 +27,7 @@ const DELIVERY_FRACTION = 0.01
 export class WarmSearch {
   private child: ChildProcess | null = null
   private retired = false
-  private readonly pending = new Map<number, { settle: (a: Answer | null) => void; progress?: () => void; maxBytes?: number }>()
+  private readonly pending = new Map<number, { settle: (a: Answer | null) => void; progress?: (() => void) | undefined; maxBytes?: number | undefined }>()
   private nextId = 1
   private header: Answer | null = null
   private chunks: Buffer[] = []
@@ -186,7 +176,7 @@ export class WarmSearch {
       o.signal?.addEventListener('abort', onAbort, { once: true })
       // Leave time for a partial result to cross the pipe before the host deadline.
       const timeoutMs = Math.max(1, o.timeoutMs - Math.min(MAX_DELIVERY_MS, Math.floor(o.timeoutMs * DELIVERY_FRACTION)))
-      const request = { id, args, cwd: o.cwd, timeoutMs, maxBytes: o.maxBytes, maxRecords: o.maxRecords, newest: o.newest, progress: o.onProgress ? true : undefined }
+      const request = { id, args, cwd: o.cwd, timeoutMs, maxBytes: o.maxBytes, maxRecords: o.maxRecords, newest: o.newest, snippet: o.snippet, progress: o.onProgress ? true : undefined }
       ;(child as unknown as { ref?: () => void }).ref?.()
       ;(child.stdout as unknown as { ref?: () => void }).ref?.()
       if (!child.stdin?.write(`${JSON.stringify(request)}\n`)) {

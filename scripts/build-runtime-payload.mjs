@@ -103,28 +103,8 @@ function ensureRuntimeDeps(plan, want) {
   )
   writeFileSync(join(depsCacheDir, "package-lock.json"), `${JSON.stringify(plan.lock, null, 2)}\n`)
   console.log("[payload] installing locked runtime deps (npm ci --omit=dev)…")
-  // Scripts stay ENABLED: node-pty-prebuilt-multiarch's install step lays
-  // down the prebuilt .node binary for this platform.
-  runNpm(["ci", "--omit=dev", "--no-audit", "--no-fund"], { cwd: depsCacheDir, stdio: "inherit" })
-  pruneForeignPrebuilds(depsModules)
+  runNpm(["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: depsCacheDir, stdio: "inherit" })
   writeFileSync(depsHashPath, want)
-}
-
-// node-pty-prebuilt-multiarch ships prebuilt binaries for every OS/arch
-// under prebuilds/<platform>-<arch>; we only run on the host platform.
-// (On Windows the live binary is build/Release/*.node — kept untouched —
-// and prebuilds holds only the foreign Linux blobs, so all get dropped.)
-function pruneForeignPrebuilds(modulesDir) {
-  const ptyPrebuilds = join(modulesDir, "@homebridge", "node-pty-prebuilt-multiarch", "prebuilds")
-  if (!existsSync(ptyPrebuilds)) return
-  const keep = `${process.platform}-${process.arch}`
-  let removed = 0
-  for (const entry of readdirSync(ptyPrebuilds)) {
-    if (entry === keep) continue
-    rmSync(join(ptyPrebuilds, entry), { recursive: true, force: true })
-    removed += 1
-  }
-  console.log(`[payload] pruned ${removed} foreign node-pty prebuild dir(s), kept ${keep}`)
 }
 
 function assembleRuntime() {

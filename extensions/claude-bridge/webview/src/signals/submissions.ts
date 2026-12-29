@@ -1,16 +1,19 @@
-import { optimisticPrompts, rememberOptimisticPrompt } from './submission-memory'
-import { settledIds, settle } from './submission-memory'
-import { isLiveDeliveryOutcome } from './submission-notices'
-import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 // Receipts correlate optimistic user rows by ID and stored UUID. A receipt the
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time. The
 // transitions themselves are @kamin/bridge-submissions' (transcript-settle.ts):
 // this view keeps its signals and what a settled send releases here.
+import { optimisticPrompts, rememberOptimisticPrompt, settle, settledIds } from './submission-memory'
+import { receiptForQueue } from './submission-receipt'
+import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import {
+  draftAttachmentKinds,
   endSubmission,
   isFinal,
-  obsoleteSubmission,
+  LOST_RECEIPT_WARNING,
+  lostAfterSnapshot,
+  retainDeliveryProgress,
+  queueWatermark,
   settleFromTranscript as settleReceipts,
   transcriptHasUuid,
 } from '@kamin/bridge-submissions'
@@ -20,19 +23,11 @@ import { tabActivity } from './ui'
 import { tabs } from './tabs'
 import type { PendingSubmission } from '@kamin/bridge-client/transcript'
 import type { AgentEngine, SubmissionUpdate } from '@kamin/bridge-contracts/types'
-import {
-  LOST_RECEIPT_WARNING,
-  lostAfterSnapshot,
-  retainDeliveryProgress,
-  queueWatermark,
-} from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
 import { jsonlEntriesByTab } from './jsonl'
-import { withoutBridgeContext } from '../utils/bridge-context'
-import { returnToDraft } from '../lib/draft-owner'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
-import { dropKept, noteKept } from './kept-refusals'
+export { setRefusalRestorer, type RefusalRestorer } from './submission-receipt'
 
 // A submission's states and who moves them:
 //   draft -> queued        the composer (optimisticSubmission), which keeps the
@@ -49,6 +44,8 @@ export interface Submission extends PendingSubmission {
   engine?: AgentEngine
   /** What the composer held when this view sent it; returned if refused. */
   draft?: WorkspaceDraft
+  /** The host has said nothing about this send yet: a list it passes on may be older. */
+  unanswered?: boolean
 }
 export const modCapabilities = signal(new Map<string, boolean>())
 export const submissions = signal(new Map<string, Submission[]>())
@@ -57,105 +54,33 @@ export const submissions = signal(new Map<string, Submission[]>())
 // final are remembered apart, well beyond the server's own replay window
 // (256 receipts per session), so a late or replayed receipt cannot revive them.
 const DISPLAY = 256
-// Retain the free prompt that this view temporarily hid for optimistic sends.
-// A local answer or refusal can restore it only while the same prompt is idle.
-
-/** Puts a live refusal's draft back; `own` is the draft when this view sent it. */
-export type RefusalRestorer = (tabId: string, id: string, own: WorkspaceDraft | undefined) => void
-let restorer: RefusalRestorer | undefined
-export function setRefusalRestorer(next: RefusalRestorer | undefined): void {
-  restorer = next
-}
 
 export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   updateSubmission(tabId, data)
 }
 
-function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere = false, draft?: WorkspaceDraft): void {
-  if (typeof data.capable === 'boolean') {
-    modCapabilities.value = new Map(modCapabilities.value).set(tabId, data.capable)
+function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHere = false, draft?: WorkspaceDraft): void {
+  if (typeof receipt.capable === 'boolean') {
+    modCapabilities.value = new Map(modCapabilities.value).set(tabId, receipt.capable)
     return
   }
-  if (Array.isArray(data.known)) {
-    applyKnownSnapshot(tabId, new Set(data.known))
+  if (Array.isArray(receipt.known)) {
+    applyKnownSnapshot(tabId, new Set(receipt.known))
     return
   }
-  if (!data.id) return
-  // The receipt echoes what reached the engine, hidden history included.
-  if (typeof data.text === 'string') data = { ...data, text: withoutBridgeContext(data.text) }
+  if (!receipt.id) return
   const current = submissions.value.get(tabId) ?? []
-  const existing = current.find((item) => item.id === data.id)
-  // A host sends a view no text (receiptForView): the sender keeps its own; a
-  // view that never had the message shows the preview.
-  if (typeof data.preview === 'string') {
-    // A truncated preview marks the row: its edit asks the host for the whole.
-    const { preview, truncated, ...rest } = data
-    data =
-      existing?.text || typeof rest.text === 'string'
-        ? rest
-        : { ...rest, text: preview, ...(truncated ? { truncated } : {}) }
-  }
-  if (!existing && settledIds.get(tabId)?.has(data.id)) return
+  const existing = current.find((item) => item.id === receipt.id)
+  const data = receiptForQueue(tabId, receipt, existing)
+  if (!data) return
   if (data.actionRejected) {
-    if (existing)
-      submissions.value = new Map(submissions.value).set(
-        tabId,
-        current.map((item) =>
-          item.id === data.id
-            ? {
-                ...item,
-                warning: data.warning,
-                dialogEpoch: data.dialogEpoch,
-                actions: data.actions ?? [],
-              }
-            : item,
-        ),
-      )
+    if (existing) {
+      const { warning, dialogEpoch, actions = [] } = data
+      const updated = current.map(item => item === existing ? { ...item, warning, dialogEpoch, actions } : item)
+      submissions.value = new Map(submissions.value).set(tabId, updated)
+    }
     return
   }
-  // The input could not take this refusal back: the host keeps it, the
-  // composer offers it (KeptRefusalNotice). Nothing else changes.
-  if (data.kept === null) {
-    dropKept(tabId, data.id)
-    return
-  }
-  if (data.kept) {
-    noteKept(tabId, {
-      id: data.id,
-      bytes: data.kept.bytes,
-      warning: data.warning ?? '',
-    })
-    return
-  }
-  if (obsoleteSubmission(existing, data)) return
-
-  if (data.rejected) {
-    // Duplicate IPC must neither duplicate the draft nor revive a cancelled send.
-    // The draft the composer sent comes back, not the wire text (which carries
-    // editor context and attachment paths).
-    const own = existing?.originatedHere
-      ? (existing.draft ?? {
-          text: data.text ?? existing.text ?? '',
-          attachments: [],
-        })
-      : undefined
-    if (restorer) {
-      if (!data.snapshot) restorer(tabId, data.id, own)
-    } else if (isLiveDeliveryOutcome(data, existing) && (existing?.draft || !existing?.truncated))
-      // A truncated preview is never put back in place of the whole.
-      returnToDraft(
-        tabId,
-        `submission:${data.id}:restore`,
-        existing?.draft ?? {
-          text: data.text ?? existing?.text ?? '',
-          attachments: [],
-        },
-      )
-    removeLocalQueueItem(tabId, data.id)
-  }
-  // The engine declined a command it was handed ("Nothing to compact yet"):
-  // the queue no longer waits for it.
-  if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
   const item: Submission = {
     text: '',
     engine: tabs.peek().find((tab) => tab.id === tabId)?.engine,
@@ -168,6 +93,7 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []),
   }
   item.originatedHere = existing?.originatedHere || originatedHere
+  item.unanswered = originatedHere
   if (
     originatedHere &&
     capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
@@ -176,6 +102,10 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
     !item.text.trimStart().startsWith('/')
   )
     item.sentWhileReady = true
+  if (originatedHere) {
+    const kinds = draftAttachmentKinds(item.text, draft)
+    if (kinds) item.attachmentKinds = kinds
+  }
   if (draft)
     item.draft = {
       text: draft.text,
@@ -253,10 +183,10 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
 
 export { shouldToastDelivery, shouldToastNotice } from './submission-notices'
 
-export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft): string {
+export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft, actions: SubmissionUpdate['actions'] = []): string {
   const id = crypto.randomUUID()
   rememberOptimisticPrompt(id, tabId, tabActivity.value.get(tabId), tabPromptReady.value.get(tabId) === true)
-  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true }, true, draft)
+  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true, actions }, true, draft)
   return id
 }
 
@@ -285,9 +215,10 @@ export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): vo
  *  Queued bubble whose Cancel reaches nothing, then let the transcript settle them. */
 function applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
   const current = submissions.peek().get(tabId)
-  if (!current?.some((item) => lostAfterSnapshot(item, known))) return
+  const lost = (item: Submission) => !item.unanswered && lostAfterSnapshot(item, known)
+  if (!current?.some(lost)) return
   const next = current.map((item) =>
-    lostAfterSnapshot(item, known)
+    lost(item)
       ? endSubmission(item, {
           end: 'unconfirmed',
           warning: LOST_RECEIPT_WARNING,

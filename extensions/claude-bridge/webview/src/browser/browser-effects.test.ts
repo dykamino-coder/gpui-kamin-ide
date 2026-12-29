@@ -36,6 +36,17 @@ function host() {
 }
 
 describe('browser host effects', () => {
+  it.each(['Escape', 'Cancel'])('returns an empty selection on upload %s', async (action) => {
+    const { effect, posted } = host()
+    effect('upload', { multiple: true })
+    const dialog = modal[0]
+    if (action === 'Escape') dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    else dialog.querySelectorAll('button')[1].click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dialog.isConnected).toBe(false)
+    expect(posted).toContainEqual({ kind: 'send', channel: 'workspace:effect-result', args: ['upload', null] })
+  })
+
   it('keeps question shortcuts visible until cancellation without blocking other actions', async () => {
     const { effect, cancel } = host()
     effect('message', { text: 'Answer', actions: ['Open'], shortcut: true }, 'question')
@@ -147,6 +158,14 @@ describe('browser host effects', () => {
     effect('message', { level: 'warning', text: 'Replace the file?', actions: ['Replace'] })
     expect(modal).toHaveLength(1)
     expect(plain).toHaveLength(0)
+  })
+  it('reports the keyboard alternative instead of opening an unusable HTTP dialog', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    const { effect, posted } = host()
+    effect('clipboard-read', {}, 'read')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(modal).toHaveLength(0)
+    expect(posted.at(-1)).toMatchObject({ args: ['read', undefined, 'This page cannot read the clipboard. Press Ctrl+V to paste.'] })
   })
   it('resumes machine time at the user gesture, before clipboard IO completes', async () => {
     let complete!: (value: string) => void

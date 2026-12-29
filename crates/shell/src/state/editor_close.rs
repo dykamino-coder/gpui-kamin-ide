@@ -37,6 +37,19 @@ impl RootView {
             return;
         }
         let (closing, body) = close_request(&self.ed.editor_tabs, selected);
+        if self.ed.writes.busy {
+            self.ed.writes.pending.push_back(Box::new(move |view, _| {
+                let tabs = &view.ed.editor_tabs;
+                let (selected, body) =
+                    close_request(tabs, |i| closing.contains(&tabs[i].revision()));
+                view.confirm_close(selected, body);
+            }));
+            return;
+        }
+        self.confirm_close(closing, body);
+    }
+
+    fn confirm_close(&mut self, closing: Vec<(gpui::EntityId, u64)>, body: Option<String>) {
         let Some(body) = body else {
             self.finish_editor_close(&closing);
             return;
@@ -47,31 +60,35 @@ impl RootView {
             confirm_label: "Discard changes".into(),
             cancel_label: Some("Keep editing".into()),
             danger: true,
-            prompt: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::DiscardEditorTabs(closing.into()),
+            ..Modal::of(ModalAction::DiscardEditorTabs(closing.into()))
         }));
     }
 
     pub(super) fn finish_editor_close(&mut self, closing: &[(gpui::EntityId, u64)]) {
         // Вкладки могли поменять порядок, сессию или содержимое после показа диалога.
+        if self.ed.writes.busy {
+            let closing = closing.to_vec();
+            self.ed
+                .writes
+                .pending
+                .push_back(Box::new(move |view, _| view.finish_editor_close(&closing)));
+            return;
+        }
         let ed = &mut self.ed;
-        let mut paths = Vec::new();
+        let mut removed = false;
         let suppress = &mut ed.reload_suppress;
         ed.editor_active = retain_tabs(&mut ed.editor_tabs, ed.editor_active, |tab| {
             if !closing.contains(&tab.revision()) {
                 return true;
             }
-            suppress.remove(&tab.path);
-            paths.push(tab.path.clone());
+            suppress.remove(&tab.input.entity_id());
+            removed = true;
             false
         });
-        if !paths.is_empty() {
-            crate::editor_lsp::HostLsp::close(paths);
+        if removed {
             ed.tabs_reveal_active = true;
             ed.editor_tab_menu = None;
-            self.persist_open_files();
+            self.ed.owners.changed = true;
         }
     }
 }

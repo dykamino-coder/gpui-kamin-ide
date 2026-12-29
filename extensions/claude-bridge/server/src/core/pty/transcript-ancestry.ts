@@ -1,5 +1,6 @@
 // Which transcript continues which: read from the parent links the CLI writes
 // into its records, never from file names or times.
+import { absent } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -173,12 +174,36 @@ async function firstAncestryRows(file: string, count: number): Promise<Array<{ r
   return rows
 }
 
+/** The chat a transcript was branched from: `/branch` copies the rows under their
+ *  own ids and marks each copy with `forkedFrom`. */
+function branchOrigin(first: { text: string } | undefined): string | null {
+  const origin: unknown = first && JSON.parse(first.text).forkedFrom?.sessionId
+  return typeof origin === 'string' ? origin : null
+}
+
+/** Whether one of the two is a branch made of the other: it repeats the history,
+ *  yet both chats go on. A successor of a branch keeps the marks of the branch itself. */
+export async function branchedOff(previous: string, next: string): Promise<boolean> {
+  const own = branchOrigin((await firstAncestryRows(previous, 1))[0])
+  if (own !== null && own === path.basename(next, '.jsonl')) return true
+  const origin = branchOrigin((await firstAncestryRows(next, 1))[0])
+  return origin !== null && origin !== own
+}
+
+/** Whether `next` holds the chat of `previous`, whose last row is `tip`, and what
+ *  came after. A branch does too, but the chat it was made of stays its own. */
+export async function succeeds(previous: string, tip: string, next: string): Promise<boolean> {
+  return (await descendsFrom(next, tip)) && !(await branchedOff(previous, next))
+}
+
 /** Whether `next` continues the conversation of `previous`: it repeats the
  *  history, or its first row links to it. A chat the CLI starts by `/clear`
- *  begins with a row of its own. Null: `next` has no chat row yet. */
+ *  begins with a row of its own, and a branch is a chat of its own. Null: `next`
+ *  has no chat row yet. */
 export async function continuesTranscript(previous: string, next: string): Promise<boolean | null> {
   const first = (await firstAncestryRows(next, 1))[0]?.row
   if (!first) return null
+  if (await branchedOff(previous, next)) return false
   if ((await firstAncestryRows(previous, 1))[0]?.row.uuid === first.uuid) return true
   return (await mentions(previous, first.uuid)) || (first.parent !== null && (await mentions(previous, first.parent)))
 }
@@ -195,15 +220,10 @@ export async function startedByClear(previous: string, next: string): Promise<bo
 
 /** The folder of `root` that holds the transcript of `id`. */
 export async function transcriptFolder(root: string, id: string): Promise<string | null> {
-  for (const name of await fsp.readdir(root).catch(() => [])) {
-    const dir = path.join(root, name)
-    if (
-      await fsp.access(path.join(dir, `${id}.jsonl`)).then(
-        () => true,
-        () => false,
-      )
-    )
-      return dir
+  for (const entry of (await fsp.readdir(root, { withFileTypes: true }).catch(absent)) ?? []) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
+    const dir = path.join(root, entry.name)
+    if (await fsp.access(path.join(dir, `${id}.jsonl`)).then(() => true, absent)) return dir
   }
   return null
 }

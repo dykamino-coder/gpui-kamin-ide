@@ -21,6 +21,7 @@
 // Bridge's graceful shutdown can release the lock.
 // ============================================================================
 
+import { readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -149,10 +150,12 @@ export function acquireCodexHomeLock(home: string, options: LockOptions = {}): C
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
     let current: CodexHomeLockOwner = {}
-    let heartbeatAt = 0
+    const heartbeatAt = readIfPresent(() => fs.statSync(file).mtimeMs)
+    if (heartbeatAt === undefined) continue
+    const raw = readIfPresent(() => fs.readFileSync(file, 'utf8'))
+    if (raw === undefined) continue
     try {
-      heartbeatAt = fs.statSync(file).mtimeMs
-      current = JSON.parse(fs.readFileSync(file, 'utf8')) as CodexHomeLockOwner
+      current = JSON.parse(raw) as CodexHomeLockOwner
     } catch {
       // Unreadable / half-written: no identity, so only the heartbeat decides.
     }

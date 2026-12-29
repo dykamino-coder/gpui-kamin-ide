@@ -8,6 +8,8 @@
 import fs from "fs"
 import path from "path"
 import { tokenHash } from "../../sync-namespace"
+import { workspaceScope } from "../../workspace-credentials"
+import { mergeReading } from "./reading-layout"
 import { SettingsFile } from "../settings-file"
 import { SavedSessionList } from "./saved-session-list"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
@@ -17,8 +19,6 @@ const defaults: ConnectionConfig = { serverUrl: "ws://localhost:3456", token: ""
 export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
 export interface NotificationsConfig { backgroundToasts: boolean }
-
-export interface TerminalPrefs { useConptyDll: boolean }
 
 interface StoreData {
   config: ConnectionConfig
@@ -34,14 +34,13 @@ interface StoreData {
    *  restart open on it before any socket has answered. */
   defaultEngineByToken?: Record<string, AgentEngine>
   layout: LayoutState
+  reading?: { scope: string; value: NonNullable<LayoutState["reading"]> }
   notifications: NotificationsConfig
-  terminal: TerminalPrefs
   /** One-shot marker: the Electron Bridge's saved sessions have been imported. */
   migratedFromElectron?: boolean
 }
 
 const notificationsDefaults: NotificationsConfig = { backgroundToasts: true }
-const terminalPrefsDefaults: TerminalPrefs = { useConptyDll: false }
 
 function tokenKey(token: string | undefined): string {
   if (!token) return "no-token"
@@ -57,7 +56,7 @@ export class ConfigStore {
   /** The chats the person can open again. */
   readonly history = new SavedSessionList({
     read: () => this.data,
-    write: (patch) => { this.data = { ...this.data, ...patch }; this.persist() },
+    write: (patch) => { this.data = { ...this.data, ...patch }; return this.persist() },
     token: () => this.currentKey(),
   })
 
@@ -79,7 +78,6 @@ export class ConfigStore {
       basePromptByToken: {},
       layout: {},
       notifications: { ...notificationsDefaults },
-      terminal: { ...terminalPrefsDefaults },
     }
     const raw = this.file.read()
     return raw === 'unreadable' ? base : { ...base, ...(raw as Partial<StoreData> | undefined) }
@@ -89,36 +87,40 @@ export class ConfigStore {
     return this.persistToken ? data : { ...data, config: { ...data.config, token: "" } }
   }
 
-  private persist(): void {
-    this.file.write(this.stored(this.data))
-  }
-
-  getTerminalPrefs(): TerminalPrefs {
-    return { ...terminalPrefsDefaults, ...this.data.terminal }
-  }
-
-  setTerminalPrefs(patch: Partial<TerminalPrefs>): void {
-    this.data.terminal = { ...this.getTerminalPrefs(), ...patch }
-    this.persist()
+  private persist(): Promise<boolean> {
+    return this.file.write(() => ({ ...this.stored(this.data) }))
   }
 
   getNotifications(): NotificationsConfig {
     return { backgroundToasts: this.data.notifications?.backgroundToasts !== false }
   }
 
-  setNotifications(patch: Partial<NotificationsConfig>): void {
+  setNotifications(patch: Partial<NotificationsConfig>): Promise<boolean> | undefined {
     if (typeof patch?.backgroundToasts !== 'boolean') return
     this.data.notifications = { backgroundToasts: patch.backgroundToasts }
-    this.persist()
+    return this.persist()
   }
 
   getLayout(): LayoutState {
-    return this.data.layout ?? {}
+    const { layout = {}, reading } = this.data
+    return reading?.scope === this.readingScope() ? { ...layout, reading: reading.value } : layout
   }
 
-  setLayout(patch: Partial<LayoutState>): void {
-    this.data.layout = { ...this.getLayout(), ...patch }
-    this.persist()
+  private readingScope(): string {
+    const { serverUrl, token } = this.get()
+    return workspaceScope("", serverUrl, token)
+  }
+
+  setLayout(patch: Partial<LayoutState>): Promise<boolean> {
+    const { reading, ...layout } = patch ?? {}
+    if (reading || layout.turnSteps) {
+      const previous = this.getLayout().reading
+      if (reading || previous) this.data.reading = {
+        scope: this.readingScope(), value: mergeReading(previous, reading, !!layout.turnSteps),
+      }
+    }
+    this.data.layout = { ...this.data.layout, ...layout }
+    return this.persist()
   }
 
   get(): ConnectionConfig {
@@ -126,12 +128,13 @@ export class ConfigStore {
   }
 
   /** Throws when the connection did not reach the disk; the previous one stays in use then. */
-  set(config: ConnectionConfig): void {
-    const previous = this.data.config
-    this.file.save(this.stored({ ...this.data, config }))
-    this.data.config = config
-    for (const listener of [...this.listeners]) listener(config, previous)
-    if (config.token !== previous.token) this.history.changed()
+  set(config: ConnectionConfig): Promise<void> {
+    return this.file.commit(() => this.stored({ ...this.data, config }), () => {
+      const previous = this.data.config
+      this.data.config = config
+      for (const listener of [...this.listeners]) listener(config, previous)
+      if (config.token !== previous.token) this.history.changed()
+    })
   }
 
   /** The connection this process was started with. It comes again with every
@@ -158,13 +161,13 @@ export class ConfigStore {
     return (this.data.basePromptByToken ?? {})[this.currentKey()] ?? ''
   }
 
-  setBasePrompt(text: string): void {
+  setBasePrompt(text: string): Promise<boolean> {
     const map = { ...(this.data.basePromptByToken ?? {}) }
     const trimmed = text.trim()
     if (trimmed) map[this.currentKey()] = trimmed
     else delete map[this.currentKey()] // empty = no prompt, don't keep a blank
     this.data.basePromptByToken = map
-    this.persist()
+    return this.persist()
   }
 
   /** The user's main agent for new chats under the current token. */
@@ -181,14 +184,14 @@ export class ConfigStore {
 
   getSavedSessions(): SavedSession[] { return this.history.get() }
   addSavedSession(session: SavedSession, continues?: string): void { this.history.add(session, continues) }
-  removeSavedSession(conversationId: string): void { this.history.remove(conversationId) }
+  removeSavedSession(conversationId: string) { return this.history.remove(conversationId) }
 
   /** One-shot migration: pull the Electron Bridge's saved sessions into this
    *  store so a user upgrading from the Electron app keeps their project/session
    *  list. Both stores use the identical `open-claude-bridge-config.json` shape
    *  and the SAME token-key hash (sha256(token)[:16]), so buckets merge directly
    *  by key. KaminIDE's own sessions win on conflict; the Electron ones are
-   *  appended newest-first and capped at 50/token (parity with addSavedSession).
+   *  appended newest-first.
    *  Resume works because the transcripts live on the server, resolved by
    *  conversationId. Runs once (guarded); best-effort. */
   migrateFromElectron(): void {
@@ -225,7 +228,7 @@ export class ConfigStore {
         const byId = new Map<string, SavedSession>()
         for (const s of map[key] ?? []) if (s?.conversationId) byId.set(s.conversationId, s)
         for (const s of sessions) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s)
-        map[key] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a)).slice(0, 50)
+        map[key] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a))
         importedTokens++
       }
     }

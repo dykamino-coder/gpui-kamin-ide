@@ -62,11 +62,11 @@ Required fields below have no default. Optional fields remain absent; parsers
 do not invent empty strings, arrays or false values. **No known network field
 accepts `null`.** An absent receipt field makes no new assertion about that
 field; consumers retain their existing patch semantics. Empty strings and
-empty arrays are explicit values, not absence.
+empty arrays are explicit values, except for an empty `submissionId` on a send.
 
 | Event | Required fields | Optional fields and absence |
 | --- | --- | --- |
-| `session:submitText` | `type`, `data: string` | `submissionId: string`: legacy anonymous send when absent. `submissionContext.original`: no restorable original draft when absent; a malformed context is dropped and the send kept, as the 1.0.179 server did. |
+| `session:submitText` | `type`, `data: string` | An absent or empty `submissionId: string` makes each send anonymous and independent. Escape cannot return an anonymous send to the composer during preparation, so it stays queued and is sent once when the hold clears. `submissionContext.original`: no restorable original draft when absent; a malformed context is dropped and the send kept, as the 1.0.179 server did. |
 | `session:submission-action` | `type`, `id: string`, `action` | `dialogEpoch: string`: no dialog generation guard when absent. |
 | `session:submission` | `type`, `id: string` | `sessionId: string`: absent on a refusal made before any session exists (the socket's chat); 1.0.179 servers send such refusals too. The receipt fields below; absent fields do not clear existing state. |
 
@@ -81,6 +81,7 @@ States: `queued`, `sending`, `native`, `read`, `cancelled`, `uncertain`,
 | `warning`, `notice`, `navigation`, `dialogEpoch` | Optional user guidance and guarded dialog generation. |
 | `rejected`, `restore`, `actionRejected` | Refusal of a send, its original draft, or refusal of an action. |
 | `known`, `snapshot`, `receiptMissing`, `committed` | Reconnect inventory, replay marker, missing retained receipt and successful input commit. `id: ''` with `known` is the inventory frame, not an anonymous receipt. |
+| `receiptWindow` | Opaque generation on capability and inventory frames. Within one session, equal generations prove that no previously tracked ID has fallen out of the inventory. Missing or changed generations give no such assurance. |
 | `localResponse`, `localResponseKind`, `localResponseEngine`, `localResponseTitle` | Server-generated local command response; kind, when present, is `session-help`. |
 
 A network draft requires `text` (at most 2,000,000 characters) and

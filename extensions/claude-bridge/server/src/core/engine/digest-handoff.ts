@@ -1,6 +1,7 @@
 // The handoff text of an engine switch, from the conversation digest.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import { abandonedRanges } from '../conversation/active-history'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { restoreHistoryMessage } from '../pty/message-file'
 import { HANDOFF_BUDGET_BYTES, readHandoff } from './handoff'
@@ -18,6 +19,8 @@ export async function handoffFromLog(
 ): Promise<Handoff | null> {
   const budget = options.budgetBytes ?? HANDOFF_BUDGET_BYTES
   const d = await digestOf(file, budget)
+  // The digest describes the archive, including abandoned requests.
+  if (d && (await abandonedRanges(file)).length) return readHandoff(file, source, options)
   const roots = source.messageFileRoots
   if (d?.handoff.hasMessageFile !== false && roots?.some((root) => fs.existsSync(root + '/.bridge-uploads')))
     return readHandoff(file, source, options)

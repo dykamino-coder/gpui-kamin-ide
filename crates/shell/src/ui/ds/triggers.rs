@@ -39,15 +39,14 @@ pub fn sample_toast_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement
                 let _ = tx_b.try_send(ShellEvent::Toast(Toast {
                     id: format!("ds-{id}-{}", next_id()),
                     severity: severity.to_string(),
-                    title: None,
                     message: message.to_string(),
                     actions: if with_actions {
                         vec!["Save".into(), "Discard".into()]
                     } else {
                         Vec::new()
                     },
-                    duration_ms: None,
                     sticky: with_actions,
+                    ..Default::default()
                 }));
             },
         ));
@@ -74,12 +73,7 @@ pub fn sample_modal_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement
                 title: "Sample confirm".into(),
                 body: "This is a <code>ConfirmModal</code> demo.".into(),
                 confirm_label: "Confirm".into(),
-                danger: false,
-                prompt: None,
-                placeholder: None,
-                validate: None,
-                cancel_label: None,
-                action: ModalAction::Noop,
+                ..Modal::of(ModalAction::Noop)
             },
         ))
         .child(make(
@@ -91,11 +85,7 @@ pub fn sample_modal_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement
                 body: "This action cannot be undone.".into(),
                 confirm_label: "Delete".into(),
                 danger: true,
-                prompt: None,
-                placeholder: None,
-                validate: None,
-                cancel_label: None,
-                action: ModalAction::Noop,
+                ..Modal::of(ModalAction::Noop)
             },
         ))
         .child(make(
@@ -104,14 +94,9 @@ pub fn sample_modal_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement
             "Prompt",
             Modal {
                 title: "Enter name".into(),
-                body: "".into(),
-                confirm_label: "OK".into(),
-                danger: false,
                 prompt: Some(String::new()),
                 placeholder: Some("e.g. my-extension".into()),
-                validate: None,
-                cancel_label: None,
-                action: ModalAction::Noop,
+                ..Modal::of(ModalAction::Noop)
             },
         ))
         .into_any_element()

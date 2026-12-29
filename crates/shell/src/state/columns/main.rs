@@ -3,7 +3,6 @@
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
-use crate::ui::splitter::h_handle;
 use crate::ui::webview_body::gap_wrap;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Window, div, px};
@@ -34,24 +33,7 @@ impl RootView {
                         .w_full()
                         .child(gap_wrap(chat_content)),
                 )
-                .child(h_handle(
-                    "main-bottom-handle",
-                    p,
-                    self.handle_show("main-bottom-handle", DragKind::MainBottom),
-                    self.drag.is_some(),
-                    0.0,
-                    0.0,
-                    cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
-                        let vw = f32::from(window.viewport_size().width);
-                        this.begin_drag(DragKind::MainBottom, f32::from(e.position.y), vw);
-                        cx.notify();
-                    }),
-                    cx.listener(move |this, hovered: &bool, _, cx| {
-                        if this.hover_handle("main-bottom-handle", *hovered) {
-                            cx.notify();
-                        }
-                    }),
-                ))
+                .child(self.splitter(DragKind::MainBottom, p, cx))
                 .child(div().flex_1().min_h(px(0.)).min_w(px(0.)).child(gap_wrap({
                     let slot = crate::activity::PanelSlot::MainBottom;
                     let body = self.tool_body(slot, p, window, cx);
@@ -137,12 +119,20 @@ impl RootView {
         }
     }
 
-    pub(crate) fn welcome(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-        p: &'static Palette,
-    ) -> AnyElement {
+    pub(crate) fn welcome(&mut self, p: &'static Palette) -> AnyElement {
+        if self.session_select.store.waiting && self.sessions.is_none() {
+            if self.layout.sidebar_visible
+                && self.sidebar_activity == "projects"
+                && !self.cz.customize_open
+            {
+                return div().into_any_element();
+            }
+            return div()
+                .p(px(16.))
+                .text_color(crate::colors::rgba(p.text_muted))
+                .children(self.list_message())
+                .into_any_element();
+        }
         {
             crate::ui::welcome::welcome(
                 env!("CARGO_PKG_VERSION"),
@@ -159,7 +149,7 @@ impl RootView {
                             && let Some(path) = paths.first()
                         {
                             let path = path.to_string_lossy().to_string();
-                            crate::host::rpc::fire(
+                            crate::host_link::send_rpc(
                                 "kamin:sessions:newSessionInFolder",
                                 vec![serde_json::json!(path)],
                             );

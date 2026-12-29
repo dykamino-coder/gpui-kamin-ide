@@ -1,6 +1,7 @@
 // Discovery finds a newer transcript in the session's folder; this decides what
 // it is before the session moves to it. A successor journal keeps the chat; a
-// chat started by `/clear` is another one, and the chat left stays its own.
+// chat started by `/clear` or `/branch` is another one, and the chat left stays
+// its own.
 import fs from 'node:fs'
 import path from 'node:path'
 import { transcriptIdOf } from '../conversation/native-paths'
@@ -20,9 +21,9 @@ export class NewerTranscript {
   readonly left = new Set<string>()
   /** The chat the session's own CLI said it runs (its SessionStart hook). */
   private reported: string | null = null
-  /** The reported chat, when a `/clear` started it. */
-  private cleared: string | null = null
-  /** The chat a `/clear` started, reported before its file was there. */
+  /** The reported chat, when a `/clear` or fork started it. */
+  private separate: string | null = null
+  /** The chat a `/clear` or fork started, reported before its file was there. */
   private awaited: string | null = null
   /** When the CLI last reported an inline resume (null: never). */
   resumedAt: number | null = null
@@ -48,14 +49,25 @@ export class NewerTranscript {
     const chat = started?.session_id
     if (typeof chat !== 'string' || !chat) return null
     this.reported = chat
-    this.cleared = started?.source === 'clear' ? chat : null
+    this.separate = started?.source === 'clear' || started?.source === 'fork' ? chat : null
     this.awaited = null
     for (const file of this.left) if (transcriptIdOf(path.basename(file)) === chat) this.left.delete(file)
-    if (!current || started?.source === 'resume' || !transcriptIdOf(`${chat}.jsonl`)) return null
-    const file = path.join(path.dirname(current), `${chat}.jsonl`)
+    if (!current || started?.source === 'resume') return null
+    return this.namedFile(path.dirname(current), chat, current)
+  }
+
+  /** At the time of the report a shared chat watched a different directory. */
+  enter(dir: string): string | null {
+    return this.separate && this.namedFile(dir, this.separate)
+  }
+
+  private namedFile(dir: string, id: string, current?: string): string | null {
+    const name = id + '.jsonl'
+    if (!transcriptIdOf(name) || path.basename(name) !== name) return null
+    const file = path.join(dir, name)
     if (file === current) return null
     if (fs.existsSync(file)) return file
-    this.awaited = this.cleared && file
+    this.awaited = this.separate && file
     return null
   }
 
@@ -86,9 +98,11 @@ export class NewerTranscript {
    *  repeats itself while the question is open: those calls do nothing. */
   async judge(previous: string, next: string, follow: (relation: 'continued' | 'separate') => void): Promise<void> {
     // The CLI said so itself: nothing to read, and no other question holds it up.
-    if (this.cleared !== null && this.cleared === transcriptIdOf(path.basename(next))) return follow('separate')
+    if (this.separate !== null && this.separate === transcriptIdOf(path.basename(next))) return follow('separate')
     if (this.judging || this.leftByResume(next)) return
-    if (this.reported !== null && this.foreign(next)) return
+    // Before reading: a chat beside this one repeats its history when one is a
+    // branch of the other, which reads as a continuation in either direction.
+    if (this.foreign(next)) return
     this.judging = true
     let continues: boolean | null = null
     try {
@@ -102,8 +116,8 @@ export class NewerTranscript {
     } finally {
       this.judging = false
     }
-    if (this.leftByResume(next)) return
-    if (continues) follow('continued')
-    else if (!this.foreign(next)) follow('separate')
+    // Asked again: the CLI may have reported its chat while the rows were read.
+    if (this.leftByResume(next) || this.foreign(next)) return
+    follow(continues ? 'continued' : 'separate')
   }
 }

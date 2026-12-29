@@ -2,22 +2,18 @@
 
 use crate::events::EdEvent;
 use crate::events::ShellEvent;
-use crate::file_names::file_name_error;
 pub(crate) use crate::ui::fmenu::contrib::contributed_items;
 use crate::ui::fmenu::items::{
     FA_COPY, FA_CUT, FA_LINK, FA_NEW_FILE, FA_NEW_FOLDER, FA_PASTE, FA_PEN, FA_ROUTE, FA_TRASH,
     divider, item, item_owned,
 };
 use crate::ui::fmenu::model::FileMenu;
-use crate::ui::fmenu::model::base_name;
-use crate::ui::modal::{Modal, ModalAction};
-use gpui::SharedString;
+use crate::ui::fmenu::prompts;
 use gpui::prelude::*;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
 /// Встроенные пункты: New, буфер, переименование, удаление, пути.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn builtin_items(
     mut rest: gpui::Stateful<gpui::Div>,
     p: &Palette,
@@ -36,22 +32,10 @@ pub(crate) fn builtin_items(
                 let tx = tx.clone();
                 move || {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                    let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                        title: "New File".into(),
-                        body: "".into(),
-                        // `showPrompt` оригинала: кнопка всегда «OK»,
-                        // плейсхолдер «name», валидатор — `nameError`
-                        confirm_label: "OK".into(),
-                        danger: false,
-                        prompt: Some(String::new()),
-                        placeholder: Some("name".into()),
-                        validate: Some(file_name_error),
-                        cancel_label: None,
-                        action: ModalAction::CreateEntry {
-                            dir: dir_nf.clone(),
-                            folder: false,
-                        },
-                    }));
+                    let _ = tx.try_send(ShellEvent::OpenModal(super::prompts::create(
+                        dir_nf.clone(),
+                        false,
+                    )));
                 }
             }))
             .child(item(
@@ -64,20 +48,10 @@ pub(crate) fn builtin_items(
                     let tx = tx.clone();
                     move || {
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                        let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                            title: "New Folder".into(),
-                            body: "".into(),
-                            confirm_label: "OK".into(),
-                            danger: false,
-                            prompt: Some(String::new()),
-                            placeholder: Some("name".into()),
-                            validate: Some(file_name_error),
-                            cancel_label: None,
-                            action: ModalAction::CreateEntry {
-                                dir: dir_nd.clone(),
-                                folder: true,
-                            },
-                        }));
+                        let _ = tx.try_send(ShellEvent::OpenModal(super::prompts::create(
+                            dir_nd.clone(),
+                            true,
+                        )));
                     }
                 },
             ))
@@ -120,93 +94,30 @@ pub(crate) fn builtin_items(
 
     // ── Modify
     if !menu.is_root {
-        let name = base_name(path);
+        let multi = menu.multi.clone();
+        let label = if multi.len() > 1 {
+            format!("Delete {} items", multi.len())
+        } else {
+            "Delete".to_owned()
+        };
         rest = rest
             .child(item("fm-rename", FA_PEN, "Rename…", false, p, {
                 let tx = tx.clone();
                 let path = path.to_string();
-                let name = name.clone();
                 move || {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                    let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                        title: "Rename".into(),
-                        body: "".into(),
-                        confirm_label: "OK".into(),
-                        danger: false,
-                        prompt: Some(name.clone()),
-                        placeholder: None,
-                        validate: Some(file_name_error),
-                        cancel_label: None,
-                        action: ModalAction::RenameFs { path: path.clone() },
-                    }));
+                    let _ = tx.try_send(ShellEvent::OpenModal(prompts::rename(path.clone())));
                 }
             }))
-            .child({
-                let multi = menu.multi.clone();
-                if multi.len() > 1 {
-                    let n = multi.len();
-                    let tx = tx.clone();
-                    item_owned(
-                        "fm-delete",
-                        FA_TRASH,
-                        format!("Delete {n} items"),
-                        true,
-                        p,
-                        move || {
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                            let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                                title: "Delete".into(),
-                                body: SharedString::from(format!(
-                                    "{n} items will be moved to the Recycle Bin (Ctrl+Z to undo)."
-                                )),
-                                confirm_label: "Delete".into(),
-                                danger: true,
-                                prompt: None,
-                                placeholder: None,
-                                validate: None,
-                                cancel_label: None,
-                                action: ModalAction::DeleteFsMany {
-                                    paths: multi.clone(),
-                                },
-                            }));
-                        },
-                    )
-                } else {
-                    let tx = tx.clone();
-                    let path = path.to_string();
-                    // Зарезервированное имя устройства в корзину не уходит —
-                    // оригинал предлагает удалить навсегда
-                    // (`file-context-menu.ts::deleteEntry`)
-                    let reserved = crate::file_names::is_reserved_name(&name);
-                    item("fm-delete", FA_TRASH, "Delete", true, p, move || {
-                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                        let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                            title: "Delete".into(),
-                            body: SharedString::from(if reserved {
-                                format!(
-                                    "<b>{name}</b> is a reserved system name and can't go to the Recycle Bin. Delete it permanently?"
-                                )
-                            } else {
-                                format!("Move <b>{name}</b> to the Recycle Bin?")
-                            }),
-                            confirm_label: if reserved {
-                                "Delete permanently".into()
-                            } else {
-                                "Move to Recycle Bin".into()
-                            },
-                            danger: true,
-                            prompt: None,
-                            placeholder: None,
-                            validate: None,
-                            cancel_label: None,
-                            action: ModalAction::DeleteFs {
-                                path: path.clone(),
-                                is_dir,
-                            },
-                        }));
-                    })
+            .child(item_owned("fm-delete", FA_TRASH, label, true, p, {
+                let tx = tx.clone();
+                let path = path.to_string();
+                move || {
+                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
+                    let prompt = prompts::delete(path.clone(), is_dir, multi.clone());
+                    let _ = tx.try_send(ShellEvent::OpenModal(prompt));
                 }
-            })
+            }))
             .child(divider(p));
     }
 

@@ -1,5 +1,5 @@
 import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
-import fs from 'node:fs'
+import { fileSize } from '../utils/file-state'
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { visitLinesBackwards } from '../conversation/log-read'
@@ -57,11 +57,7 @@ export function forgetSwitchTurn(id: string): void {
 }
 
 function size(file: string | null): number {
-  try {
-    return file ? fs.statSync(file).size : 0
-  } catch {
-    return 0
-  }
+  return file ? fileSize(file) : 0
 }
 
 function missingText(
@@ -141,6 +137,16 @@ function missingText(
     })
   }
   return entries
+}
+
+/** What the client showed of a turn no engine works on, and `file` has not. */
+export function unrecordedWords(
+  chat: Pick<PtySession, 'id' | 'settingsDir'>,
+  file: string | null,
+  snapshot: unknown,
+  origin: JsonlEntry['bridgeNativeOrigin'],
+): JsonlEntry[] {
+  return missingText(chat.id, file, freezeShown(chat, snapshot), origin)
 }
 
 /** Stop through the driver's normal mechanism; its native writer gets a bounded

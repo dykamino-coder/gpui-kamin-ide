@@ -1,10 +1,14 @@
-// The Claude CLI answers a call that has no result with a line in brackets. It
-// is written for the model ("check whether it took effect before relying on
-// it"). The person gets what happened, in a few words.
+// The Claude CLI answers a call that has no result with a line in brackets, and
+// the bridge a call the person stopped with a line of its own: whichever comes
+// first is in the journal. Both are written for the model ("check whether it took
+// effect before relying on it"). The person gets what happened, in a few words.
+import { STOPPED_CALL } from '../session/stopped-call.js'
+
+const STOPPED = 'Stopped while it ran. It may have run in part.'
 const LINES: readonly (readonly [start: string, line: string])[] = [
   ['call interrupted:', 'Interrupted: the chat stopped before the result came. It may have run.'],
-  ['call stopped while running:', 'Stopped while it ran. It may have run in part.'],
-  ['call not completed: your task was stopped', 'Stopped while it ran. It may have run in part.'],
+  ['call stopped while running:', STOPPED],
+  ['call not completed: your task was stopped', STOPPED],
   ['call not completed:', 'Not run: its approval got no answer.'],
   ['call did not complete: the plugin', 'Cancelled by a plugin.'],
   ['call did not complete:', 'Stopped to deliver the next message.'],
@@ -18,6 +22,7 @@ const OPENING = '[Tool '
 
 /** The words for the person in place of such a line; undefined: a real result. */
 export function unfinishedCall(content: string): string | undefined {
+  if (content === `Error: ${STOPPED_CALL}`) return STOPPED
   if (!content.startsWith(OPENING) || !content.endsWith(']')) return undefined
   return LINES.find(([start]) => content.startsWith(start, OPENING.length))?.[1]
 }

@@ -51,22 +51,7 @@ pub fn editor_tabs_bar(
     // `.bar` — только ряд; отступы, gap и обрезка живут в `.strip`, у которого
     // `flex: 1` (иначе «▾» не прижимается к правому краю ряда)
     let bar = div().flex().items_center().flex_shrink_0();
-    // Автоподвоз активного таба в видимую зону при его смене (иначе смена
-    // из меню/дерева оставляла активный за обрезом). Смещение до таба
-    // считается из тех же widths, что и раскладка. set_offset — интерьерная
-    // мутабельность ScrollHandle, вызов из рендера легален.
-    if reveal_active && !widths.is_empty() {
-        let acc: f32 = widths.iter().take(active).map(|w| w + 4.0).sum();
-        let aw = widths.get(active).copied().unwrap_or(0.0);
-        let off = -f32::from(scroll.offset().x);
-        let view_w = (available_w - 2.0 * m::SPACE_2).max(40.0);
-        if acc < off {
-            scroll.set_offset(gpui::point(px(-acc), px(0.0)));
-        } else if acc + aw > off + view_w {
-            scroll.set_offset(gpui::point(px(-(acc + aw - view_w)), px(0.0)));
-        }
-    }
-    let mut strip = crate::ui::editor::tab_chrome::strip("editor-tabs-strip", scroll)
+    let mut strip = crate::ui::editor::tab_chrome::file_strip(scroll, active, reveal_active)
         .child(crate::probe::registry::probe_area("editor-tabs-bar"));
     // Цель вставки считается на СТРИПЕ по СЕРЕДИНАМ табов, как
     // `FileViewerTabs.tsx:112-117`: первый таб, чья середина правее курсора;
@@ -99,7 +84,7 @@ pub fn editor_tabs_bar(
     }
     for i in visible {
         strip = crate::ui::editor::tab_item::tab_item(
-            strip, i, tabs, active, widths, dragging, drag_over, p, tx,
+            strip, i, tabs, active, dragging, drag_over, p, tx,
         );
     }
     // `over === tabEls.length` (`FileViewerTabs.tsx:119-122`): индикатор ПОСЛЕ
@@ -122,13 +107,84 @@ pub fn editor_tabs_bar(
         strip,
         fit_all,
         tabs,
-        widths,
         active,
-        available_w,
         viewport_w,
         viewport_h,
         overflow_open,
         tx,
         p,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Context, ScrollHandle, TestAppContext, Window};
+
+    struct Files {
+        scroll: ScrollHandle,
+        count: usize,
+        active: usize,
+        reveal: bool,
+    }
+
+    impl Render for Files {
+        fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let tabs: Vec<_> = (0..self.count)
+                .map(|i| (format!("file{i}.rs"), false, false))
+                .collect();
+            let widths: Vec<_> = tabs
+                .iter()
+                .map(|(name, _, _)| tab_width(name, false, false, window))
+                .collect();
+            div().w(px(200.)).child(editor_tabs_bar(
+                &tabs,
+                &widths,
+                self.active,
+                None,
+                None,
+                184.,
+                1200.,
+                800.,
+                false,
+                &self.scroll,
+                std::mem::take(&mut self.reveal),
+                &smol::channel::unbounded().0,
+                kamin_theme::ThemeKind::Dark.palette(),
+            ))
+        }
+    }
+
+    #[gpui::test]
+    fn file_strip_reveals_actual_bounds_with_overflow_button(cx: &mut TestAppContext) {
+        let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
+        cx.update(crate::startup::configure);
+        let scroll = ScrollHandle::new();
+        let (view, cx) = cx.add_window_view(|_, _| Files {
+            scroll: scroll.clone(),
+            count: 1,
+            active: 0,
+            reveal: false,
+        });
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        for index in [2, 0] {
+            view.update(cx, |v, cx| {
+                v.count = 3;
+                v.active = index;
+                v.reveal = true;
+                cx.notify();
+            });
+            for _ in 0..3 {
+                cx.update(|w, cx| w.draw(cx).clear(cx));
+            }
+            // The strip's first child is its absolute probe.
+            let tab = scroll.bounds_for_item(index + 1).unwrap();
+            let view = scroll.bounds();
+            let x = scroll.offset().x;
+            assert!(
+                tab.left() + x >= view.left() && tab.right() + x <= view.right(),
+                "file {index} {tab:?} at {x:?} outside {view:?}"
+            );
+        }
+    }
 }

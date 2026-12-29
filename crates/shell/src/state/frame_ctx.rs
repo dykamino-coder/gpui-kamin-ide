@@ -35,17 +35,13 @@ impl RootView {
                 gpui::Focusable::focus_handle(inp.read(cx), cx).is_focused(window)
             });
         self.frame_focus(window, cx);
-        self.frame_overlay(window, cx);
-        self.frame_webviews(window, cx);
+        self.frame_overlay();
+        self.frame_webviews();
         crate::web::diag_views::sample_ui(
             &self.webviews_alive,
             &self.view_resolve_tries,
             &self.view_resolve_start,
         );
-        // Редактор: создать таб (InputState::code_editor) для ждущего файла
-        // Scroll-to-line: ПЕРЕД pending_editor — для нового файла goto
-        // остаётся на следующий кадр (инпут должен пройти layout, иначе
-        // move_to не проскроллит вьюпорт).
         self.frame_editor_open(window, cx);
         let active_path = self
             .ed
@@ -89,56 +85,6 @@ impl RootView {
                 .sessions
                 .as_ref()
                 .is_none_or(|s| !s.sessions.iter().any(|x| x.open));
-        // Файл-табы привязаны к сессии (как веб-страницы в Web): на смене
-        // активной — стэш текущего набора и подъём набора новой сессии.
-        // Первая привязка (None → Some) НЕ стэшит: табы, открытые до первого
-        // снапшота, достаются первой активной сессии.
-        {
-            let active_sid: Option<String> = self
-                .sessions
-                .as_ref()
-                .and_then(|s| s.active_session_id.clone());
-            if active_sid != self.ed.editor_tabs_session {
-                if let Some(old) = self.ed.editor_tabs_session.take() {
-                    let tabs = std::mem::take(&mut self.ed.editor_tabs);
-                    // Удалённую сессию уже не активировать: её табы и URL
-                    // освобождаются здесь, а не копятся в стэше до выхода.
-                    let keep =
-                        crate::state::session_stash::session_alive(&old, self.sessions.as_ref());
-                    // Веб-страница уходит в стэш вместе с табами
-                    if keep && let Some(url) = self.page_address.page.clone() {
-                        self.browser_url_stash.insert(old.clone(), url);
-                    }
-                    if keep {
-                        self.ed
-                            .editor_tabs_stash
-                            .insert(old, (tabs, self.ed.editor_active));
-                    }
-                    self.ed.editor_active = 0;
-                }
-                // Подъём набора новой сессии; бут-табы (old=None, непустые)
-                // не выбрасываем — они и достаются новой сессии
-                if let Some(sid) = &active_sid
-                    && self.ed.editor_tabs.is_empty()
-                    && let Some((tabs, act)) = self.ed.editor_tabs_stash.remove(sid)
-                {
-                    self.ed.editor_tabs = tabs;
-                    self.ed.editor_active = act;
-                    // Пока сессия была неактивна, её файлы никто не перечитывал.
-                    let clean = self.ed.editor_tabs.iter().filter(|t| !t.dirty);
-                    self.ed.pending_reload.extend(clean.map(|t| t.path.clone()));
-                    cx.notify();
-                }
-                // Веб новой сессии: восстановить её URL (страницы привязаны
-                // к сессии); нет записи → страница остаётся как была
-                if let Some(sid) = &active_sid
-                    && let Some(url) = self.browser_url_stash.get(sid).cloned()
-                {
-                    self.restore_page(url);
-                }
-                self.ed.editor_tabs_session = active_sid;
-            }
-        }
         FrameCtx {
             p,
             log_filter_focused,

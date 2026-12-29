@@ -14,31 +14,8 @@ pub fn request_find_in_files(tx: Sender<ShellEvent>, query: String, generation: 
                 .request("kamin:index:findInFiles", vec![serde_json::json!(query)])
                 .ok()
         });
-        let hits = response
-            .as_ref()
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|h| {
-                        Some(crate::ui::find_in_files::TextHit {
-                            rel: h.get("rel")?.as_str()?.to_string(),
-                            abs: h.get("abs")?.as_str()?.to_string(),
-                            line: h.get("line").and_then(Value::as_u64).unwrap_or(0) as u32,
-                            match_start: h.get("matchStart").and_then(Value::as_u64).unwrap_or(0)
-                                as usize,
-                            match_end: h.get("matchEnd").and_then(Value::as_u64).unwrap_or(0)
-                                as usize,
-                            snippet: h
-                                .get("snippet")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_string(),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let _ = tx.try_send(ShellEvent::FindInFilesResults(generation, hits));
+        let report = response.and_then(|value| serde_json::from_value(value).ok());
+        let _ = tx.try_send(ShellEvent::FindInFilesResults(generation, report));
     });
 }
 
@@ -80,16 +57,19 @@ pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String, generati
 }
 
 /// Фоновое чтение файла → ShellEvent::Ed(EdEvent::FileOpened). Крупные файлы усечём.
-pub fn request_read_file(tx: Sender<ShellEvent>, path: String, target: Option<(u32, u32)>) {
+pub fn request_read_file(tx: Sender<ShellEvent>, path: String, ticket: u64) {
     std::thread::spawn(move || {
         // Напрямую с диска (как listDir): мгновенно, не зависит от готовности
         // WS/хоста и не голодает под индексером.
         match crate::editor_file::read(&path) {
             Ok(text) => {
-                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(path, text, target)));
+                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(ticket, text)));
             }
             Err(e) => {
-                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpenFailed(path, e.to_string())));
+                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpenFailed(
+                    ticket,
+                    crate::disk_error::reason(&e),
+                )));
             }
         }
     });

@@ -14,13 +14,10 @@ pub(crate) fn add_passive(
     tx: &smol::channel::Sender<ShellEvent>,
     vw: f32,
     vh: f32,
-    window: &mut gpui::Window,
 ) -> OverlayLayer {
     // Живой тултип рисует overlay_stack ПОСЛЕДНИМ ребёнком: тултип элемента
     // ВНУТРИ поповера/меню обязан лечь поверх самого поповера (скрин юзера:
     // подсказка кнопки layout-поповера пряталась под его картой).
-    let _ = window;
-
     if !r.toasts.is_empty() {
         // Обёртка НЕСЁТ размер (нулевой anchor давал интринсик-сжатие
         // карт — тосты не кликались).

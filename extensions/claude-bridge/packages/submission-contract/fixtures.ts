@@ -24,8 +24,94 @@ interface ReceiptCase {
   batches: { entries: QueueEntry[]; confirmed: string[]; reconnect?: boolean }[]
 }
 
+// Rows of Claude Code 2.1.354: a line that is a picture's path becomes a tag in front of the words.
+const upload = '/work/.bridge-uploads/bridge-upload-' + 'ab'.repeat(32) + '/payload/'
+const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }
+const pictureCases: ReceiptCase[] = [
+  ['words and a picture', `look\n${upload}p.png`, '[Image #7] look', 1],
+  ['words and two pictures', `look\n${upload}p.png\n${upload}q.JPG`, '[Image #1] [Image #2] look', 2],
+  ['words on two lines and a name with spaces', `look\nat it\n${upload}my photo 1.png`, '[Image #1] look\nat it', 1],
+  ['a file and a picture', `look\n${upload}n.txt\n${upload}p.png`, `[Image #1] look\n${upload}n.txt`, 1],
+  ['a picture the CLI could not read', `look\n${upload}p.png\n${upload}q.png`, `[Image #1] look\n${upload}q.png`, 1],
+].map(([name, sent, stored, count]) => ({
+  name: `${name}`,
+  items: [item('one', `${sent}`)],
+  batches: [
+    {
+      entries: [
+        row('other', 1, '', { message: { content: [{ type: 'text', text: '[Image #1] look there' }, picture] } }),
+        row('more', 2, '', {
+          message: { content: [{ type: 'text', text: '[Image #1] [Image #2] [Image #3] look' }, picture, picture, picture] },
+        }),
+        row('elsewhere', 2.5, '', { message: { content: 'look\n/elsewhere/p.png' } }),
+        row('named', 2.7, '', { message: { content: [{ type: 'text', text: `${stored}` }, picture] } }),
+        row('files', 2.8, '', {
+          isMeta: true,
+          parentUuid: 'named',
+          message: { content: Array.from({ length: Number(count) }, () => ({ type: 'text', text: '[Image: source: /elsewhere/p.png]' })) },
+        }),
+        row('elsewhere two', 2.6, '', { message: { content: '[Image #1] look\n/elsewhere/q.png' } }),
+      ],
+      confirmed: [],
+    },
+    {
+      entries: [
+        row('stored', 3, '', {
+          message: { content: [{ type: 'text', text: `${stored}` }, ...Array.from({ length: Number(count) }, () => picture)] },
+        }),
+      ],
+      confirmed: ['one'],
+    },
+  ],
+}))
+
+// Rows of Claude Code 2.1.354: a command from a file is recorded by its name, whatever letters it has.
+const commandCases: ReceiptCase[] = ['my.check', 'проверка', 'one[two]', 'a+b'].map((name) => ({
+  name: `command from the file ${name}`,
+  items: [item('one', `/${name} src`)],
+  batches: [
+    { entries: [row('other', 1, `<command-message>${name}2</command-message>\n<command-name>/${name}2</command-name>`)], confirmed: [] },
+    {
+      entries: [row('stored', 2, `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>src</command-args>`)],
+      confirmed: ['one'],
+    },
+  ],
+}))
+
 // The same raw records exercise each application's real receipt path.
 export const receiptCases: ReceiptCase[] = [
+  ...commandCases,
+  {
+    name: 'one picture twice is not the two that were sent',
+    items: [item('one', `look\n${upload}p.png\n${upload}q.png`)],
+    batches: [
+      {
+        entries: [
+          row('twice', 1, '', { message: { content: `look\n${upload}p.png\n${upload}p.png` } }),
+          row('swapped', 2, '', { message: { content: `look\n${upload}q.png\n${upload}p.png` } }),
+          row('twice, one read', 3, '', { message: { content: `[Image #1] look\n${upload}p.png\n${upload}p.png` } }),
+          row('twice, both read', 4, '', { message: { content: '[Image #2] [Image #3] look' } }),
+          row('its files', 5, '', {
+            isMeta: true,
+            parentUuid: 'twice, both read',
+            message: { content: [1, 2].map(() => ({ type: 'text', text: `[Image: source: ${upload}p.png]` })) },
+          }),
+        ],
+        confirmed: [],
+      },
+      {
+        entries: [
+          row('stored', 6, '', { message: { content: '[Image #4] [Image #5] look' } }),
+          row('its own files', 7, '', {
+            isMeta: true,
+            parentUuid: 'stored',
+            message: { content: ['p', 'q'].map((name) => ({ type: 'text', text: `[Image: source: ${upload}${name}.png]` })) },
+          }),
+        ],
+        confirmed: ['one'],
+      },
+    ],
+  },
   {
     name: 'assistant before the user record',
     items: [item('one')],
@@ -115,6 +201,7 @@ export const receiptCases: ReceiptCase[] = [
       },
     ],
   },
+  ...pictureCases,
   ...(['agentId', 'subagentId', 'isMeta', 'isSidechain'] as const).map((flag) => ({
     name: `${flag} does not acknowledge a main send`,
     items: [item('one')],
@@ -133,4 +220,5 @@ export {
   degradedReceiptCases,
   unusableReceiptCases,
 } from './wire-fixtures.js'
+export { blockedPrompt, stoppedPrompt, unquotedEnding, type EndingRow } from './prompt-ending-fixtures.js'
 export { legacyReceiptKeys, legacyStates, legacyRequestKeys, legacyActionKeys } from './legacy-1.0.179.js'

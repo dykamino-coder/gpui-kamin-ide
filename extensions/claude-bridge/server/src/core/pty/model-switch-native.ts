@@ -2,7 +2,6 @@
 // neutral part lives in model-switch-record.ts; each engine's driver says, in
 // a ModelSwitchRecording, where its marker goes and how it is undone.
 
-import fs from 'node:fs'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineLabel } from '../conversation/engine-label'
 import { syncNative, type ConversationContinuation, type NativeSession } from '../conversation/continuation'
@@ -25,7 +24,7 @@ export interface ConversationSwitchStep {
   /** Delivered: the native session now holds the marker. */
   delivered?(segment: ConversationSegment): void
   /** Rolled back after a delivery. */
-  undo?(): void
+  undo?(): void | Promise<void>
 }
 
 export interface ModelSwitchRecording {
@@ -39,17 +38,10 @@ export interface ModelSwitchRecording {
   inPlace?(session: PtySession, nativeId: string, switched: SwitchContext): Promise<void>
   /** A single-engine chat whose CLI restarts with the new model, while the old
    *  one is stopped. Returns the rollback. */
-  restart?(session: PtySession, nativeId: string, switched: SwitchContext): Promise<() => void>
+  restart?(session: PtySession, nativeId: string, switched: SwitchContext): Promise<() => void | Promise<void>>
 }
 
-export function fileSize(file: string | null): number {
-  if (!file) return 0
-  try {
-    return fs.statSync(file).size
-  } catch {
-    return 0
-  }
-}
+export { fileSize } from '../utils/file-state'
 
 export async function deliverSwitchNative(
   continuation: ConversationContinuation | undefined,
@@ -59,7 +51,9 @@ export async function deliverSwitchNative(
   op: 'sync' | 'syncOpen',
 ): Promise<boolean> {
   if (!continuation?.[op]) return false
-  const outcome = await nativeSerialized(target, () => syncNative(continuation, target, [item], context, op))
+  const outcome = await nativeSerialized(target, () =>
+    syncNative(continuation, target, [item], context, op, op === 'sync'),
+  )
   return outcome.kind === 'delivered'
 }
 

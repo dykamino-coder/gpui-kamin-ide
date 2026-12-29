@@ -59,6 +59,7 @@ export function entryIsVisible(e: ChatRow, ctx: VisibilityCtx): boolean {
   // A stored row of a subagent, by the server's own mark: during a replay and in
   // an older segment there is no chain to tell it by.
   if (e.isSidechain) return false
+  if (e.type === 'history_gap') return true
   // Bookkeeping rows have no rendering path — counting them as "visible" let a
   // run of them eat the whole render window and blank the chat (see the list).
   if (NON_RENDERING_ENTRY_TYPES.has(e.type)) return false
@@ -131,18 +132,17 @@ export function buildInterruptSkipFlags(merged: ChatRow[]): {
 } {
   const interruptFlags = new Set<ChatRow>()
   const skippedFlags = new Set<ChatRow>()
-  let lastUser: ChatRow | null = null
-  for (const e of merged) {
-    if (e.type !== 'user') continue
-    if (isInterruptUserEntry(e)) {
-      if (lastUser) interruptFlags.add(lastUser)
-      continue
+  // Markers are rare and reading who wrote a row is not cheap: look for the
+  // prompt from the marker back instead of classifying every row of the chat.
+  for (const [i, e] of merged.entries()) {
+    const flags = isInterruptUserEntry(e) ? interruptFlags : isSkippedUserEntry(e) ? skippedFlags : undefined
+    if (!flags) continue
+    for (let j = i - 1; j >= 0; j--) {
+      const row = merged[j]!
+      if (row.type !== 'user' || isInterruptUserEntry(row) || isSkippedUserEntry(row) || conversationRecordKind(row) !== 'human') continue
+      flags.add(row)
+      break
     }
-    if (isSkippedUserEntry(e)) {
-      if (lastUser) skippedFlags.add(lastUser)
-      continue
-    }
-    if (conversationRecordKind(e) === 'human') lastUser = e
   }
   return { interruptFlags, skippedFlags }
 }

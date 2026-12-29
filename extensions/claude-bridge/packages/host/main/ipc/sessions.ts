@@ -1,3 +1,4 @@
+import { forTabs } from '../config/reading-layout'
 import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
@@ -19,6 +20,7 @@ export interface SessionsIpcContext {
   getTabManager: () => TabManager | null
   getMainWindow: () => BrowserWindow | null
   getUserCwd: () => string | null
+  afterOpening?: () => Promise<void>
   claimedRestore?: (tabId: string, id: string) => void
   forgetDeliverySessions?: () => void
 }
@@ -63,13 +65,21 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return { ...config, ...(cwd ? { cwd } : {}), engine }
   }
 
+  // Only the workspace owns a persistent open set. Keep desktop calls synchronous.
+  function opened(id: string): string | Promise<string> {
+    return ctx.afterOpening ? ctx.afterOpening().then(() => id) : id
+  }
+
   // ─── Tabs ──────────────────────────────────────────
-  ipcMain.handle('tab:create', (_event: IpcMainInvokeEvent, config: ConnectionConfig) => {
+  ipcMain.handle('tab:create', (_event: IpcMainInvokeEvent, config: ConnectionConfig & { backgroundDraft?: boolean }) => {
     const problem = tabConfigProblem(config)
     if (problem) throw new Error(`tab:create: ${problem}`)
-    const { tabId: requested, ...tabConfig } = config
+    const { tabId: requested, backgroundDraft, ...tabConfig } = config
     const id = requestedTabId(requested)
-    return requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {})
+    const created = requireTabs().createTab(prepareNew(tabConfig), {
+      ...(id && { id }), ...(backgroundDraft === true && { background: true, dormant: true }),
+    })
+    return opened(created)
   })
 
   ipcMain.on('tab:close', (_event: IpcMainEvent, tabId: string) => {
@@ -121,7 +131,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (config.token) {
       try { persisted = loadTabsState(config.token) ?? [] } catch { persisted = null }
     }
-    return { config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: tm()?.getActiveTabId() ?? null }
+    const active = tm()?.activeSwitch()
+    const tabs = tm()?.listTabs() ?? []
+    return {
+      config, layout: forTabs(ctx.configStore.getLayout(), tabs), tabs, persisted, activeTabId: active?.tabId ?? null,
+      ...(active ? { activeSwitch: { seq: active.seq, generation: active.generation } } : {}),
+    }
   })
 
   // ─── Connection (legacy) ──────
@@ -188,7 +203,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       const cwd = config.cwd || ctx.getUserCwd()
       if (cwd) resumeConfig.cwd = cwd
       const { label, permission } = savedOpening(ctx.configStore, config.conversationId)
-      return manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...(id ? { id } : {}), toRead: true, ...permission })
+      const resumed = manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...(id ? { id } : {}), toRead: true, ...permission })
+      return opened(resumed)
     },
   )
 
@@ -196,8 +212,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return ctx.configStore.getSavedSessions()
   })
 
-  ipcMain.handle('session:remove-saved', (_event: IpcMainInvokeEvent, conversationId: string) => {
-    ctx.configStore.removeSavedSession(conversationId)
+  ipcMain.handle('session:remove-saved', async (_event: IpcMainInvokeEvent, conversationId: string) => {
+    if (await ctx.configStore.removeSavedSession(conversationId) === false) throw new Error('Could not save the chat list')
   })
 
   // Resolves with the server's outcome: the renderer drops the chat only once

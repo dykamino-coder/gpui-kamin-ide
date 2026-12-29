@@ -1,32 +1,25 @@
 // Idle hibernation of the chat on one socket (session-hibernation.ts decides
 // when). While asleep the chat has no CLI; the next message that needs one
 // wakes it.
-import { captureSleepingSessionEnd, NO_SESSION_END, type SleepingSessionEnd } from '../hooks/sleeping-session-end'
+import { captureSleepingSessionEnd, NO_SESSION_END } from '../hooks/sleeping-session-end'
+import { EngineDisabledError } from '../engine/engine-enablement'
 import { errorLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { PtySession } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
-import { sendActionError } from './session-error'
+import { retryOpening, sendActionError } from './session-error'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
 import { sendToClient } from './session-io'
 import { getSession, hibernateSession } from './session-manager'
+import { lockConversation } from './session-resume-lock'
 import { startupStep, withSessionStartup } from './session-startup'
 import { endUnlessContinued, sleepingChat, wakeConversationSession, type SleepingChat } from './session-wake'
 import type { ChatSocket } from './session-ws-chat'
 import { hibernationFrame } from './session-ws-policy'
 import { publishAttachedState, untilChatTakesInput } from './session-ws-ready'
+import { type Asleep, rememberInSleep } from './session-ws-sleep-state'
 import { sessionSockets } from './session-ws-sockets'
 import { bindWokenSession } from './session-ws-wake-binding'
-
-/** What stays of the stopped session: enough to respawn it. `done` settles once
- *  its teardown finished. */
-interface Asleep {
-  session: SleepingChat
-  done: Promise<void>
-  cols: number
-  rows: number
-  pendingEnd: SleepingSessionEnd
-}
 
 export class SocketSleep {
   asleep: Asleep | null = null
@@ -39,6 +32,8 @@ export class SocketSleep {
     this.handle = registerHibernationHandle({
       awakeSessionId: () => (this.settled && socket.bound ? socket.authenticatedSessionId : null),
       hibernate: () => this.hibernate(),
+      pluginWait: (sessionId, pluginsPending) =>
+        sendToClient(socket.ws, { type: 'session:activity', sessionId, hookDriven: true, pluginsPending }),
     })
     socket.ws.once('close', this.handle)
   }
@@ -101,22 +96,8 @@ export class SocketSleep {
     if (this.asleep === sleeping) this.forget()
   }
 
-  /** What a message without a CLI changes for the wake. */
   remember(msg: ClientToServerMsg): void {
-    const sleeping = this.asleep!
-    const { session } = sleeping
-    if (msg.type === 'session:resize' && msg.cols > 0 && msg.rows > 0) {
-      sleeping.cols = msg.cols
-      sleeping.rows = msg.rows
-    } else if (msg.type === 'mcp:register-external-tools' && Array.isArray(msg.tools)) {
-      session.registeredTools = msg.tools
-    } else if (msg.type === 'mcp:register-external-content') {
-      session.registeredResources = Array.isArray(msg.resources) ? msg.resources : []
-      session.registeredResourceTemplates = Array.isArray(msg.resourceTemplates) ? msg.resourceTemplates : []
-      session.registeredPrompts = Array.isArray(msg.prompts) ? msg.prompts : []
-    } else if (msg.type === 'session:update-base-prompt' && typeof msg.basePrompt === 'string') {
-      session.launchConfig = { ...(session.launchConfig ?? {}), basePrompt: msg.basePrompt }
-    }
+    rememberInSleep(this.asleep!, msg)
   }
 
   promote(): void {
@@ -143,6 +124,7 @@ export class SocketSleep {
     const { signal } = operation
     const started = Date.now()
     let release: (() => void) | undefined
+    let unlock: (() => void) | undefined
     let woken: { session: PtySession; reused: boolean } | undefined
     /** A session started for a socket that wants it no more. */
     const drop = (late: typeof woken) => {
@@ -151,6 +133,8 @@ export class SocketSleep {
     // The client shows the chat as waking until the new CLI reports itself.
     this.tell(old.id, 'waking')
     try {
+      // An engine switch on another socket may be moving the chat: the wake joins it there.
+      unlock = await lockConversation(socket.resumeLocks, old.tokenId, old, signal)
       release = await startupStep(
         signal,
         'Waiting for a wake slot',
@@ -166,6 +150,7 @@ export class SocketSleep {
         () => wakeConversationSession(socket.ws, socket.authenticatedUser!, old, sleeping.cols, sleeping.rows, signal),
         drop,
       )
+      unlock() // from here others find the session
       const spawnedAt = Date.now()
       // The slot is held until the CLI takes input: a CLI boot is CPU-bound
       // well past the spawn, and twenty at once would all finish late.
@@ -198,11 +183,27 @@ export class SocketSleep {
       if (socket.ownsStartup(operation)) this.failed(sleeping, created, err)
       return false
     } finally {
+      unlock?.()
       release?.()
       operation.dispose()
       if (socket.startup === operation) socket.startup = undefined
       this.refresh()
     }
+  }
+
+  /** Another client runs the chat: this one goes on there. */
+  join(live: PtySession): void {
+    this.awake(this.asleep!, { session: live, reused: true })
+  }
+
+  /** The chat goes on in a session that is not its wake (an engine switch). */
+  moved(): void {
+    this.socket.openingAgent.stop()
+    this.asleep = null
+  }
+
+  show(): void {
+    if (this.asleep) this.tell(this.asleep.session.id, 'asleep')
   }
 
   private awake(sleeping: Asleep, { session: fresh, reused }: { session: PtySession; reused: boolean }): void {
@@ -222,9 +223,14 @@ export class SocketSleep {
     const { id: sessionId } = sleeping.session
     const error = err instanceof Error ? err.message : String(err)
     errorLog('Session wake failed', { sessionId, error })
-    socket.startLost = `The chat could not wake: ${error}. Retry opening the chat.`
+    socket.startLost = retryOpening('The chat could not wake', err)
+    // A message that comes back brings the reason with it.
+    const told = socket.heldForStart.size > 0
     socket.returnHeldForStart(socket.startLost)
-    sendActionError(socket.ws, socket.startLost)
+    // It stays to be read, and to go on with another engine. What asked for the wake
+    // is refused with the reason; a warm-up asked for nothing.
+    if (err instanceof EngineDisabledError) return this.show()
+    if (!told) sendActionError(socket.ws, socket.startLost)
     // A new CLI that did start ends with hooks of its own.
     if (created) sleeping.pendingEnd.cancel()
     else endUnlessContinued(sleeping)

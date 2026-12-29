@@ -23,6 +23,7 @@ import { JsonlViewer } from '../components/jsonl-viewer/JsonlViewer'
 import { ToolCounterToast } from '../components/chat-header/ToolCounterToast'
 import { LiveLoopWarning } from '../components/chat-header/LoopWarning'
 import { CliPanelNotice } from '../components/chat-header/CliPanelNotice'
+import { PluginUpdateNotice } from '../components/chat-header/PluginUpdateNotice'
 import { CliLinkNotice } from '../components/chat-header/CliLinkNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
 import { InputBar } from '../components/input-bar/InputBar'
@@ -68,9 +69,9 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
   // sent every transcript to the chat twice at each start).
   useInit(bridge, 'chat')
 
-  // Корень подписан ТОЛЬКО на activeTabId/initializing: per-frame сигналы
-  // (thinking-превью, OSC-активность, цвета) ушли в <ActivityStrip/> —
-  // раньше корень ререндерил всё дерево каждый кадр стрима (аудит #70 D1).
+  // The root subscribes ONLY to activeTabId/initializing. The signals of every
+  // frame (thinking preview, console activity, colours) are in <ActivityStrip/>:
+  // here they would render the whole tree in each frame of the stream.
   const tabId = activeTabId.value
 
   const overlays = (
@@ -116,6 +117,7 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
         </ContentArea>
         <LiveLoopWarning bridge={bridge} tabId={tabId} />
         <CliPanelNotice bridge={bridge} tabId={tabId} />
+        <PluginUpdateNotice tabId={tabId} />
         <CliLinkNotice tabId={tabId} />
         <WidgetsPanel />
         <InputBar>{aboveInput}</InputBar>

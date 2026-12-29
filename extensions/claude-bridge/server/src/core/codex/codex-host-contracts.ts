@@ -24,3 +24,9 @@ export interface ThreadSink {
 /** Why new threads moved to another host: authentication changed, or bounded
  * history can no longer establish an unknown thread's lifecycle. */
 export type RetireReason = 'account-changed' | 'signed-out' | 'buffer-overflow'
+
+/** What a notification says of its thread. */
+export interface ThreadParams {
+  threadId?: unknown
+  thread?: { id?: unknown; parentThreadId?: unknown } | null
+}

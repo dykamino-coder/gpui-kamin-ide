@@ -40,7 +40,7 @@ const ERROR: &str = "\u{ea87}";
 const CLOSE: &str = "\u{ea76}";
 
 /// Тост (аналог Notification) в стеке RootView.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Toast {
     pub id: String,
     pub severity: String, // info|success|warning|error

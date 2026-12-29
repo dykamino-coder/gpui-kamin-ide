@@ -106,6 +106,15 @@ it('reports a file it cannot read, without its text, and lists the others', asyn
   expect(unreadable).toEqual([{ file: at('.claude/settings.json'), error: 'Expected a JSON object in settings.json' }])
 })
 
+it('names a folder it cannot read, and lists what is in the others', async () => {
+  put('.claude/skills', 'a file where a folder belongs')
+  put('.claude/commands/ship.md', 'Ship it.')
+  put('.claude/rules/style.md', 'Short lines.')
+  const { items, unreadable } = await listSource('claude')
+  expect(items.map(({ key }) => key)).toEqual(['command/ship.md', 'rule/style.md'])
+  expect(unreadable).toEqual([{ file: at('.claude/skills'), error: '~/.claude/skills is a file, a folder is needed.' }])
+})
+
 it('lets one transfer run at a time and takes the place of a holder that died', async () => {
   put('.claude/rules/a.md', 'A')
   const order: string[] = []
@@ -156,9 +165,10 @@ it('puts back the copy that a killed transfer had taken away, before it clears t
   put('.claude/rules/a.md', 'A')
   put('.kbridge/skills/review/SKILL.md', 'Mine.')
   const rename = fs.promises.rename
-  // The process ends after the first rename: nothing after it runs.
+  // Simulate loss after moving the old tree aside. Neither the new tree nor
+  // the rollback can reach the destination. Ledger writes are independent.
   const killed = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
-    if (killed.mock.calls.length > 1) throw new Error('killed')
+    if (to === at('.kbridge/skills/review')) throw new Error('killed')
     await rename(from, to)
   })
   expect((await takeFromSource('claude', ['skill/review'])).failed).toHaveLength(1)

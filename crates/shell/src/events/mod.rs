@@ -33,8 +33,13 @@ pub enum ShellEvent {
     HostEvent(String, Value),
     /// Ответ kamin:sessions:list / kamin:sessions:changed.
     Sessions(Value),
-    /// Ответ kamin:workspace:get / событие workspace:changed: {path|null}.
-    Workspace(Option<String>),
+    SessionListFailed(String),
+    SessionRefresh,
+    InitialSessionList(Value),
+    SessionListRetry(u64, Option<u64>),
+    SessionMutationFailed(&'static str, String, u64),
+    /// First snapshot or change. Only a failed lookup or exhausted supervisor reports Err.
+    Workspace(Result<Option<String>, String>),
     /// События домена `tree` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Tree(TreeEvent),
@@ -87,12 +92,14 @@ pub enum ShellEvent {
     /// Титлбар: поповер «Layout panels» / «Appearance».
     ToggleLayoutPopover,
     ToggleAppearancePopover,
-    /// Тумблер видимости панели: "main"|"mainBottom"|"file"|"fileBottom"|
-    /// "right"|"rightTop"|"rightBottom".
+    /// Тумблер видимости панели: "main"|"mainBottom"|"file"|"fileTop"|
+    /// "fileBottom"|"right"|"rightTop"|"rightBottom".
     ToggleLayoutFlag(&'static str),
     /// Eye button of a panel: hides a shown panel (the flag of its Layout menu
     /// entry) and shows a hidden one together with its parent panel.
     ToggleSlotPanel(crate::activity::PanelSlot),
+    /// The same for the file block above Center Bottom.
+    ToggleFileCard,
     /// Выбор темы: "dark"|"light".
     SetThemeChoice(&'static str),
     /// Нажатие на плитку тула (начало возможного dnd): (слот, id, x, y).
@@ -114,9 +121,9 @@ pub enum ShellEvent {
     /// То же для чипов сессий (id вместо индекса)
     ChipPress(String, f32, f32),
     ChipDragOver(String),
-    /// mouse-up на чипе: .occlude() чипа обрезает bubble до root —
-    /// коммит drag/click шлём событием с самого чипа
-    ChipRelease,
+    /// The left button is up. It follows its press through the same queue; a
+    /// session tab sends it itself, because it lets no release past.
+    PressReleased,
     /// showQuickPick от exthost: (req_id, items, options) — модалка выбора.
     QuickPickShow(u64, Value, Value),
     /// Выбор сделан: (req_id, indices|None=cancel) → respond хосту.
@@ -206,13 +213,16 @@ pub enum ShellEvent {
     CloseQuickOpen,
     /// Результаты нечёткого поиска файла.
     /// With the generation of the query: an answer to an earlier one is dropped.
-    QuickOpenResults(u64, Vec<crate::ui::quick_open::FileHit>),
+    ActivateQuickHit(u64, usize),
+    /// None: the files could not be listed.
+    QuickOpenResults(u64, Option<Vec<crate::ui::quick_open::FileHit>>),
     /// Тоггл Find in Files (Ctrl+Shift+F).
     ToggleFindInFiles,
     /// Закрыть Find in Files.
     CloseFindInFiles,
     /// Результаты текстового поиска.
-    FindInFilesResults(u64, Vec<crate::ui::find_in_files::TextHit>),
+    FindInFilesResults(u64, Option<crate::ui::find_in_files::Report>),
+    ActivateFindHit(u64, usize),
     /// Тоггл Go to Symbol in Workspace (Ctrl+T).
     ToggleWorkspaceSymbols,
     /// Закрыть Go to Symbol.

@@ -672,18 +672,6 @@
     }
   },
   {
-    "id": "api:getTerminalPrefs",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "packages/host/main/config/store.ts",
-    "routes": [
-      "invoke:terminal:get-prefs"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
     "id": "api:getToolUsageEntries",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2343,17 +2331,6 @@
     }
   },
   {
-    "id": "api:refreshPluginSource",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "invoke:plugins:refresh-plugin-source"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
-    }
-  },
-  {
     "id": "api:regenerateTitle",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2786,18 +2763,6 @@
     }
   },
   {
-    "id": "api:setTerminalPrefs",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "packages/host/main/config/store.ts",
-    "routes": [
-      "invoke:terminal:set-prefs"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
     "id": "api:setTheme",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2876,17 +2841,6 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
-    }
-  },
-  {
-    "id": "api:syncPluginCache",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "invoke:plugins:sync-cache"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
     }
   },
   {

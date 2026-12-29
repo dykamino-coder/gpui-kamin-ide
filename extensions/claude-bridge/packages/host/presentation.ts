@@ -3,7 +3,7 @@ import { QuestionLedger } from '@kamin/bridge-client/transcript'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
 import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import { endSubmission, obsoleteSubmission, queueWatermark, reconcileReturn, retainDeliveryProgress, withoutBridgeContext,
+import { obsoleteSubmission, queueWatermark, reconcileReturn, repeatsSpent, retainDeliveryProgress, withoutBridgeContext,
   type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { Returned } from './draft-recovery.js'
 import { RestoredSubmissions } from './restored-submissions.js'
@@ -11,7 +11,6 @@ import { consumeCommitted, SubmissionJournal, type Publish } from './submission-
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, type DraftRef, type Receipt, type SentDraft, type SubmissionWindow, type WindowLimits } from './submission-window.js'
 import { TranscriptReceipts } from './transcript-receipts.js'
-
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
@@ -20,7 +19,6 @@ export const CHAT_MISSING_WARNING = 'Not sent: this chat is not open in Bridge r
   'Send it again once the chat is back.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
   'Send it again once some of them are answered.'
-
 /** What a refused message returns to the input: the composer's text and
  *  attachments the page sent with it (previews are not kept). */
 function sentDraft(value: unknown): SentDraft | undefined {
@@ -35,7 +33,7 @@ export class WorkspacePresentation {
   private latest = new Map<string, HostFrame>()
   readonly questions: QuestionLedger
   private engines = new Map<string, string>()
-  private journal: SubmissionJournal
+  readonly journal: SubmissionJournal
   private submissions: SubmissionWindow
   private receipts: TranscriptReceipts
   /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
@@ -50,12 +48,10 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  flush(): void {
-    this.journal.flush()
-  }
+  flush() { return this.journal.drain(5000) }
 
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
-  observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): void }): false | void {
+  observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): unknown }): false | void {
     if (frame.kind !== 'event' || typeof frame.channel !== 'string' || !Array.isArray(frame.args)) return
     const { channel, args } = frame
     if (GLOBAL_EVENTS.has(channel) || (channel === 'agent-preferences' && registrySupport(args[1]) !== null)) this.latest.set(channel, frame)
@@ -66,11 +62,13 @@ export class WorkspacePresentation {
       if (held?.receipt === args[1]) return
       if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return false
       if (obsoleteSubmission(held?.receipt, args[1])) return false
-      // Returning a refusal can synchronously publish a kept-draft notice.
-      if (drafts && args[1].rejected) {
-        drafts.observe(frame)
-        held = this.submissions.get(args[0], args[1].id)
-      }
+      // Re-enter once the draft and its marker commit, before settling the receipt.
+      if (args[1].rejected && held?.delivery?.attempt) held.delivery.attempt.answered = true
+      const returning = args[1].rejected && drafts?.observe(frame)
+      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => {
+        if (held === this.submissions.get(args[0], args[1].id)) this.publish('session:submission', ...args)
+      }))
+      held = this.submissions.get(args[0], args[1].id)
       this.restored.answered(args[0], args[1].id)
       const previous = held?.receipt
       const engine = this.engines.get(args[0])
@@ -84,11 +82,10 @@ export class WorkspacePresentation {
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
-      if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
-        this.receipts.settle(args[0], this.receipts.entries(args[0]))
-      }
-      if (receipt.kept !== undefined) this.journal.save()
+      if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]))
+      if (receipt.kept !== undefined) this.journal.commit()
       else this.journal.persist()
+      if (repeatsSpent(previous, args[1], receipt)) return false
     }
     if (channel === 'tab:created' && typeof args[0]?.id === 'string' && typeof args[0]?.engine === 'string') {
       this.engines.set(args[0].id, args[0].engine)
@@ -108,7 +105,7 @@ export class WorkspacePresentation {
       this.engines.set(tabId, args[1].engine)
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId)
     }
-    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known))
+    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known), args[1])
     if (channel === 'jsonl-entries' && Array.isArray(args[1]) && this.submissions.needsTranscript(args[0])) {
       this.receipts.settle(args[0], args[1])
     }
@@ -118,69 +115,55 @@ export class WorkspacePresentation {
       if (args[1].status === 'pending') this.latest.set(key, frame)
       else this.latest.delete(key)
     }
+    this.journal.delivery?.observe(channel, args)
     if (channel === 'tab:closed') this.forgetTab(args[0])
-  }
-
-  /** Return the unsent draft without retaining a receipt. */
-  private refuse(args: unknown[], warning: string): void {
-    this.publish('session:submission', args[0], endSubmission({ id: args[2] as string, text: args[1] as string },
-      { end: 'returned', warning, restore: args[3] && typeof args[3] === 'object' ? args[3] as WorkspaceDraft : undefined }))
-    const echoed = this.submissions.get(args[0] as string, args[2] as string)
-    if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
   }
 
   /** Return a draft sent to a closed or unrestored chat. */
   refuseForMissingChat(args: unknown[]): void {
     if (typeof args[0] !== 'string' || typeof args[1] !== 'string' || typeof args[2] !== 'string') return
-    this.refuse(args, CHAT_MISSING_WARNING)
+    this.journal.refuse(args, CHAT_MISSING_WARNING)
   }
 
-  /** Called once at host ingress. Never re-send accepted submissions on attach. */
-  accept(frame: ClientFrame, draft?: DraftRef): boolean {
-    if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
-      const [tabId, ids] = frame.args
-      if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
-          ids.some(id => typeof id !== 'string' || !id || id.length > 1024)) throw new Error('Expected queue item IDs')
-      this.dismissQueue(tabId, ids)
-      return true
-    }
+  accept(frame: ClientFrame, draft?: DraftRef): boolean | Promise<boolean> {
+    if (frame.kind === 'invoke') return this.acceptInvoke(frame)
     if (frame.kind !== 'send') return true
     const { channel, args } = frame
     if ((channel === 'session:interrupt' || channel === 'session:escape') && typeof args[0] === 'string' && Array.isArray(args[1])) {
       this.dismissQueue(args[0], args[1].filter((id: unknown) => typeof id === 'string'))
       if (args[1].length) { this.journal.returns.track(args[0]); this.journal.flush() }
     }
-    if (channel === 'pty-submit-text' && typeof args[0] === 'string' && typeof args[1] === 'string' && typeof args[2] === 'string') {
-      if (!args[2] || args[2].length > 1024) throw new Error('Expected a submission identity')
-      const digest = createHash('sha256').update(args[1]).digest('hex')
-      const prior = this.submissions.identity(args[0], args[2])
-      if (prior !== undefined) {
-        if (prior !== digest) throw new Error('Submission identity already used for different text')
-        return false
-      }
-      // Only messages still on their way hold a place. When the window is
-      // full the send is refused before it goes anywhere: the text returns
-      // to the sender's input, and nothing of it stays here.
-      const bytes = Buffer.byteLength(args[1])
-      const refuse = (warning: string) => { this.refuse(args, warning) }
-      const source = sentDraft(args[3])
-      if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) {
-        refuse(WINDOW_FULL_WARNING)
-        return false
-      }
-      const now = Date.now()
-      const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
-        fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now } }
-      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, source)
-      // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-      if (!this.journal.save()) {
-        this.submissions.remove(held) // the refusal is this identity's first receipt
-        refuse(STORAGE_REFUSED_WARNING)
-        return false
-      }
-      this.publish('session:submission', args[0], receipt)
+    return channel === 'pty-submit-text' ? this.acceptSubmission(args, draft) : this.questions.answer(channel, args)
+  }
+
+  acceptSubmission(args: unknown[], draft?: DraftRef, card?: import('./submission-state.js').Delivery['card']): boolean | Promise<boolean> {
+    const [tab, text, id] = args
+    if (typeof tab !== 'string' || typeof text !== 'string' || typeof id !== 'string') return true
+    if (!id || id.length > 1024) throw new Error('Expected a submission identity')
+    const digest = createHash('sha256').update(text).digest('hex')
+    const prior = this.journal.prior(tab, id, args[4], digest)
+    if (prior !== undefined) {
+      if (prior !== digest) throw new Error('Submission identity already used for different text')
+      return false
     }
-    return this.questions.answer(channel, args)
+    const bytes = Buffer.byteLength(text)
+    const refuse = (warning: string) => { this.journal.refuse(args, warning); return false }
+    const source = sentDraft(args[3])
+    if (!this.journal.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) return refuse(WINDOW_FULL_WARNING)
+    const now = Date.now()
+    const receipt: SubmissionUpdate & { text: string } = { id, text, state: 'queued', cancelable: true, createdAt: now,
+      fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(tab)), enqueuedAt: now } }
+    return this.journal.accept({ tabId: tab, digest, receipt, bytes, draft, source }, args[4], () => refuse(STORAGE_REFUSED_WARNING), card)
+  }
+
+  acceptInvoke(frame: { kind: 'invoke'; channel: string; args: readonly unknown[] }): boolean {
+    if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') {
+      const [tabId, ids] = frame.args
+      if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
+          ids.some(id => typeof id !== 'string' || !id || id.length > 1024)) throw new Error('Expected queue item IDs')
+      this.dismissQueue(tabId, ids)
+    }
+    return true
   }
 
   private dismissQueue(tabId: string, ids: string[]): void {
@@ -188,7 +171,7 @@ export class WorkspacePresentation {
       const held = this.submissions.get(tabId, id)
       const receipt = held?.receipt
       if (!held || !receipt?.fallbackQueue || receipt.fallbackQueue.consumed || receipt.fallbackQueue.dismissed) continue
-      // Это сброс отображаемой очереди, не подтверждение отмены доставки CLI.
+      // This clears the queue that is shown; it does not confirm that the CLI cancelled a delivery.
       receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true }
       this.journal.changed(held)
     }
@@ -199,7 +182,7 @@ export class WorkspacePresentation {
    *  items can no longer be matched. Every page drops them from its queue. */
   private endQueueOnEngineSwitch(tabId: string): void {
     this.journal.rows.delete(tabId)
-    const pending = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === 'fallback' && receipt.fallbackQueue &&
+    const pending = this.submissions.of(tabId).filter(({ delivery, receipt }) => !delivery && receipt.state === 'fallback' && receipt.fallbackQueue &&
         !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed)
     for (const held of pending) {
       held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue!, dismissed: true }
@@ -214,7 +197,8 @@ export class WorkspacePresentation {
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.journal.returns.delete(String(tabId))
     this.questions.forgetTab(tabId)
-    this.submissions.forgetTab(String(tabId))
+    this.journal.leave(String(tabId))
+    this.submissions.forgetTab(String(tabId), !!this.journal.delivery)
     this.journal.persist()
   }
 
@@ -223,18 +207,18 @@ export class WorkspacePresentation {
     this.engines.clear()
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.journal.returns.clear()
-    this.submissions.clear()
+    this.journal.disconnect()
     this.restored.clear()
     this.journal.rows.clear()
     this.journal.persist()
   }
 
-  /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId: string, id: string): WorkspaceDraft | null | undefined {
-    const held = this.submissions.get(tabId, id)
-    const kept = held?.receipt.kept
+    const kept = this.submissions.get(tabId, id)?.receipt.kept
     return kept ? this.submissionDraft(tabId, id) : kept
   }
+  /** The refused messages of a tab that wait for the user. */
+  keptIds(tabId: string): string[] { return this.submissions.of(tabId).filter(({ receipt }) => receipt.kept).map(({ id }) => id) }
 
   openQuestions(): HostFrame[] { return this.questions.open() }
   unsettledQuestions(tabId: string) { return this.questions.unsettled(tabId) }

@@ -24,8 +24,7 @@ const DANGER_PCT = 90
 // "save to a directory" is silently ignored. So these guide the summary toward a
 // clean hand-off instead: what a fresh agent needs to continue, artifacts by
 // reference not copy, secrets redacted.
-// Кэш последнего пересчёта (см. мемо в useComputed ниже): один активный таб —
-// одной ячейки достаточно.
+// The last count (see useComputed below). One tab is active, so one entry is enough.
 const statsCache: { key: string; value: ReturnType<typeof computeContextStats> | null } = {
   key: '',
   value: null,
@@ -49,10 +48,10 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     const id = activeTabId.value
     if (!id) return null
     const allEntries = getJsonlEntries(id)
-    // Мемо по структуре: usage приходит только со СТРУКТУРНЫМ аппендом,
-    // текстовые rAF-дельты стрима её не меняют — а computed дёргается на
-    // каждый флаш и гнал O(N) computeContextStats по сегменту каждый кадр
-    // (аудит #70 D2; тот же паттерн, что segCache в compact-segments).
+    // Counted anew only when the STRUCTURE changes: usage comes with a new
+    // record, never with a piece of streamed text. The computed runs on every
+    // flush and would go through the whole segment in each frame (the same
+    // way as segCache in compact-segments).
     const replayingNow = replayProgressByTab.value.get(id) != null
     const segIdxNow = replayingNow ? 0 : activeSegmentIdx.value
     const tab = tabs.value.find(t => t.id === id)

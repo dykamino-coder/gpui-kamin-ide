@@ -7,7 +7,9 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { URI } from "vscode-uri"
 import * as fsIo from "../../kamin-host/services/file-io.js"
-import type { IndexedFileRef, WatchEvent, WorkspaceHost } from "../host-services.js"
+import { matchFiles } from "../../kamin-host/services/find-files.js"
+import type { WatchEvent, WorkspaceHost } from "../host-services.js"
+import { WorkspaceEdit } from "./classes-core.js"
 import type { NsHooks } from "./ns-builders.js"
 import { buildDocuments } from "./ns-documents.js"
 import { buildWorkspace } from "./ns-workspace.js"
@@ -20,22 +22,24 @@ interface Harness {
   emitFolderChange: (path: string | null) => void
 }
 
-function makeWorkspace(folderPath: string | null, files: IndexedFileRef[] = []): Harness {
+function makeWorkspace(folderPath: string | null, files: string[] = []): Harness {
   const watchSinks = new Set<(e: readonly WatchEvent[]) => void>()
   const folderSinks = new Set<(p: string | null) => void>()
   const workspaceHost: WorkspaceHost = {
     getFolderPath: () => folderPath,
     onDidChangeFolder: (fn) => { folderSinks.add(fn); return () => folderSinks.delete(fn) },
-    listFiles: () => Promise.resolve(files),
+    findFiles: async (query) => (await matchFiles(files, query)).map(rel => join(folderPath ?? "", rel)),
+    containedPatterns: () => Promise.resolve([]),
     watchFiles: (fn) => { watchSinks.add(fn); return () => watchSinks.delete(fn) },
     fs: {
       stat: (p) => fsIo.statPath(p),
       readFile: (p) => fsIo.readBytes(p),
+      createExclusive: (p, d) => fsIo.writeBytes(p, d, false),
       writeFile: (p, d) => fsIo.writeBytes(p, d),
       readDirectory: async (p) => (await fsIo.listDir(p)).map((e) => [e.name, e.type] as [string, typeof e.type]),
       createDirectory: (p) => fsIo.makeDir(p),
-      delete: (p) => fsIo.deletePath(p),
-      rename: (s, d) => fsIo.movePath(s, d),
+      delete: (p, recursive) => fsIo.deletePath(p, recursive),
+      rename: (s, d, overwrite) => fsIo.movePath(s, d, overwrite),
       copy: (s, d, o) => fsIo.copyPath(s, d, o),
     },
     // Config plane is exercised by ns-config.test.ts; stub here so
@@ -133,17 +137,13 @@ describe("workspace.fs (B1)", () => {
 })
 
 describe("findFiles (B1b)", () => {
-  const files = [
-    { rel: "src/a.ts", abs: join(root || "/x", "src", "a.ts") },
-    { rel: "src/b.js", abs: join(root || "/x", "src", "b.js") },
-    { rel: "node_modules/x/c.ts", abs: join(root || "/x", "node_modules", "x", "c.ts") },
-  ]
+  const files = ["src/a.ts", "src/b.js", "node_modules/x/c.ts"]
 
   it("glob-matches the include pattern", async () => {
     const { ws } = makeWorkspace(root, files)
     const hits = await ws.findFiles("**/*.ts")
     expect(hits).toHaveLength(2)
-    expect(hits.map((u) => u.fsPath)).toContain(files[0]?.abs)
+    expect(hits.map((u) => u.fsPath)).toContain(URI.file(join(root, "src", "a.ts")).fsPath)
   })
 
   it("honours exclude + maxResults", async () => {
@@ -212,3 +212,35 @@ function captureFolderDiff(folderPath: string): {
   })
   return { added, removed, emitFolderChange }
 }
+
+it.each(["collision", "contents", "rename"])("stops before deletion on %s failure", async failure => {
+  const { ws } = makeWorkspace(root)
+  const old = URI.file(join(root, `${failure}-old`))
+  const target = URI.file(join(root, `${failure}-target`))
+  const bytes = new TextEncoder().encode("keep")
+  await ws.fs.writeFile(old, bytes)
+  const edit = new WorkspaceEdit()
+  if (failure === "collision") {
+    await ws.fs.writeFile(target, new TextEncoder().encode("occupied"))
+    edit.createFile(target, { contents: bytes })
+  } else if (failure === "contents") {
+    edit.createFile(target, { contents: { data: () => Promise.reject(new Error("read failed")) } })
+  } else edit.renameFile(URI.file(join(root, "missing")), target)
+  edit.deleteFile(old)
+  expect(await ws.applyEdit(edit)).toBe(false)
+  expect(await ws.fs.readFile(old)).toEqual(bytes)
+  if (failure === "collision") expect(new TextDecoder().decode(await ws.fs.readFile(target))).toBe("occupied")
+})
+
+it("uses the results of earlier resource steps in order", async () => {
+  const { ws } = makeWorkspace(root)
+  const a = URI.file(join(root, "ordered-a"))
+  const b = URI.file(join(root, "ordered-b"))
+  const edit = new WorkspaceEdit()
+  edit.createFile(a, { contents: Uint8Array.of(1) })
+  edit.renameFile(a, b)
+  edit.createFile(a, { contents: Uint8Array.of(2) })
+  expect(await ws.applyEdit(edit)).toBe(true)
+  expect(await ws.fs.readFile(b)).toEqual(Uint8Array.of(1))
+  expect(await ws.fs.readFile(a)).toEqual(Uint8Array.of(2))
+})

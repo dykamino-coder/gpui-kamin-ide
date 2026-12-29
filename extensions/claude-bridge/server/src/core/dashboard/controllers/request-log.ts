@@ -1,14 +1,14 @@
-// Фильтр удаления истории запросов (INC-2026-0016).
+// The filter for deleting the request history (INC-2026-0016).
 //
-// Удаление с фильтром «пользователь + ошибки» когда-то стирало ВСЮ историю и
-// метрики пользователя, а не совпавшее. Поэтому фильтр, который исполнить
-// честно нельзя, отвергается с внятной причиной: молча проигнорированный
-// фильтр в запросе на УДАЛЕНИЕ — это и есть потеря данных.
+// Deleting with the filter "user + errors" once removed the WHOLE history and
+// all metrics of the user, not what matched. So a filter that cannot be applied
+// is refused with a clear reason: one that is silently ignored in a request to
+// DELETE loses data.
 
 export type ParsedDeleteFilter = { ok: true; value: { userName: string } } | { ok: false; error: string }
 
-/** Ни статус, ни конечная точка записей телеметрии отдельными полями не
- *  хранятся, поэтому предикат по ним в удаление не превращается. */
+/** Telemetry records have no field for the status or the endpoint, so neither
+ *  can narrow what is deleted. */
 function rejectUnsupported(q: Record<string, string | undefined>): string | null {
   if (q.status !== undefined && q.status !== '') return 'status filtering is not supported by the request history'
   if (q.endpoint !== undefined && q.endpoint !== '' && q.endpoint !== 'anthropic') {
@@ -17,8 +17,8 @@ function rejectUnsupported(q: Record<string, string | undefined>): string | null
   return null
 }
 
-/** Без имени пользователя удалять нечего: фильтр, который ничего не сужает,
- *  раньше приводил к стиранию всего набора. */
+/** Without a user name nothing is deleted: a filter that narrows nothing once
+ *  removed the whole data set. */
 export function parseDeleteFilter(q: Record<string, string | undefined>): ParsedDeleteFilter {
   const unsupported = rejectUnsupported(q)
   if (unsupported) return { ok: false, error: unsupported }

@@ -253,3 +253,14 @@ describe('index of a unified log', () => {
     expect(fs.readdirSync(dir)).toEqual([])
   })
 })
+
+it('never uses a failed stat as a rollback offset in append', () => {
+  const log = UnifiedLog.of(file)
+  log.append([row('before')], true)
+  const before = fs.readFileSync(file)
+  vi.spyOn(fs, 'statSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('EIO'), { code: 'EIO' })
+  })
+  expect(() => log.append([row('after')], true)).toThrow('EIO')
+  expect(fs.readFileSync(file)).toEqual(before)
+})

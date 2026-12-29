@@ -16,6 +16,7 @@ export interface CoreCtx {
   holdRefusal(error: string): void
   noteRefusal(error: string, retry: boolean): void
   rejectConfiguration(error: string): void
+  pickGoesOn(): boolean
   /** Reattach the session, restore history selection, then flush its queued input. */
   notifyAuthenticated(historyStarted: () => void): void
 }
@@ -58,6 +59,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head) => history.noteTranscriptFingerprint(head),
+    historyId: () => history.historyId,
     resetTranscriptMirror: () => {
       history.mirrorHead = null
       void history.mirror?.reset()
@@ -85,10 +87,13 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     noteSessionEngine: (value, model) => {
       // A reconnect can replace a lost switch receipt. The old CLI's
       // session:started during startup cannot confirm or reject a switch.
-      if (frame.type === 'session:created' && value) engine.settleEngineSwitch(value === engine.host.config.engine)
+      if (frame.type === 'session:created' && value) engine.reopened(value)
       engine.noteSessionEngine(value, model)
     },
     settleEngineSwitch: (ok) => engine.settleEngineSwitch(ok),
+    leavesEngine: (value) => engine.leaves(value),
+    givesUpPick: (value) => !!engine.sentPick?.repeated && engine.leaves(value),
+    pickGoesOn: () => core.pickGoesOn(),
     notifySessionInfo: (effort, model) => engine.noteSessionInfo(effort, model, frame),
     notifyActivity: (working, hookDriven) => {
       if (hookDriven && !working) history.stopImageProgress()

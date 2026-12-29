@@ -87,11 +87,11 @@ describe('stopping a process tree', () => {
     'extensions/claude-bridge/packages/host/main/plugins/monitors/process.ts',
     'extensions/claude-bridge/packages/host/main/mcp/tools/shell-stop.ts',
     'extensions/claude-bridge/packages/host/main/mcp/tools/shell-foreground.ts',
-    'src/kamin-host/exthost-bridge/parent.ts',
+    'src/kamin-host/exthost-bridge/child-port.ts',
     'extensions/claude-bridge/packages/host/pty-sessions.ts',
     'extensions/claude-bridge/workspace/test/fixtures/runtime-process.ts',
     'extensions/claude-bridge/workspace/test/fixtures/headless-sandbox.ts',
-    'extensions/claude-bridge/workspace/test/session-restart.test.ts',
+    'extensions/claude-bridge/workspace/test/fixtures/restart-host.ts',
     'extensions/claude-bridge/workspace/test/terminal-fixture.ts',
   ])('%s stops its trees through the shared mechanism', (file) => {
     const text = fs.readFileSync(path.join(repo, file), 'utf8')

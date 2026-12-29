@@ -2,14 +2,16 @@
 // its adapter (extension/src/bridge-host.ts), the browser workspace directly.
 // The pages and their frames are PageHost's; here the services behind them are
 // started and connected: chats, drafts, delivery state, connectors, plugins, sync.
+import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
 import type { LeftQuestions } from '@kamin/bridge-client/host'
 import { chatNotices } from './chat-notices'
-import { keepChatQuestions, questionChats } from './chat-questions'
+import { keepChatQuestions, questionChats, submitCard } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
 import { installIncidentDiagnostics } from './incident-diagnostics'
 import { initBridgeState } from './main/bridge-state'
+import { publishChangedComponents } from './main/components/open-chats'
 import { ConfigStore } from './main/config/store'
 import { setHookEmitConfigStore } from './main/hooks/emit-bridge-event'
 import { registerConfigIPC } from './main/ipc/config'
@@ -28,7 +30,6 @@ import { registerSyncIPC } from './main/ipc/sync'
 import { registerTabsIPC } from './main/ipc/tabs'
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from './main/mcp/host-declaration'
 import type { McpServerManager } from './main/mcp/manager'
-
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
@@ -44,6 +45,7 @@ export type { InboundMessage } from './page-invokes'
 /** How an embedder sets up the host. */
 export interface BridgeHostOptions extends Pick<PageHostOptions, 'partedPosts'> {
   persistConnectionToken?: boolean
+  afterOpening?: () => Promise<void>
   sessionInstructions?: (cwd?: string) => string
   /** What the embedding host is and has. */
   hostTraits: HostTraits
@@ -87,28 +89,30 @@ export class BridgeHost extends PageHost {
     setHookEmitConfigStore(config)
     const connectors = this.connectors = new SessionConnectors(window, tabs)
     this.mcpManager = connectors.manager
-    this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
-
     const { drafts, submissions } = messageLedgers({
+      history: () => config.getSavedSessions().map(s => s.conversationId),
       config: () => config.get(), tabs, broadcast: (channel, ...args) => this.broadcast(channel, ...args), ...opts.ledgers,
     })
     this.drafts = drafts
     this.submissions = submissions
+    tabs.hooks.submitMessage = (tab, text, id, accepted, mode) => accepted
+      ? submitCard(tabs, submissions, tab, text, id, accepted, mode) : submissions.submitMessage(tab, text, id)
+    this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
     this.registerPages(window, context, opts)
     this.followTabs(drafts)
-    this.leftQuestions = keepChatQuestions(tabs, (tabId) => submissions.unsettledQuestions(tabId))
+    this.leftQuestions = keepChatQuestions(tabs, submissions, drafts)
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
-    this.releases.push(config.history.onDidChange(() => this.broadcast('saved-sessions:changed')))
+    this.releases.push(publishChangedComponents(tabs),
+      config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())
-
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
     setupUiTools(window, () => tabs.getActiveTabId(),
       tabId => planApprovalFor(() => tabs.getConnection(tabId)),
-      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, questionChats(tabs))
+      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, questionChats(tabs, submissions))
     this.releases.push(() => disposeUiTools(window))
   }
 
@@ -132,7 +136,7 @@ export class BridgeHost extends PageHost {
   }
 
   /** The handlers behind the pages' calls. */
-  private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine }: BridgeHostOptions): void {
+  private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine, afterOpening }: BridgeHostOptions): void {
     const { configStore, tabManager: tabs, mcpManager: connectors } = this
     const config = () => configStore.get()
     const getTabManager = () => tabs
@@ -149,7 +153,7 @@ export class BridgeHost extends PageHost {
           this.broadcast('session:submission', tabId, { id, state: 'cancelled', rejected: true, kept: null })
       },
     }
-    registerSessionsIPC(shared)
+    registerSessionsIPC({ ...shared, afterOpening })
     registerConfigIPC(shared)
     registerTabsIPC({ configStore })
     registerSkillsAgentsIPC({ getTabManager, getUserCwd })
@@ -165,6 +169,7 @@ export class BridgeHost extends PageHost {
     registerSourcesIPC(reloadPlugins, configStore.firstUse)
     this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window), registerExtensionsIPC({
       connectors, folder: getUserCwd, restartPlugins: this.plugins.restart, configStore, getProjectPaths,
+      engineOf: (tabId) => tabs.getConnection(tabId)?.getEngine(),
     }))
     registerSyncIPC({ configStore, getProjectPaths, storageDir: context.globalStorageUri.fsPath, notices: !!ownMachine })
     registerCoreIpc(context, configStore, tabs)
@@ -214,6 +219,8 @@ export class BridgeHost extends PageHost {
 
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
    *  tabs get back what they had on its way. */
+  flushChatRecords() { return this.submissions?.flushRecords() ?? true }
+
   restoreDelivery(tabIds: Set<string>): void {
     for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft)
   }
@@ -224,15 +231,13 @@ export class BridgeHost extends PageHost {
   }
 
   /** Ask the chat for a new title; false when it cannot take a message now. */
-  regenerateTitle(tabId: string): boolean {
+  regenerateTitle(tabId: string): boolean | Promise<boolean> {
     if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false
-    return this.tabManager.acts.submitText(tabId, '/rename')
+    return this.submissions?.submitMessage(tabId, '/rename', randomUUID()).catch(() => false) ?? false
   }
 
   /** A page asked for a new title of a chat (an embedder may route it). */
-  protected titleRequested(tabId: string): void {
-    this.regenerateTitle(tabId)
-  }
+  protected titleRequested(tabId: string): void { void this.regenerateTitle(tabId) }
 
   readonly openToolUsage = (name: unknown): void => {
     if (typeof name === 'string' && name.trim()) this.broadcast('toolusage-open', name)

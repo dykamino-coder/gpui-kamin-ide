@@ -1,4 +1,4 @@
-//! Bounded per-view state, frame/post age and changed/ten-second snapshots.
+//! Bounded per-view state, frame/post age and changed/once-a-minute snapshots.
 
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
@@ -89,7 +89,7 @@ pub(super) fn report(now: Instant) {
     if status == state.last
         && state
             .emitted
-            .is_some_and(|at| now.duration_since(at) < Duration::from_secs(10))
+            .is_some_and(|at| now.duration_since(at) < Duration::from_secs(60))
     {
         return;
     }

@@ -19,6 +19,7 @@
 | `probe` | протокол отладочного канала (сам канал — в `shell/src/probe`) |
 | `sidecar` | запуск и присмотр за процессом `kamin-host` |
 | `alloc` | политика арен mimalloc для `shell` и `engine-bench` |
+| `folder-watch` | изменения в папке любого размера на Windows, для `shell` и `kamin-search` |
 
 Всё, кроме `shell`, — маленькое и без зависимостей от интерфейса.
 
@@ -270,6 +271,11 @@ dev-dependency на крейт ниже владельца: фасад — у `k
 `layout::multicol::gap_rules`, а painter создаётся адаптером render.
 Состояние обхода дерева (`Deferred`, `Depth`) принадлежит `layout::cx`,
 а не paint.
+Порядок краски, которым владеет `kamin-layout`
+(`paint/{coordinator,continuation,raster}`,
+`paint/decorations/clone_hidden.rs`), проверка относит к фазе layout
+(`LAYOUT_OWNED`): раскладка его зовёт, а сам он не зависит от остального
+paint. Новый файл `kamin-layout` в чужой фазе без записи там — ошибка.
 
 Проверка: `python scripts/check_layer_imports.py`. Точный остаток долга —
 `scripts/layer_import_allowlist.json`: файл, Rust-путь, число обращений,

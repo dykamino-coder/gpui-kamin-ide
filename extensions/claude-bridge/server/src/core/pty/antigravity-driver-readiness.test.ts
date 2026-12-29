@@ -86,13 +86,13 @@ describe('Antigravity engine card', () => {
     const catalog = await import('./antigravity-catalog')
     // A CLI that cannot list: the account is signed out.
     vi.stubEnv('FAKE_AGY_SIGNED_OUT', '1')
-    await expect(catalog.loadAntigravityModels()).rejects.toThrow('unavailable')
+    await expect(catalog.loadAntigravityModels()).rejects.toThrow('is not signed in')
     // The CLI lists again, but within 30 s a poll and a read do not start it:
     // they would have found the list.
     vi.stubEnv('FAKE_AGY_SIGNED_OUT', '0')
     const started = Date.now()
     expect(await antigravityCardDriver.details(false)).not.toHaveProperty('models')
-    await expect(catalog.loadAntigravityModels()).rejects.toThrow('unavailable')
+    await expect(catalog.loadAntigravityModels()).rejects.toThrow('is not signed in')
     expect(Date.now() - started).toBeLessThan(2000)
     // An explicit refresh asks again and the card shows the list.
     expect(await antigravityCardDriver.details(true)).toMatchObject({ models: 5 })

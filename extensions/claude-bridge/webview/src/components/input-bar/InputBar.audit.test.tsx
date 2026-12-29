@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { h, render } from 'preact'
+import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { InputDraftPort } from '../../lib/input-draft-port'
@@ -39,7 +39,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { pendingAttachments } from '../../signals/ui'
-import { attachActiveFile, activeSelectionByTab } from '../../signals/file-viewer'
+import { attachActiveFile } from '../../signals/file-viewer'
 import { draftOwner, draftOperations, draftValue, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -100,8 +100,6 @@ it('opens the keyboard picker from the real composer before passive effects, nav
     await type('/rewind')
     await enter()
     await tick()
-    // Slash completion may consume the first Enter; the second submits its command.
-    if (!f.sent.mock.calls.some((call) => call[2] === '/rewind')) await enter()
     expect(f.sent).toHaveBeenLastCalledWith(bridge, activeTabId.peek(), '/rewind', false)
     panel = {
       id: 'picker-' + finish,

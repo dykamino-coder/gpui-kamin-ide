@@ -4,6 +4,7 @@ use crate::colors::{parse_hex, rgba};
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::session_tabs::Tx;
+use crate::ui::sessions::status_dot::{WAITING_TIP, waits_for_person};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -60,9 +61,8 @@ pub(crate) fn chip(
     // Leading (SessionTab.module.css .leading): точка 4px по умолчанию,
     // на ховере чипа слот меняется на КНОПКУ-пин (клик = toggle pin);
     // у pinned пин виден всегда и красится в tab-color. Спиннер при switching.
-    let leading: AnyElement = crate::ui::tabs::chip_leading::leading(
-        s, p, tab_color, dot_color, is_active, switching, &group, tx,
-    );
+    let leading: AnyElement =
+        crate::ui::tabs::chip_leading::leading(s, p, tab_color, dot_color, switching, &group, tx);
     let tab = tab
         .group(group.clone())
         // ЕДИНСТВЕННЫЙ .tooltip на чип: второй вызов = паника gpui
@@ -71,6 +71,8 @@ pub(crate) fn chip(
             format!("{} (sleeping — click to reactivate)", s.name)
         } else if switching {
             format!("{} (loading conversation…)", s.name)
+        } else if waits_for_person(s) {
+            format!("{} — {WAITING_TIP}", s.name)
         } else {
             s.name.clone()
         }))
@@ -114,7 +116,7 @@ pub(crate) fn chip(
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
             move |_, _, _| {
-                let _ = tx.try_send(ShellEvent::ChipRelease);
+                let _ = tx.try_send(ShellEvent::PressReleased);
             }
         })
         // RMB → то же контекст-меню, что у строки сайдбара

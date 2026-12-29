@@ -5,9 +5,10 @@ import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, rec
 import { endEngineSwitch, engineSwitchSettledBy } from '../../signals/engine-switch'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
 import { LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
-import { tabs } from '../../signals/tabs'
+import { activeTabId, tabs } from '../../signals/tabs'
 import { recordEngineSwitch } from '../../signals/open-timeline'
 import { pickedEffortByTab } from '../../signals/ui'
+import { pickSettled } from '../../signals/waiting-pick'
 import { showToast } from '../../signals/toasts'
 import { terminalRegistry } from '../../signals/terminal-registry'
 import { consolesHosted, restartColdOutput } from '../../signals/terminal-cold'
@@ -22,17 +23,19 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
   // the tab so dropdowns show the session's actual settings.
   const unsubSessionRestarted = bridge.onSessionRestarted((tabId: string, data) => {
     if (isClosedTab(tabId)) return
-    if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
+    if (engineSwitchSettledBy(data, tabs.peek().find(t => t.id === tabId)?.engine)) endEngineSwitch(tabId)
+    pickSettled(tabId)
     const entry = terminalRegistry.get(tabId)
-    // Горячая смена модели PTY не перезапускает: чистка выбрасывала живую
-    // прокрутку консоли ни за что (INC-2026-0053). Отсутствие признака —
-    // отправитель старого образца, то есть настоящий перезапуск.
+    // A model changed in place does not restart the PTY: clearing would throw
+    // away the console's live scrollback for nothing (INC-2026-0053). Without
+    // the field the sender is older, and that is a real restart.
     if (entry && data?.inPlace !== true) entry.needsClear = true
     else if (!entry && data?.inPlace !== true && consolesHosted()) restartColdOutput(tabId)
     if (data?.inPlace !== true) forgetActivitySource(tabId)
     if (data?.inPlace !== true) recordEngineSwitch(tabId, data?.engineSwitch)
     // Every panel hears this; only the chat panel tells the user once.
-    if (data?.engineNotice && role === 'chat') showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })
+    const saidThere = data?.returns && activeTabId.peek() === tabId
+    if (data?.engineNotice && role === 'chat' && !saidThere) showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })
     if (data && (data.effort || data.model || data.engine)) {
       const cur = tabs.value.find(t => t.id === tabId)
       if (cur && data.engine && (cur.engine ?? LEGACY_ENGINE) !== data.engine) {

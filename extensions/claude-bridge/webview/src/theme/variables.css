@@ -96,6 +96,12 @@
   --term-bright-black: #60667b;
   --term-bright-white: #adb3c7;
 
+  /* The outline of a field, and of a button or a row of tabs that has nothing
+     else to show where it is. A mix of the text colour: it stands out on the
+     page of every theme, while --bg-surface and --bg-overlay are surfaces and
+     can be the colour of the page itself (kamin-bridge.css). */
+  --control-border: color-mix(in srgb, var(--text-primary) 22%, transparent);
+
   /* ── Semantic tints — derived via color-mix so they auto-adapt
         when accents/surfaces change in light/dark themes. Names
         describe intensity, not exact opacity. ─────────────────── */

@@ -1,3 +1,4 @@
+import { flushStateWrites } from '../state-writer'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -48,12 +49,12 @@ beforeEach(() => {
 afterAll(() => fs.rmSync(fixture.home, { recursive: true, force: true }))
 
 describe('INC-2026-0111 profile-owned Bridge state', () => {
-  it('keeps tabs isolated with the same home and connection token, including reopen', () => {
+  it('keeps tabs isolated with the same home and connection token, including reopen', async () => {
     initBridgeState(profile('a'))
-    saveTabsState([tab('a')], 'synthetic-token')
+    await saveTabsState([tab('a')], 'synthetic-token')
     initBridgeState(profile('b'))
     expect(loadTabsState('synthetic-token')).toBeNull()
-    saveTabsState([tab('b')], 'synthetic-token')
+    await saveTabsState([tab('b')], 'synthetic-token')
     initBridgeState(profile('a'))
     expect(loadTabsState('synthetic-token')).toEqual([tab('a')])
     expect(loadTabsState('different-token')).toBeNull()
@@ -61,18 +62,19 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
     expect(read(path.join(profile('b'), 'tabs-state.json')).tabs).toEqual([tab('b')])
   })
 
-  it('isolates both MCP stores and does not reuse a singleton from another profile', () => {
+  it('isolates both MCP stores and does not reuse a singleton from another profile', async () => {
     initBridgeState(profile('a'))
-    getMcpStore().set('mcpServers', [{ id: 'a', name: 'a', type: 'stdio', command: 'synthetic-a' } as any])
-    saveToolSchemaCache({ a: [{ name: 'tool-a', description: '', inputSchema: {} }] })
+    await getMcpStore().set('mcpServers', [{ id: 'a', name: 'a', type: 'stdio', command: 'synthetic-a' } as any])
+    await saveToolSchemaCache({ a: [{ name: 'tool-a', description: '', inputSchema: {} }] })
     initBridgeState(profile('b'))
     expect(getMcpStore().get('mcpServers')).toEqual([])
     expect(loadToolSchemaCache()).toEqual({})
-    getMcpStore().set('mcpServers', [])
-    saveToolSchemaCache({ b: [] })
+    await getMcpStore().set('mcpServers', [])
+    await saveToolSchemaCache({ b: [] })
     initBridgeState(profile('a'))
     expect(getMcpStore().get('mcpServers')[0]).toMatchObject({ id: 'a' })
     expect(loadToolSchemaCache()).toHaveProperty(toolSchemaKey('a'))
+    await flushStateWrites()
     expect(fs.readdirSync(legacy)).toEqual([])
   })
 

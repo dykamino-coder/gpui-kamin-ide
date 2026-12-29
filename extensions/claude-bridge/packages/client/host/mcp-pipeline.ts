@@ -1,7 +1,7 @@
 // One MCP tool call from the server, from admission to its delivered outcome:
 // permission, execution through the host's tools, and the activity view.
 import { MCP_RESULT_LIMITS } from '../session/mcp-results.js'
-import { checkTaskChanges, checkToolPermission, progressReporter, withUserWait, type PermissionOutcome } from './mcp-permission.js'
+import { askPerson, checkTaskChanges, checkToolPermission, progressReporter, withUserWait, type PermissionOutcome } from './mcp-permission.js'
 import type { McpActivityValue, McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
 import type { McpOutcome } from './mcp-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
@@ -63,7 +63,9 @@ export interface McpCallOffer {
   taskCompletionHook?: boolean
   taskCreationHook?: boolean
   taskDeadlineMs?: number
+  fileOwner?: string
   serverSkillCatalog?: boolean
+  authorizeComponent?: boolean
   progress?: boolean
   /** Post hooks this host runs on the result before sending it (post-tool-hooks.ts). */
   postHooks?: PostHookCall[]
@@ -124,9 +126,12 @@ export async function handleMcpCall<D extends string>(
     return
   }
   const start = Date.now()
-  const toolStartedAt = performance.now()
+  let toolStartedAt = performance.now()
   tools.diagnostic('execution-started', correlation)
   let result: unknown
+  const conversation = ctx.conversationId ?? ctx.commandOwner?.()
+  const fileChat = ctx.tabId && conversation ? JSON.stringify([ctx.tabId, conversation]) : ''
+  let commitRead: (() => void) | undefined
   try {
     if (publishSkills && msg.toolName === 'ListWorkspaceSkills' && !Object.keys(msg.input).length) await publishSkills()
     const execute = await tools.executor()
@@ -158,6 +163,8 @@ export async function handleMcpCall<D extends string>(
       // The server moves the deadline by the time the card was open; so does this copy of it.
       taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== undefined ? msg.taskDeadlineMs + Math.round(waitedMs) : undefined,
       shellOwner: ctx.commandOwner?.(),
+      fileOwner: msg.authorizeComponent ? '' : msg.fileOwner ?? fileChat, fileChat,
+      afterRead: msg.toolName === 'Read' ? commit => { commitRead = commit } : undefined,
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,
       onOutput: (chunk) => {
@@ -165,17 +172,31 @@ export async function handleMcpCall<D extends string>(
         (call.output ??= tools.outputTail()).push(chunk)
         ctx.commandsChanged?.()
       },
+      askPerson: async (review) => {
+        const askedAt = performance.now()
+        const outcome = await askPerson(ctx, msg.requestId, call, review)
+        waitedMs += performance.now() - askedAt
+        toolStartedAt += performance.now() - askedAt
+        return outcome
+      },
     })
   } catch (err) {
     result = { isError: true, content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }] }
   }
+  // Authorization of a published resource must never upload its local working copy.
+  if (msg.authorizeComponent && msg.toolName === 'Read' && !(result as { isError?: boolean })?.isError)
+    result = { content: [] }
   const toolEndedAt = performance.now()
   tools.diagnostic('execution-finished', { ...correlation, durationMs: Date.now() - start })
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   let ran: PostHookRun[] | undefined
   if (postHooks) {
     const cwd = ctx.workingDirectory?.()
-    ;({ result, ran } = await runPostToolHooks(ctx.runHook!, postHooks, { ...correlation, input: msg.input, cwd }, result))
+    const checked = await runPostToolHooks(ctx.runHook!, postHooks, { ...correlation, input: msg.input, cwd }, result)
+    result = checked.result
+    ran = checked.ran
+    // Appended context preserves the page. A replacement has no read provenance.
+    if (checked.replaced) commitRead = undefined
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   }
   try {
@@ -191,6 +212,7 @@ export async function handleMcpCall<D extends string>(
     result = undefined
     const delivered = await delivery
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+    if (!controller.signal.aborted && delivered.type === 'mcp:response' && !(delivered.result as { isError?: boolean })?.isError) commitRead?.()
     activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered), durationMs: Date.now() - start })
   } catch (error) {
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return

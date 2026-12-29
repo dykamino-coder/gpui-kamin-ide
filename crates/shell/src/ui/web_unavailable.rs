@@ -5,15 +5,11 @@
 //! загрузки (`webview_skeleton::load_error`): иконка, заголовок, подсказка и
 //! кнопка в стиле Retry; действие — перезапуск приложения.
 
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
+use gpui::AnyElement;
 use gpui::prelude::*;
-use gpui::{AnyElement, div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-use crate::colors::{rgba, tint};
 use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use crate::web::{Outcome, Unavailable};
@@ -37,79 +33,22 @@ pub(crate) fn texts(state: Unavailable) -> (&'static str, String) {
     }
 }
 
+/// fa-hourglass-half: ожидание, а не поломка.
+const HOURGLASS: &str = "\u{f252}";
+
 pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
-    let tx = tx.clone();
     let (title, hint) = texts(state);
-    let hover_bg = tint(rgba(p.text_primary), 0.12);
-    super::webview_body::panel_overlay()
-        .rounded(px(m::RADIUS_MD))
-        .overflow_hidden()
-        .bg(rgba(p.editor_bg))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(m::SPACE_2))
-        .p(px(24.0))
-        .text_center()
-        .child(crate::probe::registry::probe_area("web-unavailable"))
-        .child(
-            // fa-hourglass-half: ожидание, а не поломка
-            div()
-                .mb(px(m::SPACE_1))
-                .font_family(crate::ui::icon::FA_FAMILY)
-                .font_weight(gpui::FontWeight::BLACK)
-                .text_size(px(22.0))
-                .text_color(tint(rgba(p.accent_yellow), 0.85))
-                .child("\u{f252}"),
-        )
-        .child(
-            div()
-                .text_size(px(m::FS_MD))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgba(p.text_primary))
-                .child(title),
-        )
-        .child(
-            div()
-                .max_w(px(280.0))
-                .text_size(px(m::FS_SM))
-                .line_height(px(m::FS_SM * 1.4))
-                .text_color(rgba(p.text_muted))
-                .child(hint),
-        )
-        .child(
-            div()
-                .id("wv-restart")
-                .focus_ring("wv-restart", 4.0, rgba(p.accent_primary))
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .px(px(16.0))
-                .py(px(6.0))
-                .rounded(px(m::RADIUS_SM))
-                .border_1()
-                .border_color(tint(rgba(p.text_primary), 0.06))
-                .bg(tint(rgba(p.text_primary), 0.06))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_primary))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .on_press(move |_, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::Term(TermEvent::RestartForWeb(true)));
-                })
-                .child(crate::probe::registry::probe_area("wv-restart"))
-                .child(
-                    div()
-                        .font_family(crate::ui::icon::FA_FAMILY)
-                        .font_weight(gpui::FontWeight::BLACK)
-                        .child("\u{f2f1}"),
-                )
-                .child("Restart now"),
-        )
-        .into_any_element()
+    let restart = ShellEvent::Term(TermEvent::RestartForWeb(true));
+    super::webview_skeleton::notice_card(
+        HOURGLASS,
+        title,
+        hint,
+        ("wv-restart", "Restart now", restart),
+        tx,
+        p,
+    )
+    .child(crate::probe::registry::probe_area("web-unavailable"))
+    .into_any_element()
 }
 
 #[cfg(test)]

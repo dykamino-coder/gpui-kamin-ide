@@ -4,6 +4,8 @@
 // Preserve explicit aborts, drop a torn tail and skip UUIDs already written.
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { recordUuid } from '../conversation/record-uuid'
+import { present as filePresent } from '../utils/file-state'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -14,24 +16,16 @@ import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { claudeImageContext } from './claude-image-context'
 import { portableTurns } from '../conversation/portable-turns'
-import { cutTornTail, type LogItem } from '../conversation/log-read'
+import type { LogItem } from '../conversation/log-read'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { claudeContent } from './claude-content'
-import { checkpointJournal, readJournalCursor } from './claude-journal-cursor'
+import { appendJournal, checkpointJournal, readJournalCursor } from './claude-journal-cursor'
 import { heldNoticesPath, readHeldNotices, splitHeldNotices, writeHeldNotices } from './claude-held-notices'
 
 const ENGINE = 'claude' as const
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
-/** The record's uuid: the log entry's own when it is one, else a stable one
- *  derived from it (a projected codex id such as `call_1:tool_use`). */
-export function recordUuid(logUuid: string): string {
-  if (UUID_RE.test(logUuid)) return logUuid
-  const h = digest(`bridge-claude-record:${logUuid}`)
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
-}
+export { recordUuid }
 
 /** A tool_use id the Messages API takes (`^[a-zA-Z0-9_-]+$`). */
 export function toolUseId(id: string): string {
@@ -166,26 +160,19 @@ function factsIn(items: readonly LogItem[]): Facts {
   return facts
 }
 
-function append(file: string, lines: readonly JsonlEntry[]): void {
-  if (lines.length === 0) return
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  // A write cut by a crash leaves a line without its newline: never glue onto it.
-  cutTornTail(file)
-  fs.appendFileSync(file, lines.map((r) => JSON.stringify(r)).join('\n') + '\n', { mode: 0o600 })
-}
-
 export const claudeContinuation: ConversationContinuation = {
   openWrite: 'restart',
   budget: CLAUDE_DELIVERY_BUDGET,
   async sync(target, items, context: ContinuationContext) {
     const file = nativeTranscriptPath(target)!
-    if (!fs.existsSync(file)) return { kind: 'fallback', reason: 'native_sync_failed', detail: 'transcript missing' }
+    if (!filePresent(file)) return { kind: 'fallback', reason: 'native_sync_failed', detail: 'transcript missing' }
     // The tail is made whole first, as for a resume: the records chain onto
     // the last real entry.
+    const notices = readHeldNotices(file)
     const state = await readJournalCursor(file)
     const turns = claudeTurns(await nativeMedia(items, context), context.earlier)
     const present = new Set(state.uuids)
-    const before = readHeldNotices(file).filter((t) => !present.has(t.uuid))
+    const before = notices.filter((t) => !present.has(t.uuid))
     for (const { uuid } of before) present.add(uuid)
     const fresh = turns.filter((t) => !present.has(t.uuid))
     if (fresh.length === 0) return { kind: 'delivered' }
@@ -201,7 +188,7 @@ export const claudeContinuation: ConversationContinuation = {
       parent: state.parent,
       context: state.context,
     })
-    append(file, lines)
+    await appendJournal(file, lines, state)
     checkpointJournal(file, state, lines)
     writeHeldNotices(file, held)
     return { kind: 'delivered' }
@@ -223,7 +210,7 @@ export const claudeContinuation: ConversationContinuation = {
     })
     if (lines.length === 0) return { kind: 'fallback', reason: 'native_seed_failed', detail: 'no turns to write' }
     const file = nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!
-    append(file, lines)
+    await appendJournal(file, lines)
     if (written.length) writeHeldNotices(file, held)
     return { kind: 'seeded', nativeId }
   },

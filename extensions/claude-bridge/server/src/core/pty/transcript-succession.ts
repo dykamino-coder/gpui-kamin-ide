@@ -7,7 +7,7 @@ import { PROJECTS_DIR } from './transcript-discovery'
 import type { WatchedTranscript } from './watched-transcript'
 
 /** Why the watcher moved to another transcript: a successor journal of the same
- *  chat, another chat (`/clear`), or the CLI's report that it resumed one. */
+ *  chat, another chat (`/clear`, `/branch`), or the CLI's report that it resumed one. */
 export type TranscriptSwitchReason = 'continued' | 'separate' | 'resume'
 
 // A CLI conversation id is the transcript's basename; nothing else may name a path.
@@ -118,10 +118,12 @@ export class TranscriptSuccession {
     if (left) this.newer.left.add(left)
     this.unsubscribe?.()
     this.unsubscribe = null
-    if (projected) this.fixed = this.at.filePath ?? undefined
-    else if (this.sub) {
+    this.fixed = projected ? (this.at.filePath ?? undefined) : undefined
+    if (!projected && this.sub) {
       this.sub = { ...this.sub, dir: this.at.slugDir }
       this.unsubscribe = compactionScanner.subscribe(this.sub)
+      const file = this.newer.enter(this.at.slugDir)
+      if (file) this.discovered(file)
     }
   }
 }

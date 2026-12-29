@@ -40,9 +40,8 @@ mod tests {
             severity: "error".into(),
             title: Some("PowerShell — Get-Item missing".into()),
             message: "Exit code 1: Cannot find path\n\nFull diagnostic\nlast line".into(),
-            actions: vec![],
-            sticky: false,
             duration_ms: Some(1),
+            ..Default::default()
         };
         record(&mut output, &toast);
         drop(toast);

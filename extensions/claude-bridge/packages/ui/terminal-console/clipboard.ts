@@ -1,37 +1,22 @@
 import type { ConsoleClipboardTerminal } from './types'
+import { copyText } from '../copy-text'
 import { escapePriority, registerEscapeLayer, retainEscapeRouter } from '../escape-router'
 
 export interface ClipboardOptions {
   writeText?: (text: string) => unknown
   readText?: () => Promise<string>
+  onClipboardError?: (action: 'paste' | 'copy', error: unknown) => void
   handleKey?: (event: KeyboardEvent) => boolean
 }
 
 const openMenus = new WeakMap<Document, () => void>()
 
-function fallbackCopy(document: Document, text: string): void {
-  const previous = document.activeElement as HTMLElement | null
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.style.cssText = 'position:fixed;left:-9999px;top:-9999px'
-  document.body.appendChild(textarea)
-  try {
-    textarea.select()
-    document.execCommand('copy')
-  } finally {
-    textarea.remove()
-    previous?.focus()
-  }
+async function writeClipboard(document: Document, options: ClipboardOptions, text: string): Promise<void> {
+  if (options.writeText) await options.writeText(text)
+  else await copyText(document, text)
 }
 
-function writeClipboard(document: Document, options: ClipboardOptions, text: string): void | Promise<void> {
-  if (options.writeText) return Promise.resolve(options.writeText(text)).then(() => {})
-  const clipboard = document.defaultView?.navigator.clipboard
-  if (clipboard?.writeText) return clipboard.writeText(text).catch(() => fallbackCopy(document, text))
-  fallbackCopy(document, text)
-}
-
-/** OSC 52 записывает через тот же clipboard, что и меню. Чтение из PTY не разрешено. */
+/** OSC 52 writes through the same clipboard as the menu. The PTY may not read it. */
 export function createOsc52ClipboardProvider(document: Document, options: ClipboardOptions = {}) {
   return {
     readText: () => '',
@@ -51,8 +36,13 @@ export function configureTerminalClipboard(
   const document = container.ownerDocument
   const releaseRouter = retainEscapeRouter(document)
   const clipboard = document.defaultView?.navigator.clipboard
+  const report = (action: 'paste' | 'copy', error: unknown): void => {
+    if (disposed) return
+    if (options.onClipboardError) options.onClipboardError(action, error)
+    else console.warn('[console] Clipboard action failed:', action, error)
+  }
   const copy = (text: string): void => {
-    void writeClipboard(document, options, text)
+    void writeClipboard(document, options, text).catch(error => report('copy', error))
   }
   const copySelection = (): boolean => {
     const text = terminal.getSelection()
@@ -61,22 +51,17 @@ export function configureTerminalClipboard(
     terminal.clearSelection()
     return true
   }
-  const clipboardText = async (): Promise<string> => {
-    try {
-      if (options.readText) return await options.readText()
-      // Inspecting a menu must not trigger a browser permission prompt. The
-      // native console supplies the host reader; browser clients can still
-      // paste with the trusted clipboard event when permission is unavailable.
-      const permission = await document.defaultView?.navigator.permissions?.query({
-        name: 'clipboard-read' as PermissionName,
-      })
-      return permission?.state === 'granted' ? ((await clipboard?.readText()) ?? '') : ''
-    } catch {
-      return ''
-    }
-  }
+  // Permission and clipboard contents can change while the menu is open.
+  const read = options.readText?.bind(options) ?? clipboard?.readText?.bind(clipboard)
   const readClipboard = async (): Promise<void> => {
-    const text = await clipboardText()
+    if (!read || disposed) return
+    let text: string
+    try {
+      text = await read()
+    } catch (error) {
+      report('paste', error)
+      return
+    }
     if (text && !disposed) terminal.paste(text)
   }
   let disposed = false
@@ -162,20 +147,7 @@ export function configureTerminalClipboard(
       },
       !selection,
     )
-    let pasteText = ''
-    const pasteItem = item(
-      'Paste',
-      'paste',
-      () => {
-        if (pasteText) terminal.paste(pasteText)
-      },
-      true,
-    )
-    void clipboardText().then((text) => {
-      if (closed || disposed) return
-      pasteText = text
-      pasteItem.disabled = !text
-    })
+    item('Paste', 'paste', () => void readClipboard(), !read)
     item('Select All', 'check-double', () => terminal.selectAll())
     document.body.appendChild(menu)
     const bounds = menu.getBoundingClientRect()

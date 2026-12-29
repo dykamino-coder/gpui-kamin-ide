@@ -1,4 +1,4 @@
-import fs from 'node:fs'
+import { present } from '../utils/file-state'
 import Database from 'better-sqlite3'
 
 /** One lazy connection per synchronous pass. A rewind can replace the database
@@ -11,8 +11,8 @@ export class AntigravityImports {
 
   has(index: number): boolean {
     if (!this.db) {
-      if (!this.file || !fs.existsSync(this.file)) return false
-      this.db = new Database(this.file, { readonly: true, fileMustExist: true })
+      if (!this.file || !present(this.file)) return false
+      this.db = new Database(this.file, { readonly: true, fileMustExist: true, timeout: 0 })
       if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_imports'").get()) {
         this.query = this.db.prepare(
           'SELECT 1 FROM bridge_imports b JOIN steps s ON s.idx=b.idx AND s.metadata=b.metadata WHERE b.idx=?',

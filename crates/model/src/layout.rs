@@ -17,7 +17,13 @@ pub struct ActivitySlot {
 pub struct LayoutSnapshot {
     pub sidebar_visible: bool,
     pub sidebar_width_px: f64,
+    /// Viewport in logical pixels at the last explicit panel resize.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_viewport_width_px: Option<f64>,
     pub file_panel_visible: bool,
+    /// The file block, the top card of its column. Like the right top card, it
+    /// is shown for a layout.json without the key.
+    pub file_panel_top_visible: bool,
     /// "files" | "web"
     pub file_panel_mode: String,
     pub file_panel_width_ratio: f64,
@@ -57,7 +63,9 @@ impl Default for LayoutSnapshot {
         Self {
             sidebar_visible: true,
             sidebar_width_px: 241.0,
+            panel_viewport_width_px: None,
             file_panel_visible: true,
+            file_panel_top_visible: true,
             file_panel_mode: "files".into(),
             file_panel_width_ratio: 0.478,
             file_panel_bottom_visible: true,
@@ -133,10 +141,10 @@ mod tests {
     }
 
     #[test]
-    fn a_layout_without_the_top_card_key_keeps_the_top_card_shown() {
+    fn a_layout_without_the_top_card_keys_keeps_the_top_cards_shown() {
         let legacy: LayoutSnapshot =
             serde_json::from_value(json!({"rightPanelVisible": true})).unwrap();
-        assert!(legacy.right_panel_top_visible);
+        assert!(legacy.right_panel_top_visible && legacy.file_panel_top_visible);
         let hidden: LayoutSnapshot =
             serde_json::from_value(json!({"rightPanelTopVisible": false})).unwrap();
         assert!(!hidden.right_panel_top_visible);

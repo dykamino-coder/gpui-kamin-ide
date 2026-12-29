@@ -7,7 +7,7 @@ import { privateRead, privateWrite } from './credentials.js'
 export const SESSION_COOKIE = 'kamin_workspace'
 
 /** Sign-in cannot be checked now: nobody is signed in or out by it. The boundary
- * answers 503, and a page that is open connects again by itself. */
+ * answers 503 to new requests and rechecks admitted pages on the next tick. */
 export class AuthUnavailable extends Error { override readonly name = 'AuthUnavailable' }
 
 /** The sign-in contract of the workspace HTTP/WebSocket boundary. The server
@@ -22,6 +22,8 @@ export interface WorkspaceAuthPolicy {
   /** Loopback auto-login; required only when the server is started with `autoLogin`. */
   loginLocal?(): Promise<string | null>
   validate(cookie: string | undefined): Promise<boolean>
+  /** Stable, opaque storage partition for a validated session. Never a credential. */
+  submissionOwner?(cookie: string): string | undefined
   logout(cookie: string | undefined): void
   /** Complete Set-Cookie value; sessionCookieHeader() builds the standard one. */
   cookieHeader(cookie: string, secure: boolean): string
@@ -111,7 +113,7 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
   /** Only the checked loopback HTTP boundary may call this. */
   async loginLocal(): Promise<string | null> { return this.login(this.token) }
 
-  /** Revalidate with the server, including for existing sockets. Fail closed. */
+  /** Revalidate with the server. A refusal ends the session even on an open page. */
   async validate(cookie: string | undefined): Promise<boolean> {
     this.prune()
     const key = cookie ? this.key(cookie) : ''
@@ -127,6 +129,11 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
       return false
     }
     return true
+  }
+
+  submissionOwner(cookie: string): string | undefined {
+    const session = this.sessions.get(this.key(cookie))
+    if (session) return createHmac('sha256', this.digest).update('page-outbox:' + session.identity).digest('hex')
   }
 
   logout(cookie: string | undefined): void { if (cookie) { this.sessions.delete(this.key(cookie)); this.save() } }

@@ -271,6 +271,21 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
     await socket.message({ type: 'session:end' })
     expect(cancelEndedSessionTasks).toHaveBeenCalledOnce()
   })
+  it('reports a transient read failure and accepts a resume on reconnect', async () => {
+    const request = { type: 'session:resume', token: 'synthetic', conversationId: 'retry-open' }
+    h.create.mockRejectedValueOnce(Object.assign(new Error('EIO'), { code: 'EIO' }))
+    await socket.message(request)
+    const error = socket.send.mock.calls.map(([raw]) => JSON.parse(raw)).find((msg) => msg.type === 'session:error')
+    expect(error.error).toMatch(/retry/i)
+    expect(error.retry).not.toBe(false)
+    const retry = new Socket()
+    sockets.push(retry)
+    h.wss.emit('connection', retry)
+    h.create.mockResolvedValueOnce(makeSession('restored-chat', retry))
+    await retry.message(request)
+    expect(getSessionWs('restored-chat')).toBe(retry)
+  })
+
   it('INC-0074 sends a no-session result and accepts an explicit create on the same socket', async () => {
     h.create.mockRejectedValueOnce(new ResumeNotFoundError())
     await socket.message({

@@ -44,7 +44,7 @@ it('counts the batch gap from delivery even when EOF completion finishes later',
     await eof
   })
   const send = vi.fn<(entries: JsonlEntry[]) => boolean>(() => true)
-  watcher = new SubagentJsonlWatcher('agent', file, send)
+  watcher = new SubagentJsonlWatcher(file, send)
   await watcher.start()
   async function waitUntil(predicate: () => boolean) {
     for (let i = 0; i < 300 && !predicate(); i++) await settle(10)

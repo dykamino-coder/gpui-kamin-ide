@@ -41,7 +41,6 @@ export class TranscriptDiscovery {
   /** `resumed`: the chat the CLI resumed; `/clear` may have left newer ones beside it. */
   start(resumed?: string): void {
     this.resumed = resumed
-    let announcedNothingToReplay = false
     const scans = new OwedRun(async () => {
       if (this.over()) return false
       const found = await this.find()
@@ -50,7 +49,7 @@ export class TranscriptDiscovery {
         this.stop()
         this.at.filePath = found
         this.host.found(found)
-      } else if (!this.at.stopped && !announcedNothingToReplay) {
+      } else if (!this.at.stopped && !this.at.searched) {
         // No transcript yet — the case for EVERY brand-new chat, since the CLI
         // writes its JSONL only once the first turn happens. `replayComplete`
         // is the client's sole "the chat is loaded" signal (it binds the tab,
@@ -59,7 +58,7 @@ export class TranscriptDiscovery {
         // give-up watchdog. There is nothing to replay, which is an ANSWER.
         // Discovery keeps listening; when the file appears the normal replay
         // sends the entries and its own replayComplete.
-        announcedNothingToReplay = true
+        this.at.searched = true
         this.host.empty()
       }
       return false

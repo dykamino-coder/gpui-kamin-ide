@@ -20,6 +20,7 @@ pub mod terminal;
 mod toast_log;
 mod toast_stack;
 pub mod tree_decorations;
+mod tree_disk;
 pub mod tree_interaction;
 pub mod tree_listing;
 pub mod webview;

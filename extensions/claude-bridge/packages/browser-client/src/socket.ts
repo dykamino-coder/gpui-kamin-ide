@@ -1,32 +1,25 @@
-import {
-  webSocketPort,
-  type SessionSocket,
-  type SocketListener,
-  type WebSocketLike,
-} from '@kamin/bridge-client'
-import { joinParts } from '@kamin/bridge-contracts/message-parts'
-import { MAX_BUFFER, MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
+import { webSocketPort, type SessionSocket, type SocketListener, type WebSocketLike } from '@kamin/bridge-client'
+import { readFrames, encodeFrame } from './socket-frame.js'
 import {
   ReconnectSchedule,
   SOCKET_OPEN_TIMEOUT_MS,
-  WIRE,
   readWireAnswer,
   readWireRefusal,
   type WireRefusal,
 } from '@kamin/bridge-client/protocol'
-import { readWorkspaceSync, withFileView } from '@kamin/bridge-contracts/workspace-protocol'
-import type { HostPort } from './host-port'
-export type { HostPort } from './host-port'
+import type { HostPort } from './host-port.js'
+import { SubmissionOutbox, type ReplayOptions } from './submission-outbox.js'
+import { WaitingReceipts } from './waiting-receipts.js'
+export type { HostPort } from './host-port.js'
 
 // Cookie-authenticated /bridge WebSocket of a workspace host. Shared by the
 // bundled browser UI and @kaminide/bridge-browser-client.
-
 /** `authentication-required` (close 4001) and `closed` (4002/4008) are terminal; the rest retry with
  *  the Bridge client's one reconnect policy (@kamin/bridge-client ReconnectSchedule). */
 export type ConnectionState = 'connecting' | 'connected' | 'offline' | 'authentication-required' | 'closed'
 /** The subset of the DOM WebSocket the transport uses; tests and other runtimes may supply their own. */
 export type BridgeSocketLike = Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'close' | 'onopen' | 'onclose' | 'onmessage' | 'onerror'>
-export interface BridgeSocketOptions {
+export interface BridgeSocketOptions extends ReplayOptions {
   /** Absolute ws:/wss: URL whose path is exactly /bridge. */
   url: string
   createSocket?: (url: string) => BridgeSocketLike
@@ -37,28 +30,11 @@ export interface BridgeSocketOptions {
    *  closed for good (state `closed`) and this says which side to update. */
   onWireRefused?: (refusal: WireRefusal) => void
 }
-
-// One UTF-16 code unit costs 1..3 UTF-8 bytes (a surrogate pair costs 4).
-// Only encode when the bounds straddle the actual byte budget.
-function fits(text: string, limit: number): boolean {
-  return text.length <= limit && (text.length * 3 <= limit || new TextEncoder().encode(text).length <= limit)
-}
-
-function hostFrame(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false
-  const f = value as Record<string, unknown>
-  if (f.kind === 'invoke-human-wait') return Number.isSafeInteger(f.id) && (f.id as number) > 0
-    && typeof f.generation === 'string' && !!f.generation && f.generation.length <= 128
-    && typeof f.waiting === 'boolean'
-  if (f.kind === 'invoke-reply') return Number.isSafeInteger(f.id) && (f.id as number) > 0
-    && typeof f.ok === 'boolean' && (f.generation === undefined || typeof f.generation === 'string')
-  return f.kind === 'event' && typeof f.channel === 'string' && f.channel.length <= 256
-    && (f.args === undefined || Array.isArray(f.args))
-}
-
 export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 'onDisconnect'>> & {
   connect(): void
   dispose(): void
+  /** Explicit sign-out discards this account's pending sends. */
+  clearSubmissions(): void
   /** The page is hidden but kept (back/forward cache): close the connection and
    *  stop reconnecting, keeping every subscription. */
   suspend(): void
@@ -67,13 +43,14 @@ export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 
   resume(): void
 }
 
-/** Cookie-authenticated same-origin socket. Never buffers or replays commands. */
+/** Cookie-authenticated same-origin socket. Only opted-in identified submissions can be replayed. */
 export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket {
   const url = new URL(options.url)
   if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password || url.search || url.hash
     || !url.pathname.endsWith('/bridge')) throw new Error('Invalid workspace socket URL')
   const messages = new Set<(frame: unknown) => void>()
   const disconnects = new Set<() => void>()
+
   // The package's socket port: the one WebSocket adapter of every Bridge client.
   const factory = webSocketPort(address =>
     (options.createSocket?.(address) ?? new WebSocket(address)) as unknown as WebSocketLike)
@@ -83,12 +60,22 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   let stopped = false
   let suspended = false
   let connectedBefore = false
+
   // Whether this connection's first frame carried the page's workspace wire.
   let announced = false
   let state: unknown
+  const waiting = new WaitingReceipts()
+  const outbox = options.submissionStorage && new SubmissionOutbox(options, url.href, {
+    submit: args => post({ kind: 'send', channel: 'pty-submit-text', args }),
+    action: (tab, id, action) => post({ kind: 'send', channel: 'submission-action', args: [tab, id, action] }),
+    buffered: () => socket?.bufferedAmount ?? 0,
+    restart() { api.suspend(); api.resume() },
+    cancel: (tab, id) => waiting.heard('session:submission', [tab, { id, state: 'cancelled' }]),
+  })
 
   function clearDeadline(): void { clearTimeout(deadline); deadline = undefined }
   function release() {
+    outbox?.stop()
     const current = socket
     socket = undefined
     // A closing WebSocket may outlive the page and retain unfinished replies.
@@ -101,6 +88,10 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     }
   }
   function dispatch(frame: { kind: string; channel?: string; args?: unknown[] }) {
+    if (frame.kind === 'event') {
+      waiting.heard(frame.channel, frame.args)
+      outbox?.heard(frame.channel, frame.args)
+    }
     for (const receive of messages) {
       try { receive(frame) } catch (error) { console.error('[bridge] host frame listener failed', frame.kind, frame.channel, error) }
     }
@@ -116,7 +107,6 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     if (stopped || suspended) return
     let current: SessionSocket
     const active = () => !stopped && socket === current
-    // Each connection owns its partial replies. Only complete messages reach listeners.
     const end = (code: number) => {
       if (!active()) return
       release()
@@ -146,12 +136,29 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       options.onState?.('closed')
       options.onWireRefused?.(refusal)
     }
-    const accept = joinParts(frame => {
-      if (!hostFrame(frame)) return invalid()
+    let ready = false
+    const admit = (owner?: unknown) => {
+      if (ready) return
+      if (outbox && !outbox.open(owner, args => waiting.sent('pty-submit-text', args))) {
+        end(4001)
+        current.close(4001, 'Workspace account changed')
+        return
+      }
+      ready = true
+      clearDeadline()
+      retry.armStability()
+      options.onState?.('connected')
+      if (connectedBefore) dispatch({ kind: 'event', channel: 'bridge:reconnected', args: [] })
+      connectedBefore = true
+    }
+    const accept = readFrames(frame => {
+      if (!active()) return
       const f = frame as { kind: string; channel?: string; args?: { id?: unknown }[] }
       if (f.kind === 'event' && f.channel === 'workspace:wire') {
         const wire = readWireAnswer('workspace', f.args?.[0])
         if (!wire.ok) return refuse(wire.refusal)
+        admit((frame as { owner?: unknown }).owner)
+        if (!active()) return
       } else if (f.kind === 'event' && f.channel === 'workspace:wire-refused') {
         const refusal = readWireRefusal(f.args?.[0])
         if (refusal) return refuse(refusal)
@@ -160,28 +167,20 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
         options.fileViewIdentity?.set(f.args[0].id)
       }
       dispatch(f)
-    }, invalid, 'socket')
+    }, invalid)
     const listener: SocketListener = {
       open() {
         if (!active()) return
         announced = false
-        clearDeadline()
-        retry.armStability()
-        options.onState?.('connected')
-        if (connectedBefore) dispatch({ kind: 'event', channel: 'bridge:reconnected', args: [] })
-        connectedBefore = true
+        if (!outbox) return admit()
+        // Ask for the owner before the renderer syncs. On older hosts the
+        // first frame merely restates the default visibility of a new page.
+        post({ kind: 'send', channel: 'workspace:chat-visible', args: [true], submissionOwner: true })
       },
       message(raw) {
         if (!active()) return
-        const data = raw.toString()
-        let frame: unknown
-        try {
-          if (!fits(data, MAX_FRAME)) return invalid()
-          frame = JSON.parse(data)
-        } catch {
-          return invalid()
-        }
-        accept(frame)
+        outbox?.progress()
+        accept(raw.toString())
       },
       unreadable() { if (active()) invalid() },
       alive() { /* the WHATWG socket reports no pings */ },
@@ -191,7 +190,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     try { current = factory(url.href, listener) } catch { schedule(); return }
     socket = current
     deadline = setTimeout(() => {
-      if (!active() || current.readyState === 1) return
+      if (!active() || ready) return
       // Own the transition even when a stalled socket never emits close.
       release()
       current.close()
@@ -199,32 +198,21 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       schedule()
     }, SOCKET_OPEN_TIMEOUT_MS)
   }
-  return {
+  function post(frame: unknown) {
+    const encoded = encodeFrame(socket, frame, waiting, () => options.fileViewIdentity?.get(), announced)
+    if (!encoded || !socket) return
+    socket.send(encoded.text)
+    if (encoded.request?.kind === 'send') waiting.sent(encoded.request.channel, encoded.request.args)
+    announced = encoded.announced
+  }
+
+  const api: BridgeSocket = {
     connect,
+    clearSubmissions: () => outbox?.clear(),
     postMessage(frame) {
-      if (!socket || socket.readyState !== 1 || stopped) {
-        const diagnostic = frame as { kind?: unknown; channel?: unknown } | null
-        if (diagnostic?.kind === 'invoke-diagnostic' || (diagnostic?.kind === 'send'
-          && typeof diagnostic.channel === 'string' && diagnostic.channel.startsWith('diag:'))) return
-        throw new Error('KBridge is disconnected; the request was not sent')
-      }
       const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null
-      let outgoing = frame
-      if (f?.kind === 'send' && options.fileViewIdentity) {
-        const sync = f.channel === 'workspace:sync'
-        if (sync || f.channel === 'workspace:file-panel' || /^(file-viewer|file-tree):(watch|unwatch)$/.test(f.channel ?? '')) {
-          const fileViewId = options.fileViewIdentity.get()
-          if (fileViewId) outgoing = sync ? { ...f, args: withFileView(readWorkspaceSync(f.args ?? []), fileViewId) } : { ...f, fileViewId }
-        }
-      }
-      // The first command of a connection names the page's workspace wire.
-      const opening = !announced && (f?.kind === 'invoke' || f?.kind === 'send')
-      if (opening) outgoing = { ...(outgoing as object), wire: WIRE.workspace }
-      const text = JSON.stringify(outgoing)
-      if (typeof text !== 'string') throw new Error('Invalid workspace frame')
-      if (!fits(text, Math.min(MAX_FRAME, MAX_BUFFER - (socket.bufferedAmount ?? 0)))) throw new Error('Workspace output limit')
-      socket.send(text)
-      if (opening) announced = true
+      if (f?.kind === 'send' && outbox?.remember(f.channel, f.args)) return
+      post(frame)
     },
     // UI state lives only in this document; credentials never enter this API.
     getState: () => state,
@@ -257,4 +245,5 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       disconnects.clear()
     },
   }
+  return api
 }

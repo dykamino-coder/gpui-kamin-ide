@@ -58,7 +58,7 @@ it('sends the answer as a message when the session ended while the card was open
   session('s2')
   expect(channel('ask-user-resolved')).toEqual([])
   answer('Blue')
-  expect(taken.mock.calls).toEqual([['tab', 'You asked: Which color?\nMy answer: Blue']])
+  expect(taken.mock.calls.map((call) => call.slice(0, 2))).toEqual([['tab', 'You asked: Which color?\nMy answer: Blue']])
   expect(channel('ask-user-resolved')).toHaveLength(1)
   answer('Red')
   expect(taken).toHaveBeenCalledOnce()
@@ -70,7 +70,7 @@ it('sends an answer the old session never took', async () => {
   await new Promise((done) => setTimeout(done, 0))
   expect(taken).not.toHaveBeenCalled()
   session('s2')
-  expect(taken.mock.calls).toEqual([['tab', 'You asked: Which color?\nMy answer: Blue']])
+  expect(taken.mock.calls.map((call) => call.slice(0, 2))).toEqual([['tab', 'You asked: Which color?\nMy answer: Blue']])
 })
 
 it('opens the card again when the chat cannot take the message yet', async () => {

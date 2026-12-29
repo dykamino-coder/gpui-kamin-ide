@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext } from './turn-context'
+import { acknowledgeTurnContext, peekTurnContext, releaseTurnContext, returnTurnContext } from './turn-context'
 import { resetManifestCacheForTests, saveManifest, type ConversationManifest } from './manifest'
 
 const dirs: string[] = []
@@ -56,4 +56,16 @@ it('lets a new message take history bound to a message from before a restart', (
   const ref = conversation('lost-before-restart')
   expect(peekTurnContext(ref, 'after-restart')).toBe('history')
   expect(peekTurnContext(ref, 'another')).toBeNull()
+})
+
+it('gives the history to the next message once the one that carried it left the conversation', () => {
+  const ref = conversation()
+  peekTurnContext(ref, 'first')
+  acknowledgeTurnContext(ref, 'history')
+  expect(returnTurnContext(ref, 'history')).toBe(true)
+  expect(peekTurnContext(ref, 'second')).toBe('history')
+  // A handoff that waits already holds the whole conversation.
+  expect(returnTurnContext(ref, 'older history')).toBe(true)
+  expect(peekTurnContext(ref, 'second')).toBe('history')
+  expect(returnTurnContext({ id: 'none', dir: path.join(ref.dir, 'none') }, 'history')).toBe(false)
 })

@@ -15,7 +15,7 @@ export type HostFileType = "file" | "dir" | "symlink" | "other"
  *  Disposable so the api layer can re-fire them as real vscode `Event<T>`. */
 export interface SessionsHost {
   /** Current projects + sessions + active id. */
-  list(): SessionsSnapshot
+  list(): SessionsSnapshot | null
   /** The active session, or null. */
   getActive(): KaminSession | null
   /** Fire on any session/project mutation (full snapshot). */
@@ -45,8 +45,10 @@ export interface HostFileStat {
 /** Raw filesystem ops over ABSOLUTE paths. The `vscode.workspace.fs`
  *  layer converts `Uri` → fsPath before calling these. */
 export interface HostFs {
+  recycler?(): { put(path: string, recursive: boolean): Promise<void>; close(): void }
   stat(absPath: string): Promise<HostFileStat>
   readFile(absPath: string): Promise<Uint8Array>
+  createExclusive?(absPath: string, data: Uint8Array): Promise<void>
   writeFile(absPath: string, data: Uint8Array): Promise<void>
   readDirectory(absPath: string): Promise<[string, HostFileType][]>
   createDirectory(absPath: string): Promise<void>
@@ -57,17 +59,16 @@ export interface HostFs {
 
 /** One filesystem change, as the host watcher reports it. */
 export interface WatchEvent {
-  kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
+  kind: "add" | "change" | "unlink" | "addDir"
   /** Absolute path. */
   path: string
 }
 
-/** A workspace-relative file the index knows about (for findFiles). */
-export interface IndexedFileRef {
-  /** POSIX, workspace-relative — matched against the glob. */
-  rel: string
-  /** Absolute OS path. */
-  abs: string
+/** Globs against paths relative to the open folder. */
+export interface FileQuery {
+  include: string
+  exclude?: string | null | undefined
+  max?: number | undefined
 }
 
 /** Per-layer values for one dotted config key (`inspect`). */
@@ -122,6 +123,10 @@ export interface StorageHost {
 /** One mirrored open document (B5) — content is the live, possibly-dirty
  *  editor buffer, not the on-disk file. */
 export interface HostDocument {
+  editorVersion?: number
+  owner?: string
+  complete?: boolean | undefined
+  dirty?: boolean
   /** Absolute fsPath. */
   uri: string
   languageId: string
@@ -141,6 +146,7 @@ export interface HostDocChange {
 /** Open-document surface backing `vscode.workspace.textDocuments` (B5). Fed by
  *  the renderer's Monaco doc-sync; the host never reads disk for this. */
 export interface DocumentHost {
+  requestEditor?(method: string, payload: unknown): Promise<unknown>
   list(): readonly HostDocument[]
   get(uri: string): HostDocument | undefined
   /** Register a document in the mirror (e.g. `openTextDocument` of a file not
@@ -221,23 +227,6 @@ export interface EditorHost {
   setSelections(uri: string, selections: readonly HostSelection[]): void
 }
 
-/** One variable mutation. `type` is vscode.EnvironmentVariableMutatorType
- *  (Replace 1 / Append 2 / Prepend 3). */
-export interface EnvVarMutationDto { type: number; value: string }
-/** An extension's whole `environmentVariableCollection` as the child holds it. */
-export interface EnvCollectionSnapshot { persistent: boolean; description?: string; vars: Record<string, EnvVarMutationDto> }
-
-/** Backs `vscode.ExtensionContext.environmentVariableCollection` (#11). The
- *  collection lives in the child (vscode's get/forEach are synchronous); the
- *  child pushes a full snapshot to the parent on every change, where it is
- *  applied to integrated-terminal spawns and the persistent part is saved. */
-export interface EnvHost {
-  sync(extId: string, snapshot: EnvCollectionSnapshot): void
-  /** Drop an extension's session contribution on disable/unload. Persistent
-   *  mutations survive on disk and reapply next boot (VS Code parity). */
-  drop(extId: string): void
-}
-
 /** Workspace-facing host surface backing `vscode.workspace`. */
 export interface WorkspaceHost {
   /** The single open folder's absolute path, or null. Read live on each
@@ -246,9 +235,11 @@ export interface WorkspaceHost {
   /** Notify on open-folder change → `onDidChangeWorkspaceFolders` (B1b). */
   onDidChangeFolder(listener: (path: string | null) => void): () => void
   fs: HostFs
-  /** Snapshot of indexed files for `findFiles` glob matching (B1b). Async: the
-   *  file index lives in the parent process, reached over RPC from the child. */
-  listFiles(): Promise<readonly IndexedFileRef[]>
+  /** Absolute paths of the files that match (B1b). The parent process lists and
+   *  matches them: only the answer comes here. */
+  findFiles(query: FileQuery): Promise<string[]>
+  /** Which of these `workspaceContains:` patterns the open folder has. */
+  containedPatterns(patterns: readonly string[]): Promise<string[]>
   /** Subscribe to fs-event batches for `createFileSystemWatcher` (B1b). */
   watchFiles(listener: (events: readonly WatchEvent[]) => void): () => void
   /** Configuration layers backing `getConfiguration` (B2). */

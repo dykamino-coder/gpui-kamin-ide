@@ -57,6 +57,7 @@ function coreCtx<S extends TabSocket>(tab: TabSession<S>): CoreCtx {
       core.refused(error, retry)
     },
     noteSessionExit: (code) => core.exited(code),
+    pickGoesOn: () => start.goesOn(),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {

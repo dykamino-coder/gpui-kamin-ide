@@ -1,5 +1,6 @@
 import { legacyShellGuidance, taskShellGuidance } from '@kamin/bridge-contracts/mcp-tools-shell'
 import { hostHasTool, hostPlace, hostPlatformLabel, hostShells, type HostDeclaration } from './host-declaration'
+import { SUBAGENT_PROGRESS } from './session-tool-guidance'
 import { CLAUDE_RUNTIME_TEXT, runtimeSettingsContext, type EngineRuntimeText } from './runtime-settings-context'
 
 export function agentReporting(runtime: EngineRuntimeText) {
@@ -7,7 +8,7 @@ export function agentReporting(runtime: EngineRuntimeText) {
 }
 export const AGENT_TEAMS_REPORTING_CONTRACT = agentReporting(CLAUDE_RUNTIME_TEXT)
 
-export const SUBAGENT_PROGRESS_GUIDANCE = `If a subagent or teammate seems stalled, check native progress first. If the project session tools are available, find this conversation in \`mcp__user-tools__project_sessions_list\` by its \`self: true\` result, list its subagents with \`mcp__user-tools__project_session_subagents(session_id)\`, and read a short tail with \`mcp__user-tools__project_session_read(session_id, agent_id, tail)\`. Timestamps show recorded activity, not execution status. Decide from evidence, not elapsed time; do not start a duplicate.`
+export const SUBAGENT_PROGRESS_GUIDANCE = SUBAGENT_PROGRESS.text
 
 function toolGuidance(runtime: EngineRuntimeText, host?: HostDeclaration) {
   return `If you do not know a tool's exact parameters, load its full definition before the first call instead of guessing argument names. ${runtime.discovery((name) => hostHasTool(host, name))} On a validation error use the names the error lists; before retrying a mutating call whose outcome is unclear, check what happened. Ask the user through ${runtime.ask}; if it is unavailable or fails, ask briefly in text. A failed question is not an answer or approval.`
@@ -20,10 +21,10 @@ function words(items: string[]): string {
   return items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? '')
 }
 
-// Единственный текст постоянных правил для всех движков: Claude получает его в
-// CLAUDE.md сессии, остальные — через sessionInstructions (session-instructions.ts).
-// Без декларации хоста текст прежний (старые клиенты); с декларацией — место,
-// платформа и инструменты берутся из неё (INC-2026-0097).
+// The only text of the standing rules for all engines: Claude gets it in the
+// session's CLAUDE.md, the others through sessionInstructions (session-instructions.ts).
+// Without the host's declaration (older clients) the text is the former one; with it
+// the place, the platform and the tools come from the declaration (INC-2026-0097).
 export function bridgeClaudeMd(host?: HostDeclaration, runtime: EngineRuntimeText = CLAUDE_RUNTIME_TEXT): string {
   const shells = hostShells(host)
   const web = hostHasTool(host, 'WebFetch')

@@ -15,7 +15,9 @@ vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
 }))
 // The store's memory decides the order of revisions; the disk only slows hundreds of runs down.
-vi.mock('../../packages/host/atomic-state', () => ({ replaceState: () => {}, syncDirectory: () => {} }))
+vi.mock('../../packages/host/state-writer', async importOriginal => ({
+  ...await importOriginal<typeof import('../../packages/host/state-writer')>(), replaceFile: async () => {},
+}))
 import { registerDraftsIPC } from '../../packages/host/main/ipc/drafts'
 import { acceptSent } from '../../packages/host/main/sent-draft'
 
@@ -37,7 +39,7 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
   let toPage: Array<() => void> = []
   let toHost: Array<() => void> = []
   const kept: string[] = []
-  const call = (channel: string, ...args: unknown[]) => structuredClone(ipc.handlers.get(channel)!({}, ...args))
+  const call = async (channel: string, ...args: unknown[]) => structuredClone(await ipc.handlers.get(channel)!({}, ...args))
   const drafts = registerDraftsIPC({
     storageDir: () => path.join(dir, tab), config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic' }),
     published: (id, state) => { const sent = structuredClone(state); toPage.push(() => client.observe(id, sent as never)) },
@@ -45,9 +47,9 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
     keepRestore: (_tab, _id, value) => { kept.push(value.text) },
   })
   const client = new WorkspaceDraftClient({
-    get: async id => call('workspace:draft:get', id) as WorkspaceDraftState,
-    update: (id, base, value) => new Promise(resolve => toHost.push(() => {
-      const reply = call('workspace:draft:update', id, base, value)
+    get: async id => await call('workspace:draft:get', id) as WorkspaceDraftState,
+    update: (id, base, value) => new Promise(resolve => toHost.push(async () => {
+      const reply = await call('workspace:draft:update', id, base, value)
       toPage.push(() => resolve(reply as never))
     })),
   })
@@ -58,15 +60,15 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
   let reached = false, refusable = false, connected = true, dropped = !drops
   const page = (): void => {
     const step = todo.shift()!
-    if (step === 'send') toHost.push(() => {
-      refusable = reached = acceptSent({ accept: () => true, submissionDraft: () => undefined }, drafts, 'pty-submit-text', [tab, TEXT, 'm1'])
+    if (step === 'send') toHost.push(async () => {
+      refusable = reached = await acceptSent({ accept: () => true, submissionDraft: () => undefined }, drafts, 'pty-submit-text', [tab, TEXT, 'm1']) === true
     })
     input = step === 'send' ? '' : 'add' in step ? input + step.add : step.type
     client.save(tab, draft(input))
   }
-  const refuse = (): void => {
+  const refuse = async () => {
     refusable = false
-    drafts.observe({ kind: 'event', channel: 'session:submission',
+    await drafts.observe({ kind: 'event', channel: 'session:submission',
       args: [tab, { id: 'm1', state: 'cancelled', rejected: true, text: TEXT, restore: draft(TEXT) }] } as HostFrame)
     if (!connected) toPage = []
   }
@@ -83,10 +85,10 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
     widths.push(next.length)
     const [name, act] = next[choices[i] ?? 0]!
     order.push(name)
-    act()
+    await act()
     await settle()
   }
-  const { value } = call('workspace:draft:get', tab) as WorkspaceDraftState
+  const { value } = await call('workspace:draft:get', tab) as WorkspaceDraftState
   return { input, stored: value.text, status: client.status(tab), offered: client.returnedMessage(tab)?.text, kept, reached, order, widths }
 }
 

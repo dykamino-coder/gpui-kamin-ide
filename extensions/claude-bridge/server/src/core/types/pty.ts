@@ -156,9 +156,9 @@ export interface PtySession {
   registeredPrompts: ExternalPromptDefinition[]
   /** Claude CLI's internal conversation ID (for --resume) */
   cliConversationId: string | null
-  /** Прежние conversationId этой сессии (авто-compact меняет файл/id):
-   *  reattach-finder матчит и по ним — клиент со старым id из metadata
-   *  обязан находить живую сессию, а не резюмить скомпакченный файл. */
+  /** Former conversationIds of this session (a compact changes the file and the id).
+   *  A reattach matches them too: a client with an old id in its metadata must find the
+   *  live session and not resume the file from before the compact. */
   conversationAliases?: string[]
   /** Resume asked for a conversation this server doesn't have — a FRESH
    *  session was started instead. The WS layer tells the client immediately
@@ -305,9 +305,9 @@ export interface SessionConfig {
   segmentStart?: { settingsDir: string; resume?: string }
   /** Engine switch (server-set): attach the transcript later (attachTranscript). */
   deferTranscript?: boolean
-  /** Engine switch (server-set): the chat's live session this one takes over.
-   *  The chat keeps its place in the session limits (SessionAdmission). */
-  replaces?: PtySession
+  /** Engine switch (server-set): the chat this session takes over. One that runs
+   *  keeps its place in the session limits (SessionAdmission). */
+  replaces?: Pick<PtySession, 'id' | 'tokenId' | 'cliConversationId'>
   /** This chat's client catalog, available when the engine first connects. */
   carryRegistrations?: Partial<
     Pick<PtySession, 'registeredTools' | 'registeredResources' | 'registeredResourceTemplates' | 'registeredPrompts'>

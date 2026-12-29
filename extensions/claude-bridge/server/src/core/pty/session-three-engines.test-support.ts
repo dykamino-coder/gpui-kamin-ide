@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, vi } from 'vitest'
 import { Client, type Frame, text } from '../../../test-support/session-client'
 
-// The administrator enabled Antigravity (it is off by default).
+// The administrator enabled Antigravity (it is off by default); a test may switch engines off.
+const { switchedOff } = vi.hoisted(() => ({ switchedOff: new Set<string>() }))
 vi.mock('../engine/engine-enablement', async (original) => ({
   ...(await original<typeof import('../engine/engine-enablement')>()),
-  engineEnabled: () => true,
+  engineEnabled: (engine: string) => !switchedOff.has(engine),
 }))
 
 const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
@@ -92,9 +93,9 @@ afterAll(async () => {
 const connect = () => HostClient.open(port)
 
 /** A new chat on `engine`. */
-async function chat(engine: Engine): Promise<HostClient> {
+async function chat(engine: Engine, cwd = '/work/project'): Promise<HostClient> {
   const client = await connect()
-  client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine, cwd: '/work/project' })
+  client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine, cwd })
   expect(await client.next((f) => f.type === 'session:created' || f.type === 'session:error')).toMatchObject({
     type: 'session:created',
     engine,
@@ -190,7 +191,9 @@ export {
   knows,
   MODEL,
   PAIRS,
+  port,
   say,
+  switchedOff,
   switchTo,
   teach,
   type HostClient,

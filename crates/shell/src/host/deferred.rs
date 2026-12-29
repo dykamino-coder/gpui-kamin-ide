@@ -55,6 +55,10 @@ pub(crate) fn defer(generation: u64, req_id: u64) -> u64 {
     pending().lock().unwrap().defer(generation, req_id)
 }
 
+pub(crate) fn waiting(ticket: u64) -> bool {
+    pending().lock().unwrap().waiting.contains_key(&ticket)
+}
+
 /// Забыть билеты оборванного соединения.
 pub(crate) fn forget(generation: u64) {
     pending().lock().unwrap().forget(generation);

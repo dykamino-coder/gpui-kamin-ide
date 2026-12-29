@@ -17,7 +17,7 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 // documents, editors) RUN IN THE CHILD. Their one coupling to the host (config
 // + storage follow the open folder) is a single string, supplied by the
 // workspace-folder mirror. The parent keeps what the renderer also needs (fs
-// ops, file index, sessions, real workspace persistence, PTY); the child reaches
+// ops, file queries, sessions, real workspace persistence, PTY); the child reaches
 // those over RPC. Mirrored shared state: workspace folder, sessions, fs-watch.
 
 /** The argv flag the parent forks the child with (`--role=exthost`). */
@@ -32,6 +32,12 @@ export const EXTHOST_ROLE_VALUE = "exthost"
 export const CHILD_INVOKE = "exthost:invoke"
 /** Child signals it has booted + activated its extensions. */
 export const CHILD_READY = "exthost:ready"
+export const CHILD_STOP = "exthost:stop"
+export const CHILD_RESTART = "exthost:restart"
+/** Whether any extension listens to file events (boolean). */
+export const CHILD_WATCHES = "exthost:watches"
+export const CHILD_STOP_MS = 6_000
+export const HOST_STOP_MS = 7_000
 
 // Mirror pushes (fire-and-forget) keep the child's small shared-state copies
 // fresh so the synchronous vscode getters read without a round-trip.
@@ -53,21 +59,17 @@ export const HOST_WEBVIEW_REJECTED = "host:webviewRejected"
 export const HOST_REQUEST_RENDERER = "host:requestRenderer"
 /** Raw fs op the parent owns (renderer shares it): (op, ...args). */
 export const HOST_FS = "host:fs"
-/** Workspace file index for `findFiles` — async, parent-owned. */
-export const HOST_LIST_FILES = "host:listFiles"
+/** Queries over the files of the open folder: (op, argument). */
+export const HOST_FILES = "host:files"
 /** Sessions mutator the parent owns (renderer shares it): (op, ...args). */
 export const HOST_SESSION = "host:session"
-/** environmentVariableCollection sync — the parent applies it to terminal
- *  spawns (pty.ts lives there): (op, extId, snapshot?). */
-export const HOST_ENV = "host:env"
-
-/** ops for the multiplexed HOST_ENV channel. */
-export type HostEnvOp = "sync" | "drop"
-
 /** ops for the multiplexed HOST_FS channel (mirror of HostFs). */
 export type HostFsOp =
   | "stat" | "readFile" | "writeFile" | "readDirectory"
   | "createDirectory" | "delete" | "rename" | "copy"
+
+/** ops for HOST_FILES (WorkspaceHost). */
+export type HostFilesOp = "findFiles" | "containedPatterns"
 
 /** ops for the multiplexed HOST_SESSION channel (mirror of SessionsHost mutators). */
 export type HostSessionOp = "create" | "setActive" | "update" | "delete"
@@ -78,5 +80,5 @@ export interface ExtHostSeed {
   builtinDir: string
   userExtDir: string
   workspaceFolder: string | null
-  sessions: { snapshot: SessionsSnapshot; active: KaminSession | null }
+  sessions: { snapshot: SessionsSnapshot | null; active: KaminSession | null }
 }

@@ -4,6 +4,7 @@
 //! danger=accent-red). Esc/бэкдроп-клик закрывают. (Переименование сессии —
 //! inline в строке, НЕ модалка — см. sessions_list.)
 
+pub mod workspace;
 use crate::ui::dialog_controls::dialog_button_bg;
 use crate::ui::dialog_controls::{body_text, dialog_button};
 pub use crate::ui::modal_model::{Modal, ModalAction};
@@ -39,12 +40,39 @@ pub fn render_modal(
     on_confirm: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     let title = modal.title.clone();
+    let explicit_answer = matches!(modal.action, ModalAction::WorkspaceEdit(..));
     let body_el = div()
         .mb(px(m::SPACE_4))
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_secondary))
         .line_height(px(m::FS_SM * 1.3))
-        .child(body_text(&modal.body, p, base_font))
+        .child(match &modal.action {
+            ModalAction::WorkspaceEdit(ticket, question) => div()
+                .child(modal.body.clone())
+                .child(question.render(*ticket, p))
+                .into_any_element(),
+            ModalAction::TerminalPaste(..) => div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child("New lines can run commands immediately. Review the text before pasting.")
+                .child(
+                    div()
+                        .id("terminal-paste-preview")
+                        .font_family(crate::ui::term_canvas::FONT)
+                        .text_color(rgba(p.text_primary))
+                        .bg(rgba(p.editor_bg))
+                        .border_1()
+                        .border_color(rgba(p.bg_surface))
+                        .rounded(px(m::RADIUS_SM))
+                        .p(px(m::SPACE_2))
+                        .max_h(px(176.))
+                        .overflow_y_scroll()
+                        .child(modal.body.clone()),
+                )
+                .into_any_element(),
+            _ => body_text(&modal.body, p, base_font),
+        })
         .into_any_element();
     let confirm_label = modal.confirm_label.clone();
     let cancel_label = modal
@@ -120,7 +148,7 @@ pub fn render_modal(
                         ux >= x && ux <= x + bw && uy >= y && uy <= y + bh
                     },
                 );
-                if started_outside && !inside_dialog {
+                if !explicit_answer && started_outside && !inside_dialog {
                     on_cancel_scrim(w, cx);
                 }
             }
@@ -205,7 +233,7 @@ pub fn render_modal(
                         // `.body { margin-bottom: space-4 }`, и добавочный
                         // mt давал 32 вместо 16
                         .when(modal.prompt.is_some(), |d| d.mt(px(m::SPACE_4)))
-                        .child(dialog_button("modal-cancel", cancel_label, false, p, {
+                        .child(dialog_button("modal-cancel", cancel_label, p, {
                             move |w, cx| on_cancel(w, cx)
                         }))
                         .child(dialog_button_bg(

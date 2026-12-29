@@ -1,26 +1,18 @@
 import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
-import { matchesRange } from '@kamin/bridge-contracts/history-range'
+import { useSignal } from '@preact/signals'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
+import { clearTabLoad, failTabLoad, STALLED_REASON } from '../../signals/tab-load'
 import { archivedRange, getJsonlGeneration, getJsonlEntries, prependJsonlEntries, SCROLL_UP_MAX, STORE_WINDOW } from '../../signals/jsonl'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
 import { olderPageIsStale, olderPageOutcome } from './fill-viewport'
+import { olderPageRequest } from './older-page-request'
 import type { RowWindow } from './row-window'
-
-/** Records of one page read from disk. */
-const OLDER_PAGE = 400
-/** A page whose reply does not come within this long is given up, and the same
- *  cursor is asked for again: by the next approach to the top, or at once when
- *  the page was asked for to fill the viewport. */
-const OLDER_PAGE_TIMEOUT_MS = 15_000
-/** The mirror may answer before the host reconnects: no tight loop while offline. */
-const UNAVAILABLE_RETRY_MS = 1500
 
 type Segment = ReturnType<typeof archivedRange> | null
 type Bridge = ReturnType<typeof useBridge>
-type OlderPage = Parameters<Parameters<Bridge['onOlderPage']>[0]>[1]
 
 /** An archive click fixes the upper boundary; the reader can keep scrolling past
  *  the lower one into the preceding compact. */
@@ -52,85 +44,123 @@ export function useOlderPages(opts: {
   const [deep, setDeep] = useState<Omit<PageRequest, 'fill'> | null>(null)
   // Bumped when a page was given up, so that the check of the viewport runs again.
   const [retries, setRetries] = useState(0)
-  const pending = useRef<PageRequest | null>(null)
+  const pending = useRef<ReturnType<typeof olderPageRequest> | null>(null)
   const cursor = useRef<number | null>(null)
   const atStart = useRef(false)
-  const missed = useRef<number | null>(null)
-  const timer = useRef<number | undefined>(undefined)
+  const edge = useSignal<{ page: PageRequest; failed: boolean } | null>(null)
+  const timedOut = useRef<number | null>(null)
 
-  const request = useCallback((page: PageRequest) => {
+  const request = useCallback((asked: PageRequest) => {
+    const { tab: id, before, fill } = asked
+    if (rows.drawn.current) edge.value = { page: asked, failed: false }
+    const page = olderPageRequest(bridge, {
+      tab: id, before, range: pageRange(asked.segment),
+      current: () => id === activeTabId.peek() && asked.segment === archivedRange(id) &&
+        asked.generation === getJsonlGeneration(id),
+      failed(reason) {
+        if (rows.drawn.current) {
+          // The loader itself can make a short chat tall enough to stop the
+          // viewport check. Give its first silent fill the same second try.
+          if (fill && reason === 'timeout' && timedOut.current !== before) {
+            timedOut.current = before
+            return request(asked)
+          }
+          edge.value = { page: asked, failed: true }
+          return
+        }
+        // A silent host gives an empty viewport another chance to fill. Two
+        // unanswered requests or an exhausted retry must also offer an action.
+        if (reason === 'unavailable' || timedOut.current === before)
+          failTabLoad(id, STALLED_REASON)
+        if (reason === 'timeout') {
+          timedOut.current = before
+          setRetries((n) => n + 1)
+        }
+      },
+      received(reply) {
+        edge.value = null
+        if (olderPageIsStale(chatAtBottom.peek(), fill)) return
+        timedOut.current = null
+        clearTabLoad(id)
+        cursor.current = reply.nextPos ?? null
+        const { records } = reply
+        if (records.length && prependJsonlEntries(id, records)) return rows.growFor(records.length)
+        // An empty or duplicate page can still move the cursor back.
+        atStart.current = olderPageOutcome(reply, before) === 'start'
+        if (!atStart.current) request({ ...asked, before: reply.nextPos! })
+        else setRetries((n) => n + 1)
+      },
+    })
     pending.current = page
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => {
-      if (pending.current !== page) return
-      pending.current = null
-      setRetries((n) => n + 1)
-    }, OLDER_PAGE_TIMEOUT_MS)
-    bridge.loadOlderPage(page.tab, page.before, OLDER_PAGE, pageRange(page.segment))
+    page.send()
   }, [bridge])
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  // Paging starts over, even when the previous history had reached its start.
+
   useEffect(() => {
-    window.clearTimeout(timer.current)
-    missed.current = cursor.current = pending.current = null
+    // A server that came back sends the same chat again. The row stays until the
+    // next request takes it over: without it the feed would jump for a moment.
+    const shown = edge.peek()?.page
+    edge.value = shown && shown.tab === tab && shown.segment === segment
+      ? { page: { ...shown, generation }, failed: false }
+      : null
+    timedOut.current = cursor.current = null
     atStart.current = false
     setDeep(null)
+    return () => pending.current?.cancel()
   }, [tab, segment, generation])
 
+  /** Where the held rows begin in the file; undefined when nothing says so. */
+  const begin = (id: string) => {
+    // Local rows can precede the first persisted record after a host restart.
+    const first = getJsonlEntries(id).find((row) => typeof row._pos === 'number')?._pos
+    // The part of the history around the reader's place comes without this cursor.
+    return cursor.current === null ? first : Math.min(cursor.current, first ?? Infinity)
+  }
+
   const onNearTop = useCallback((fill = false) => {
-    if (rows.growing.current || pending.current) return
+    if (rows.growing.current) return
+    if (pending.current?.active()) return pending.current.send()
     // Rows already held come first: no request.
     if (rows.hidden.current > 0) return rows.growHeld(fill)
-    if (atStart.current || !tab || segmentNavByTab.peek().get(tab)?.status === 'loading') return
+    if (edge.peek()?.failed || atStart.current || !tab || segmentNavByTab.peek().get(tab)?.status === 'loading') return
     const store = getJsonlEntries(tab)
-    // Local rows can precede the first persisted record after a host restart.
-    const before = cursor.current ?? store.find((row) => typeof row._pos === 'number')?._pos
+    const before = begin(tab)
     // A placeholder before replay has no cursor. It cannot prove the start of history.
-    if (typeof before !== 'number' || before <= 0) return
+    if (typeof before !== 'number') return
+    if (before <= 0) {
+      edge.value = null
+      return
+    }
     const page = { tab, before, generation: getJsonlGeneration(tab), segment: archivedRange(tab) }
     if (store.length >= SCROLL_UP_MAX || (store.length >= STORE_WINDOW && !fill)) setDeep(page)
     else request({ ...page, fill })
   }, [tab, request])
 
-  useEffect(() => {
-    const unavailable = ({ fill, before }: PageRequest) => {
-      // Not the start: the next approach to the top asks for the same page, and
-      // a reader's gesture can ask at once.
-      if (!fill || missed.current === before) return
-      missed.current = before
-      timer.current = window.setTimeout(() => setRetries((n) => n + 1), UNAVAILABLE_RETRY_MS)
-    }
-    return bridge.onOlderPage((id: string, page: OlderPage) => {
-      const asked = pending.current
-      if (id !== activeTabId.value || asked?.tab !== id || asked.segment !== archivedRange(id)) return
-      // A late page of the transcript this tab held before its replacement.
-      if (asked.generation !== getJsonlGeneration(id)) return
-      if (page.beforePos !== asked.before || !matchesRange(pageRange(asked.segment), page)) return
-      pending.current = null
-      window.clearTimeout(timer.current)
-      // The reader went back to the end meanwhile: no rows above for nobody.
-      if (olderPageIsStale(chatAtBottom.peek(), asked.fill)) return
-      if (page.unavailable) return unavailable(asked)
-      missed.current = null
-      cursor.current = page.nextPos ?? null
-      const { records } = page
-      if (records?.length > 0 && prependJsonlEntries(id, records)) return rows.growFor(records.length)
-      // A page that adds nothing (empty, or every row already held) is not the
-      // start of history while the cursor still moves: keep walking back.
-      atStart.current = olderPageOutcome(page, asked.before) === 'start'
-      if (!atStart.current) request({ ...asked, before: page.nextPos! })
-    })
-  }, [])
-
+  const notice = edge.value
+  const showing = notice?.page
+  const status = showing && showing.tab === tab && showing.segment === segment
+    ? {
+        tab: showing.tab, failed: notice.failed,
+        retry() {
+          const before = begin(showing.tab)
+          if (edge.peek() !== notice || before === undefined) return
+          pending.current?.cancel()
+          request({ ...showing, before, fill: showing.fill || chatAtBottom.peek() })
+        },
+      }
+    : null
   return {
+    status,
     /** Where the pages outside the store begin. */
     deep: deep && deep.tab === tab && deep.segment === segment && deep.generation === generation ? deep : null,
     dropDeep: () => setDeep(null),
     onNearTop,
     retries,
-    loading: () => !!pending.current,
+    loading: () => !!pending.current?.active(),
+    /** The held rows are not the start of the history. */
+    above: () => !!tab && !atStart.current && (begin(tab) ?? 0) > 0,
     /** The store let its older rows go: they are read from its first row again. */
     restart() {
+      edge.value = null
       atStart.current = false
       cursor.current = null
     },

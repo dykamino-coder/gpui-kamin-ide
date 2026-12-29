@@ -1,7 +1,10 @@
 // Language-feature classes: diagnostics, completion, hover, signature
-// help, code actions, semantic tokens, inlay hints, folding, calls,
-// type hierarchy, colors. These are what LSP-bridging extensions
+// help, code actions, semantic tokens (classes-semantic-tokens.ts), inlay
+// hints, folding, calls, type hierarchy, colors. These are what LSP-bridging extensions
 // (ms-python, redhat.java, golang.Go, ruby-lsp) extend.
+
+import { Location, Range } from "./classes-geometry.js"
+export * from "./classes-semantic-tokens.js"
 
 export class DocumentLink { constructor(public range: unknown, public target?: unknown) {} }
 export class DocumentSymbol {
@@ -9,7 +12,15 @@ export class DocumentSymbol {
   constructor(public name: string, public detail: string, public kind: number, public range: unknown, public selectionRange: unknown) {}
 }
 export class SymbolInformation {
-  constructor(public name: string, public kind: number, public containerName: string, public location: unknown) {}
+  containerName: string | undefined
+  location: unknown
+  /** Also takes the older `(name, kind, range, uri, containerName)`. */
+  constructor(public name: string, public kind: number, rangeOrContainer: unknown, locationOrUri?: unknown, containerName?: string) {
+    this.containerName = typeof rangeOrContainer === "string" ? rangeOrContainer : containerName
+    this.location = Range.isRange(rangeOrContainer) && !(locationOrUri instanceof Location)
+      ? new Location(locationOrUri, rangeOrContainer)
+      : locationOrUri
+  }
 }
 export class CompletionItem { constructor(public label: unknown, public kind?: number) {} }
 export class CompletionList<T = unknown> {
@@ -81,15 +92,17 @@ export class CodeActionKind {
   static readonly SourceFixAll = new CodeActionKind("source.fixAll")
   static readonly Notebook = new CodeActionKind("notebook")
   constructor(public value: string) {}
-  append(v: string): CodeActionKind { return new CodeActionKind(`${this.value}.${v}`) }
-  intersects(other: CodeActionKind): boolean {
-    return this.value === other?.value || (other?.value ?? "").startsWith(`${this.value}.`)
+  append(v: string): CodeActionKind { return new CodeActionKind(this.value ? `${this.value}.${v}` : v) }
+  /** One of the two kinds is the other or lies under it. */
+  intersects(other: CodeActionKind): boolean { return this.contains(other) || other.contains(this) }
+  /** `other` is this kind or lies under it. The empty kind holds every kind. */
+  contains(other: CodeActionKind): boolean {
+    return this.value === "" || this.value === other.value || other.value.startsWith(`${this.value}.`)
   }
-  contains(other: CodeActionKind): boolean { return this.intersects(other) }
 }
 export class CodeLens {
-  isResolved = false
   constructor(public range: unknown, public command?: unknown) {}
+  get isResolved(): boolean { return !!this.command }
 }
 export class CallHierarchyItem {}
 export class CallHierarchyIncomingCall {}
@@ -104,11 +117,6 @@ export class InlayHint {
   constructor(public position: unknown, public label: unknown, public kind?: number) {}
 }
 export class InlayHintLabelPart { constructor(public value: string) {} }
-export class SemanticTokens { constructor(public data: Uint32Array, public resultId?: string) {} }
-export class SemanticTokensBuilder { push(): void {} build(): { data: Uint32Array } { return { data: new Uint32Array(0) } } }
-export class SemanticTokensLegend { constructor(public tokenTypes: string[] = [], public tokenModifiers: string[] = []) {} }
-export class SemanticTokensEdits {}
-export class SemanticTokensEdit {}
 export class DocumentHighlight { constructor(public range: unknown, public kind = 0) {} }
 export class ColorInformation { constructor(public range: unknown, public color: unknown) {} }
 export class ColorPresentation {

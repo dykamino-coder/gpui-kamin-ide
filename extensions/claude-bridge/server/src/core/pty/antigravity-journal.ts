@@ -3,8 +3,10 @@
 // trajectory.proto / cortex.proto and codeium_common Go protobuf tags;
 // the SQLite schema and payload envelope were checked against a real 1.5.24
 // conversation. This is a native store, not its lossy transcript projection.
+import { retryBusy } from './antigravity-busy'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { present as filePresent } from '../utils/file-state'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import Database from 'better-sqlite3'
@@ -59,7 +61,7 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
   // Never create an empty 0-step Antigravity conversation database stub.
   if (seedId && rows.length === 0) return false
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const db = new Database(file, { fileMustExist: !seedId })
+  const db = new Database(file, { timeout: 0, fileMustExist: !seedId })
   try {
     // Its own transaction: a repair problem never rolls back the new steps.
     if (!seedId) repairJournal(db)
@@ -110,10 +112,14 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
 
 /** Remove a previously imported step (by its bridge_imports key) from the
  *  Antigravity SQLite store on restart rollback. */
-export function rollbackAntigravityImport(id: string, key: string): void {
+export function rollbackAntigravityImport(id: string, key: string): Promise<void> {
+  return retryBusy(() => removeImport(id, key), true)
+}
+
+function removeImport(id: string, key: string): void {
   const file = antigravityDatabase(id)
-  if (!file || !fs.existsSync(file)) return
-  const db = new Database(file, { fileMustExist: true })
+  if (!file || !filePresent(file)) return
+  const db = new Database(file, { timeout: 0, fileMustExist: true })
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_imports'").get()) return
     db.transaction(() => {
@@ -160,7 +166,8 @@ export const antigravityContinuation: ConversationContinuation = {
     const file = antigravityDatabase(id)!
     let seeded: boolean
     try {
-      seeded = write(file, await nativeMedia(items, context), context.earlier, id, context.cwd)
+      const ready = await nativeMedia(items, context)
+      seeded = await retryBusy(() => write(file, ready, context.earlier, id, context.cwd))
     } catch (error) {
       fs.rmSync(file, { force: true })
       throw error
@@ -170,9 +177,10 @@ export const antigravityContinuation: ConversationContinuation = {
   },
   async sync(target, items, context) {
     const file = antigravityDatabase(target.nativeId)
-    if (!file || !fs.existsSync(file))
+    if (!file || !filePresent(file))
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'native database missing' }
-    write(file, await nativeMedia(items, context), context.earlier)
+    const ready = await nativeMedia(items, context)
+    await retryBusy(() => write(file, ready, context.earlier))
     return { kind: 'delivered' }
   },
   async discard(target) {

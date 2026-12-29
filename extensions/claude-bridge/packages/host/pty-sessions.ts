@@ -6,7 +6,6 @@ import { discoverShells, type ShellProfile } from "./shells.js"
 
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
-const TASKKILL_TIMEOUT_MS = 3000
 const POSIX_KILL_GRACE_MS = 250
 
 export interface PtyCreateOpts {
@@ -58,7 +57,6 @@ export class PtySessions {
     private readonly events: PtyEvents,
     private readonly loadPty: () => Promise<PtyModule>,
     private readonly environment: () => NodeJS.ProcessEnv = () => process.env,
-    private readonly useConptyDll: () => boolean = () => false,
   ) {}
 
   async createSession(opts: PtyCreateOpts): Promise<string> {
@@ -74,7 +72,6 @@ export class PtySessions {
       name: "xterm-color", cols: opts.cols ?? DEFAULT_COLS, rows: opts.rows ?? DEFAULT_ROWS,
       cwd: opts.cwd && existsSync(opts.cwd) ? opts.cwd : homedir(), env: this.environment(),
     }
-    if (process.platform === "win32") ptyOpts.useConptyDll = this.useConptyDll()
     const proc = pty.spawn(command, profile?.args ?? [], ptyOpts)
     this.handles.set(ptyId, proc)
     proc.onData(data => { this.events.onData(ptyId, data) })
@@ -118,7 +115,7 @@ export class PtySessions {
       }
       // Released in every outcome: node-pty's output worker needs it even
       // when the shell had already exited.
-      void endProcessTree({ pid: proc.pid, kill: release }, { deadlineMs: TASKKILL_TIMEOUT_MS }).finally(release)
+      void endProcessTree({ pid: proc.pid, kill: release }).finally(release)
     } else {
       // Interactive/startup shells can ignore TERM and HUP. Retain ownership
       // until exit or bounded escalation; onExit cancels the pending signal.

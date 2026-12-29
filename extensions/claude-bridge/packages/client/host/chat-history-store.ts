@@ -7,6 +7,7 @@ import { SOCKET_OPEN } from '../transport/socket.js'
 import type { HistoryRange } from '../session/history-range.js'
 import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import { recentToolUsage } from '../session/recent-tool-usage.js'
+import { newId } from '../session/util.js'
 export interface HistoryTodos {
   historyChanged(reset?: boolean): void
   restoreMirror(records: SentRecord[]): void
@@ -21,7 +22,7 @@ import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window
 import { EntryKeyIndex } from '../session/entry-key-index.js'
 import { JsonlBatcher } from './jsonl-batcher.js'
 import { LiveStreamCache } from './live-stream-cache.js'
-import { mergeSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
+import { mergeSegmentIndex, noSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
 import { SubagentCache } from './subagent-cache.js'
 import type { SentRecord } from '../session/sent-record.js'
 import type { JsonlStatus } from '../session/transcript-model.js'
@@ -79,6 +80,8 @@ export class ChatHistoryStore {
   )
   mirror: TranscriptMirror | null = null
   mirrorHead: string | null = null
+  // A new file or conversation invalidates every page cursor, even on views that missed the reset.
+  historyId = newId()
   selectedSubagent: string | null = null
 
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return getViewSnapshot.call(this, maxRecords) }
@@ -119,6 +122,7 @@ export class ChatHistoryStore {
   }
 
   clearJsonlCache(): void {
+    this.historyId = newId()
     if (!this.disposed) this.stopImageProgress()
     this.jsonlKeys.reset()
     this.chatWindow.reset()
@@ -159,7 +163,7 @@ export class ChatHistoryStore {
   }
 
   loadBoundaries(): void {
-    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] }
+    const index = this.lastSegmentIndex ?? noSegmentIndex(this.emptyBeforeFirstTurn(this.streams.snapshot().length))
     emitPageEvent(this.window.webContents, 'jsonl:boundaries-result', this.tabId, index)
   }
 

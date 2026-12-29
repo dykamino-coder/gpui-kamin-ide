@@ -1,7 +1,7 @@
 //! The file panel's "⋯" Panel options menu: Files / Web mode and the eye that
-//! hides the panel. It is the Tools picker of the other panels in the file
-//! panel's header: same popover, header eye and rows. Hiding goes through the
-//! Layout "file" flag, the one hide mechanism of every panel.
+//! hides the file block. It is the Tools picker of the other panels in the
+//! block's header: same popover, header eye and rows. Hiding goes through the
+//! Layout flags, the one hide mechanism of every panel.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
@@ -13,6 +13,7 @@ use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::{Activate, centre};
+use crate::ui::picker_hide::EYE;
 use crate::ui::tool_picker_items::{CHECK, PICKER_W};
 
 /// Probe region of the "⋯" button: the menu anchors to its rect.
@@ -62,13 +63,6 @@ pub(crate) fn file_panel_dots(open: bool, tx: &Sender<ShellEvent>, p: &Palette) 
         .into_any_element()
 }
 
-/// Menu geometry from its content, the same sums as the Tools picker:
-/// header ≈ 31.9, a codicon row = py 8×2 + max(16, FS_SM·1.169), gap 1.
-fn menu_height() -> f32 {
-    let row = m::SPACE_2 * 2.0 + 16.0_f32.max(m::FS_SM * 1.169);
-    31.9 + row * ROWS.len() as f32 + (ROWS.len() - 1) as f32
-}
-
 pub(crate) fn file_panel_menu(
     mode: &str,
     x: f32,
@@ -82,7 +76,10 @@ pub(crate) fn file_panel_menu(
         crate::probe::registry::bounds_of(ANCHOR).unwrap_or([x + PICKER_W / 2.0, y, 0.0, 0.0]);
     let frame = crate::ui::popover::placement::fit(
         anchor,
-        [PICKER_W, menu_height()],
+        [
+            PICKER_W,
+            crate::ui::popover::frame::menu_height(EYE, ROWS.len(), 16.0),
+        ],
         [vw, vh],
         crate::ui::popover::placement::Side::Below,
         6.0,
@@ -91,27 +88,10 @@ pub(crate) fn file_panel_menu(
         .id("file-panel-menu")
         .occlude()
         .map(|d| frame.apply(d, [0.0; 2]))
-        .flex()
-        .flex_col()
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown())
         .child(
-            div()
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px(px(m::SPACE_3))
-                .py(px(m::SPACE_1))
-                .text_size(px(m::FS_XS))
-                .letter_spacing(px(m::FS_XS * 0.04))
-                .text_color(rgba(p.text_muted))
-                .child("PANEL")
+            crate::ui::popover::frame::menu_head("PANEL", p)
                 .child(crate::ui::picker_hide::hide_file_panel_button(tx, p)),
         );
     let hover_bg = tint(rgba(p.text_primary), 0.10);

@@ -4,10 +4,11 @@
 // common plan card: approval leaves Plan and sends codex's own implementation
 // message; a rejection stays in Plan; a message, a command or Stop sent
 // instead withdraws it.
+import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import type { CodexAgentSession } from '../codex/codex-session'
 import type { CollaborationMode } from '../codex/collaboration-modes'
 import type { PtySession } from '../types/pty'
-import { saveCodexChoice } from './codex-bindings'
+import { saveCodexChoice, choiceUnavailable } from './codex-bindings'
 import { askPlanApproval } from './plan-approval'
 import { sendToClient } from './session-io'
 
@@ -15,10 +16,10 @@ import { sendToClient } from './session-io'
  *  (codex-rs tui chatwidget/plan_implementation.rs). */
 const PLAN_IMPLEMENTATION_MESSAGE = 'Implement the plan.'
 
-/** Changes the mode, keeps the choice and tells the client; false: codex offers no such mode. */
-export function chooseCollaboration(session: PtySession, agent: CodexAgentSession, mode: CollaborationMode): boolean {
-  if (!agent.chooseCollaboration(mode)) return false
-  saveCodexChoice(session, { collaborationMode: mode })
+/** A mode the server lacks and an unreadable preference require different advice. */
+export function chooseCollaboration(session: PtySession, agent: CodexAgentSession, mode: CollaborationMode) {
+  const outcome = saveCodexChoice(session, { collaborationMode: mode }, () => agent.chooseCollaboration(mode))
+  if (outcome !== true) return outcome
   sendToClient(session.ws, {
     type: 'session:codex-collaboration',
     sessionId: session.id,
@@ -55,7 +56,7 @@ export class CodexPlanOffer {
     askPlanApproval(this.session, plan.text, ask.signal).then(
       (answer) => {
         if (this.ask === ask) this.ask = undefined
-        if (answer.action === 'accept' && !this.closed) this.implement()
+        if (answer.action === 'accept' && !this.closed) this.implement(answer.content?.workspacePermission)
       },
       () => {
         if (this.ask === ask) this.ask = undefined
@@ -74,9 +75,16 @@ export class CodexPlanOffer {
     this.withdraw()
   }
 
-  private implement(): void {
-    if (chooseCollaboration(this.session, this.agent(), 'default')) this.chat.submit(PLAN_IMPLEMENTATION_MESSAGE)
-    else
+  private implement(previous: unknown): void {
+    const agent = this.agent()
+    const selected = chooseCollaboration(this.session, agent, 'default')
+    if (selected === false) return this.chat.say(choiceUnavailable, 'warning')
+    if (selected === true) {
+      // The implementation turn starts before the client's next mode sync.
+      const permission = workspacePermission(previous)
+      if (permission) agent.setWorkspacePermission(permission)
+      this.chat.submit(PLAN_IMPLEMENTATION_MESSAGE)
+    } else
       this.chat.say(
         'The plan was approved, but this ChatGPT server offers no Default mode to implement it in.',
         'warning',

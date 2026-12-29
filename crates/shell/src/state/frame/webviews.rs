@@ -2,10 +2,9 @@
 //! принимает host; кадр UI только публикует уже принятые документы.
 
 use crate::state::model::RootView;
-use gpui::{Context, Window};
 
 impl RootView {
-    pub(crate) fn frame_webviews(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+    pub(crate) fn frame_webviews(&mut self) {
         for (id, html) in self.pending_html.drain() {
             if !crate::host::webview_owner::active(&id) {
                 continue;

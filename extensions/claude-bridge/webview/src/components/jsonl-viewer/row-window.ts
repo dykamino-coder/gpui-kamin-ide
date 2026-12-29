@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { chatOpened } from '../../lib/chat-perf'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
+import { restoredPlaces } from '../../signals/restored-places'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { INITIAL_RENDER_CAP } from './render-window'
 import { anchorWindowCap } from './scroll-anchor'
@@ -51,8 +52,10 @@ export function useRowWindow(): RowWindow {
   return { cap, ...kept.current }
 }
 
-/** A chat opens with a short window, or with one that reaches the row it was left at. */
-export function useWindowOfTab({ floor, growing, setCap }: RowWindow, tab: string | null): void {
+/** A chat opens with a short window, or with one that reaches the row it was left at.
+ *  `hasRows`: after a reload the rows come later than the tab and the place. */
+export function useWindowOfTab({ floor, growing, setCap }: RowWindow, tab: string | null, hasRows: boolean): void {
+  const revision = tab && restoredPlaces.value.get(tab)
   useEffect(() => {
     if (!tab) return
     chatOpened()
@@ -64,5 +67,5 @@ export function useWindowOfTab({ floor, growing, setCap }: RowWindow, tab: strin
         : INITIAL_RENDER_CAP,
     )
     growing.current = false
-  }, [tab])
+  }, [tab, hasRows, revision])
 }

@@ -1,6 +1,6 @@
 // The joining engine has its session open: the history is written into it.
 
-import fs from 'node:fs'
+import { sizeIfPresent } from '../utils/file-state'
 import { buildHandoff, readHandoff } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
 import { readSingleEngineSwitches } from './switch-record'
@@ -16,7 +16,7 @@ import { readLogEntriesWithSwitches, rowsWithSwitches } from './switched-log'
 import { readSegmentDelivery } from './delivery-read'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchPlan } from './switch-types'
-import { fileSize, withMarker, handoffSource, rememberBoundary } from './switch-history'
+import { withMarker, handoffSource, rememberBoundary } from './switch-history'
 
 /** The joining session has its engine's native session open — the one it
  *  resumed, or `opened`, the one it started for this conversation: the turns
@@ -151,8 +151,9 @@ export async function deliverOpened(
       // Advance pump.pos past Bridge-written records in file-backed native
       // journals so SegmentPump never copies imported entries back into the log.
       const nativeFile = plan.segment.pump.file ?? nativeTranscriptPath({ ...plan.segment, nativeId })
-      if (nativeFile && fs.existsSync(nativeFile)) {
-        plan.segment.pump = { file: nativeFile, pos: fileSize(nativeFile) }
+      const pos = nativeFile ? sizeIfPresent(nativeFile) : undefined
+      if (nativeFile && pos !== undefined) {
+        plan.segment.pump = { file: nativeFile, pos }
       }
       const patch = {
         syncedTo: through,

@@ -9,14 +9,31 @@ import { receiveSubmission, submissions } from '../../signals/submissions'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 const action = vi.hoisted(() => vi.fn())
+const draft = vi.hoisted(() => vi.fn())
+const putBack = vi.hoisted(() => vi.fn(() => true))
+vi.mock('../../lib/draft-owner', async importOriginal => ({
+  ...await importOriginal<typeof import('../../lib/draft-owner')>(), returnToDraft: putBack,
+}))
 const openConsole = vi.hoisted(() => vi.fn())
 vi.mock('../../hooks/useBridge', () => ({
   useBridge: () => ({
     submissionAction: action,
+    submissionDraft: draft,
     openPermissionConsole: openConsole,
   }),
 }))
 const root = document.createElement('div')
+it('copies an uncertain delivery and its attachments to the input without resending', async () => {
+  const value = { text: 'whole message', attachments: [{ path: '/project/a.txt' }] }
+  draft.mockResolvedValueOnce(value)
+  activeTabId.value = 'tab'
+  receiveSubmission('tab', { id: 'copy', text: 'preview', state: 'uncertain', actions: ['dismiss'] })
+  act(() => render(<SubmissionBadge entry={{ submissionId: 'copy' } as JsonlEntryData} />, root))
+  ;[...root.querySelectorAll('button')].find(button => button.textContent === 'Return to input')!.click()
+  await Promise.resolve()
+  expect(putBack).toHaveBeenCalledWith('tab', 'submission:copy:restore', value)
+  expect(action).not.toHaveBeenCalled()
+})
 it('renders only server-advertised actions, including an empty or absent list', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', {

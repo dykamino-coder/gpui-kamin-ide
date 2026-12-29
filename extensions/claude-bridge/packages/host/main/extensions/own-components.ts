@@ -4,10 +4,11 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ExtensionText } from '@kamin/bridge-contracts/extension-item'
-import { replaceState } from '../../atomic-state'
+import { replaceStateAsync } from '../../atomic-state'
 import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { refuseLinkedAncestors, skillSlug, withSkillFrontmatter } from '../ipc/skill-files'
+import { treePrint } from './fingerprint'
 
 export type ComponentKind = 'skill' | 'agent' | 'command'
 /** The upload leaves out a longer file (sync-client.ts), so no engine would see it. */
@@ -45,26 +46,34 @@ export async function writeComponent(kind: ComponentKind, { name, text }: Extens
   const target = path.join(folderOf(kind), ...place)
   refuseLinkedAncestors(path.dirname(target))
   if (!replace && fs.lstatSync(pathOf(kind, place.join('/')), { throwIfNoEntry: false })) refuseTaken(`${kind}/${place.join('/')}`)
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  if (kind !== 'skill') replaceState(`${target}.md`, content)
+  await fs.promises.mkdir(path.dirname(target), { recursive: true })
+  if (kind !== 'skill') await replaceStateAsync(`${target}.md`, content, () => {
+    if (!replace && fs.lstatSync(`${target}.md`, { throwIfNoEntry: false })) refuseTaken(`${kind}/${place.join('/')}`)
+  })
   else {
     // Beside the folder of skills: a chat that starts now must not take it for one.
     const ready = path.join(bridgeHome().root, `.new-${randomUUID()}`)
     try {
-      fs.mkdirSync(ready)
-      fs.writeFileSync(path.join(ready, 'SKILL.md'), content)
+      await fs.promises.mkdir(ready)
+      await fs.promises.writeFile(path.join(ready, 'SKILL.md'), content)
       await putFolder(ready, target)
     } finally {
-      fs.rmSync(ready, { recursive: true, force: true })
+      await fs.promises.rm(ready, { recursive: true, force: true })
     }
   }
   return place.join('/')
 }
 
-/** Puts a whole folder in place as a skill; answers its place in the id. The folder is on the same disk. */
-export async function adoptSkill(folder: string, name: string, replace: boolean): Promise<string> {
+/** The place that a skill of a folder gets. */
+export function skillPlace(name: string, folder: string): string {
   const place = skillSlug(name) || skillSlug(path.basename(folder))
   if (!place) throw new Error('The name of a skill needs letters or digits.')
+  return place
+}
+
+/** Puts a whole folder in place as a skill; answers its place in the id. The folder is on the same disk. */
+export async function adoptSkill(folder: string, name: string, replace: boolean): Promise<string> {
+  const place = skillPlace(name, folder)
   const target = path.join(folderOf('skill'), place)
   refuseLinkedAncestors(path.dirname(target))
   if (!replace && fs.lstatSync(target, { throwIfNoEntry: false })) refuseTaken(`skill/${place}`)
@@ -81,6 +90,9 @@ function pathOf(kind: ComponentKind, place: string): string {
 }
 
 export const hasComponent = (kind: ComponentKind, place: string): boolean => fs.existsSync(pathOf(kind, place))
+
+/** Of all its files; empty when there is none. */
+export const componentPrint = async (kind: ComponentKind, place: string): Promise<string> => hasComponent(kind, place) ? treePrint(pathOf(kind, place)) : ''
 
 /** One that is not there is removed already. */
 export function removeComponent(kind: ComponentKind, place: string): void {

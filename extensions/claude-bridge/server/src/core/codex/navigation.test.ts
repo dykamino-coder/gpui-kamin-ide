@@ -133,6 +133,18 @@ describe('native turn navigation', () => {
     f.store.update((state) => {
       state.sources['s0-0'] = { ...state.sources['s0-0']!, draft }
     })
+    // The native row may have hidden delivery metadata. The picker and
+    // confirmation must both read their label from the original draft.
+    const { withContextBlock } = await import('../engine/context-block')
+    const { uploadContext } = await import('../conversation/upload-manifest')
+    const text = withContextBlock(draft.text, uploadContext('chat', undefined, 's0-0', draft.attachments)!)
+    const item = { type: 'userMessage', id: 'i0', clientId: 's0-0', content: [{ type: 'text', text }] }
+    f.setTurns([{ id: 't0', status: 'completed', items: [item] }])
+    const panel = await f.navigation.run('', 'list')
+    expect(panel.choices![0]!.label).toBe(draft.text)
+    const picked = await f.navigation.run(panel.choices![0]!.command.replace('/rewind ', ''), 'pick')
+    expect(picked.detail).toContain(draft.text)
+    expect(picked.detail).not.toContain('bridge-context')
     const read = vi.spyOn(fs, 'readFileSync')
     const command = await f.choose(0)
     expect((await f.navigation.run(command, 'return')).restore?.draft).toEqual(draft)

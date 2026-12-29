@@ -26,11 +26,16 @@ pub(crate) fn walk_builder(q: &Query, cwd: &Path) -> Result<WalkBuilder, String>
         types.select(t);
     }
     let types = types.build().map_err(|e| e.to_string())?;
-    let overrides = if q.globs.is_empty() {
+    let overrides = if q.globs.is_empty() && q.iglobs.is_empty() {
         ignore::overrides::Override::empty()
     } else {
         let mut b = OverrideBuilder::new(cwd);
         for g in &q.globs {
+            b.add(g).map_err(|e| e.to_string())?;
+        }
+        // As in ripgrep, whatever their order on the command line.
+        b.case_insensitive(true).map_err(|e| e.to_string())?;
+        for g in &q.iglobs {
             b.add(g).map_err(|e| e.to_string())?;
         }
         b.build().map_err(|e| e.to_string())?
@@ -43,6 +48,7 @@ pub(crate) fn walk_builder(q: &Query, cwd: &Path) -> Result<WalkBuilder, String>
     builder
         .follow_links(q.follow)
         .threads(threads(q))
+        .max_depth(q.max_depth)
         // Bridge receives a framed response over a pipe. On Windows the
         // identity check reopens every entry and fails on literal NUL files
         // before the reader can open them using their verbatim paths.

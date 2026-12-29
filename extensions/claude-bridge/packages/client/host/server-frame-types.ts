@@ -51,6 +51,7 @@ export interface HandlerCtx {
   noteTranscriptFingerprint: (head: string) => void
   /** The file was rewritten — throw the local copy away rather than extend it. */
   resetTranscriptMirror: () => void
+  historyId?: () => string
   beginDownload: (frame: { transferId?: unknown; total?: number }) => void
   appendDownloadChunk: (frame: { transferId?: unknown; chunk?: string; sent?: number; total?: number }) => void
   endDownload: (frame: { transferId?: unknown; fileName?: string | null }) => void
@@ -99,6 +100,12 @@ export interface HandlerCtx {
   noteSessionEngine?: (engine: AgentEngine | undefined, model: string | null | undefined) => void
   /** An engine switch was reported: done, or refused (the tab's request is undone). */
   settleEngineSwitch?: (ok: boolean) => void
+  /** The person picked another engine than this one, and the chat has not moved to it yet. */
+  leavesEngine?: (engine?: AgentEngine) => boolean
+  /** The chat opened again on `engine`, and a pick already sent twice ends with it. */
+  givesUpPick?: (engine?: AgentEngine) => boolean
+  /** After the end of a start or of the engine: the pick goes on without it, or ends with it (false). */
+  pickGoesOn?: () => boolean
   /** The user's main agent arrived (agent:preferences). */
   notifyAgentPreferences?: (engine: AgentEngine) => void
   /** The server's registry of engines (agent:preferences `engines`). */

@@ -14,6 +14,7 @@ pub(crate) fn flag_mut<'a>(
         "main" => (&mut l.main_visible, "mainVisible"),
         "mainBottom" => (&mut l.main_bottom_visible, "mainBottomVisible"),
         "file" => (&mut l.file_panel_visible, "filePanelVisible"),
+        "fileTop" => (&mut l.file_panel_top_visible, "filePanelTopVisible"),
         "fileBottom" => (&mut l.file_panel_bottom_visible, "filePanelBottomVisible"),
         "right" => (&mut l.right_panel_visible, "rightPanelVisible"),
         "rightTop" => (&mut l.right_panel_top_visible, "rightPanelTopVisible"),
@@ -34,6 +35,19 @@ pub(crate) fn slot_flags(slot: PanelSlot) -> &'static [&'static str] {
         PanelSlot::RightBottom => &["right", "rightBottom"],
         PanelSlot::Sidebar => &["sidebar"],
     }
+}
+
+/// The flags of the file block (editor or web page) above Center Bottom. It is
+/// no tool slot, but shows and hides by the same rule.
+pub(crate) const FILE_CARD: &[&str] = &["file", "fileTop"];
+
+pub(crate) fn file_card_shown(l: &LayoutSnapshot) -> bool {
+    l.file_panel_visible && l.file_panel_top_visible
+}
+
+/// The file column takes width only while at least one of its cards shows.
+pub(crate) fn file_column_visible(l: &LayoutSnapshot) -> bool {
+    l.file_panel_visible && (l.file_panel_top_visible || l.file_panel_bottom_visible)
 }
 
 /// The single flag that hides this slot's panel (its Layout menu entry).

@@ -176,12 +176,16 @@ export class TerminalWorkspaceBackend implements WorkspaceBackend {
           if (frame.channel === 'workspace:terminal-sync') {
             const tabId = identity(frame.args[0])
             const record = [...this.records.values()].find(r => r.tabId === tabId)
-            const snapshot = async () => attachment.deliver({ kind: 'event', channel: 'workspace:terminal-state', args: [
+            const snapshot = () => attachment.deliver({ kind: 'event', channel: 'workspace:terminal-state', args: [
               record ? { ptyId: record.ptyId, tabId, profile: record.profile, cols: record.cols, rows: record.rows,
                 sequence: record.sequence, exitCode: record.exitCode, outputError: record.outputError, ...record.screen.snapshot() } : null, tabId,
             ] })
-            if (record) await record.screen.order(snapshot)
-            else await snapshot()
+            // Enqueue the frame before later output, but only this observer waits
+            // for its socket to drain. The shared parser must keep consuming data.
+            let delivery: Promise<void> | undefined
+            if (record) await record.screen.order(() => { delivery = snapshot() })
+            else delivery = snapshot()
+            await delivery
             return
           }
           const opts = object(frame.args[0])

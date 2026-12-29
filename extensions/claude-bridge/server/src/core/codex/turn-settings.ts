@@ -58,9 +58,12 @@ export class TurnSettings {
     const { effort, mode, model, pickedModel } = this
     if (mode && (!model || !this.offers(mode)))
       throw new Error('The selected Codex collaboration mode is unavailable for this thread.')
-    const policy = this.permission && codexWorkspacePermissions(this.permission)
+    // /plan can start a turn before the client hears the mode change.
+    const permission = mode === 'plan' ? 'readOnly' : this.permission
+    const policy = permission && codexWorkspacePermissions(permission)
     return {
       effort,
+      model,
       params: {
         ...(policy ? { approvalPolicy: policy.approvalPolicy, sandboxPolicy: policy.sandboxPolicy } : {}),
         ...(pickedModel ? { model: pickedModel } : {}),

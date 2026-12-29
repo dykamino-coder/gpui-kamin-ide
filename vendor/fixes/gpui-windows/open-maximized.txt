@@ -1,0 +1,1 @@
+Open maximized: the initial placement shows the window maximized instead of queueing a second resize behind the posted messages.

@@ -3,12 +3,20 @@ import { signal } from '@preact/signals'
 import { invShown, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
-import { connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge-client/composer'
-import { withReturned } from '@kamin/bridge-submissions'
+import { modelsOf, connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge-client/composer'
+import { isAgentEngine } from '@kamin/bridge-contracts/types'
+import { entryOf } from '@kamin/bridge-client/transcript'
+import { engineAuth, engineBlock, engineCatalogs } from '../signals/agent'
+import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
+import { receiveSubmission } from '../signals/submissions'
+import { withoutBridgeContext } from '../utils/bridge-context'
+import { returnInto, withReturned, type ReturnedBlock } from '@kamin/bridge-submissions'
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId } from '../signals/tabs'
 import { errorText } from '../lib/own-errors'
+import { ReturnedMessage } from '../components/input-bar/ReturnedMessage'
+import { choiceWarning, draftChoices, retainChoices } from './draft-choices'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
@@ -43,16 +51,43 @@ function migrateLegacy(id: string): void {
     error => console.warn('An earlier draft stays in this document until the host takes it', error))
 }
 let client: WorkspaceDraftClient
-/** Why the host's last answer about a tab's draft did not come; gone with the next one. */
+/** Why the last exchange about a tab's draft failed; gone when a save succeeds. */
 const unanswered = new Map<string, string>()
 /** A failure is a state of the draft, shown by DraftNotice. */
 function ask(channel: string, ...args: unknown[]): Promise<unknown> {
   const answer = invShown(channel, ...args)
   const id = String(args[0])
-  if (channel.startsWith('workspace:draft:')) void answer.then(() => unanswered.delete(id), error => unanswered.set(id, errorText(error)))
+  if (channel.startsWith('workspace:draft:')) void answer.then(() => { if (channel.endsWith(':update')) unanswered.delete(id) }, error => unanswered.set(id, errorText(error)))
   return answer
 }
+type Selection = { engine?: string; model?: string; effort?: string }
+// Read the live catalog while displaying a recovery notice. It can arrive after the draft.
+const recovered = new Map<string, { text: string; selection: Selection }>()
+function notify(id: string, text: string, selection?: Selection) {
+  if (selection) recovered.set(id, { text, selection })
+  else recovered.delete(id)
+  setNotice(id, text)
+}
+
+function selectionWarning(selection: Selection): string {
+  const { engine, model } = selection
+  if (!engine) return ''
+  if (!isAgentEngine(engine)) return 'The original engine is unavailable. Choose a model before sending. '
+  const catalog = engineCatalogs.value[engine]
+  const blocked = engineBlock(engine, engineAuth.value, catalog)
+  if (blocked) return blocked + ' Choose another model before sending. '
+  if (!model) return ''
+  const choices = modelsOf(engine, catalog?.models)
+  if (catalog?.error || !choices.length && !catalog)
+    return 'Could not verify the original model ' + model + '. Check the model before sending. '
+  if (!entryOf(model, choices)) return 'The original model ' + model + ' is unavailable. Choose another before sending. '
+  return ''
+}
+
 function retainDrafts(keep: ReadonlySet<string>): void {
+  retainChoices(keep)
+  for (const id of recovered.keys()) if (!keep.has(id)) recovered.delete(id)
+  for (const id of returnedBlocks.keys()) if (!keep.has(id)) returnedBlocks.delete(id)
   for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
   for (const id of unanswered.keys()) if (!keep.has(id)) unanswered.delete(id)
   for (const id of back.peek().keys()) if (!keep.has(id)) setBack(id, undefined)
@@ -68,8 +103,9 @@ export function connectDrafts(): void {
     on: sub,
     onDisconnect: handler => vscodeApi.onDisconnect?.(handler) ?? (() => {}),
   }, {
+    choices: draftChoices,
     changed: () => { revision.value++ },
-    notice: setNotice,
+    notice: notify,
     state: (id, { returned, value }) => returned ? setBack(id, returned) : followBack(id, value),
     retained: retainDrafts,
   }).client
@@ -78,13 +114,56 @@ export function connectDrafts(): void {
     migrateLegacy(id)
     return unwatch
   }, save: (id, value) => {
-    if (!value.text && !value.attachments.length) setNotice(id, undefined)
+    if (!value.text && !value.attachments.length && !client.returnedMessage(id)) setNotice(id, undefined)
     followBack(id, value)
     client.save(id, value)
   },
     edit: (id, change) => { void client.edit(id, change) },
     restore: (id, value) => client.restore(id, value),
-    ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
+    ready(id) { void revision.value; return client.ready(id) } })
+}
+
+// Keep the cancellation record until the draft client has saved the edit,
+// including when the page was offline. Successive returns keep queue order.
+const cancelled = new Set<string>()
+const returnedBlocks = new Map<string, ReturnedBlock & { order: number }>()
+export async function returnSubmission([tab, text, id, original]: [string, string, string, ...unknown[]],
+  orphan: boolean, cwd?: string, order = 0, selection: Selection = {}) {
+  const draft = draftOf(original)?.draft ?? { text: withoutBridgeContext(text), attachments: [] }
+  if (orphan) {
+    // Never send a missing chat's text to the currently selected conversation.
+    const bridge = window.kaminBridge
+    const folder = cwd && await bridge.pathExists(cwd) ? cwd : ''
+    const { engine, model, effort } = selection
+    const target = await bridge.createTab({ ...await bridge.getConfig(), cwd: folder, backgroundDraft: true,
+      ...(isAgentEngine(engine) ? { engine, model, effort } : {}) })
+    if (!target || !await client.restore(target, draft)) throw new Error('Could not restore the pending message')
+    notify(target, (cwd && !folder ? 'The original folder is unavailable. This draft is at the workspace root. ' : '') +
+      'The original chat closed before delivery was confirmed. Check the conversation before sending this draft.', selection)
+    return
+  }
+  if (!cancelled.has(id)) {
+    receiveSubmission(tab, { id, state: 'cancelled', rejected: true, kept: null })
+    await client.edit(tab, current => {
+      if (returnInto(current, draft, undefined, false).verdict === 'held') return current
+      // Only the first message can be awaiting the host. Its cancellation
+      // may finish after all the unsent ones have already come back.
+      const prior = returnedBlocks.get(tab)
+      const next = withReturned(current, draft, prior && prior.order <= order ? prior : undefined)
+      returnedBlocks.set(tab, { ...next.block, order })
+      return next.draft
+    })
+    cancelled.add(id)
+  }
+  if (client.status(tab) === 'saving') {
+    await new Promise<void>(resolve => {
+      const stop = revision.subscribe(() => {
+        if (client.status(tab) !== 'saving') { queueMicrotask(() => stop()); resolve() }
+      })
+    })
+  }
+  if (client.status(tab) !== 'saved') throw new Error('Cancelled message has not been saved yet')
+  cancelled.delete(id)
 }
 
 /** What the person chose in a notice settles the reason shown with it too. */
@@ -94,35 +173,21 @@ function choose(id: string, act: () => void): void {
   if (client.status(id) !== before) setNotice(id, undefined)
 }
 
-const PREVIEW_CHARS = 80
-
-/** A refused message came back while this page held text typed after it. It is
- *  offered back; neither choice touches the typed text. Why it came back is said
- *  in the same notice, and is settled with it. */
-function ReturnedNotice({ id, message, files, reason }: { id: string; message: string; files: number; reason?: string | undefined }) {
-  const line = message.replace(/\s+/g, ' ').trim()
-  const preview = line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line
-  const attached = files ? ` (${files} attached file${files === 1 ? '' : 's'})` : ''
-  const settle = (putBack: boolean): void => choose(id, () => client.settleReturned(id, putBack))
-  return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
-    <span><i class="fas fa-rotate-left" aria-hidden="true" />
-      <span>{reason && <>{reason}<br /></>}Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
-    <div><button type="button" onClick={() => settle(true)}>Put it back in front</button>
-      <button type="button" onClick={() => settle(false)}>Discard it</button></div>
-  </div>
-}
-
 /** One notice per tab: why a message came back stands beside the state of the
  *  draft, never instead of it. `problemsOnly`: the KaminIDE panel shows only what needs the person: a
  *  returned message, a conflict or a failed save. */
 export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
-  revision.value
+  void revision.value
   const id = activeTabId.value
   if (!id) return null
-  const reason = notices.value.get(id)
+  const notice = notices.value.get(id)
+  const recovery = recovered.get(id)
+  const reason = choiceWarning(id) + (recovery && notice === recovery.text ? selectionWarning(recovery.selection) + notice : notice ?? '')
   const status = client.status(id)
   const returned = status === 'returned' ? client.returnedMessage(id) : undefined
-  if (returned) return <ReturnedNotice id={id} message={returned.text} files={returned.attachments.length} reason={reason} />
+  // It came back while this page held text typed after it: neither choice touches that text.
+  if (returned) return <ReturnedMessage message={returned.text} files={returned.attachments.length} reason={reason}
+    onSettle={putBack => choose(id, () => client.settleReturned(id, putBack))} />
   const problem = status === 'conflict' || status === 'unsaved'
   if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
@@ -131,12 +196,12 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const why = unanswered.get(id)?.replace(/\.$/, '')
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
-    unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. Keep this page open.`, returned: 'Saving draft…' }[status]
+    unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. It will be tried again. Keep this page open.`, returned: 'Saving draft…' }[status]
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">
     <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}
       <span>{reason && <>{reason}<br /></>}{text}</span></span>
     {status === 'conflict' && <div><button type="button" onClick={() => choose(id, () => client.resolve(id, false))}>Use workspace draft</button>
       <button type="button" onClick={() => choose(id, () => client.resolve(id, true))}>Keep this draft</button></div>}
-    {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Check saved draft</button>}
+    {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Try now</button>}
   </div>
 }

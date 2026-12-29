@@ -39,6 +39,26 @@ it('a question answered after its call ended stands without a failure: the answe
   expect(root.textContent).not.toMatch(/No(t| )answer/)
 })
 
+it.each([
+  ['left when the chat stopped', { content: 'Not answered before the chat stopped.', isError: true, unfinished: true as const }, 'Not answered before the chat stopped.'],
+  ['approved', { content: 'The user approved the plan. Check the current permission mode before execution.', isError: false }, 'Approved'],
+  ['approved in the CLI', { content: 'User has approved your plan. You can now start coding.\n\n## Approved Plan:\n# Move the links', isError: false }, 'Approved'],
+  ['refused', { content: 'The user did not approve the plan. Remain in plan mode; writing is prohibited.', isError: false }, 'Not approved'],
+  ['refused in the CLI', { content: "The user doesn't want to proceed with this tool use. The tool use was rejected. To tell you how to proceed, the user said:\nfewer steps", isError: true }, 'Not approved: fewer steps'],
+  ['sent back', { content: 'The user did not approve the plan and replied: keep v1.2 links\nRemain in plan mode and revise the plan.', isError: false }, 'Not approved: keep v1.2 links'],
+])('a plan %s stands like a question: its name, what came of it, the plan when opened', (_what, result, line) => {
+  const rows = groupConsecutiveToolCalls(call('q', 'mcp__bridge__ExitPlanMode', { plan: '# Move the links\n\nStep **one**' }))
+  const root = document.createElement('div')
+  document.body.append(root)
+  roots.push(root)
+  act(() => render(<ToolGroupEntry entry={rows[0]!} toolResults={new Map([['q', result]])} />, root))
+  const head = root.querySelector('button')!
+  expect([...head.querySelectorAll('span > span')].map(part => part.textContent)).toEqual(expect.arrayContaining(['Plan: Move the links', line]))
+  expect(root.textContent).not.toMatch(/tool call|failed|Step one/)
+  act(() => head.click())
+  expect(root.textContent).toContain('Step one')
+})
+
 it('shows the question with its answer, and the choices when opened', () => {
   const rows = groupConsecutiveToolCalls(call('q', 'mcp__user-tools__AskUserQuestion', input))
   const root = document.createElement('div')

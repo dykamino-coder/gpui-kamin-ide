@@ -7,7 +7,7 @@ export interface SubmissionContext {
   original?: SubmissionDraft
 }
 
-// Отсутствующая версия означает формат 1 (включая выпуск 1.0.179).
+// No version means format 1 (release 1.0.179 included).
 interface SubmissionVersion {
   wireVersion?: SubmissionWireVersion
 }
@@ -26,7 +26,7 @@ export interface SubmissionActionRequest extends SubmissionVersion {
   dialogEpoch?: string
 }
 
-// Поля квитанции в сети; локальная очередь и представление описаны отдельно.
+// The receipt's fields on the wire; the local queue and what is shown are described apart.
 export interface SubmissionReceiptFields {
   id: string
   text?: string
@@ -43,6 +43,8 @@ export interface SubmissionReceiptFields {
   capable?: boolean
   createdAt?: number
   known?: string[]
+  /** Changes whenever the server loses any id from this session's inventory. */
+  receiptWindow?: string
   navigation?: NavigationPanel
   actionRejected?: boolean
   localResponse?: string
@@ -70,8 +72,10 @@ export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVe
 }
 
 export interface SubmissionClientState {
+  /** A different sender can write an identical prompt to this transcript. */
+  requireSubmissionId?: boolean
   engine?: string
-  kept?: { bytes: number } | null
+  kept?: KeptMessage | null
   fallbackQueue?:
     | {
         afterOrd: number
@@ -81,6 +85,15 @@ export interface SubmissionClientState {
       }
     | undefined
 }
+
+/** What a card says of a message the host keeps: its size, how it begins and
+ *  how many files it has. */
+export interface KeptMessage {
+  bytes: number
+  preview?: string | undefined
+  files?: number | undefined
+}
+export const KEPT_PREVIEW_CHARS = 200
 
 export interface SubmissionPresentation {
   preview?: string

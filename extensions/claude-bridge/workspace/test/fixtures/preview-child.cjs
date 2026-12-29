@@ -5,6 +5,18 @@ const { createSharedBackend } = require('../../dist/runtime.cjs')
 async function main() {
   const { createBrowserEnvironment, createAppAssetHandler, startWorkspaceServer, WorkspaceAuth, WorkspacePreview, WorkspaceFiles, TerminalWorkspaceBackend, withBrowserServer, withWorkspaceShell } = await import('../../dist/index.js')
   const [root, upstream] = process.argv.slice(2)
+  // Fail only the receipt replacement requested by submission-restart.
+  // The draft and all other files keep their real filesystem operations.
+  const fs = require('node:fs/promises')
+  const rename = fs.rename
+  const journal = path.join(root, 'storage', 'workspace-submissions-v2.json')
+  fs.rename = async (from, to) => {
+    if (to === journal && await fs.stat(journal + '.block-rename').then(() => true, () => false)) {
+      await fs.writeFile(journal + '.refused', '')
+      throw new Error('Fixture blocked receipt replacement')
+    }
+    return rename(from, to)
+  }
   if (process.env.TEST_MCP_REGISTRY) {
     const original = globalThis.fetch
     let revision = 0

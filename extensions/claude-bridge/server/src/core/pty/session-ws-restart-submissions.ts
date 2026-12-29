@@ -1,13 +1,15 @@
 import { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
-import { sessionCliControl } from './session-cli-control'
+import { replayReceiptWindow } from './cli-control-registry'
 import { sendToClient } from './session-io'
 import { submitText, takeRetiredSubmissions } from './session-manager'
-import { publishSubmission } from './submission-receipts'
+import { publishSubmission, registerSubmission, submissionContext, submissionOriginal } from './submission-receipts'
 
 export function restartSubmissionCarry(session: PtySession, ws: WS, oldSessionId: string) {
   const settleCarried = (target: PtySession) => {
     const carried = takeRetiredSubmissions(session)
+    for (const item of [...carried.returned, ...carried.moved])
+      registerSubmission(target, item.id, item.text, submissionContext(session, item.id))
     for (const item of carried.returned)
       publishSubmission(target, {
         type: 'session:submission',
@@ -21,7 +23,7 @@ export function restartSubmissionCarry(session: PtySession, ws: WS, oldSessionId
         createdAt: item.createdAt,
       })
     for (const item of carried.moved) submitText(target.id, item.text, item.id)
-    sessionCliControl(target)?.replay()
+    replayReceiptWindow(target)
   }
   const failCarried = (warning: string) => {
     const carried = takeRetiredSubmissions(session)
@@ -33,6 +35,7 @@ export function restartSubmissionCarry(session: PtySession, ws: WS, oldSessionId
         text: item.text,
         state: 'cancelled',
         rejected: true,
+        restore: submissionOriginal(session, item.id),
         cancelable: false,
         warning,
         createdAt: item.createdAt,

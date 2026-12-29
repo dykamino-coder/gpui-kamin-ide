@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - crates/search/**
+      - crates/folder-watch/**
       - extensions/claude-bridge/extension/**
       - extensions/claude-bridge/server/src/shared/**
       - extensions/claude-bridge/packages/**
@@ -15,6 +16,7 @@ on:
     branches: [main]
     paths:
       - crates/search/**
+      - crates/folder-watch/**
       - extensions/claude-bridge/extension/**
       - extensions/claude-bridge/server/src/shared/**
       - extensions/claude-bridge/packages/**

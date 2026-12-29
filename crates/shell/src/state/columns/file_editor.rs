@@ -48,7 +48,7 @@ impl RootView {
             // табов, общий регион давал один кроп
             .child(crate::probe::registry::probe_area("file-viewer-wrapper"))
             .bg(rgba(p.bg_mantle))
-            .rounded(px(m::RADIUS_MD))
+            .rounded(px(m::RADIUS_PANEL_BODY))
             .overflow_hidden()
             .child(
                 div()
@@ -104,8 +104,8 @@ impl RootView {
                                 .hover(|s| s.opacity(0.9))
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
-                                    cx.listener(|this, _, window, cx| {
-                                        this.save_editor(window, cx);
+                                    cx.listener(|this, _, _, cx| {
+                                        this.save_editor(cx);
                                     }),
                                 )
                                 .child("Save  Ctrl+S"),
@@ -119,7 +119,10 @@ impl RootView {
                     &input,
                     apath,
                     self.ed.editor_tabs[active].base.is_none(),
-                    self.ed.editor_tabs[active].revision(),
+                    {
+                        let tab = &self.ed.editor_tabs[active];
+                        (tab.revision(), tab.indent)
+                    },
                     cx,
                     p,
                 )

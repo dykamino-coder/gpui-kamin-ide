@@ -7,8 +7,11 @@ import type {
   CodeActionDto, CodeLensDto, ColorInformationDto, ColorPresentationDto,
   InlayHintDto, RangeDto, TextEditDto, WorkspaceEditDto, WorkspaceSymbolDto,
 } from "../../api/language-feature-dtos.js"
+import { isSnippetEdit } from "./classes-edits.js"
 import { asString } from "./language-feature-dtos.js"
 import { rangeDto } from "./range-dto.js"
+import { plainSnippet, SnippetError } from "./snippet-text.js"
+import { needsConfirmation, pathOf } from "./workspace-resources.js"
 
 const MAX_SELECTION_DEPTH = 100
 
@@ -60,20 +63,37 @@ function uriToFsPath(uri: unknown): string | undefined {
   return asString(uri)
 }
 
+function snippetText(source: string): string | undefined {
+  try { return plainSnippet(source).text }
+  catch (err) {
+    if (!(err instanceof SnippetError)) throw err
+    console.warn(`WorkspaceEdit was left out: ${err.message}`)
+    return undefined
+  }
+}
+
 /** Read a vscode.WorkspaceEdit (its `.entries()` → [uri, TextEdit[]][]) into a DTO. */
 export function toWorkspaceEditDto(result: unknown): WorkspaceEditDto | null {
   if (!result || typeof result !== "object") return null
-  const we = result as { entries?: () => [unknown, unknown][] }
-  if (typeof we.entries !== "function") return null
+  const we = result as { fileOps?: unknown[]; entries?: () => [unknown, unknown][]; documentEdits?: () => [unknown, unknown][] }
+  if (we.fileOps?.length || typeof we.entries !== "function") return null
   const edits: WorkspaceEditDto["edits"] = []
-  for (const [uri, teList] of we.entries()) {
-    const resource = uriToFsPath(uri)
-    if (!resource || !Array.isArray(teList)) continue
+  for (const [uri, teList] of we.documentEdits?.() ?? we.entries()) {
+    // This DTO has no confirmation or resource-operation channel. Never
+    // downgrade a guarded edit into an unconditional or partial edit.
+    let resource: string
+    try { resource = pathOf(uri) } catch { return null }
+    if (!Array.isArray(teList) || teList.some(needsConfirmation)) return null
     for (const te of teList) {
       if (!te || typeof te !== "object") continue
       const e = te as { range?: unknown; newText?: unknown }
       const range = rangeDto(e.range)
-      if (range && typeof e.newText === "string") edits.push({ resource, textEdit: { range, newText: e.newText } })
+      if (isSnippetEdit(te)) {
+        // The file may not be open: the text of the snippet, without its stops.
+        const newText = snippetText(te.snippet.value)
+        if (!range || newText === undefined) return null
+        edits.push({ resource, textEdit: { range, newText } })
+      } else if (range && typeof e.newText === "string") edits.push({ resource, textEdit: { range, newText: e.newText } })
     }
   }
   return { edits }
@@ -118,7 +138,9 @@ export function toCodeActionDtos(result: unknown): CodeActionDto[] {
     if (typeof a.kind === "string") dto.kind = a.kind
     else if (a.kind && typeof a.kind === "object" && "value" in a.kind && typeof a.kind.value === "string") dto.kind = a.kind.value
     if (a.isPreferred === true) dto.isPreferred = true
-    const edit = toWorkspaceEditDto(a.edit); if (edit && edit.edits.length > 0) dto.edit = edit
+    const edit = toWorkspaceEditDto(a.edit)
+    if (a.edit && !edit) continue
+    if (edit && edit.edits.length > 0) dto.edit = edit
     const cmd = commandDto(a.command); if (cmd) dto.command = cmd
     out.push(dto)
   }

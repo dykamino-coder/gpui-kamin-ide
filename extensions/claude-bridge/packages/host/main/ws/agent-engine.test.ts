@@ -175,7 +175,7 @@ describe('agent engine on the client connection', () => {
     m.changeModel('claude-sonnet-5-5') // still Claude until the server says otherwise
     expect(frames.filter((f) => f.type !== 'session:resume')).toEqual([
       { type: 'session:workspace-permission', sessionId: 's1', mode: 'bypassPermissions' },
-      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.1-sol', keepHistory: true },
+      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.1-sol', requestId: expect.any(String), keepHistory: true },
       { type: 'session:change-model', model: 'claude-sonnet-5-5' },
     ])
 
@@ -190,7 +190,7 @@ describe('agent engine on the client connection', () => {
     })
     // Back to Claude is the same route; a reconnect keeps the conversation.
     m.changeModel('claude-opus-5-5', 'claude')
-    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-opus-5-5', keepHistory: true })
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-opus-5-5', requestId: expect.any(String), keepHistory: true })
     await internal.session.start.begin(socket)
     expect(frames.at(-1)).toMatchObject({ type: 'session:resume', conversationId: '00000000-0000-4000-8000-000000000001' })
   })
@@ -294,13 +294,13 @@ describe('agent engine on the client connection', () => {
     internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
     // Antigravity also lists Claude model ids.
     m.changeModel('claude-opus-5-5-high', 'antigravity')
-    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'antigravity', model: 'claude-opus-5-5-high', keepHistory: true })
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'antigravity', model: 'claude-opus-5-5-high', requestId: expect.any(String), keepHistory: true })
     internal.session.dispatchMessage({ type: 'session:restarted', sessionId: 's2', model: 'claude-opus-5-5-high', engine: 'antigravity' })
     // In an Antigravity chat an unqualified id stays on Antigravity.
     m.changeModel('gemini-4-neon-high')
     expect(frames.at(-1)).toEqual({ type: 'session:change-model', model: 'gemini-4-neon-high' })
     m.changeModel('claude-sonnet-5-5', 'claude')
-    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-sonnet-5-5', keepHistory: true })
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-sonnet-5-5', requestId: expect.any(String), keepHistory: true })
   })
 
   it('reports the main agent to the host callback', () => {

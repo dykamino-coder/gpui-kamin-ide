@@ -107,7 +107,7 @@ impl TaffyLayoutEngine {
         let node: NodeId = id.into();
         let layout = self.taffy.layout(node).ok()?;
         let style = self.taffy.style(node).ok()?;
-        let parent = self.taffy.style(self.taffy.parent(node)?).ok()?;
+        let parent = self.taffy.style(self.parent_in_pass(node)?).ok()?;
         // A block container (Taffy block layout, or a column flex container
         // with block flow) places the item by its margins collapsed with
         // those of its descendants (CSS2 §8.3.1); the leaf has only its own,

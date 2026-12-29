@@ -9,7 +9,8 @@ import { ipcMain } from '@kamin/bridge-host/shim/host-compat'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
-import { WorkspaceSessionState } from './session-state.js'
+import { SkippedProjects, WorkspaceSessionState } from './session-state.js'
+import { publication } from './session-publication.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '@kamin/bridge-host/catch-up'
@@ -59,10 +60,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     extension: { packageJSON: { version: options.version } },
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
+    afterOpening: async () => { await latest },
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
-    // The host keeps drafts and the delivery state of messages, as in KaminIDE;
-    // here they are filed under this workspace and by tab (tab ids outlive a
-    // restart), in storage checked above before any session starts.
     ledgers: { root, submissions: submissionState } })
   // The browser workspace has no active editor. Match the native snapshot
   // contract instead of reporting a missing handler during composer startup.
@@ -72,46 +71,74 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   config.useStarted({ ...config.get(), serverUrl, token, cwd: root })
   let disposed = false
   let restoring = true
-  // The workspace reaches, switches and creates its chats as the library's
-  // sessions (SessionTabs of SessionTab), restored ones included.
   const sessions: SessionTabs<TabInfo, WebSocket> = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
-  function persistSessions(tabs?: ReturnType<typeof sessions.listTabs>): void {
-    if (disposed || restoring) return
-    try { sessionState.save(tabs ?? sessions.listTabs(), sessions.getActiveTabId()) }
-    catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
+  const saved = sessionState.load()
+  const skipped = new SkippedProjects()
+  // A close also schedules host pruning independently of the list observer.
+  // Until both snapshots commit, protect the last membership and all live tabs.
+  host.getDrafts()?.useChats({ key: id => id, live: () => {
+    if (!sessionState.canPersist) throw new Error('Unknown saved membership, preserving all drafts')
+    return [...sessionState.committed.keys(), ...sessions.listTabs().map(tab => tab.id)]
+  } })
+  let warned = false
+  async function persistSessions(): Promise<boolean> {
+    if (disposed || restoring) return false
+    try {
+      await sessionState.save(sessions.listTabs(), sessions.getActiveTabId(), async live => {
+        if (!await host.flushChatRecords()) throw new Error('Could not save chat records')
+        return skipped.reconcile(live, (from, to) => {
+          const drafts = host.getDrafts()
+          if (!drafts?.refile) throw new Error('Cannot restore draft ownership')
+          return drafts.refile(from, to)
+        })
+      })
+      warned = false
+      return true
+    }
+    catch (error) {
+      console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error))
+      if (!warned && !disposed) {
+        warned = true
+        const text = 'Open chats could not be saved. You can keep working, but some chats may not reopen after restart. Check available storage.'
+        void options.environment.message('warning', text, []).catch(() => {})
+      }
+    }
+    return false
   }
-  // A permission choice, including one a restored chat migrates to, is saved
-  // when it is made, as the desktop saves it into its session metadata.
   const priorPermissionHook = sessions.hooks.onWorkspacePermission
   sessions.hooks.onWorkspacePermission = (tabId, mode) => {
     priorPermissionHook?.(tabId, mode)
-    persistSessions()
+    changed()
   }
   const attachments = new Set<HostAttachment>()
-  // This observer belongs to the process, not to a browser socket: the open
-  // set is saved while no browser exists. A tab's draft lives as long as the
-  // tab is in the list (the host prunes the rest).
-  const observer = {
-    postMessage(frame: HostFrame) {
-      if (frame.channel === 'tab:list-changed' && !restoring) {
-        persistSessions(Array.isArray(frame.args) && Array.isArray(frame.args[0]) ? frame.args[0] : undefined)
-        host.getDrafts()?.prune()
-      } else if (frame.channel === 'tab:switched') persistSessions()
-      return Promise.resolve(true)
-    },
-    onDidReceiveMessage() { return { dispose() {} } },
-  } as unknown as Webview
-  // No page: it shows no chat, and follows only what every page is told.
-  const observation = host.attach(observer, 'customize')
-  host.setWebviewVisible(observer, true)
-  const saved = sessionState.load()
+  // Subscribe at the source. A view's transport can still be draining an
+  // earlier snapshot when the create handler returns its new id.
+  let latest: Promise<boolean> | undefined
+  const bindings = publication(sessionState, () => latest, () => host.getTabManager().notifyTabListChanged())
+  function changed() {
+    if (restoring || disposed || bindings.refreshing) return
+    latest = persistSessions()
+    const writing = latest
+    void writing.then(saved => {
+      if (!saved || disposed) return
+      if (writing === latest) bindings.saved()
+      host.getDrafts()?.prune()
+    })
+  }
+  const unsubscribe = host.getTabManager().onDidChangeTabs(changed)
   for (const tab of saved.tabs) {
     try {
       const engine = tab.engine
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
-      openSessionRecord(sessions, config.get(),
-        sessionRecordOf({ ...tab, engine }, 'inherit', cwd => projectDirectory(root, cwd)),
+      const record = sessionRecordOf({ ...tab, engine }, 'inherit', cwd => {
+        try { return projectDirectory(root, cwd) }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code && !cwd?.includes('\0')) skipped.remember(tab)
+          throw error
+        }
+      })
+      openSessionRecord(sessions, config.get(), record,
         { background: true, restored: tab, toRead: tab.id !== saved.active })
     } catch (error) {
       sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
@@ -121,12 +148,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const active = saved.active && sessions.getConnection(saved.active) ? saved.active : sessions.listTabs()[0]?.id
   if (active) sessions.switchTab(active)
   restoring = false
-  // A restored chat whose saved permissions were migrated (an old Antigravity
-  // chat's automatic 'ask') is saved now, so the reset and its notice happen
-  // once, not at every start.
-  const savedSelection = new Map(saved.tabs.map(tab => [tab.id, JSON.stringify(tab.permissionSelection ?? null)]))
-  if (sessions.listTabs().some(tab => savedSelection.has(tab.id) &&
-      savedSelection.get(tab.id) !== JSON.stringify(tab.permissionSelection ?? null))) persistSessions()
+  if (saved.tabs.length) changed()
 
   // The shared core exposes desktop server administration helpers with arbitrary
   // HTTP destinations. Only withBrowserServer may serve these through its pinned origin.
@@ -140,11 +162,14 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     if (disposed) throw new Error('Workspace runtime is closed')
     let listener: ((frame: ClientFrame) => unknown) | undefined
     let detached = false
-    // The socket is this view's transport. The host's queue for the view keeps
-    // its frames in order and builds a snapshot as the socket takes it, so a
-    // large or slow view does not overflow the transport buffer.
     const webview = {
-      postMessage: (frame: HostFrame) => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame),
+      async postMessage(frame: HostFrame) {
+        if (detached) return false
+        const copy = redact(frame) as HostFrame
+        await bindings.publish(copy)
+        if (detached) return false
+        return view.postMessage(copy)
+      },
       onDidReceiveMessage(callback: (frame: ClientFrame) => unknown) {
         listener = callback
         return { dispose() { listener = undefined } }
@@ -153,7 +178,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     // The page keeps only the window it shows; its start reply is followed by
     // that window, as its replay requests are (snapshot below).
     // It also shows the customize sections (`shell`).
-    const subscription = host.attach(webview, 'chat', { windowed: true, shell: true })
+    const subscription = host.attach(webview, 'chat', { windowed: true, shell: true, packs: false })
     host.setWebviewVisible(webview, true)
     // The page's catch-up, composed by the library as for a KaminIDE view;
     // captured now, so later live events queue behind it in the view's queue.
@@ -170,7 +195,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         if (frame.kind === 'invoke-diagnostic' || frame.kind === 'invoke-release' || frame.kind === 'invoke-human-wait') { await listener?.(frame); return }
         try {
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') {
-            snapshot(undefined, true, readWorkspaceSync(frame.args).syncId)
+            const { syncId, waiting } = readWorkspaceSync(frame.args)
+            if (waiting) host.readsPacks(webview, waiting)
+            snapshot(undefined, true, syncId)
             return
           }
           if (frame.kind === 'send' && frame.channel === 'workspace:chat-visible') { host.setChatVisible(webview, frame.args[0] !== false); return }
@@ -182,6 +209,10 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw Object.assign(new Error(UNSUPPORTED_REQUEST), { code: 'UNSUPPORTED_CHANNEL' })
           if (frame.kind === 'send' && ipcMain.listenerCount(frame.channel) === 0) throw new Error(`Unsupported workspace send: ${frame.channel}`)
           const args = [...frame.args]
+          if (frame.kind === 'send' && frame.channel === 'tab:close' && typeof args[0] === 'string' && skipped.close(args[0])) {
+            changed()
+            return
+          }
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
           if (frame.channel === 'pty-submit-text' && !sessions.getConnection(String(args[0]))) throw new Error('Unknown submission session')
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
@@ -209,7 +240,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       disposed = true
       sessions.hooks.onWorkspacePermission = priorPermissionHook
       for (const attachment of [...attachments]) attachment.dispose()
-      observation.dispose()
+      unsubscribe()
       configureToastGate(null)
       configureTransientNotice(null)
       configureOwnedNotices(null)

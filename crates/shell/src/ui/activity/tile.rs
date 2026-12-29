@@ -1,164 +1,111 @@
-//! Плитка тула в полосе активности.
+//! The tile of a tool and the column of tiles of a slot.
 
-use crate::colors::rgba;
-use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
-use crate::ui::activity::glyphs::{activity_tooltip, tool_glyph_group_hover};
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
+use gpui::{Div, SharedString, Stateful, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-pub fn tile(
-    id: &'static str,
-    icon: &'static str,
-    is_active: bool,
-    // Плитка сейчас перетаскивается — гаснет до .3 (`ActivityBar.module.css:17`)
-    is_dragging: bool,
+use super::{gestures::tool_gestures, glyphs::tool_glyph_group_hover};
+use crate::activity::{PanelSlot, PanelState, lookup_any};
+use crate::colors::{rgba, tint};
+use crate::host_link::ShellEvent;
+use crate::probe::registry::{bounds_of, probe_area};
+use crate::ui::focus_ring::FocusRing;
+
+const SIDE: f32 = 32.0;
+const GAP: f32 = 2.0;
+
+/// A square button with the icon of a tool. The active one keeps its tint
+/// under the pointer; the one that is dragged fades until it is dropped.
+pub(crate) fn tile_button(
+    id: SharedString,
+    icon: &str,
+    label: String,
+    active: bool,
+    dragged: bool,
     p: &Palette,
-    on_click: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
-    // (слот, id тула, индекс, канал) — плитка как источник и цель drag'а
-    drag: Option<(
-        crate::activity::PanelSlot,
-        String,
-        usize,
-        Sender<ShellEvent>,
-    )>,
-) -> AnyElement {
-    let hover_bg = {
-        let mut c = rgba(p.bg_surface);
-        c.a = 0.5;
-        c
-    };
-    let active_bg = {
-        let mut c = rgba(p.accent_primary);
-        c.a = 0.16;
-        c
-    };
-    let icon_color = rgba(if is_active {
-        p.text_primary
-    } else {
-        p.text_muted
-    });
-    let on_click = std::rc::Rc::new(on_click);
-    let group = SharedString::from(format!("tile-group-{id}"));
-    let icon_el = tool_glyph_group_hover(
-        icon,
-        18.0,
-        18.0,
-        icon_color,
-        group.clone(),
-        rgba(p.text_primary),
-    );
-    let mut btn = div()
-        .id(id)
-        .group(group)
-        .w(px(32.0))
-        .h(px(32.0))
+) -> Stateful<Div> {
+    let (hover_bg, bright) = (tint(rgba(p.bg_surface), 0.5), rgba(p.text_primary));
+    let color = if active { bright } else { rgba(p.text_muted) };
+    div()
+        .id(id.clone())
+        .group(id.clone())
+        .size(px(SIDE))
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(m::RADIUS_SM))
         .cursor_pointer()
-        .text_color(rgba(if is_active {
-            p.text_primary
-        } else {
-            p.text_muted
-        }))
-        // `.btnActive:hover` держит accent 16% → ховер только у неактивной
-        .when(!is_active, |b| {
-            b.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
+        .tooltip(crate::ui::tooltip::tooltip(label))
+        .map(|b| match active {
+            true => b.bg(tint(rgba(p.accent_primary), 0.16)),
+            false => b.hover(move |s| s.bg(hover_bg)),
         })
-        .when(!activity_tooltip(id).is_empty(), |b| {
-            b.tooltip(crate::ui::tooltip::tooltip(activity_tooltip(id)))
-        })
-        // Активация по нажатию — ТОЛЬКО у плиток без drag-модели (gear,
-        // «…»). У перетаскиваемых активация происходит на отпускании без
-        // движения (`activity-dnd.ts:88-100`), иначе старт драга сразу
-        // переключал тело сайдбара
-        .on_keyboard_activate({
-            let on_click = on_click.clone();
-            move |window, cx| on_click(window, cx)
-        })
-        .when(drag.is_none(), |b| {
-            b.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                on_click(window, cx)
-            })
-        })
-        .child(icon_el);
-    // `.tileDragging > .btn { opacity: .3 }` — исходная плитка гаснет, пока
-    // её ghost едет за курсором (`ActivityBar.module.css:17-19`)
-    if is_dragging {
-        btn = btn.opacity(0.3);
+        .when(dragged, |b| b.opacity(0.3))
+        .child(tool_glyph_group_hover(icon, 18.0, 18.0, color, id, bright))
+}
+
+/// The tools of a slot, one under another. `drop_index` is where a dragged
+/// tool would stand.
+pub(crate) fn tool_tiles(
+    slot: PanelSlot,
+    state: &PanelState,
+    active: Option<&str>,
+    drop_index: Option<usize>,
+    dragging: Option<&str>,
+    p: &Palette,
+    tx: &Sender<ShellEvent>,
+) -> Div {
+    let gap_at = |i| (drop_index == Some(i)).then(|| drop_placeholder(SIDE, SIDE, p));
+    let mut list = div().flex().flex_col().items_center().w_full().gap(px(GAP));
+    let mut row = 0;
+    for (index, id) in state.pinned.iter().enumerate() {
+        list = list.children(gap_at(index));
+        // The extension of a tool may not have registered it yet.
+        let Some((label, icon)) = lookup_any(id) else {
+            continue;
+        };
+        let key = SharedString::from(format!("rail-{}-{id}", slot.as_str()));
+        let first = first_tile_key(slot);
+        // The first tile gives the top, the others stand at an even step.
+        let middle = (SIDE + GAP) * row as f32 + SIDE / 2.0;
+        let tile = tile_button(
+            key.clone(),
+            &icon,
+            label,
+            active == Some(id.as_str()),
+            dragging == Some(id.as_str()),
+            p,
+        )
+        .when(row == 0, |t| t.relative().child(probe_area(first)));
+        let tile = tool_gestures(tile, slot, id, index, tx, move |at| {
+            bounds_of(first).is_some_and(|[_, top, _, _]| f32::from(at.y) > top + middle)
+        });
+        list = list.child(tile.focus_ring(&key, m::RADIUS_SM, rgba(p.accent_primary)));
+        row += 1;
     }
-    // Поэлементный кроп parity/shots.py: регион у ПЕРВОЙ плитки списка
-    if matches!(&drag, Some((_, _, 0, _))) {
-        btn = btn
-            .relative()
-            .child(crate::probe::registry::probe_area("activity-tile"));
+    list.children(gap_at(state.pinned.len()))
+}
+
+fn first_tile_key(slot: PanelSlot) -> &'static str {
+    match slot {
+        PanelSlot::Sidebar => "activity-tile",
+        PanelSlot::RightTop => "rail-tile-right-top",
+        PanelSlot::RightBottom => "rail-tile-right-bottom",
+        _ => "rail-tile-other",
     }
-    if let Some((slot, tool_id, index, tx)) = drag {
-        let tx_press = tx.clone();
-        let tx_menu = tx.clone();
-        let id_press = tool_id.clone();
-        btn = btn
-            // Press → возможный dnd (отпускание без движения = активация,
-            // её уже делает on_click выше)
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                move |e: &gpui::MouseDownEvent, _, _| {
-                    let _ = tx_press.try_send(ShellEvent::ToolPress(
-                        slot,
-                        id_press.clone(),
-                        f32::from(e.position.x),
-                        f32::from(e.position.y),
-                    ));
-                },
-            )
-            // Зажатая ЛКМ над плиткой → индекс вставки: верхняя половина
-            // плитки означает «перед ней», нижняя — «после» (`activity-dnd.ts`
-            // сравнивает clientY с серединой бокса). Без этого вставка в конец
-            // была недостижима.
-            .on_mouse_move(move |e: &gpui::MouseMoveEvent, window, _| {
-                if e.pressed_button != Some(gpui::MouseButton::Left) {
-                    return;
-                }
-                let after = crate::probe::registry::bounds_of("activity-tile")
-                    .map(|[_, ty, _, th]| {
-                        // регион первой плитки задаёт шаг: y плитки index
-                        let step = th + 2.0;
-                        let mid = ty + step * index as f32 + th / 2.0;
-                        f32::from(e.position.y) > mid
-                    })
-                    .unwrap_or(false);
-                let _ = window;
-                let idx = if after { index + 1 } else { index };
-                let _ = tx.try_send(ShellEvent::ToolDragOverTab(slot, idx));
-            })
-            // RMB по плитке — меню тула (Hide / Move to ▸), как у правого рейла
-            .on_mouse_down(gpui::MouseButton::Right, {
-                let id_menu = tool_id;
-                move |e: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    let _ = tx_menu.try_send(ShellEvent::OpenToolTabMenu(
-                        slot,
-                        id_menu.clone(),
-                        f32::from(e.position.x),
-                        f32::from(e.position.y),
-                    ));
-                }
-            });
-    }
-    if is_active {
-        btn = btn.bg(active_bg);
-    }
-    // `:focus-visible`: кольцо accent-primary при переходе по Tab
-    crate::ui::focus_ring::focusable(
-        btn,
-        &format!("activity:{id}"),
-        m::RADIUS_SM,
-        rgba(p.accent_primary),
-    )
-    .into_any_element()
+}
+
+/// The empty place where a dragged tool would stand.
+pub(crate) fn drop_placeholder(width: f32, height: f32, p: &Palette) -> Div {
+    div()
+        .flex_shrink_0()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(m::RADIUS_SM))
+        .border_1()
+        .border_dashed()
+        .border_color(tint(rgba(p.accent_primary), 0.7))
+        .bg(tint(rgba(p.accent_primary), 0.14))
 }

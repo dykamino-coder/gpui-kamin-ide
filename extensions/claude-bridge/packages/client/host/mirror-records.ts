@@ -1,7 +1,7 @@
 import { byteLength } from './transcript-storage.js'
-/** Максимальный допустимый разрыв между курсором и началом append-батча.
- *  Живой хвост примыкает к курсору с точностью до пропущенных torn-строк
- *  (байты); больший разрыв = out-of-order реплей, который зеркалу нельзя. */
+/** The largest gap allowed between the cursor and the start of an appended batch.
+ *  A live tail touches the cursor, give or take a few bytes of torn lines. A
+ *  larger gap is a replay out of order, which the mirror must not take. */
 export const MAX_APPEND_GAP_BYTES = 256 * 1024
 
 /** `lastUuid` and `lastPos` must name the SAME record: the server proves the

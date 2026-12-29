@@ -1,12 +1,6 @@
-// Open-document mirror (B5). Monaco in the renderer is the source of truth for
-// open editors and their (possibly dirty) contents; it reports lifecycle over
-// the WS and this store mirrors it so the extension host's
-// `vscode.workspace.textDocuments` / `TextDocument` can read live content
-// without touching disk. Keyed by the document's fsPath.
-//
-// B5b: edits arrive as INCREMENTAL deltas (Monaco's content-change array), not
-// the whole file — applied by offset to the stored string. The delta array is
-// forwarded to listeners so `onDidChangeTextDocument.contentChanges` is real.
+// The shell publishes full snapshots. Extensions observe the lifecycle of
+// the URI and language, while save authority belongs to an editor lifetime.
+import { snapshotChange } from "./snapshot-change.js"
 
 /** One content change, renderer→host (0-based range, matches vscode's
  *  TextDocumentContentChangeEvent minus the Range class wrapping). */
@@ -18,6 +12,10 @@ export interface DocChange {
 }
 
 export interface DocState {
+  editorVersion?: number
+  owner?: string
+  complete?: boolean | undefined
+  dirty?: boolean
   /** Absolute fsPath — the renderer's editor key. */
   uri: string
   languageId: string
@@ -29,13 +27,52 @@ type DocListener = (doc: DocState) => void
 type ChangeListener = (doc: DocState, changes: readonly DocChange[]) => void
 
 const docs = new Map<string, DocState>()
+// A full-text refresh is another open for the same tab, not a new owner.
+// Older shells have one implicit owner per path.
+const owners = new Map<string, Set<string | undefined>>()
 const openListeners = new Set<DocListener>()
 const changeListeners = new Set<ChangeListener>()
 const closeListeners = new Set<DocListener>()
 const saveListeners = new Set<DocListener>()
 
 /** Renderer opened a document (or first reported an already-open one). */
-export function syncDocOpen(doc: DocState): void {
+export function syncDocOpen(doc: DocState, owner?: string): void {
+  const tabs = owners.get(doc.uri) ?? new Set<string | undefined>()
+  tabs.add(owner)
+  owners.set(doc.uri, tabs)
+  const { owner: _untrusted, editorVersion: _ignored, ...snapshot } = doc
+  const next: DocState = owner && typeof doc.complete === "boolean" ? { ...snapshot, owner } : snapshot
+  const previous = docs.get(doc.uri)
+  if (!previous) { publishOpen(next); return }
+  if (previous.languageId !== next.languageId) {
+    for (const fn of closeListeners) fn(previous)
+    publishOpen(next)
+    return
+  }
+
+  const changed = previous.content !== next.content
+  // A different editor can start at zero. Keep the public version monotonic
+  // without ever sending a synthetic version back to the owning editor.
+  if (!Number.isSafeInteger(next.version) || next.version < 0) next.complete = false
+  const minimum = previous.version + (changed ? 1 : 0)
+  if (next.version < minimum) {
+    next.editorVersion = next.version
+    next.version = minimum
+  }
+  docs.set(next.uri, next)
+  if (!changed) return
+  const changes = [snapshotChange(previous, next)]
+  for (const fn of changeListeners) fn(next, changes)
+}
+
+// Extensions can read a file before its first tab opens. Disk reads own no
+// tab and must never overwrite a newer editor buffer while awaiting I/O.
+export function openFromDisk(doc: DocState): void {
+  const { owner: _discard, editorVersion: _ignored, ...snapshot } = doc
+  if (!docs.has(doc.uri)) publishOpen(snapshot)
+}
+
+function publishOpen(doc: DocState): void {
   const stored = { ...doc }
   docs.set(doc.uri, stored)
   for (const fn of openListeners) fn(stored)
@@ -50,7 +87,10 @@ export function syncDocChange(uri: string, changes: readonly DocChange[], versio
   for (const c of [...changes].sort((a, b) => b.rangeOffset - a.rangeOffset)) {
     content = content.slice(0, c.rangeOffset) + c.text + content.slice(c.rangeOffset + c.rangeLength)
   }
-  const updated = { ...d, content, version }
+  const updated = { ...d, content, version: Math.max(version, d.version + 1) }
+  delete updated.editorVersion
+  // Legacy deltas carry no owner. Wait for a fresh full snapshot.
+  if (d.owner) { updated.complete = false; updated.dirty = true }
   docs.set(uri, updated)
   for (const fn of changeListeners) fn(updated, changes)
 }
@@ -70,16 +110,30 @@ export function syncDocSetLanguage(uri: string, languageId: string): void {
   for (const fn of openListeners) fn(updated) // LSP didOpen under the real language
 }
 
-export function syncDocClose(uri: string): void {
+export function syncDocClose(uri: string, owner?: string): void {
+  const tabs = owners.get(uri)
+  if (tabs) {
+    tabs.delete(owner)
+    if (tabs.size) {
+      const current = docs.get(uri)
+      if (current && owner && current.owner === owner) docs.set(uri, { ...current, complete: false })
+      return
+    }
+    owners.delete(uri)
+  }
   const d = docs.get(uri)
   if (!d) return
   docs.delete(uri)
   for (const fn of closeListeners) fn(d)
 }
 
-export function syncDocSave(uri: string): void {
+export function syncDocSave(uri: string, owner?: string, version?: number): void {
   const d = docs.get(uri)
-  if (d) for (const fn of saveListeners) fn(d)
+  if (d?.complete !== true || !owner || d.owner !== owner || (d.editorVersion ?? d.version) !== version) return
+  if (!Number.isSafeInteger(version) || version < 0) return
+  const saved = { ...d, dirty: false }
+  docs.set(uri, saved)
+  for (const fn of saveListeners) fn(saved)
 }
 
 export function listDocs(): DocState[] {

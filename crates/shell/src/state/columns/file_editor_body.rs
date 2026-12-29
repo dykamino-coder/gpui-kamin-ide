@@ -16,7 +16,7 @@ impl RootView {
         input: &Entity<CodeEditorState>,
         apath: String,
         readonly: bool,
-        source: (gpui::EntityId, u64),
+        (source, indent): ((gpui::EntityId, u64), gpui_component::input::TabSize),
         cx: &mut Context<Self>,
         p: &'static Palette,
     ) -> gpui::Div {
@@ -29,12 +29,12 @@ impl RootView {
         let rows = self
             .ed
             .sticky_cache
-            .rows(source, input.read(cx).text(), first_visible);
+            .rows(source, indent, input.read(cx).text(), first_visible);
         let sticky = crate::ui::sticky_scroll::sticky_overlay(rows, &apath, p, &self.tx);
         // Breadcrumb Zed-стиля ВНУТРИ рамки редактора +
         // единственный (встроенный) скроллбар; самопальный
         // минимап-полосы удалён (юзер: «изобрёл своё гавно»)
-        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        let home = crate::environment::var("USERPROFILE").unwrap_or_default();
         let disp = {
             let norm = apath.replace('/', "\\");
             if !home.is_empty() && norm.to_lowercase().starts_with(&home.to_lowercase()) {
@@ -47,6 +47,11 @@ impl RootView {
         // (`MonacoEditor.tsx:345-347`): flex 1, центр, padding
         // space-5, accent-red, моно, fs-sm
         let read_error = self.ed.editor_errors.get(&apath).cloned();
+        let reload = self
+            .ed
+            .editor_tabs
+            .get(self.ed.editor_active)
+            .and_then(|t| t.reload_error.clone().map(|reason| (reason, !t.dirty)));
         let preview = readonly && read_error.is_none();
         div()
             .flex()
@@ -58,8 +63,17 @@ impl RootView {
             .pt(px(8.0))
             .pb(px(10.0))
             .relative()
-            .rounded(px(m::RADIUS_MD))
+            .rounded(px(m::RADIUS_PANEL_BODY))
             .overflow_hidden()
+            .when_some(reload, |d, (reason, clean)| {
+                d.child(crate::ui::reload_notice::strip(
+                    reason,
+                    clean,
+                    apath.clone(),
+                    p,
+                    &self.tx,
+                ))
+            })
             .when_some(read_error, |d, err| {
                 d.child(
                     div()
@@ -171,7 +185,9 @@ impl RootView {
                                 // семейство и прежнюю строку `Input`
                                 // (1.25rem) задаём ему самому.
                                 gpui_component::input::Editor::new(input)
-                                    .readonly(readonly)
+                                    .readonly(
+                                        readonly || self.ed.owners.launching || self.pending_quit,
+                                    )
                                     .h_full()
                                     .appearance(false)
                                     .font_family("JetBrains Mono")

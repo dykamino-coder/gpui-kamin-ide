@@ -4,19 +4,18 @@ import { restoreMessageFileEntry } from './message-file'
 // same slug directory, so both are tailed, replayed, paged and indexed by the
 // one JsonlWatcher.
 import { noteLiveRecords } from './live-records'
-
+import { noteSubmissionRows } from './submission-receipts'
+import { promptProjection } from './attachment-rows'
 import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
-import { ownsNativeTranscript } from './leave-conversation'
+import { followSegment } from './leave-conversation'
 import { sessionCliControl } from './session-cli-control'
-import { startSegmentPump } from '../conversation/running-segment'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { conversationSubagentsDirs, segmentSubagentsDir } from '../conversation/segment-subagents'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
-import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
 import { withBridgeNotices } from './restart-notice'
 import { publishSessionTitle, sendToClient, socketWritable, trySendToClient } from './session-io'
@@ -66,8 +65,8 @@ export function transcriptFrames(
       return {
         type: 'jsonl:entries' as const,
         entries: leanEntries(
-          (replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches).map((entry) =>
-            restoreMessageFileEntry(entry, settingsDir),
+          (replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches).map(
+            promptProjection(settingsDir),
           ),
         ),
         ...(replay ? { replay: true } : {}),
@@ -122,9 +121,7 @@ function startJsonlWatcher(
   const root = () => session.conversation?.dir ?? session.settingsDir
   if (conversation) {
     startTime = 0
-    const synced = () => scheduleConversationSync(conversation)
-    const accepts = (id: string) => ownsNativeTranscript(session, id)
-    session.segmentPump = startSegmentPump(conversation, synced, undefined, accepts) ?? undefined
+    followSegment(session, conversation)
   }
   let frames = transcriptFrames(hooks.engine, !!conversation, sessionId, root())
   const history = session.continuedHistory ?? config.history
@@ -138,8 +135,8 @@ function startJsonlWatcher(
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
     startTime,
     (entries, replay) => {
+      noteSubmissionRows(session, entries)
       if (!replay) noteLiveRecords(session, hooks.engine, entries)
-
       const frame = frames.entries(entries, replay, jsonlWatcher.getFilePath())
       const outcome = trySendToClient(session.ws, { ...frame, ...identityStamp })
       if (outcome === 'sent') {
@@ -162,7 +159,10 @@ function startJsonlWatcher(
       // the old→new link is stored, so a cold resume after the PTY's death reaches
       // the newest file, not the one before the compaction.
       const prev = session.cliConversationId
-      if (reason === 'separate') frames = transcriptFrames(hooks.engine, false, sessionId, root())
+      if (reason === 'separate') {
+        frames = transcriptFrames(hooks.engine, !!session.conversation, sessionId, root())
+        if (session.conversation) bindChildren(session.conversation)
+      }
       const successor = reason === undefined || reason === 'continued'
       declareConversationIdentity(session, conversationId, successor ? hooks.recordCompactLink : undefined, successor)
       identityStamp = conversationIdentityStamp(session)
@@ -207,9 +207,9 @@ function startJsonlWatcher(
       resetJsonlStats(session)
       conversationCostPublisher(session).reset(jsonlWatcher.getFilePath())
     },
-    (entry, end, file, start) => {
+    (entry, end, file, start, toolCalls) => {
       accumulateJsonlStats(session, entry)
-      conversationCostPublisher(session).accept(entry, end, file)
+      conversationCostPublisher(session).accept(entry, end, file, toolCalls)
       const source = publishTitle(entry)
       if (source) jsonlWatcher.noteTitle(source, start, end)
     },
@@ -220,16 +220,17 @@ function startJsonlWatcher(
     captureSubagentSender,
   )
   // Sub-agents live under each engine's native session: the reader follows the running one, the index all.
-  if (conversation) {
-    jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
-    jsonlWatcher.childDirsOf = () => conversationSubagentsDirs(conversation)
+  function bindChildren(ref: NonNullable<PtySession['conversation']>) {
+    jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(ref)
+    jsonlWatcher.childDirsOf = () => conversationSubagentsDirs(ref)
   }
+  if (conversation) bindChildren(conversation)
   jsonlWatcher.openIndexCache = () =>
     new PagedIndexCache(
       session,
       conversationCostPublisher(session),
       pagedIndexStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
-      VERSION + '/5',
+      VERSION + '/6',
       publishTitle,
     )
   jsonlWatcher.onStatsReady = (file) => conversationCostPublisher(session).finishReplay(file)

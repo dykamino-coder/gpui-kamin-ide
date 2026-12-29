@@ -63,9 +63,7 @@ export async function elicitInChat(
 /** The name the session's engine knows the Bridge MCP gateway by (`bridge`
  *  in `mcp__bridge__Read`): the server name of a request the gateway receives. */
 function gatewayServerName(session: PtySession): string {
-  return engineDescriptor(engineOrLegacy(session.engine))
-    .mcpToolPrefix.replace(/^mcp_+/, '')
-    .replace(/_+$/, '')
+  return engineDescriptor(engineOrLegacy(session.engine)).mcpTool.server
 }
 
 /** `elicitation/create` received by the gateway itself, answered in the words

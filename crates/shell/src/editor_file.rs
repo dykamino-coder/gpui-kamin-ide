@@ -2,13 +2,14 @@
 
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
-use std::path::Path;
+use std::io::{self, Read};
+mod commit;
+use std::path::{Path, PathBuf};
 
 const LIMIT: usize = 2_000_000;
 const MARKER: &str = "\n\n… (truncated)";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Revision {
     size: usize,
     digest: [u8; 32],
@@ -28,6 +29,13 @@ pub(crate) struct Document {
     pub text: String,
     /// Только полное чтение разрешает запись.
     pub base: Option<Revision>,
+    /// Where the path leads once its links are followed.
+    pub real: Option<PathBuf>,
+}
+
+/// Touches the disk: a network share can keep it waiting.
+pub(crate) fn real_name(path: impl AsRef<Path>) -> Option<PathBuf> {
+    path.as_ref().canonicalize().ok()
 }
 
 pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
@@ -35,7 +43,7 @@ pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
     if !path.as_ref().metadata()?.is_file() {
         return Err(io::Error::other("Expected a regular file"));
     }
-    let file = File::open(path)?;
+    let file = File::open(&path)?;
     let info = file.metadata()?;
     if !info.is_file() {
         return Err(io::Error::other("Expected a regular file"));
@@ -59,7 +67,11 @@ pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
     } else {
         Some(Revision::of(text.as_bytes()))
     };
-    Ok(Document { text, base })
+    Ok(Document {
+        text,
+        base,
+        real: real_name(path),
+    })
 }
 
 #[derive(Debug, PartialEq)]
@@ -68,23 +80,51 @@ pub(crate) enum Save {
     Conflict(Option<Revision>),
 }
 
-/// Проверяем и пишем через один дескриптор. Сохраняем ссылки и права файла.
-/// None означает явное согласие восстановить отсутствующий файл.
+/// Stage bytes beside the resolved target. A missing path needs explicit consent.
 pub(crate) fn save(path: &Path, text: &str, expected: Option<Revision>) -> io::Result<Save> {
+    write_revision(path, text, expected, false)
+}
+
+/// Only call after the journal writer confirmed this exact editor version.
+pub(crate) fn save_recovered(
+    path: &Path,
+    text: &str,
+    expected: Option<Revision>,
+) -> io::Result<Save> {
+    write_revision(path, text, expected, true)
+}
+
+pub(crate) fn retryable(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::PermissionDenied
+            | io::ErrorKind::Unsupported
+            | io::ErrorKind::WouldBlock
+            | io::ErrorKind::ResourceBusy
+    ) || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33 | 1175))
+}
+
+fn write_revision(
+    path: &Path,
+    text: &str,
+    expected: Option<Revision>,
+    recovered: bool,
+) -> io::Result<Save> {
     let mut options = OpenOptions::new();
     options.read(true).write(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(1); // FILE_SHARE_READ, без подмены пути во время записи
+        options.share_mode(if recovered { 1 } else { 5 }); // Deny other writers but allow the atomic replacement.
     }
-    let (mut file, created) = match options.open(path) {
-        Ok(file) => (file, false),
+    let mut file = match options.open(path) {
+        Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             if expected.is_some() {
                 return Ok(Save::Conflict(None));
             }
-            (options.create_new(true).open(path)?, true)
+            commit::install(path, text.as_bytes(), None)?;
+            return Ok(Save::Saved(Revision::of(text.as_bytes())));
         }
         Err(e) => return Err(e),
     };
@@ -108,37 +148,35 @@ pub(crate) fn save(path: &Path, text: &str, expected: Option<Revision>) -> io::R
     if original == text.as_bytes() {
         return Ok(Save::Saved(previous));
     }
-    if !created && expected != Some(previous) {
+    if expected != Some(previous) {
         return Ok(Save::Conflict(Some(previous)));
     }
-    #[cfg(unix)]
-    let check_path = || -> io::Result<()> {
-        use std::os::unix::fs::MetadataExt;
-        let current = path.metadata()?;
-        if current.dev() != info.dev() || current.ino() != info.ino() {
+    if recovered {
+        use std::io::{Seek as _, Write as _};
+        if crate::disk_entry::info(&file)? != crate::disk_entry::info(&File::open(path)?)? {
             return Err(io::Error::other(
-                "File replaced during save. Changes kept in this tab.",
+                "File replaced while waiting to save. Your edits are still in this tab.",
             ));
         }
-        Ok(())
-    };
-    #[cfg(unix)]
-    check_path()?;
-    let mut write = |bytes: &[u8]| -> io::Result<()> {
-        file.rewind()?;
-        file.write_all(bytes)?;
-        file.set_len(bytes.len() as u64)
-    };
-    if let Err(error) = write(text.as_bytes()) {
-        if let Err(rollback) = write(&original) {
-            return Err(io::Error::other(format!(
-                "{error}. Failed to restore original bytes: {rollback}"
-            )));
+        let mut overwrite = |bytes: &[u8]| -> io::Result<()> {
+            file.rewind()?;
+            file.write_all(bytes)?;
+            #[cfg(test)]
+            tests::interrupt_here();
+            file.set_len(bytes.len() as u64)?;
+            file.sync_all()
+        };
+        if let Err(error) = overwrite(text.as_bytes()) {
+            if let Err(rollback) = overwrite(&original) {
+                return Err(io::Error::other(format!(
+                    "{error}. Rollback failed ({rollback}). The full edit is in recovery."
+                )));
+            }
+            return Err(error);
         }
-        return Err(error);
+    } else {
+        commit::install(path, text.as_bytes(), Some((&file, &original)))?;
     }
-    #[cfg(unix)]
-    check_path()?;
     Ok(Save::Saved(Revision::of(text.as_bytes())))
 }
 

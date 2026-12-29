@@ -5,10 +5,19 @@ import { formatOpenTimeline, lastOpenPhase, stalledForMs, openTimelineTick } fro
 import { LoadingCue } from '../common/LoadingCue'
 import styles from './JsonlViewer.module.css'
 
+/** A refresh of a chat that may be empty is not named before this long. */
+const NAMED_AFTER_MS = 400
+
 // Mounted only while the conversation is empty. A phase mark or clock tick
 // should never rebuild the transcript or its folded tool rows.
-export function HistoryLoading({ tabId, pct }: { tabId: string | null; pct?: number }): JSX.Element {
+export function HistoryLoading({ tabId, pct, calm = false }: { tabId: string | null; pct?: number; calm?: boolean }): JSX.Element {
   const [coverSecs, setCoverSecs] = useState(0)
+  const [named, setNamed] = useState(!calm)
+  useEffect(() => {
+    if (named) return
+    const id = window.setTimeout(setNamed, NAMED_AFTER_MS, true)
+    return () => window.clearTimeout(id)
+  }, [named])
   useEffect(() => {
     const id = window.setInterval(() => setCoverSecs(n => n + 1), 1000)
     return () => window.clearInterval(id)
@@ -18,6 +27,7 @@ export function HistoryLoading({ tabId, pct }: { tabId: string | null; pct?: num
   const openLine = formatOpenTimeline(tabId)
   const waitingOn = lastOpenPhase(tabId)
   const stalledSecs = Math.round(stalledForMs(tabId) / 1000)
+  if (!named) return <div class={styles.empty} />
   return (
     <div class={styles.empty}>
       <LoadingCue

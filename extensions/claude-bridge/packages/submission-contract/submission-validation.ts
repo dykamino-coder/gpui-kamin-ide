@@ -102,6 +102,7 @@ const receiptSchema = {
   capable: optional(boolean),
   createdAt: optional(timestamp),
   known: optional(strings),
+  receiptWindow: optional(string),
   navigation: optional(navigation),
   actionRejected: optional(boolean),
   localResponse: optional(string),

@@ -17,8 +17,8 @@ pub enum CzEvent {
     /// `SetCustomizePanel` сам режим не включает.
     OpenCustomizePanel(&'static str),
     /// Прилетели app-prefs хоста:
-    /// (backgroundToasts, useConptyDll, skipDeleteConfirm).
-    PrefsLoaded(bool, bool, bool),
+    /// (backgroundToasts, skipDeleteConfirm).
+    PrefsLoaded(bool, bool),
     /// Список расширений хоста (kamin:extensions:list).
     ExtensionsLoaded(Vec<crate::ui::extensions_panel::ExtDesc>),
     /// Вкл/выкл расширение (RPC + перезагрузка списка).
@@ -74,18 +74,16 @@ pub enum CzEvent {
     UpdateAvailable(crate::updater::UpdateInfo),
     /// Extensions-панель: открыть пикер VSIX для установки.
     InstallVsixPrompt,
-    /// kamin:index:status — хост (пере)индексирует воркспейс.
-    IndexStatus(bool),
     /// Contributed Customize-страницы из registry: (view_id, name, icon).
     CustomizePages(Vec<CzContainer>),
     /// Клик по contributed-странице Customize: открыть её вебвью.
     SetCustomizeContribPage(String),
-    /// Тумблер настройки: ключ app-prefs хоста и новое значение
-    /// ("backgroundToasts"|"useConptyDll"|"skipDeleteConfirm").
+    /// Тумблер настройки хоста или локальной настройки терминала.
     SetPref(&'static str, bool),
     /// Счётчики статус-бара (расширения/команды).
     StatusCounts(crate::ui::status_bar::StatusCounts),
     StartUpdateInstall,
+    UpdateReady(std::path::PathBuf),
     /// Прогресс скачивания апдейта: (скачано, всего). `total = None` —
     /// сервер не отдал `Content-Length` (у оригинала это «Updating N.N MB»).
     UpdateProgress(u64, Option<u64>),

@@ -10,7 +10,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { EngineConfigurationError } from './engine-driver'
 import { isSafeModelId } from './live-switch'
 import { SessionAdmissionError } from './session-admission'
-import { sendConfigurationError } from './session-error'
+import { retryOpening, sendConfigurationError } from './session-error'
 import { createSession } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
@@ -126,11 +126,7 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
     }
     return
   } catch (error) {
-    if (ctx.ownsStartup(operation))
-      ctx.sendError(
-        ctx.ws,
-        `Session authentication failed: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`,
-      )
+    if (ctx.ownsStartup(operation)) ctx.sendError(ctx.ws, retryOpening('Session authentication failed', error))
   } finally {
     operation.dispose()
     if (ctx.startup === operation) ctx.startup = undefined

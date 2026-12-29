@@ -5,11 +5,14 @@
 // `.vscode/settings.json` (VS Code's own location, so the file round-trips
 // with a real editor). Flat dotted keys throughout — the vscode-api layer
 // (ns-config.ts) handles section prefixing and sub-tree reconstruction.
-import { existsSync, readFileSync } from "node:fs"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { existsSync, readFileSync, unwatchFile, watchFile } from "node:fs"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
 import { JsonStore } from "../json-store.js"
+import { renameWithRetry } from "../rename.js"
+import { repairConfig } from "./store-repairs.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
 
 interface GlobalConfig { values: Record<string, unknown> }
@@ -20,17 +23,13 @@ let wsCache: Record<string, unknown> | null = null
 let wsCacheFolder: string | null = null
 const changeListeners = new Set<(keys: readonly string[]) => void>()
 
-/** Called once at host boot. Backs the global layer with `config.json` and
- *  invalidates the workspace cache whenever the open folder changes.
- *  `setWorkspaceFolder` updates its `current` BEFORE firing listeners, so the
- *  `getAllConfig()` below already reads the new folder's settings. */
+/** Start watching the seed folder before waiting for the first workspace switch. */
 export function initConfig(dataDir: string): void {
-  globalStore = new JsonStore<GlobalConfig>(dataDir, "config", { values: {} })
-  onWorkspaceChange(() => {
-    wsCache = null
-    wsCacheFolder = null
-    fire(Object.keys(getAllConfig()))
-  })
+  globalStore = new JsonStore<GlobalConfig>(dataDir, "config", { values: {} }, repairConfig)
+  globalStore.onRecovery(() => { fire(Object.keys(getAllConfig())) })
+  stopFolder?.()
+  followFolder(getWorkspaceFolder().path)
+  stopFolder = onWorkspaceChange(followFolder)
 }
 
 /** Merge contributed defaults (flat dotted key → default value). Last wins,
@@ -43,28 +42,83 @@ function settingsPath(folder: string): string {
   return join(folder, ".vscode", "settings.json")
 }
 
-/** Read + cache the open folder's `.vscode/settings.json`. The file is JSONC
- *  (comments + trailing commas) — VS Code's own format — so we parse it
- *  tolerantly; recoverable syntax issues are logged, not fatal. */
-function readWorkspace(): Record<string, unknown> {
-  const folder = getWorkspaceFolder().path
-  if (!folder) return {}
-  if (wsCache && wsCacheFolder === folder) return wsCache
-  let parsed: Record<string, unknown> = {}
-  const p = settingsPath(folder)
-  if (existsSync(p)) {
-    const errors: ParseError[] = []
-    const value: unknown = parseJsonc(readFileSync(p, "utf8"), errors, { allowTrailingComma: true })
-    if (errors.length > 0) console.warn(`config: ${p} has ${errors.length} JSONC issue(s); using best-effort parse`)
-    if (value && typeof value === "object") parsed = value as Record<string, unknown>
-  }
-  wsCache = parsed
+// Poll the path, not a file handle. Atomic save, deletion and a missing
+// .vscode directory at startup must all leave the subscription intact.
+let stopFolder: (() => void) | undefined
+let stopWatching: (() => void) | undefined
+const SETTINGS_POLL_MS = 350
+
+function replaceLayer(next: Record<string, unknown>): void {
+  const prev = wsCache ?? {}
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)])
+  wsCache = next
+  const changed = [...keys].filter(key => !isDeepStrictEqual(prev[key], next[key]))
+  if (changed.length) fire(changed)
+}
+
+let refreshCurrent: (() => void) | undefined
+
+function followFolder(folder: string | null): void {
+  stopWatching?.()
+  stopWatching = undefined
+  refreshCurrent = undefined
   wsCacheFolder = folder
-  return parsed
+  if (!folder) {
+    replaceLayer({})
+    return
+  }
+  const path = settingsPath(folder)
+  let initial = true
+  let warned: string | undefined
+  let retry: NodeJS.Timeout | undefined
+  const refresh = () => {
+    if (refreshCurrent !== refresh || getWorkspaceFolder().path !== folder) return
+    clearTimeout(retry)
+    let text: string
+    try {
+      text = readFileSync(path, "utf8")
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // watchFile only reports stat changes. Unlocking a file need not change its stat.
+        retry = setTimeout(refresh, SETTINGS_POLL_MS).unref()
+        // A locked new folder must not inherit the previous folder's overrides.
+        if (initial) replaceLayer({})
+        return
+      }
+      text = "{}"
+    }
+    const first = initial
+    initial = false
+    const errors: ParseError[] = []
+    const value: unknown = parseJsonc(text, errors, { allowTrailingComma: true, allowEmptyContent: true })
+    const object = value !== null && typeof value === "object" && !Array.isArray(value)
+    if (errors.length || (value !== undefined && !object)) {
+      if (warned !== text) {
+        warned = text
+        const action = first ? "using recoverable settings" : "keeping previous settings"
+        console.warn(`config: Invalid .vscode/settings.json, ${action}`)
+      }
+      if (!first) return
+    } else {
+      warned = undefined
+    }
+    replaceLayer(object ? value as Record<string, unknown> : {})
+  }
+  refreshCurrent = refresh
+  watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, refresh)
+  stopWatching = () => {
+    clearTimeout(retry)
+    unwatchFile(path, refresh)
+  }
+  refresh()
+}
+
+function readWorkspace(): Record<string, unknown> {
+  return wsCacheFolder === getWorkspaceFolder().path ? wsCache ?? {} : {}
 }
 
 function globalValues(): Record<string, unknown> {
-  return globalStore?.get().values ?? {}
+  return globalStore?.available ? globalStore.get().values : {}
 }
 
 /** Full merged snapshot — flat dotted keys, workspace winning over global
@@ -112,7 +166,7 @@ function writeGlobalLayer(layer: Record<string, unknown>, key: string, value: un
 let wsWriteQueue: Promise<unknown> = Promise.resolve()
 let wsTmpSeq = 0
 
-async function doWriteWorkspaceSetting(folder: string, key: string, value: unknown): Promise<Record<string, unknown>> {
+async function doWriteWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
   const p = settingsPath(folder)
   // Settings use flat dotted keys (`"editor.fontSize"`), not nested objects,
   // so the json-path is a single segment — the literal dotted key.
@@ -122,15 +176,13 @@ async function doWriteWorkspaceSetting(folder: string, key: string, value: unkno
   await mkdir(dirname(p), { recursive: true })
   const tmp = `${p}.${String(process.pid)}.${String(++wsTmpSeq)}.tmp` // unique — no interleave
   await writeFile(tmp, updated)
-  await rename(tmp, p)
-  const reparsed: unknown = parseJsonc(updated, [], { allowTrailingComma: true })
-  return reparsed && typeof reparsed === "object" ? (reparsed as Record<string, unknown>) : {}
+  await renameWithRetry(tmp, p)
 }
 
 /** Point-write one setting into `.vscode/settings.json` via jsonc-parser's edit
  *  API (PRESERVES comments/formatting). `undefined` removes the key. Serialized
- *  + atomic. Returns the re-parsed object for cache refresh. */
-function writeWorkspaceSetting(folder: string, key: string, value: unknown): Promise<Record<string, unknown>> {
+ *  + atomic. The same reader handles external changes and our writes. */
+function writeWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
   const run = wsWriteQueue.then(() => doWriteWorkspaceSetting(folder, key, value))
   wsWriteQueue = run.catch(() => { /* keep the chain alive past a failed write */ })
   return run
@@ -143,8 +195,9 @@ export async function updateConfig(key: string, value: unknown, target: number):
   if (target >= WORKSPACE_TARGET_FLOOR) {
     const folder = getWorkspaceFolder().path
     if (!folder) throw new Error("No workspace open: cannot write workspace configuration")
-    wsCache = await writeWorkspaceSetting(folder, key, value)
-    wsCacheFolder = folder
+    await writeWorkspaceSetting(folder, key, value)
+    if (folder === getWorkspaceFolder().path) refreshCurrent?.()
+    return
   } else {
     globalStore?.set({ values: writeGlobalLayer(globalValues(), key, value) })
   }
@@ -159,3 +212,5 @@ export function onConfigChange(fn: (keys: readonly string[]) => void): () => voi
 function fire(keys: readonly string[]): void {
   for (const fn of changeListeners) fn(keys)
 }
+
+export const pendingConfig = () => globalStore?.whenAvailable()

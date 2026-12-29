@@ -41,7 +41,7 @@ impl Render for Buttons {
                         move |_, _| calls.set(calls.get() + 1),
                     )),
             )
-            .child(dialog_button("next-button", "Next", false, p, |_, _| {}))
+            .child(dialog_button("next-button", "Next", p, |_, _| {}))
     }
 }
 
@@ -140,4 +140,44 @@ fn assert_hover_feedback(cx: &mut TestAppContext, disabled: bool) {
             .any(|quad| quad.background.as_solid() == Some(blue));
         assert_eq!(hovered, !disabled, "disabled={disabled}");
     });
+}
+
+#[gpui::test]
+fn live_review_dialog_buttons_share_vertical_metrics(cx: &mut TestAppContext) {
+    let _scope = test_scope::isolate(cx);
+    struct Pair;
+    impl Render for Pair {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            begin_frame(window, cx);
+            let p = kamin_theme::ThemeKind::Dark.palette();
+            div()
+                .flex()
+                .items_start()
+                .child(
+                    div()
+                        .debug_selector(|| "secondary".into())
+                        .child(dialog_button("secondary-control", "Cancel", p, |_, _| {})),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "primary".into())
+                        .child(dialog_button_bg(
+                            "primary-control",
+                            "Discard",
+                            gpui::red().into(),
+                            gpui::blue().into(),
+                            gpui::white().into(),
+                            false,
+                            crate::colors::rgba(p.accent_primary),
+                            |_, _| {},
+                        )),
+                )
+        }
+    }
+    cx.update(crate::startup::configure);
+    let (_, visual) = cx.add_window_view(|_, _| Pair);
+    draw(visual);
+    let a = visual.debug_bounds("secondary").unwrap();
+    let b = visual.debug_bounds("primary").unwrap();
+    assert_eq!(a.size.height, b.size.height);
 }

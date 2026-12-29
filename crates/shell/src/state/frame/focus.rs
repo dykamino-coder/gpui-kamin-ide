@@ -1,7 +1,7 @@
 //! Фокус кадра: шаг табуляции, замер строки для probe, кольца фокуса.
 
-use crate::state::consts::UI_FONT;
 use crate::state::model::RootView;
+use crate::ui::typo::UI_FONT;
 use gpui::{Context, Window, px};
 
 /// Клавиши окна принадлежат корню: он в фокусе на старте и получает их, пока
@@ -21,8 +21,8 @@ impl RootView {
         }
         // Апдейт готов к установке: закрываем окно ШТАТНО — main() после
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.
-        if self.pending_quit {
-            self.pending_quit = false;
+        if self.allow_removal(cx) {
+            crate::shutdown::closing();
             window.remove_window();
             return;
         }

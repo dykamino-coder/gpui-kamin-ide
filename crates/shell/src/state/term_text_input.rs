@@ -64,10 +64,12 @@ impl InputHandler for TermTextInput {
             return;
         }
         self.root.update(cx, |root, cx| {
-            if let Some(term) = root.active_terminal() {
+            if text.contains(['\r', '\n']) {
+                root.terminal_paste(text.to_owned());
+            } else if let Some(term) = root.active_terminal() {
                 term.input(text.as_bytes());
-                cx.notify();
             }
+            cx.notify();
         });
     }
 

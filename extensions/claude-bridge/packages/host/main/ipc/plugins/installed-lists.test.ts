@@ -60,6 +60,22 @@ it('shows an installed plugin in every list', async () => {
   expect(loadPluginOptions(ID)).toEqual({ level: 'low' })
 })
 
+it('gives the page text for what a plugin or a marketplace names with something else', async () => {
+  const odd = { version: 1.5, description: { en: 'Checks code' }, author: { name: ['Ann'] } }
+  registry({ version: 2, plugins: { [ID]: [{ installPath: cache, version: '1.2.0' }] } })
+  put(path.join(cache, '.claude-plugin/plugin.json'), { name: 'lint', ...odd })
+  put(path.join(market, '.claude-plugin/marketplace.json'), { name: 'shop', plugins: [{ name: 'lint', source: './plugins/lint', ...odd }] })
+  const shown = { name: 'lint', version: '1.5', description: '', author: '' }
+  expect((await call('plugins:list-installed'))[0]).toMatchObject({ version: '1.2.0', description: '' })
+  expect(await call('plugins:browse-marketplace', 'shop')).toMatchObject([shown])
+  expect(await call('plugins:browse-nested-marketplace', market)).toMatchObject([shown])
+  // A marketplace without a list of its plugins: each manifest speaks for itself.
+  put(path.join(market, '.claude-plugin/marketplace.json'), { name: 'shop', plugins: [] })
+  fs.rmSync(path.join(market, 'plugins/other'), { recursive: true })
+  put(path.join(market, 'plugins/lint/.claude-plugin/plugin.json'), { ...odd, name: 7 })
+  expect(await call('plugins:browse-marketplace', 'shop')).toMatchObject([{ ...shown, name: '7' }])
+})
+
 describe.each([
   ['missing', undefined],
   ['malformed', '{"version": 2,'],
@@ -67,7 +83,9 @@ describe.each([
 ])('with a registry that is %s', (_, value) => {
   it('lists nothing as installed', async () => {
     if (value) registry(value)
-    expect(await call('plugins:list-installed')).toEqual([])
+    // A file that cannot be read is no empty list: the page says why.
+    if (_ === 'malformed') await expect(call('plugins:list-installed')).rejects.toThrow('installed_plugins.json could not be read')
+    else expect(await call('plugins:list-installed')).toEqual([])
     const expected = [['lint', false, false], ['other', false, false]]
     expect(state(await call('plugins:browse-marketplace', 'shop'))).toEqual(expected)
     expect(state(await call('plugins:browse-nested-marketplace', market))).toEqual(expected)

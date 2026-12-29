@@ -139,6 +139,20 @@ it('draws no row of the shown pages again when an older page arrives', () => {
   expect(drawnRows).toHaveLength(ROWS)
 })
 
+it('keeps an unrelated page intact when a tool result becomes available', () => {
+  read(5000, 4000)
+  drawAll(5000)
+  drawnRows.length = 0
+  come(pageAt(4000))
+  const records = [
+    { type: 'assistant', uuid: 'call', _pos: 3000, message: { content: [{ type: 'tool_use', id: 't', name: 'Read' }] } },
+    { type: 'user', uuid: 'result', _pos: 3100, message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } },
+  ]
+  act(() => { for (const fn of bridge.listeners) fn(TAB, { beforePos: 4000, records }) })
+  drawAll(4000)
+  expect(drawnRows.filter((uuid) => uuid.startsWith('5000-'))).toHaveLength(0)
+})
+
 it('does not show what the chat left with /rewind, also when that happens later', () => {
   const shown = () => pageAt(5000).querySelectorAll('[data-row-key]').length
   setSegmentIndex(TAB, { boundaries: [], counts: [1], left: [[4000, 4050]] })
@@ -148,6 +162,21 @@ it('does not show what the chat left with /rewind, also when that happens later'
   act(() => setSegmentIndex(TAB, { boundaries: [], counts: [1], left: [[4000, 4150]] }))
   drawAll(5000)
   expect(shown()).toBe(ROWS - 150)
+})
+
+it('stands as far from the page below while it is drawn as when it has its height', () => {
+  read(5000, 4000)
+  drawAll(5000)
+  // Rows of 100 px with a margin of 12; the page that is drawn holds the last one inside.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this === pageAt(5000)) return { top: 112, bottom: 500 } as DOMRect
+    return { top: 0, bottom: this.dataset.rowKey ? 88 : 100 } as DOMRect
+  })
+  read(4000, 3000)
+  const rows = pageAt(4000).firstElementChild as HTMLElement
+  expect(rows.style.marginBottom).toBe('-12px')
+  drawAll(4000)
+  expect(rows.style.marginBottom).toBe('')
 })
 
 it('sizes the next portion by the time the last one took', () => {

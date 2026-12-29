@@ -1,11 +1,5 @@
-// The host's side of its pages. A page calls `window.kaminBridge.*`, which
-// becomes frames: `{kind:'invoke',id,channel,args}` (request and reply) and
-// `{kind:'send',channel,args}`. They turn into the `ipcMain.handle/.on` calls the
-// handlers expect, and every `window.webContents.send(channel,...args)` becomes a
-// `{kind:'event',channel,args}` frame to the pages that draw it.
-//
-// What a page is: ./attached-views.ts. Events and gaps: ./view-feed.ts. Posting:
-// ./view-transport.ts. Invokes: ./page-invokes.ts.
+// Shared native and workspace page ingress. Views, delivery and invoke
+// replies live in attached-views, view-feed, view-transport and page-invokes.
 import type * as vscode from 'vscode'
 import { ipcMain, type BrowserWindow, type WebContents } from '@kaminide/host-compat'
 import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/transcript'
@@ -16,7 +10,7 @@ import { clearDisplayedTab } from './displayed-tab'
 import { recordBridgeOutbound } from './incident-diagnostics'
 import type { NativeDrafts } from './main/ipc/drafts'
 import type { NativeSubmissions } from './main/native-submissions'
-import { fileSend } from './main/sent-draft'
+import { fileSend, SubmissionOrder } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
 import { PageInvokes, type InboundMessage, type PageInvokesOptions } from './page-invokes'
 import { startReply } from './page-start'
@@ -49,6 +43,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   protected readonly views = new AttachedViews()
   private readonly transport: ViewTransport
   private readonly feed: ViewFeed
+  private readonly order = new SubmissionOrder(() => this.submissions?.delivery)
   private readonly invokes: PageInvokes
 
   constructor(tabs: (sink: BrowserWindow) => Tabs, options: PageHostOptions = {}) {
@@ -134,8 +129,6 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     this.feed.post(frame)
   }
 
-  // ─── Catch-up of a page that missed frames (catch-up.ts) ───
-
   /** What the catch-up of a revealed page with a gap is made of (SessionsBridge
    *  owns what "the active session" means). Set once at wiring time. */
   setResyncHandler(fn: (views: vscode.Webview[]) => void): void { this.feed.onNeeded = fn }
@@ -155,7 +148,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   needsTranscript(view: vscode.Webview): boolean { return this.views.renders(view, 'jsonl-entries') }
   takeMissedConsoles(views: readonly vscode.Webview[]): string[] { return this.feed.takeMissedConsoles(views) }
-
+  readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)
+  readonly waitedFor: ViewFeed['waitedFor'] = views => this.feed.waitedFor(views)
   /** The question cards still waiting for an answer. */
   openQuestions(): QuestionFrame[] {
     return (this.submissions?.openQuestions() ?? []) as QuestionFrame[]
@@ -179,8 +173,6 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     return this.submissions?.snapshot(scope) ?? []
   }
 
-  // ─── Frames from the pages ─────────────────────────
-
   /** What of a page's frame is handled; undefined drops it. An embedder whose
    *  pages give frames again after a restart decides here which go on. */
   protected inbound(msg: InboundMessage): InboundMessage | undefined {
@@ -196,8 +188,10 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
       return this.invokes.note(msg, source)
     if (typeof msg.channel !== 'string') return
     const args = Array.isArray(msg.args) ? msg.args : []
-    if (msg.kind === 'send') this.onSend(msg, args, source)
-    else if (msg.kind === 'invoke') await this.invokes.run(msg, args, source)
+    if (msg.kind === 'invoke') return this.invokes.run(msg, args, source, this.order.before(msg.channel, args))
+    if (msg.kind === 'send') return this.order.send(msg.channel, args, () => {
+      if (!this.disposed) return this.onSend(msg, args, source)
+    })
   }
 
   /** A page's first message: it listens now. What it missed while loading and
@@ -209,15 +203,20 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true })
   }
 
-  private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void {
+  private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void | Promise<void> {
     // A hidden page, or one refusing delivery, is sent no console output; a
     // late report from its terminal must not make a CLI wait for it again.
     if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.takesOutput(source)) return
     if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
     const hasChat = (tabId: string) => !!this.tabManager.getConnection(tabId)
-    if (this.submissions && !fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)) return
-    ipcMain.emit(msg.channel, this.viewEvent(source), ...args)
+    const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source), ...args) }
+    if (this.submissions) {
+      const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)
+      if (typeof result !== 'boolean') return result.then(ok => { if (ok && !this.disposed) emit() })
+      if (!result || this.disposed) return
+    }
+    emit()
     if (msg.channel !== 'jsonl:request-replay') return
     // A replay of everything is a page that lost everything (a reload): it
     // also gets back the questions still waiting for an answer.

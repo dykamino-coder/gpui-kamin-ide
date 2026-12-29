@@ -1,9 +1,10 @@
+import { sessionOnce } from './session-once'
 import { callHook } from './background-hooks'
 import { takeWake } from './hook-wake'
 import { reportMissingStartupFile } from './bridge-lifecycle'
 import { mergeClientHooks } from './source-merger'
 import { listSession, registerSessionHooks, removeSessionHooks } from './registry'
-import { matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
+import { callNames, matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
 import { relayCondition } from './hook-condition'
 import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
@@ -11,10 +12,11 @@ import type { PtySession } from '../types/pty'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
 import { hookBlockedReason, hookCapability, runsInBackground, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
+import { stopped } from './antigravity-stopped-event'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
 import { basePayload } from './bridge-hook-run'
-import { noticeStoppedCall } from './stopped-call-notice'
+import { noticeEndedPrompt, noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
@@ -145,13 +147,6 @@ function output(result: HookExecutionResult): Record<string, unknown> {
   }
 }
 
-/** The event does not go on without its hooks. */
-function stopped(event: HookEvent, reason: string): Record<string, unknown> {
-  if (event === 'PreToolUse') return { decision: 'deny', reason }
-  if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
-  return { terminationBehavior: 'terminate' }
-}
-
 /** Aggregate all declarations once behind the fixed, session-authenticated relay.
  * No user command or hook id is ever written to the account's shared hooks.json. */
 export async function antigravityUserHooks(
@@ -208,39 +203,37 @@ export async function antigravityUserHooks(
   const bareName = rawName.startsWith('mcp_bridge_') ? rawName.slice('mcp_bridge_'.length) : rawName
   const toolName = rawName.startsWith('mcp_bridge_') ? BRIDGE_TOOL_PREFIX + bareName : rawName
   const woken = end !== null && takeWake(session)
-  const payload: HookInputPayload = {
+  const transcript = native.transcript_path ?? native.transcriptPath
+  let payload: HookInputPayload = {
     ...basePayload(session, event, native.conversationId),
-    transcript_path:
-      typeof (native.transcript_path ?? native.transcriptPath) === 'string'
-        ? String(native.transcript_path ?? native.transcriptPath)
-        : undefined,
+    transcript_path: typeof transcript === 'string' ? transcript : undefined,
     permission_mode: session.launchConfig?.permissionMode ?? 'default',
     ...(event === 'SessionStart' ? { source: session.launchConfig?.resumeConversationId ? 'resume' : 'startup' } : {}),
     ...(event === 'UserPromptSubmit' ? { prompt: typedPrompt(String(native.lastUserInput ?? '')) } : {}),
     ...(event === 'Stop' ? { stop_hook_active: woken || native.continuationActive === true } : {}),
+    ...(event === 'PostToolUse' ? { tool_response: native.result } : {}),
     ...(rawName ? { tool_name: toolName, tool_input: call.args, tool_use_id: call.id } : {}),
     ...(end?.event === 'StopFailure' ? stopFailureInput(end) : native.error ? { error: native.error } : {}),
   }
   const answer: Record<string, unknown> = {}
   const contexts: string[] = [...queued]
-  // Deliver updated instructions with the hook context.
   const update =
     event === 'UserPromptSubmit'
       ? peekInstructionUpdate(session, typeof native.lastUserInput === 'string' ? native.lastUserInput : '')
       : null
-  if (update) contexts.push(update.text)
+  if (update) contexts.push(update.text) // Deliver updated instructions with the hook context.
   if (nativeEvent === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
-    contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args))
+    contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args, native.result))
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
-    if (toolEvent && ![rawName, bareName, toolName].some((name) => matcherAccepts(hook.matcher, name))) continue
+    if (toolEvent && !callNames(rawName, bareName).some((name) => matcherAccepts(hook.matcher, name))) continue
     const matchValue = event === 'SessionStart' ? payload.source : end?.event === 'StopFailure' ? end.error : undefined
     if (matchValue !== undefined && hook.matcher && !matcherAccepts(hook.matcher, String(matchValue))) continue
     if (!hook.blockedReason && hook.handler.if !== undefined) {
       if (!toolEvent) continue
       if (
-        !relayCondition(hook.handler.if, bareName, [rawName, toolName], call.args, {
+        !relayCondition(hook.handler.if, bareName, callNames(rawName, bareName), call.args, {
           cwd: session.cwd,
           home: session.host?.home,
           bashHome: session.host?.home,
@@ -248,13 +241,13 @@ export async function antigravityUserHooks(
       )
         continue
     }
-    if ((hook.handler.once && executedOnce.has(hook)) || ranForCall(session.id, hook, rawName, call.args)) continue
+    if ((sessionOnce(hook) && executedOnce.has(hook)) || ranForCall(session.id, hook, rawName, call.args)) continue
     if (session.launchConfig?.codexHookProtocol !== 1) {
       if (runsInBackground(hook.handler)) continue
       return stopped(event, 'Hooks require a trusted protocol-v1 client')
     }
     const previous = runningOnce.get(hook)
-    if (hook.handler.once && previous) {
+    if (sessionOnce(hook) && previous) {
       await previous
       if (version !== (policyVersions.get(session) ?? 0)) return stopped(event, 'Hook policy changed; retry the call')
       if (executedOnce.has(hook)) continue
@@ -263,12 +256,12 @@ export async function antigravityUserHooks(
       cwd: session.cwd,
     })
       .then((result) => {
-        if (hook.handler.once && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
+        if (sessionOnce(hook) && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
           executedOnce.add(hook)
         return result
       })
       .finally(() => runningOnce.delete(hook))
-    if (hook.handler.once) runningOnce.set(hook, execution)
+    if (sessionOnce(hook)) runningOnce.set(hook, execution)
     const result = await execution
     if (
       version !== (policyVersions.get(session) ?? 0) ||
@@ -296,11 +289,15 @@ export async function antigravityUserHooks(
       }
     } else if ((event === 'PostToolUse' || event === 'PostToolUseFailure') && (blocked || decision.failed)) {
       answer.overwriteResult = `Tool already executed; result withheld by hook: ${reason}`
-      answer.resultWithheld = true
+      break
     } else if (event === 'Stop' && blocked) {
       answer.decision = 'continue'
       answer.reason = reason
-    } else if (event === 'UserPromptSubmit' && blocked) answer.terminationBehavior = 'terminate'
+    } else if (event === 'UserPromptSubmit' && blocked) {
+      if (answer.terminationBehavior !== 'terminate') noticeEndedPrompt(session, hook, reason)
+      Object.assign(answer, stopped(event, reason))
+      prompts.delete(conversation) // the same text sent again is a new message: its hooks run again
+    }
     if (decision.additionalContext) contexts.push(decision.additionalContext)
     else if (
       (event === 'SessionStart' || event === 'UserPromptSubmit') &&
@@ -310,10 +307,11 @@ export async function antigravityUserHooks(
     )
       contexts.push(result.stdout)
     const updated = decision.updatedOutput
-    if (updated !== undefined && !answer.resultWithheld)
+    if (updated !== undefined) {
       answer.overwriteResult = typeof updated === 'string' ? updated : JSON.stringify(updated)
+      payload = { ...payload, [event === 'PostToolUse' ? 'tool_response' : 'error']: answer.overwriteResult }
+    }
   }
-  delete answer.resultWithheld
   if (end && answer.decision !== 'continue') prompts.delete(conversation)
   if (contexts.length) {
     const text = contexts.join('\n\n')

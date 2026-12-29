@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { runGit } from '../lib/git-async'
 import { cloneMarketplace } from '../marketplace/clone'
+import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
 import { testHome } from '../sources/home.test-support'
 import { ExtensionOperations } from './operations'
 import { ReceivedFolders } from './received-folder'
@@ -68,10 +69,12 @@ it('installs a plugin of a repository, remembers where it is from and updates it
 
   await operations.disable('plugin/lint@local')
   const files = rows()['lint@local'][0].installPath
-  expect((await operations.update('plugin/lint@local')).item).toMatchObject({ version: '1.0.0', enabled: false })
+  expect(await operations.update('plugin/lint@local')).toMatchObject({ unchanged: true, item: { version: '1.0.0', enabled: false } })
   expect(rows()['lint@local'][0].installPath).toBe(files)
   const second = await commit('lint', plugin('2.0.0', 'renamed'))
-  expect((await operations.update('plugin/lint@local')).item).toMatchObject({ version: '2.0.0', enabled: false, repository: { commit: second } })
+  const newer = await operations.update('plugin/lint@local')
+  expect(newer.item).toMatchObject({ version: '2.0.0', enabled: false, repository: { commit: second } })
+  expect(newer).not.toHaveProperty('unchanged')
   expect(Object.keys(rows())).toEqual(['lint@local'])
   await expect(operations.install({ git: `${HOST}lint`, ref: first })).rejects.toMatchObject({ code: 'EXTENSION_EXISTS' })
   expect((await operations.install({ git: `${HOST}lint`, ref: first }, { replace: true })).item).toMatchObject({ version: '1.0.0', repository: { ref: first } })
@@ -130,4 +133,28 @@ it('takes https addresses only, without anything secret in them', () => {
 
 it('keeps the name of plugins without a marketplace for them', async () => {
   await expect(cloneMarketplace({ name: 'local', rawInput: home.at('.') })).rejects.toThrow('The name "local" stands for')
+})
+
+it('installs and updates for an agent the very commit that the person was shown', async () => {
+  const first = await commit('lint', plugin('1.0.0'))
+  const shown: Array<{ source?: string; before?: string; version?: string }> = []
+  let answer: () => void | Promise<void> = () => {}
+  const approve = async (review: ExtensionReview) => { shown.push(review); await answer() }
+  // The repository moves on while the card is open.
+  answer = async () => { await commit('lint', plugin('1.1.0')) }
+  await operations.install({ git: `${HOST}lint` }, {}, undefined, approve)
+  expect(shown).toMatchObject([{ action: 'install', version: '1.0.0', source: `${HOST}lint, commit ${first.slice(0, 12)}` }])
+  expect(rows()['lint@local'][0]).toMatchObject({ version: '1.0.0', sourceRevision: first })
+
+  answer = () => { throw new Error('User denied permission') }
+  await expect(operations.update('plugin/lint@local', undefined, approve)).rejects.toThrow('User denied permission')
+  expect(shown[1]).toMatchObject({ action: 'update', before: '1.0.0', version: '1.1.0' })
+  expect(rows()['lint@local'][0]).toMatchObject({ version: '1.0.0', sourceRevision: first })
+  answer = () => {}
+  await operations.update('plugin/lint@local', undefined, approve)
+  expect(rows()['lint@local'][0].version).toBe('1.1.0')
+  // The newest commit is there: nobody is asked.
+  await operations.update('plugin/lint@local', undefined, approve)
+  expect(shown).toHaveLength(3)
+  expect(left()).toEqual([])
 })

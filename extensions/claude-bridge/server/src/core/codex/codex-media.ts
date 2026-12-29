@@ -32,6 +32,14 @@ function serverFile(url: string): string | undefined {
   return path.isAbsolute(url) ? url : undefined
 }
 
+export function userContent(event: Extract<AgentEvent, { kind: 'message.user' }>): string | ContentBlock[] {
+  if (!event.media?.length) return event.text
+  return [
+    ...(event.text ? [{ type: 'text' as const, text: event.text }] : []),
+    ...event.media.map((m) => codexImageBlock(m.url)),
+  ]
+}
+
 /** The journal block of one Codex image. */
 export function codexImageBlock(url: string): ContentBlock {
   if (/^data:/i.test(url)) {
@@ -77,6 +85,10 @@ export function hasRemoteImages(event: AgentEvent): boolean {
 export class InOrder {
   private held: Array<() => void | Promise<void>> | null = null
 
+  get pending(): boolean {
+    return this.held !== null
+  }
+
   constructor(private readonly failed: (error: unknown) => void) {}
 
   run(step: () => void | Promise<void>): void {
@@ -105,7 +117,8 @@ export class InOrder {
   private async drain(): Promise<void> {
     while (this.held?.length) {
       try {
-        await this.held.shift()!()
+        const step = this.held.shift()!()
+        if (step) await step
       } catch (error) {
         this.failed(error)
       }

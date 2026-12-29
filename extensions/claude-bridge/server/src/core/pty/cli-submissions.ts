@@ -6,8 +6,9 @@ import { carryAway, endWithSession, freeze, unconfirmHandedOver } from './cli-su
 import { SubmissionHolds } from './cli-submission-holds'
 import { dropped } from './cli-submission-outcomes'
 import { SubmissionQueue } from './cli-submission-queue'
+import { SubmissionStop } from './submission-stop'
 import { requestAction, returnQueued, RETURNED_BY_ESCAPE, type TurnControl } from './cli-submission-requests'
-import { matchStoredRows } from './cli-submission-rows'
+import { matchStoredRows, turnedAway } from './cli-submission-rows'
 import {
   final,
   releasePrepared,
@@ -18,7 +19,7 @@ import {
 import { launchRefusal } from './launch-phase'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sendToClient } from './session-io'
-import { cutInByDefault, mayCutIn } from './submission-cut-in'
+import { cutInByDefault, DRAFT_WAIT, mayCutIn } from './submission-cut-in'
 import { SubmissionAlarm } from './submission-deadline'
 import { overdueDelivery } from './submission-overdue'
 import { forgetQueueReceipt } from './submission-receipts'
@@ -33,6 +34,7 @@ export class CliSubmissions {
   private holds: SubmissionHolds
   private alarm: SubmissionAlarm
   private turn: TurnControl
+  readonly halt: SubmissionStop
   private draining = false
   private owed = false
 
@@ -48,6 +50,8 @@ export class CliSubmissions {
     this.queue = new SubmissionQueue(session, mod, busy, dialogEpoch, () => this.changed())
     this.holds = new SubmissionHolds(this.queue)
     this.alarm = new SubmissionAlarm(this.queue, this.holds)
+    this.halt = new SubmissionStop(this.queue, abort)
+    mod.onDraft = () => this.queue.waiting(DRAFT_WAIT)
   }
 
   get capable(): boolean {
@@ -162,8 +166,10 @@ export class CliSubmissions {
     })
   }
 
-  uncertain(submissionId?: string): void {
-    unconfirmHandedOver(this.queue, submissionId)
+  /** `rejected`: the CLI answered that this message starts no turn; its transcript says why. */
+  uncertain(submissionId?: string, rejected = false): void {
+    if (rejected && submissionId !== undefined) turnedAway(this.queue, submissionId)
+    else unconfirmHandedOver(this.queue, submissionId)
     this.alarm.set()
   }
 

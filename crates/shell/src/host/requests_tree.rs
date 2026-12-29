@@ -17,9 +17,15 @@ pub fn request_list_dir(tx: Sender<ShellEvent>, dir: String) {
         let mut entries = match std::fs::read_dir(&dir) {
             Ok(rd) => rd
                 .filter_map(Result::ok)
-                .map(|e| DirEntry {
-                    name: e.file_name().to_string_lossy().into_owned(),
-                    is_dir: e.file_type().is_ok_and(|t| t.is_dir()),
+                .map(|e| {
+                    let kind = e.file_type().ok();
+                    // A link or a junction is what it leads to.
+                    let linked = kind.is_some_and(|t| t.is_symlink());
+                    DirEntry {
+                        name: e.file_name().to_string_lossy().into_owned(),
+                        is_dir: kind.is_some_and(|t| t.is_dir()) || linked && e.path().is_dir(),
+                        linked,
+                    }
                 })
                 .collect::<Vec<_>>(),
             Err(e) => {
@@ -54,26 +60,16 @@ pub fn request_decorations(tx: Sender<ShellEvent>, paths: Vec<String>) {
     });
 }
 
-/// Фоновый нечёткий поиск файла (kamin:index:findFile) → QuickOpenResults.
+/// The files for the text typed into Quick Open.
 pub fn request_find_file(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
-        let Some(client) = client() else { return };
-        let Ok(v) = client.request("kamin:index:findFile", vec![serde_json::json!(query)]) else {
-            return;
-        };
-        let hits = v
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|h| {
-                        Some(crate::ui::quick_open::FileHit {
-                            rel: h.get("rel")?.as_str()?.to_string(),
-                            abs: h.get("abs")?.as_str()?.to_string(),
-                        })
-                    })
-                    .collect()
+        let hits = client()
+            .and_then(|client| {
+                client
+                    .request("kamin:index:findFile", vec![serde_json::json!(query)])
+                    .ok()
             })
-            .unwrap_or_default();
+            .and_then(|hits| serde_json::from_value(hits).ok());
         let _ = tx.try_send(ShellEvent::QuickOpenResults(generation, hits));
     });
 }
@@ -191,5 +187,36 @@ mod tests {
                 ("Б.txt", false)
             ]
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_listed_as_the_folder_it_leads_to() {
+        use std::os::windows::process::CommandExt;
+        let root = crate::test_temp::dir("directory-junction");
+        std::fs::create_dir_all(root.join("list")).unwrap();
+        for (link, target) in [("alive", "target"), ("dangling", "gone")] {
+            std::fs::create_dir(root.join(target)).unwrap();
+            let status = std::process::Command::new("cmd.exe")
+                .args(["/D", "/C", "mklink", "/J"])
+                .arg(root.join("list").join(link))
+                .arg(root.join(target))
+                .creation_flags(0x0800_0000)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        std::fs::remove_dir(root.join("gone")).unwrap();
+        let (tx, rx) = smol::channel::bounded(1);
+        request_list_dir(tx, root.join("list").to_string_lossy().into_owned());
+        let ShellEvent::Tree(TreeEvent::DirListing(_, entries)) = rx.recv_blocking().unwrap()
+        else {
+            panic!("expected directory listing");
+        };
+        let rows: Vec<_> = entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.is_dir, e.linked))
+            .collect();
+        assert_eq!(rows, [("alive", true, true), ("dangling", false, true)]);
     }
 }

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { CodexJournal } from './codex-journal'
 import { CodexSessionBinding } from './codex-session-binding'
 
 let home: string
@@ -38,6 +39,30 @@ beforeEach(() => {
 afterEach(() => {
   binding.dispose()
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+})
+
+it('does not let a later selection overtake a queued answer', async () => {
+  const file = path.join(home, 'held.jsonl')
+  const journal = new CodexJournal(
+    file,
+    undefined,
+    { complete: (rows) => rows, observe: vi.fn(), refused: vi.fn(), lost: vi.fn() },
+    'first',
+  )
+  const release = await journal.hold(async () => () => {})
+  const message = (turnId: string) =>
+    journal.add({ kind: 'message.assistant', threadId: 't1', turnId, id: turnId, text: turnId, at: 1 } as AgentEvent)
+  message('old')
+  journal.setModel('second')
+  message('new')
+  release()
+  await journal.settled(5000)
+  const rows = fs
+    .readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).message.model)
+  expect(rows).toEqual(['first', 'second'])
 })
 
 const answer = (id: string) =>
@@ -75,4 +100,63 @@ it('writes them before the end of the chat is over', async () => {
   unblock()
   await stopped
   expect(answers()).toEqual(['a', 'b'])
+})
+
+it.each(['before', 'during', 'refused'])('keeps pending writes on the correct side of rewind (%s)', async (when) => {
+  let release!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(pending)
+  const nav = binding.navigation
+  const base = { threadId: 't1', turnId: 'u1', at: 1 }
+  const delayed = () => {
+    emit({
+      ...base,
+      kind: 'tool.completed',
+      id: 'shot',
+      status: 'completed',
+      tool: { source: 'dynamic', name: 'screenshot' },
+      input: {},
+      output: [{ type: 'image', url: 'https://example.invalid/p.png' }],
+    } as AgentEvent)
+    answer('old')
+  }
+  const revert = vi.fn(async () => {
+    if (when !== 'before') delayed()
+    if (when === 'refused') throw new Error('connection closed')
+  })
+  Object.assign(binding.agent, {
+    history: async () => ({ data: [{ id: 'u1', status: 'completed' }] }),
+    historyTurn: async () => ({ id: 'u1', items: [{ type: 'userMessage', id: 'p', clientId: 'c' }] }),
+    revert,
+  })
+  try {
+    nav.store.remember('c', { text: 'prompt', attachments: [] })
+    nav.store.accepted('c', 'u1')
+    emit({ ...base, kind: 'message.user', id: 'p', text: 'prompt' } as AgentEvent)
+    if (when === 'before') delayed()
+    const listed = await nav.run('', 'list')
+    const pick = await nav.run(listed.choices![0]!.command.slice(8), 'pick')
+    const confirm = pick.choices![0]!.command.slice(8)
+    const result = await nav.run(confirm, 'confirm')
+    release(new Response(null, { status: 404 }))
+    await binding.transcripts.journal.settled(1000)
+    if (when === 'refused') {
+      expect(result.restore).toBeUndefined()
+      expect(answers()).toEqual(['old'])
+      return
+    }
+    if (when === 'before') {
+      expect(result.detail).toContain('Wait')
+      expect(revert).not.toHaveBeenCalled()
+      expect(answers()).toEqual(['old'])
+      expect((await nav.run(confirm, 'retry')).restore).toBeDefined()
+    } else expect(result.restore).toBeDefined()
+    expect(answers()).toEqual([])
+    expect(fs.readFileSync(transcript, 'utf8')).not.toContain('shot')
+  } finally {
+    release(new Response(null, { status: 404 }))
+    vi.restoreAllMocks()
+  }
 })

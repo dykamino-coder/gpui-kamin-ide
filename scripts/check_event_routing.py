@@ -34,14 +34,14 @@ def key(mo):
 
 
 def dispatch_routes():
-    """{вариант: модуль} по вызовам `self.apply_<модуль>(event, cx)`."""
+    """{вариант: модуль} по вызовам `self.apply_<модуль>(event)` и `(event, cx)`."""
     text = io.open(EVENTS / "dispatch.rs", encoding="utf-8").read()
     body = text[text.index("match &event {") :]
     routes, pending = {}, []
     for line in body.split("\n"):
         for mo in PAT.finditer(line):
             pending.append(key(mo))
-        call = re.search(r"self\.apply_(\w+)\(event, cx\)", line)
+        call = re.search(r"self\.apply_(\w+)\(event(?:, cx)?\)", line)
         if call:
             for k in pending:
                 routes[k] = call.group(1)

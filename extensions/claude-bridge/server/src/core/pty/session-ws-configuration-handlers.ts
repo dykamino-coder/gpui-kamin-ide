@@ -5,7 +5,7 @@ import { applyBasePromptUpdate } from './instruction-note'
 import { replaceRegisteredTools } from './mcp-tool-notify'
 import { noteServerStarts } from './mcp-start-report'
 import { settlePlanApproval } from './plan-approval'
-import { codexBinding, saveCodexChoice } from './codex-bindings'
+import { codexBinding, saveCodexChoice, choiceUnavailable } from './codex-bindings'
 import { sendActionError } from './session-error'
 import { sendToClient } from './session-io'
 import { deleteSessionByConversationId, getSession } from './session-manager'
@@ -32,11 +32,16 @@ export async function handleSessionCodexCollaboration(
   // A mode picked while a plan waits approves it with that mode, as
   // for every engine (plan-approval.ts); the approval switches it.
   if (msg.mode === 'default' && settlePlanApproval(session, { action: 'accept', content: { mode: msg.mode } })) return
-  if ((msg.mode === 'default' || msg.mode === 'plan') && binding.agent.chooseCollaboration(msg.mode)) {
-    saveCodexChoice(session, { collaborationMode: msg.mode })
-  } else {
-    binding.appendSystem('The selected Codex collaboration mode is unavailable.', 'warning')
-  }
+  const mode = msg.mode
+  const selected =
+    mode === 'default' || mode === 'plan'
+      ? saveCodexChoice(session, { collaborationMode: mode }, () => binding.agent.chooseCollaboration(mode))
+      : 'unsupported'
+  if (selected !== true)
+    binding.appendSystem(
+      selected === false ? choiceUnavailable : 'This ChatGPT server does not offer this mode.',
+      'warning',
+    )
   sendToClient(ctx.ws, {
     type: 'session:codex-collaboration',
     sessionId: session.id,
@@ -67,9 +72,10 @@ export async function handleSessionDeleteData(
     // The client learns the outcome: a failed deletion keeps the data
     // and the chat (session:delete-result).
     try {
-      await deleteSessionByConversationId(convId, ctx.authenticatedUser, ctx.authenticatedTokenId)
+      const result = await deleteSessionByConversationId(convId, ctx.authenticatedUser, ctx.authenticatedTokenId)
       debugLog('Session data deleted', { conversationId: convId })
-      sendToClient(ctx.ws, { type: 'session:delete-result', conversationId: convId, ok: true })
+      const partial = result?.skipped ? { skipped: result.skipped } : {}
+      sendToClient(ctx.ws, { type: 'session:delete-result', conversationId: convId, ok: true, ...partial })
     } catch (err) {
       // Server faults reach the client without their paths (deletion-error.ts).
       const { error, code } = deletionFailure(err)
@@ -88,7 +94,7 @@ export async function handleMcpRegisterExternalTools(
   const session = getSession(ctx.authenticatedSessionId)
   if (!session) return
 
-  const externalTools = (msg as any).tools as Array<{
+  const externalTools = msg.tools as Array<{
     name: string
     description: string
     inputSchema: Record<string, unknown>

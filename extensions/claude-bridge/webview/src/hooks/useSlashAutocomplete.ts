@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'preact/hooks'
+import { commandList, enterInCommands, moveInCommands, type CommandList } from '@kamin/bridge-client/composer'
 import { type SlashCommand } from '../components/chat-header/slash-commands'
 import { activeTabId, tabs } from '../signals/tabs'
 import { engineInfo } from '../signals/agent'
@@ -12,8 +13,11 @@ export interface SlashAutocompleteState {
   selectedIndex: number
 }
 
+const CLOSED: CommandList<SlashCommand> = { typed: '', matches: [], selected: -1, chosen: false }
+
 export interface SlashAutocompleteHandlers {
   onInput: (value: string) => void
+  /** True when the list took the key; Enter on a name typed in full is not its key. */
   onKeyDown: (e: KeyboardEvent) => boolean
   selectIndex: (index: number) => void
   applySelected: () => string | null
@@ -56,7 +60,7 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
       request.current++
       pending.current = false
       setSkills(null)
-      setState({ visible: false, query: '', matches: [], selectedIndex: -1 })
+      setList(CLOSED)
       refreshSkills()
     }
     reload()
@@ -67,111 +71,58 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
       pending.current = false
     }
   }, [tabId, engine, info.supportsUserCommands])
-  const [state, setState] = useState<SlashAutocompleteState>({
-    visible: false,
-    query: '',
-    matches: [],
-    selectedIndex: -1,
-  })
+  const [list, setList] = useState(CLOSED)
 
   const onInput = useCallback(
     (value: string) => {
-      if (!value.startsWith('/') || value.includes('\n')) {
-        setState({ visible: false, query: '', matches: [], selectedIndex: -1 })
-        return
-      }
-
-      const query = value.toLowerCase()
-      if (!state.query) refreshSkills()
+      if (value.startsWith('/') && !value.includes('\n') && !list.typed) refreshSkills()
       const all = chatCommands(info, skills?.tabId === tabId ? skills.commands : [])
-
-      // Match against full name OR the short skill slug (trailing segment after
-      // the last `:` for plugin-namespaced commands). Lets users type
-      // `/env-setup` and still find `/plugin:mcp-pipes@ai-hub:env-setup`.
-      const matches =
-        value === '/'
-          ? all
-          : all.filter((c) => {
-              const n = c.name.toLowerCase()
-              if (n.startsWith(query)) return true
-              const colonIdx = n.lastIndexOf(':')
-              if (colonIdx > 0) {
-                const shortSlug = '/' + n.slice(colonIdx + 1)
-                if (shortSlug.startsWith(query)) return true
-              }
-              // Also match against the full name as substring (e.g. user types
-              // `/test-generate` → matches `/plugin:unit-testing:test-generate`).
-              if (n.includes(query.slice(1))) return true
-              return false
-            })
-
-      if (matches.length === 0) {
-        setState({ visible: false, query, matches: [], selectedIndex: -1 })
-        return
-      }
-
-      setState({ visible: true, query, matches, selectedIndex: 0 })
+      setList((open) => commandList(value, all, open) ?? CLOSED)
     },
-    [info, skills, tabId, state.query, refreshSkills],
+    [info, skills, tabId, list.typed, refreshSkills],
   )
 
   useEffect(() => {
-    if (state.query) onInput(state.query)
+    if (list.typed) onInput(list.typed)
   }, [skills])
 
-  const selectIndex = useCallback((index: number) => {
-    setState((s) => ({ ...s, selectedIndex: index }))
+  const selectIndex = useCallback((selected: number) => {
+    setList((open) => ({ ...open, selected }))
   }, [])
 
   const applySelected = useCallback((): string | null => {
-    const { matches, selectedIndex } = state
-    if (selectedIndex < 0 || selectedIndex >= matches.length) return null
-    const cmd = matches[selectedIndex].name
-    return cmd === '/model' ? cmd + ' ' : cmd
-  }, [state])
+    const name = list.matches[list.selected]?.name
+    if (!name) return null
+    return name === '/model' ? name + ' ' : name
+  }, [list])
 
   const hide = useCallback(() => {
-    setState({ visible: false, query: '', matches: [], selectedIndex: -1 })
+    setList(CLOSED)
   }, [])
 
+  const visible = list.matches.length > 0
   // Returns true if the key event was handled (should prevent default)
   const onKeyDown = useCallback(
     (e: KeyboardEvent): boolean => {
-      if (!state.visible) return false
-
-      if (e.key === 'ArrowDown') {
-        setState((s) => ({
-          ...s,
-          selectedIndex: s.matches.length > 0 ? (s.selectedIndex + 1) % s.matches.length : -1,
-        }))
+      if (!visible) return false
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        setList((open) => moveInCommands(open, step))
         return true
       }
-      if (e.key === 'ArrowUp') {
-        setState((s) => ({
-          ...s,
-          selectedIndex:
-            s.matches.length > 0 ? (s.selectedIndex <= 0 ? s.matches.length - 1 : s.selectedIndex - 1) : -1,
-        }))
-        return true
-      }
-      if (e.key === 'Tab') {
-        return true
-      }
-      // Enter while the autocomplete list is open and a suggestion is highlighted
-      // should COMPLETE the input, not send the half-typed message. The InputBar
-      // key handler checks `handled` and runs `applySelected` when it sees
-      // Enter/Tab here.
-      if (e.key === 'Enter' && state.matches.length > 0 && state.selectedIndex >= 0) {
-        return true
-      }
+      if (e.key === 'Tab') return true
+      // The InputBar key handler puts `applySelected` into the field for an
+      // Enter handled here, and sends the field for one that is not.
+      if (e.key === 'Enter') return enterInCommands(list)?.act === 'complete'
       if (e.key === 'Escape') {
         hide()
         return true
       }
       return false
     },
-    [state.visible, state.matches.length, state.selectedIndex, hide],
+    [list, visible, hide],
   )
 
+  const state = { visible, query: list.typed, matches: list.matches, selectedIndex: list.selected }
   return [state, { onInput, onKeyDown, selectIndex, applySelected, hide }]
 }

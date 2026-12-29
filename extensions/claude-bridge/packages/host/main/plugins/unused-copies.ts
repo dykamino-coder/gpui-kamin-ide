@@ -10,7 +10,7 @@ import { installedPluginRows } from './installed'
 
 const KEPT_MS = 7 * 24 * 60 * 60_000
 /** In the copy; its time is when the copy was first seen unnamed. */
-const MARK = '.kbridge-unused'
+export const UNUSED_MARK = '.kbridge-unused'
 
 const foldersIn = async (folder: string): Promise<string[]> =>
   (await fs.promises.readdir(folder, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map(({ name }) => path.join(folder, name))
@@ -24,7 +24,7 @@ function inCache(file: string): string[] {
 }
 
 async function settle(copy: string, named: boolean): Promise<void> {
-  const mark = path.join(copy, MARK)
+  const mark = path.join(copy, UNUSED_MARK)
   const since = fs.statSync(mark, { throwIfNoEntry: false })?.mtimeMs
   if (named) await fs.promises.rm(mark, { force: true })
   else if (since === undefined) await fs.promises.writeFile(mark, '')

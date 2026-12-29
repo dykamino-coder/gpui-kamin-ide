@@ -10,8 +10,12 @@ export interface SessionRestarted {
   model?: string | null | undefined
   inPlace?: boolean
   engine?: AgentEngine
+  /** The person picked another engine, and the chat has not moved to it yet: this is not the answer to that. */
+  leaving?: boolean
   engineSwitch?: import('./engine-switch-timing.js').EngineSwitchTiming
   engineNotice?: string
+  /** Messages come back to the chat's input with `engineNotice`: the open chat says it there. */
+  returns?: boolean
 }
 
 export interface EngineSwitchProgress {
@@ -49,8 +53,8 @@ export interface SessionApi {
   changePermissionMode(tabId: string, mode: string, sessionId?: string, workspaceOnly?: boolean): void
   // ─── Effort ────────────────────────────────────────
   changeEffort(tabId: string, effort: string): void
-  /** `inPlace` — горячая смена модели: PTY не перезапускался, консоль
-   *  чистить нечего. Отсутствие признака означает настоящий перезапуск. */
+  /** `inPlace`: the model changed in the running PTY, so the console is not
+   *  cleared. Without it the PTY was really restarted. */
   onSessionRestarted(callback: (tabId: string, data: SessionRestarted) => void): () => void
   /** A running engine switch reached a step (session:engine-switch-progress). */
   onEngineSwitchProgress?(callback: (tabId: string, data: EngineSwitchProgress) => void): () => void

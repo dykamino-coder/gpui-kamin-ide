@@ -5,7 +5,7 @@ export const CONSOLE_SCROLLBACK = 5000
 // and column allocation. CSS must not narrow the hit target independently.
 export const CONSOLE_OVERVIEW_RULER = { width: 8, showTopBorder: false, showBottomBorder: false }
 
-/** Обычный drag принадлежит терминалу; Alt+drag — приложению. */
+/** A plain drag belongs to the terminal, Alt+drag to the application. */
 export function configureTerminalInteraction(terminal: ConsoleInteractionTerminal, container: HTMLElement): () => void {
   container.classList.add('bridge-console')
   const forwarded = new WeakSet<Event>()
@@ -50,13 +50,13 @@ export function configureTerminalInteraction(terminal: ConsoleInteractionTermina
     event.stopImmediatePropagation()
     terminal.focus()
     if (event.altKey) {
-      // Alt — модификатор маршрутизации, а не часть протокола CLI.
+      // Alt only chooses who gets the drag; it is no part of the CLI's protocol.
       applicationTarget = target
       dispatch(target, 'mousedown', event, false)
       return
     }
     gesture = { down: event, target, dragged: false, click: !event.shiftKey && event.detail === 1 }
-    // Принудительное выделение — публичный механизм xterm; режим CLI не меняем.
+    // Forced selection is a public feature of xterm; the CLI's mode stays as it is.
     dispatch(target, 'mousedown', event, true)
   }
   const mouseUp = (event: MouseEvent): void => {
@@ -95,7 +95,7 @@ export function configureTerminalInteraction(terminal: ConsoleInteractionTermina
     if (!gesture) return
     const finished = gesture
     gesture = null
-    // Отложенный короткий клик сохраняет кнопки CLI без начала его drag-выделения.
+    // The delayed short click keeps the CLI's buttons working without starting its drag selection.
     if (finished.click && !finished.dragged && !terminal.hasSelection() && finished.target.isConnected) {
       dispatch(finished.target, 'mousedown', finished.down, false)
       dispatch(finished.target, 'mouseup', event, false)
@@ -109,7 +109,7 @@ export function configureTerminalInteraction(terminal: ConsoleInteractionTermina
 
   const syncScreen = (): void => {
     container.dataset.terminalScreen = terminal.buffer.active.type
-    // При mouse reporting колесом владеет CLI, а не сохранённой историей xterm.
+    // While the mouse is reported, the wheel belongs to the CLI and not to the history of xterm.
     const mode = terminal.modes.mouseTrackingMode
     container.dataset.terminalHistory = String(terminal.buffer.active.baseY > 0 && (mode === 'none' || mode === 'x10'))
   }

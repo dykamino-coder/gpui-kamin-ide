@@ -2,6 +2,8 @@ import type { JSX } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { copyWithFeedback } from '../../../lib/clipboard'
+import { errorText, ownErrors } from '../../../lib/own-errors'
+import { PanelError } from '../../ui/PanelError'
 import styles from './LogsPanel.module.css'
 
 import { LOG_CAPACITY, type LogEntry } from '@kamin/bridge-contracts/bridge-log'
@@ -23,6 +25,8 @@ export function LogsPanel(): JSX.Element {
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<LogEntry | null>(null)
   const [stickBottom, setStickBottom] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
 
   // Subscribe before taking the snapshot. A clear supersedes an in-flight read.
@@ -36,13 +40,13 @@ export function LogsPanel(): JSX.Element {
       setEntries(prev => prev.filter(entry => (entry.seq ?? 0) > through))
       setExpanded(null)
     })
-    bridge?.listLogs?.().then(list => {
+    ;(bridge && ownErrors(bridge))?.listLogs?.().then(list => {
       if (!acceptSnapshot || !list?.length) return
       const last = list.at(-1)?.seq ?? 0
       setEntries(live => [...list, ...live.filter(e => (e.seq ?? Infinity) > last)].slice(-LOG_CAPACITY))
-    }).catch(() => {})
+    }).catch((error: unknown) => { if (acceptSnapshot) setLoadError(errorText(error)) })
     return () => { acceptSnapshot = false; offEntry?.(); offClear?.() }
-  }, [bridge])
+  }, [bridge, attempt])
 
   // Auto-scroll stick logic.
   useEffect(() => {
@@ -108,11 +112,12 @@ export function LogsPanel(): JSX.Element {
           <i class="fas fa-trash" /> Clear
         </button>
       </div>
+      {loadError && <PanelError message={loadError} kept={entries.length > 0} onRetry={() => { setLoadError(''); setAttempt(attempt + 1) }} />}
       <div class={styles.list} ref={listRef} onScroll={onScroll}>
         {filtered.length === 0 ? (
           <div class={styles.empty}>
             {entries.length === 0
-              ? 'No events captured yet.'
+              ? !loadError && 'No events captured yet.'
               : 'No entries match the current filter.'}
           </div>
         ) : filtered.map((e, i) => (

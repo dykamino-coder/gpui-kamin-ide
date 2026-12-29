@@ -1,4 +1,4 @@
-// OAuth lifecycle helpers extracted from `manager.ts` (Sprint 2 / Stage C, C3).
+// OAuth lifecycle helpers of the MCP server manager.
 // All functions are pure — they take the manager's `servers` Map (and other
 // deps) explicitly so the class methods become thin one-liners that delegate
 // here. Keeps lifecycle (connect / disconnect / reload) logic separate from
@@ -59,13 +59,13 @@ export function setDiscoveredOAuthMetadata(
 
 /** Save freshly acquired tokens (called from the OAuth flow launcher).
  *  No-ops silently when the server has no URL (stdio). */
-export function saveOAuthTokensFor(
+export async function saveOAuthTokensFor(
   state: McpServerState | undefined,
   tokens: StoredTokens,
-): void {
+): Promise<void> {
   const ctx = buildTokenCtx(state)
   if (!ctx) return
-  saveTokens(ctx, {
+  await saveTokens(ctx, {
     ...tokens,
     clientId: tokens.clientId ?? state?.config.oauth?.clientId,
     clientSecret: tokens.clientSecret ?? state?.config.oauth?.clientSecret,
@@ -91,9 +91,9 @@ export function setOAuthClientCredentialsFor(
 }
 
 /** Remove stored tokens for a server (logout). */
-export function clearOAuthTokensFor(state: McpServerState | undefined): void {
+export async function clearOAuthTokensFor(state: McpServerState | undefined): Promise<void> {
   const url = state?.config.url
-  if (url) deleteTokens(url)
+  if (url) await deleteTokens(url)
 }
 
 /** Check whether a server currently has valid-looking stored tokens. */
@@ -163,7 +163,7 @@ async function doRefreshTokens(state: McpServerState | undefined): Promise<boole
       clientId: state.config.oauth.clientId,
       clientSecret: state.config.oauth.clientSecret,
     }
-    saveTokens(ctx, next)
+    await saveTokens(ctx, next)
     return true
   } catch (err) {
     console.error(`[MCP OAuth] Refresh failed for "${state.config.name}":`, err instanceof Error ? err.message : err)
@@ -186,10 +186,10 @@ export async function httpHeadersFor(id: string, state: McpServerState): Promise
 /** One-shot move of the sign-ins from Bridge's own encrypted store into
  *  `credentials.json`. The old store names servers by an id of one
  *  run, so an entry finds its server by the address of the sign-in. */
-export function migrateLegacyTokens(servers: Iterable<McpServerState>): void {
+export async function migrateLegacyTokens(servers: Iterable<McpServerState>): Promise<void> {
   try {
     const states = [...servers]
-    const moved = migrateLegacyStore(({ authServerUrl }) => {
+    const moved = await migrateLegacyStore(({ authServerUrl }) => {
       const state = authServerUrl ? states.find(({ config }) => config.oauth?.authServerUrl === authServerUrl && config.url) : undefined
       return state ? { serverName: state.config.name, serverUrl: state.config.url!, authServerUrl } : null
     })

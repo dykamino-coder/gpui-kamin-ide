@@ -1,10 +1,10 @@
-import { type ToolResultMap, toolNamesInEntry, prettyToolName } from '@kamin/bridge-client/chat-view'
+import { askedCall, type ToolResultMap, toolNamesInEntry, prettyToolName } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import { useStepExpansion } from './step-expansion'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlEntry } from './JsonlEntry'
 import { failedCalls, ToolGroupSummary } from './ToolGroupSummary'
-import { QuestionEntry, questionOf } from './QuestionEntry'
+import { QuestionEntry } from './QuestionEntry'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeTabId, tabs } from '../../signals/tabs'
 
@@ -26,7 +26,7 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
   const [expanded, setExpanded] = useStepExpansion(`group-${entry.uuid}`)
   const groupEntries = entry._groupEntries as JsonlEntryData[]
   if (!groupEntries?.length) return <></>
-  const question = questionOf(groupEntries)
+  const question = askedCall(groupEntries)
   if (question) return <QuestionEntry block={question} rowKey={`question-${entry.uuid}`} timestamp={groupEntries[0]!.timestamp} toolResults={toolResults} />
 
   // Match the active session's assistant-accent color so the burst block

@@ -7,7 +7,12 @@ const CONDITION_MODULES = [
   'bridge-conditions.js',
   'conditions.js',
   'transport.js',
+  'exchange.js',
   'input-delivery.js',
+  'returned-text.js',
+  'composer.js',
+  'own-text.js',
+  'rewind.js',
   'protocol.js',
   'version.js',
 ]

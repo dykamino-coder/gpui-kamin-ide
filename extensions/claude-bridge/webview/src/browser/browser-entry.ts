@@ -1,12 +1,16 @@
+import { workspaceOnline } from '../signals/connection'
 import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
 import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
 import { hostAddresses } from '@kamin/bridge-browser-client/address'
+import { watchReturn, type ReturnWatch } from '@kamin/bridge-browser-client/return-watch'
 import './browser.css'
+import { showSavedTheme } from './page-theme'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
 import { BridgeServerSilent, workspaceHttp, type WorkspaceLogin } from '@kamin/bridge-browser-client/workspace-http'
 
+showSavedTheme()
 const workspace = workspaceHttp()
 const RETRY_MS = 5000
 const NOT_SIGNED_IN: Record<Exclude<WorkspaceLogin, 'signed-in'>, string> = {
@@ -24,13 +28,14 @@ const form = document.getElementById('workspace-login') as HTMLFormElement
 const token = document.getElementById('workspace-token') as HTMLInputElement
 const submit = form.querySelector('button')!
 let transport: ReturnType<typeof createBrowserSocket> | undefined
+let returning: ReturnWatch | undefined
 let mounting = false
 let mounted = false
 let renderer: typeof import('./browser-renderer') | undefined
 let disposePreview: (() => void) | undefined
 
 function mountWhenReady(): void {
-  if (!online || !renderer) return
+  if (!workspaceOnline.peek() || !renderer) return
   if (!mounted) {
     renderer.mount(root, signOut)
     mounted = true
@@ -71,21 +76,26 @@ function connection(state: ConnectionState): void {
     locked('Workspace connection stopped. Reload to try again.')
   } else {
     locked(state === 'connecting' ? 'Connecting to workspace…' : 'Connection lost. Reconnecting; pending operations may already have run.')
-    // A failed upgrade has no readable status code. Check the HTTP session so
-    // expired credentials do not leave a perpetual reconnect screen.
-    if (state === 'offline') void session().then(valid => {
-      if (!valid && !online) {
-        transport?.dispose()
-        transport = undefined
-        locked('Sign in to the workspace.', true)
-      }
-    }).catch(() => { /* transient host outage: socket backoff continues */ })
   }
 }
 
-let online = false
+/** A failed upgrade has no readable status code, so the HTTP session says both
+ *  whether the host is back and whether the person is still signed in: expired
+ *  credentials do not leave a perpetual reconnect screen. */
+async function answers(): Promise<boolean> {
+  const valid = await session()
+  if (!valid && !workspaceOnline.peek()) {
+    returning?.dispose()
+    transport?.dispose()
+    transport = undefined
+    locked('Sign in to the workspace.', true)
+  }
+  return valid
+}
+
+workspaceOnline.value = false
 function unlock(): void {
-  if (!online) return
+  if (!workspaceOnline.peek()) return
   root.removeAttribute('inert')
   root.removeAttribute('aria-hidden')
   gate.hidden = true
@@ -93,14 +103,37 @@ function unlock(): void {
 
 function start(): void {
   const url = hostAddresses().ws('/bridge')
-  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
-    online = state === 'connected'
-    connection(state)
-  }, onWireRefused(refusal) {
-    // This page and the workspace host do not speak one wire: say which to update.
-    locked(refusal.message)
-  } })
+  const socket = createBrowserSocket({
+    url: url.href, submissionStorage: () => window.localStorage, fileViewIdentity: sessionStorageIdentity(url),
+    async admission(tab, id, address) {
+      const { invShown } = await import('../lib/bridge-transport')
+      const reply = await invShown('submission:draft', tab, id, 'admission', address)
+      if (reply && typeof reply === 'object' && 'admitted' in reply && typeof reply.admitted === 'boolean')
+        return reply.admitted
+    },
+    async hasSubmission(tab, id) {
+      return (await window.kaminBridge.submissionDraft(tab, id)) !== null
+    },
+    cancelNotice(tab, message) {
+      void import('../signals/draft-notices').then(({ setDraftNotice }) => setDraftNotice(tab, message))
+    },
+    async returnSubmission(args, orphan, cwd, order, selection) {
+      if (!renderer || !mounted) throw new Error('Workspace is still opening')
+      const { returnSubmission } = await import('./drafts')
+      await returnSubmission(args, orphan, cwd, order, selection)
+    },
+    onState(state) {
+      workspaceOnline.value = state === 'connected'
+      returning?.state(state)
+      connection(state)
+    },
+    onWireRefused(refusal) {
+      // This page and the workspace host do not speak one wire: say which to update.
+      locked(refusal.message)
+    },
+  })
   transport = socket
+  returning = watchReturn({ answers, connect: socket.connect })
   installBrowserApi(socket)
   installBrowserEffects(socket)
   disposePreview = installPreviewPanel(socket)
@@ -125,7 +158,9 @@ form.addEventListener('submit', event => {
 })
 
 function signOut(): void {
+  const page = transport
   void workspace.logout().then(() => {
+    page?.clearSubmissions()
     transport?.dispose()
     location.reload()
   }).catch(() => locked('Sign-out failed. Reload to try again.'))
@@ -136,6 +171,7 @@ function signOut(): void {
 // Only a page that is really unloading disposes.
 window.addEventListener('pagehide', event => {
   if (event.persisted) { transport?.suspend(); return }
+  returning?.dispose()
   disposePreview?.()
   transport?.dispose()
 })

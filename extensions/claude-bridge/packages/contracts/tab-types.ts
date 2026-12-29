@@ -16,11 +16,7 @@ export interface TabInfo extends PermissionState {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
   /** Saved unified choice: its engine half is what a refused change retries. */
-  permissionSelection?: {
-    workspace: WorkspacePermissionMode
-    engine?: WorkspacePermissionMode
-    origin: 'manual' | 'default'
-  }
+  permissionSelection?: import('./permission-policy.js').PermissionSelection
   /** A Console choice the engine has not run yet: neither layer has changed. */
   permissionPending?: boolean
   id: string
@@ -48,8 +44,13 @@ export interface TabInfo extends PermissionState {
   model?: string // current model (opus, sonnet, haiku)
   /** The chat's agent (absent from older hosts → Claude). */
   engine?: AgentEngine
+  /** The person picked this engine, and the chat has not moved to it yet. */
+  goesTo?: { engine: AgentEngine; model?: string }
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume dedup)
+  /** Older ids the server has explicitly continued in this open chat. */
+  chatKey?: string
+  continuedFrom?: string[]
   sessionId?: string // server-side PTY session ID
   settingsDir?: string // server-side settings directory path
   pinned?: boolean // user-pinned tab (persisted per-token)
@@ -68,7 +69,25 @@ export interface PersistedTabState {
   topOrder?: number
 }
 
+interface ReadingRow {
+  key: string
+  offset: number
+}
+
 export interface LayoutState {
+  /** Incremental on write. The start reply contains the most recent choices. */
+  reading?: {
+    /** Host snapshot for asynchronous layout reads. Never persisted. */
+    owners?: { id: string; conversationId?: string }[]
+    places?: [string, {
+      changedAt?: number
+      scrollTop: number
+      atBottom: boolean
+      /** `span`: from the row's position in the transcript to that of a row a screen below. */
+      anchor?: (ReadingRow & { below?: ReadingRow[]; span?: [from: number, before: number] }) | null
+    }][]
+    steps?: [string, boolean][]
+  }
   sidebarWidth?: number
   sidebarWidthRatio?: number
   filePanelVisible?: boolean
@@ -78,6 +97,8 @@ export interface LayoutState {
   filePanelSplit?: number
   /** How a turn's intermediate steps show (signals/turn-steps.ts). */
   turnSteps?: 'folded' | 'expanded'
+  /** Messages carry the open file and the selected lines. */
+  attachActiveFile?: boolean
   engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
 }
 
@@ -89,6 +110,10 @@ export interface StartState {
   /** Saved pins and order; null when they could not be read. */
   persisted: PersistedTabState[] | null
   activeTabId: string | null
+  /** The number of the switch that made it active, as `tab:switched` carries
+   *  it: a page kept across a folder change orders the reply with the switches
+   *  it has seen. Missing from an older host. */
+  activeSwitch?: { seq: number; generation: number }
   /** The chat's tab whose history the host sends right behind this reply:
    *  the page does not ask for it again. */
   replayingTabId?: string | null

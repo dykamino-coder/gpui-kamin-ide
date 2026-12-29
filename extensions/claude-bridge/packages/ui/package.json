@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./base64": "./base64.ts",
+    "./copy-text": "./copy-text.ts",
     "./escape-router": "./escape-router.ts",
     "./terminal-console/clipboard": "./terminal-console/clipboard.ts",
     "./terminal-console/console.css": "./terminal-console/console.css",

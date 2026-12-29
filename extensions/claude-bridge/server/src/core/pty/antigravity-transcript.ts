@@ -1,7 +1,6 @@
-// Проекция transcript.jsonl agy (одна строка — один шаг траектории, схема в
-// antigravity-steps.ts) в единый журнал. Запись шага ключуется его step_index:
-// повтор строки, перечитывание укороченного файла и возобновление не дают
-// дублей. Битые строки и неизвестные статусы — в диагностике.
+import { commitSteps } from './antigravity-step-commit'
+import { present } from '../utils/file-state'
+import { projectionOutput } from './antigravity-output'
 import fs from 'node:fs'
 import { hash } from 'node:crypto'
 import type { AntigravityImports } from './antigravity-import-reader'
@@ -9,6 +8,7 @@ import { StepMediaReader } from './antigravity-media'
 import { NativeTranscriptFile } from './antigravity-native-file'
 import { nativeStep, type NativeStep } from './antigravity-native-step'
 import { AntigravityProjectionLog } from './antigravity-projection-log'
+import { repairProjection } from './antigravity-projection-repair'
 import { migrateSource, type Replay } from './antigravity-source-migration'
 import { projectStep, type AntigravityEntry, type StepContext } from './antigravity-step-entries'
 import { StepLedger } from './antigravity-step-ledger'
@@ -18,12 +18,8 @@ import type { PersonWaits } from './person-waits'
 export class AntigravityTranscript extends AntigravityProjectionLog {
   private readonly native: NativeTranscriptFile
   private readonly media = new StepMediaReader()
-  /** A rewritten file read again: the steps projected before (moved to
-   *  `${output}.steps.prev`), up to the first changed one or rewindUntil. */
-  private previous: StepLedger | null = null
-  private rewindUntil = 0
   private readonly stream = new AntigravityStepStream()
-  streaming?: (entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number }) => void
+  streaming?: Parameters<AntigravityStepStream['project']>[2]
   thinking?: (index: number) => { thinkingDurationMs?: number; thinkingExpanded?: boolean }
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'
@@ -43,17 +39,20 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     super(input, output, nativeId)
     // Offsets and step digests belong to one representation of native history:
     // never carry those of one file into another on resume.
-    if (!replay && this.cursor.output && this.sourceChanged()) {
-      const migrated = migrateSource({ input, output, cursor: this.cursor, project: (...of) => this.projected(...of) })
-      this.ledger = migrated.ledger
-      this.cursor = migrated.cursor
-      this.saveCursor()
+    if (this.damagedCursor || (!replay && this.sourceChanged())) {
+      const project = this.projected.bind(this)
+      const result = this.damagedCursor
+        ? repairProjection(input, output, project)
+        : migrateSource({ input, output, cursor: this.cursor, project })
+      this.ledger = result.ledger
+      this.cursor = result.cursor
+      if (!this.damagedCursor) this.saveCursor()
+      this.damagedCursor = false
     }
     this.cursor.source = input
     this.native = new NativeTranscriptFile(input, this.cursor.input)
   }
 
-  /** `source` projected whole into `output`, as this conversation projects. */
   private projected(source: string, output: string, replay: Replay) {
     const mapper = new AntigravityTranscript(
       source,
@@ -71,53 +70,49 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     return { cursor: mapper.cursor, ledger: mapper.ledger, caughtUp: mapper.caughtUp }
   }
 
-  observation() {
-    return this.native.observation()
+  async observation() {
+    const state = await this.native.observation()
+    return this.reload ? { ...state, caughtUp: false } : state
   }
   get caughtUp(): boolean {
-    return this.native.caughtUp
+    return !this.reload && this.native.caughtUp
   }
   get bytesRead(): number {
     return this.native.bytesRead
   }
 
-  /** Step records this projection keeps in memory (the rest stay on disk). */
   get residentSteps(): number {
     return this.ledger.resident + (this.previous?.resident ?? 0)
   }
 
-  /** One bounded pass over the new steps; an open line waits for the next. */
   drain(): void {
-    if (!fs.existsSync(this.input)) return
+    if (this.reload) {
+      this.loadCheckpoint()
+      this.cursor.source = this.input
+      this.native.restart(this.cursor.input)
+      this.media.reset()
+      this.stream.clear()
+      this.reload = false
+    }
+    if (!present(this.input)) return
     const fd = fs.openSync(this.input, 'r')
     let output: number | undefined
     try {
-      // A rewind can grow the file. Check the seal too and deduplicate
-      // replayed steps by index and content.
+      // A rewind can grow the file. Check the seal and deduplicate replayed steps.
       const size = fs.fstatSync(fd).size
       if (this.native.rewritten(fd, size, this.cursor)) this.restart(size)
-      if (this.native.readTo(size)) return
+      else if (this.native.readTo(size)) return
       output = fs.openSync(this.output, 'a')
-      let chunks: string[] = []
-      let chunkBytes = 0
-      const flush = () => {
-        if (!chunkBytes) return
-        fs.writeFileSync(output!, chunks.join(''))
-        chunks = []
-        chunkBytes = 0
-      }
-      const emit = (encoded: string) => {
-        chunks.push(encoded)
-        chunkBytes += Buffer.byteLength(encoded)
-        if (chunkBytes >= 65536) flush()
-      }
+      const { emit, flush } = projectionOutput(output)
       this.native.read(fd, this.cursor, (line, end) => this.consume(line, end, emit))
       flush()
       this.cursor.seal = this.native.sealAt(fd, this.cursor.input)
-      this.saveCursor()
-      // After the cursor: a crash before this line loses only the duplicate guard.
-      this.ledger.flush()
+      commitSteps(this.output, this.cursor, this.ledger)
       if (!this.previous) fs.rmSync(`${this.output}.steps.prev`, { force: true })
+    } catch (error) {
+      // The reader and step ledger may be ahead of the failed write.
+      this.reload = true
+      throw error
     } finally {
       this.imports?.close()
       if (output !== undefined) fs.closeSync(output)
@@ -129,12 +124,13 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     this.diagnostic('native transcript rewritten')
     this.cursor.seal = undefined
     this.media.reset()
-    this.rewindUntil = size
-    // Only the steps the rewritten file still holds stay projected. The old
-    // ledger stays readable aside until the new one replaces it.
+    this.cursor.rewindUntil = size
+    // Subsequent rewrites before divergence still refer to the original branch.
     const steps = `${this.output}.steps`
-    this.previous = this.ledger
-    if (this.ledger.file === steps && fs.existsSync(steps)) this.ledger.moveTo(`${steps}.prev`)
+    if (!this.previous) {
+      this.previous = this.ledger
+      if (this.ledger.file === steps && present(steps)) this.ledger.moveTo(steps + '.prev')
+    }
     this.ledger = StepLedger.fresh(steps)
     this.cursor.input = 0
     this.cursor.ordinal = 0
@@ -178,7 +174,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     // A duplicate can outlive its offloaded file. Never block later rows on it.
     const old = index !== null && !unfinished ? this.previous?.get(index) : undefined
     const known = index !== null && !unfinished ? this.ledger.get(index) : undefined
-    const rewritten = !!this.previous && offset <= this.rewindUntil
+    const rewritten = this.cursor.rewindUntil !== undefined && offset <= this.cursor.rewindUntil
     const fork = !rewritten && known && known.digest !== digest && row.type === 'USER_INPUT'
     if (index !== null && !fork && (this.previous ? old?.digest === digest : known)) {
       this.stream.finish(index)
@@ -190,12 +186,12 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     if (index !== null && !unfinished) {
       this.stream.finish(index)
       // A different user message at a known index marks agy's /rewind fork.
-      if (fork || this.previous) Object.assign(this.cursor, { children: [], renderedFiles: [], finishedImages: [] })
-      if (fork) this.fork(index, known.parent)
-      else if (this.previous) {
-        // Only commit a changed branch once its first row's media is ready.
+      if (fork || this.previous) {
+        Object.assign(this.cursor, { children: [], renderedFiles: [], finishedImages: [] })
         this.previous = null
-        if (old) this.fork(index, old.parent)
+        delete this.cursor.rewindUntil
+        if (fork) this.fork(index, known.parent)
+        else if (old) this.fork(index, old.parent)
         else {
           this.cursor.calls = []
           this.cursor.gaps = []

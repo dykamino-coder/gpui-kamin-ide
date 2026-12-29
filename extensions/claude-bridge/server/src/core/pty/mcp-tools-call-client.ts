@@ -8,7 +8,7 @@ import type { ToolCall } from './mcp-tools-call'
 import { traceEnd, traceStart } from './mcp-trace'
 import { ToolDeniedError, waitMeta } from './person-waits'
 import { sendMcpCall } from './session-manager'
-import { McpCallInterrupted } from './session-mcp-call'
+import { McpCallInterrupted } from './mcp-call-interrupted'
 
 /** The host's own MCP result passes as it is, with its images and other blocks;
  *  anything else becomes text. */

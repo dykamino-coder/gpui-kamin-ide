@@ -15,8 +15,9 @@ export interface JournalRange {
 /** The rows of a transcript with their places; a torn row has no fields. */
 export async function* journalRows<Row extends object>(
   file: string,
+  until?: number,
 ): AsyncGenerator<JournalRange & { text: string; row: Partial<Row> }> {
-  for await (const { text, start, end } of readJsonlLines(file)) {
+  for await (const { text, start, end } of readJsonlLines(file, { end: until })) {
     let row: Partial<Row> = {}
     try {
       row = (JSON.parse(text) as Partial<Row> | null) ?? {}
@@ -65,7 +66,8 @@ export async function copyRanges(from: string, to: string, ranges: readonly Jour
 export async function mapJournal<Row extends object>(
   from: string,
   to: string,
-  change: (row: Partial<Row>) => Partial<Row>,
+  change: (row: Partial<Row>, offset: number) => Partial<Row>,
+  until?: number,
 ): Promise<void> {
   const temp = `${to}.tmp`
   const target = await fsp.open(temp, 'w', 0o600)
@@ -78,15 +80,18 @@ export async function mapJournal<Row extends object>(
       length = 0
     }
     try {
-      for await (const { text, row } of journalRows<Row>(from)) {
-        const changed = change(row)
+      let copied = 0
+      for await (const { text, row, start, end } of journalRows<Row>(from, until)) {
+        copied = end
+        const changed = change(row, start)
         const line = `${changed === row ? text : JSON.stringify(changed)}\n`
         piece.push(line)
         length += line.length
         if (length >= PIECE_BYTES) await flush()
       }
+      if (until !== undefined && copied !== until) throw new Error('The source journal changed during the fork')
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      if (until !== undefined || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
     await flush()
   } finally {

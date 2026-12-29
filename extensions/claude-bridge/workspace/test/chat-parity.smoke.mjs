@@ -45,16 +45,17 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     'workspace:draft:get': { revision: 0, manifest: 'empty', value: { text: '', attachments: [] } },
     'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
     'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'parity-fixture',
-    'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+    'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {},
     'view:start': { layout: { engineModelNames: { codex: [{ id: model, model, displayName }] } }, config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }, tabs: [tab], persisted: [], activeTabId: tab.id },
     'bridge:server-fetch': { ok: false, status: 404, data: null },
   }
   const replay = { kind: 'event', channel: 'jsonl-entries', args: [tab.id, rows] }
   const assets = fileURLToPath(new URL('../../webview/dist/browser/', import.meta.url))
-  let firstDraft = true
+  // The draft cannot be read until the test lets it: the page tries again by itself.
+  let refusesDraft = true
   function reply(channel, [, revision, value] = []) {
     if (channel === 'workspace:draft:update') return { accepted: true, state: { revision: revision + 1, manifest: 'empty', value } }
-    if (channel === 'workspace:draft:get' && firstDraft) { firstDraft = false; return null }
+    if (channel === 'workspace:draft:get' && refusesDraft) return null
     return replies[channel] ?? null
   }
   const server = await startWorkspaceServer({ port: 0,
@@ -87,10 +88,11 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
   const ide = await context.newPage()
   await ide.setViewportSize(panelSize)
   await ide.addInitScript(({ replies, replay }) => {
-    let state, firstDraft = true
+    let state
+    window.refusesDraft = true
     function reply(channel, [, revision, value] = []) {
       if (channel === 'workspace:draft:update') return { accepted: true, state: { revision: revision + 1, manifest: 'empty', value } }
-      if (channel === 'workspace:draft:get' && firstDraft) { firstDraft = false; return null }
+      if (channel === 'workspace:draft:get' && window.refusesDraft) return null
       return replies[channel] ?? null
     }
     window.acquireVsCodeApi = () => ({ getState: () => state, setState: next => { state = next },
@@ -123,7 +125,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     await page.getByText('All three tools completed.', { exact: false }).waitFor()
     assert.deepEqual(await page.locator('.tool-group-chip').allTextContents(), ['ToolSearch ×1', 'Bash ×1', 'Read ×1'])
     const warning = page.locator('[data-workspace-draft="unsaved"]')
-    const retry = warning.getByRole('button', { name: 'Check saved draft' })
+    const retry = warning.getByRole('button', { name: 'Try now' })
     await retry.waitFor()
     const checkWarning = async () => {
       const button = await retry.evaluate(el => {
@@ -189,7 +191,10 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
       assert.ok(await title.evaluate(el => el === document.activeElement))
       await page.setViewportSize(panelSize)
     }
-    await retry.press('Enter')
+    await retry.focus()
+    if (page === ide) await page.evaluate(() => { window.refusesDraft = false })
+    else refusesDraft = false
+    await page.keyboard.press('Enter')
     await warning.waitFor({ state: 'hidden' })
     const composer = page.locator('#prompt-input')
     await composer.fill('draft <aside>')

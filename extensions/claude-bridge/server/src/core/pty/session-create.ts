@@ -4,6 +4,7 @@ import fs from 'fs'
 import type { WebSocket as WS } from 'ws'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { warnLog } from '../logging'
+import { present } from '../utils/file-state'
 import { nativeSerialized } from '../conversation/write-queue'
 import { healOverfilled } from '../conversation/segment-heal'
 import { restartSegmentFresh } from '../conversation/segment-restore'
@@ -21,6 +22,8 @@ import { isDisposableUnattached } from './session-disposable'
 import { makeRoomForOneMore } from './session-hibernation'
 import type { SessionOpening } from './session-opening'
 import { placeConversation, sessionPlacement } from './session-placement'
+import { refreshMissedPlugins } from '../sync/refresh-configurations'
+import { launchWithPlugins } from './session-plugin-change'
 import { registerStartingSession } from './session-registration'
 import { countUserSessions, sessions } from './session-registry'
 import { startupStep, withSessionStartup } from './session-startup'
@@ -195,7 +198,7 @@ async function createAdmittedSession(
       signal?.throwIfAborted()
 
       return startupStep(signal, 'Starting session engine', () =>
-        driver.launch({
+        launchWithPlugins(driver, {
           ws,
           userName,
           tokenId,
@@ -205,7 +208,7 @@ async function createAdmittedSession(
           settingsDirSource,
           // Every branch above that adopts an existing folder (found, reused, a
           // segment's) has it on disk by now; a new session's folder does not exist yet.
-          ownsSettingsDir: !fs.existsSync(settingsDir),
+          ownsSettingsDir: !present(settingsDir),
           requestedResumeId,
           resumeNotFound,
           manifest,
@@ -228,7 +231,7 @@ async function createAdmittedSession(
             followCompactLinks,
             cleanupSessionDir,
           },
-        }),
+        }).then(refreshMissedPlugins),
       )
     },
   )

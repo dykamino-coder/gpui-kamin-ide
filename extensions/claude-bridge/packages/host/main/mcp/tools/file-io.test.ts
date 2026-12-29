@@ -34,12 +34,12 @@ it('shares a cold disk read across different simultaneous ranges', async () => {
 })
 
 it('checks each new revision after Read, Edit, Write and external replacement of the same size', async () => {
-  const read = async () => (await readFile({ file_path: file, limit: 1 })).content[0]?.text
+  const read = async () => (await readFile({ file_path: file, limit: 1 }, { fileOwner: 'test' })).content[0]?.text
   await fs.writeFile(file, 'one')
   expect(await read()).toBe('1\tone')
   expect((await edit('one', 'two')).isError).toBeFalsy()
   expect(await read()).toBe('1\ttwo')
-  expect((await writeFile({ file_path: file, content: 'six' })).isError).toBeFalsy()
+  expect((await writeFile({ file_path: file, content: 'six' }, { fileOwner: 'test' })).isError).toBeFalsy()
   expect(await read()).toBe('1\tsix')
   const { mtime } = await fs.stat(file)
   await fs.writeFile(file + '.new', 'ten')
@@ -199,10 +199,11 @@ it('writes only the changed bytes for a single equal-width edit, including short
 
 it('does not truncate the original file if the first write makes no progress', async () => {
   await fs.writeFile(file, 'unchanged')
+  await readFile({ file_path: file }, { fileOwner: 'test' })
   const handle = await fs.open(file, 'r+')
   vi.spyOn(fs, 'open').mockResolvedValueOnce(handle)
   Object.defineProperty(handle, 'write', { value: async () => ({ bytesWritten: 0 }) })
-  expect((await writeFile({ file_path: file, content: 'x' })).isError).toBe(true)
+  expect((await writeFile({ file_path: file, content: 'x' }, { fileOwner: 'test' })).isError).toBe(true)
   expect(await fs.readFile(file, 'utf8')).toBe('unchanged')
 })
 
@@ -221,7 +222,7 @@ it('rechecks the destination after reading and before committing an edit', async
 it('creates missing directories and preserves byte counts when rewriting or emptying a file', async () => {
   const file_path = path.join(dir, 'nested', 'new.txt')
   for (const content of ['маркер', '🎯', '']) {
-    const result = await writeFile({ file_path, content })
+    const result = await writeFile({ file_path, content }, { fileOwner: 'test' })
     expect(result.content[0]?.text).toContain('Successfully wrote ' + Buffer.byteLength(content) + ' bytes')
     expect(await fs.readFile(file_path, 'utf8')).toBe(content)
   }

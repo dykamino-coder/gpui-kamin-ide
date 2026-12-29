@@ -5,6 +5,7 @@ import type { JsonlEntryData } from '../types/jsonl'
 import { dropRenderModelCache } from './render-models'
 import { stripBridgeContext } from '../utils/bridge-context'
 import { heldConversation } from './archived-view'
+import { markMissed, newRuns } from './history-gaps'
 import { trimHeavyToolResults } from './heavy-tool-result'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { joinAnswers, mergeRows } from '@kamin/bridge-client/chat-view'
@@ -43,12 +44,14 @@ function chatRows(entries: readonly JsonlEntryData[]): JsonlEntryData[] {
 
 function merge(tabId: string, rows: readonly JsonlEntryData[], older: boolean): boolean {
   if (rows.length === 0) return false
+  const runs = older ? [] : newRuns(heldRows(tabId), rows)
   const merged = mergeRows(heldRows(tabId), rows, {
     seen: seenRows(tabId),
     older,
     onRepeat: (reason, e) => transcriptDrops.record(tabId, reason, e),
   })
   if (!merged) return false
+  markMissed(tabId, merged.rows, runs)
   showRows(tabId, merged.rows, merged.from, merged.prepended)
   enforceTabCap(tabId)
   restInBackground(tabId)
@@ -65,8 +68,8 @@ function merge(tabId: string, rows: readonly JsonlEntryData[], older: boolean): 
  *  order, and trim heavy tool bodies like the live ingest does. Returns the
  *  count stored. Pair with setArchivedView to gate live appends off. */
 export function replaceWindowWithSegment(tabId: string, records: readonly JsonlEntryData[]): number {
-  const kept = records.filter((entry) => isChatStoredEntry(entry))
-  kept.forEach((e, i) => { (e as { _ord?: number })._ord = i; trimHeavyToolResults(e) })
+  const kept = chatRows(records)
+  kept.forEach((e, i) => { (e as { _ord?: number })._ord = i })
   const ordered = orderEntries(joinAnswers(orderEntries(kept)))
   dropRenderModelCache(tabId)
   replaceRows(tabId, ordered)

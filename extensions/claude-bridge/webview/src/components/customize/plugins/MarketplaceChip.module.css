@@ -1,16 +1,13 @@
 .chip {
-  padding: 4px 14px;
+  display: flex;
+  align-items: center;
   border-radius: var(--radius-lg);
   font-size: var(--fs-xs);
   color: var(--text-secondary);
   background: transparent;
-  border: 1px solid var(--bg-overlay);
-  cursor: pointer;
+  border: 1px solid var(--control-border);
   transition: all 0.15s;
   white-space: nowrap;
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .chip:hover {
@@ -24,13 +21,41 @@
   color: var(--text-primary);
 }
 
+.name,
 .dotsMenu {
-  font-size: var(--fs-md);
-  color: var(--text-disabled);
+  min-height: 26px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-lg);
+  font: inherit;
+  color: inherit;
   cursor: pointer;
-  padding: 0 2px;
 }
 
-.dotsMenu:hover {
+.name {
+  padding: 0 4px 0 14px;
+}
+
+.name i {
+  margin-left: 6px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.dotsMenu {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  color: var(--text-disabled);
+}
+
+.dotsMenu:is(:hover, [aria-expanded="true"]) {
   color: var(--text-primary);
+}
+
+.name:focus-visible,
+.dotsMenu:focus-visible {
+  outline: 2px solid var(--accent-action);
+  outline-offset: -2px;
 }

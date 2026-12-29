@@ -22,7 +22,7 @@ export function SyncedDataPanel(): JSX.Element {
           type="button"
           onClick={forceSyncAndLoad}
           disabled={loading}
-          style="background:var(--bg-surface);border:1px solid var(--bg-overlay);color:var(--accent-green);padding:4px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer"
+          style="background:var(--bg-surface);border:1px solid var(--control-border);color:var(--accent-green);padding:4px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer"
         >
           <i class="fas fa-upload" style="margin-right:6px" />
           Force sync now
@@ -31,7 +31,7 @@ export function SyncedDataPanel(): JSX.Element {
           type="button"
           onClick={load}
           disabled={loading}
-          style="background:var(--bg-surface);border:1px solid var(--bg-overlay);color:var(--text-primary);padding:4px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer"
+          style="background:var(--bg-surface);border:1px solid var(--control-border);color:var(--text-primary);padding:4px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer"
         >
           <i class={loading ? 'fas fa-spinner fa-spin' : 'fas fa-rotate'} style="margin-right:6px" />
           Reload

@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 
 const items = vi.hoisted(() => [] as { text: string; shown: boolean }[])
 vi.mock('vscode', () => ({
@@ -15,16 +15,22 @@ vi.mock('vscode', () => ({
 import { installMcpStatusBar } from './mcp-status-bar'
 
 it('follows the connectors by their changes, without a timer', () => {
-  const timers = vi.spyOn(globalThis, 'setInterval')
+  vi.useFakeTimers()
+  onTestFinished(() => { vi.useRealTimers() })
   const listeners = new Set<() => void>()
   let servers: { status: string; enabled: boolean }[] = []
+  const getServers = vi.fn(() => servers as never)
   const bar = installMcpStatusBar({
-    getServers: () => servers as never,
+    getServers,
     onDidChangeServers: (listener) => {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
   })
+  expect(getServers).toHaveBeenCalledTimes(1)
+  getServers.mockClear()
+  vi.advanceTimersByTime(30_000)
+  expect(getServers).not.toHaveBeenCalled()
   const [connected, failed] = items
   expect([connected!.shown, failed!.shown]).toEqual([false, false])
 
@@ -40,7 +46,14 @@ it('follows the connectors by their changes, without a timer', () => {
   change('connected', 'connected')
   expect(failed!.shown).toBe(false)
 
+  expect(vi.getTimerCount()).toBe(0)
+  expect(getServers).toHaveBeenCalledTimes(3)
+  getServers.mockClear()
+  vi.advanceTimersByTime(30_000)
+  expect(getServers).not.toHaveBeenCalled()
+
   bar.dispose()
   expect(listeners.size).toBe(0)
-  expect(timers).not.toHaveBeenCalled()
+  change('error')
+  expect(getServers).not.toHaveBeenCalled()
 })

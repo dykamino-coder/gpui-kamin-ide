@@ -95,9 +95,7 @@ fn failure(message: String) -> Toast {
         severity: "error".into(),
         title: Some("Conversation not deleted".into()),
         message,
-        actions: Vec::new(),
-        duration_ms: None,
-        sticky: false,
+        ..Default::default()
     }
 }
 

@@ -6,7 +6,7 @@
 pub use crate::ui::qp_state::QuickPickState;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Entity, div, px};
+use gpui::{AnyElement, Entity, Pixels, div, px};
 use gpui_component::Sizable as _;
 use gpui_component::input::{Input, InputState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -20,8 +20,10 @@ use crate::ui::picker_frame::{self, Style};
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
-/// Рендер модалки (в overlay). filter — значение фильтр-инпута.
-pub fn quick_pick(
+/// Рендер модалки (в overlay). `view` — та, что рисует слой; filter —
+/// значение фильтр-инпута.
+pub fn quick_pick<V: Render>(
+    view: Entity<V>,
     st: &QuickPickState,
     input: Option<&Entity<InputState>>,
     // Каретка в поле? `.input:focus { border-color: accent-primary }`,
@@ -31,12 +33,22 @@ pub fn quick_pick(
     reveal: &crate::ui::row_reveal::RowReveal,
     vw: f32,
     vh: f32,
+    scale: f32,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
 ) -> AnyElement {
     let req_id = st.req_id;
+    let rows = crate::ui::qp_row::QpRows::new(st, filter, tx, p);
+    let shown = st.shown(filter);
+    if reveal.take() {
+        st.show_active(filter);
+    }
+    let gaps = shown.heights.len().saturating_sub(1) as f32;
+    let content = shown.heights.iter().map(|row| row.height).sum::<Pixels>() + px(gaps);
+    // Whole pixels of the screen: less than one missing would show a scrollbar.
+    let content = (content * scale).ceil() / scale;
     let mut list = div()
-        .id("qp-list")
+        .relative()
         .flex()
         .flex_col()
         // Высота списка — по содержимому; при упоре панели в потолок он
@@ -44,31 +56,24 @@ pub fn quick_pick(
         // Cancel/OK остаётся под ним. Своего `max-height` у `.list` нет
         // (CSS:50-59), потолок один — у панели
         .min_h(px(0.))
-        .overflow_y_scrollbar_with(&reveal.scroll)
-        .gap(px(1.0));
-    // Один источник правды с Enter: те же индексы, что вернёт `enter_pick`
-    let visible = st.filtered(filter);
-    let active = st.active_item(filter);
-    let mut shown = 0usize;
-    for (pos, i) in visible.iter().copied().enumerate() {
-        list = crate::ui::qp_row::qp_row(
-            list,
-            st,
-            pos,
-            i,
-            (active == Some(i)).then_some(reveal),
-            &mut shown,
-            req_id,
-            tx,
-            p,
-        );
-    }
+        .child(
+            gpui_component::v_virtual_list(
+                view,
+                "qp-list",
+                shown.heights.clone(),
+                move |_, range, _, _| range.map(|row| rows.row(row)).collect(),
+            )
+            .h(content)
+            .min_h(px(0.))
+            .gap(px(1.0))
+            .track_scroll(&st.scroll),
+        )
+        .vertical_scrollbar(&st.scroll);
 
     // `filtered.length === 0` (`QuickPickModal.tsx:91`): сепараторы входят в
     // `filtered`, значит пик с сепараторами и нулём совпадений подписи НЕ
     // показывает — мы считали только не-сепараторы
-    let _ = shown;
-    if visible.is_empty() {
+    if shown.rows.is_empty() {
         // `.empty`: 12/16, italic, text-muted
         list = list.child(
             div()
@@ -181,3 +186,7 @@ pub fn quick_pick(
     .child(boxx)
     .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "quick_pick_tests.rs"]
+mod tests;

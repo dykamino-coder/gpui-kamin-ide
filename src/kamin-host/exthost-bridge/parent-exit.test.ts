@@ -4,6 +4,7 @@ import { PassThrough } from "node:stream"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { TreeRoot } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import { forkExtHost, type ParentDeps } from "./parent.js"
+import { HOST_STOP_MS } from "./protocol.js"
 
 const mocks = vi.hoisted(() => ({ fork: vi.fn(), endProcessTree: vi.fn() }))
 vi.mock("node:child_process", async (load) => ({ ...await load<typeof childProcess>(), fork: mocks.fork }))
@@ -30,7 +31,7 @@ class FakeChild extends EventEmitter {
 
 const listen = vi.fn()
 const deps = {
-  dataDir: "", builtinDir: "", userExtDir: "", broadcast: vi.fn(), request: vi.fn(), fs: {}, listFiles: () => [],
+  dataDir: "", builtinDir: "", userExtDir: "", broadcast: vi.fn(), request: vi.fn(), fs: {},
   workspace: { getFolderPath: () => null, onChange: listen },
   sessions: { list: vi.fn(), getActive: () => null, onChange: listen, onActiveChange: listen },
   watch: { subscribe: listen },
@@ -59,11 +60,14 @@ it("never ends a process by the pid of a child that has exited", () => {
   vi.advanceTimersByTime(200)
   expect(children).toHaveLength(2)
   expect(mocks.endProcessTree.mock.calls.map(([root]) => exited(root as TreeRoot))).toEqual([true])
-  host.dispose()
+  void host.dispose()
 })
 
-it("ends the tree of a child that is still running", () => {
-  forkExtHost(deps).dispose()
+it("ends the tree of a child that is still running", async () => {
+  const stopping = forkExtHost(deps).dispose()
+  expect(mocks.endProcessTree).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(HOST_STOP_MS)
+  await stopping
   const root = mocks.endProcessTree.mock.lastCall?.[0] as TreeRoot
   expect(root.pid).toBe(4000)
   expect(exited(root)).toBe(false)

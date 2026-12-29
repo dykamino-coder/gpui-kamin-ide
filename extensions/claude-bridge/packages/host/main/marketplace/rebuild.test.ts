@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { flushStateWrites } from '../../state-writer'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -49,7 +50,7 @@ const aside = () => fs.readdirSync(at('.kbridge/plugins')).filter(name => name.i
 
 beforeEach(() => {
   registerInstallHandlers(async () => {})
-  registerSourceHandlers(async () => {})
+  registerSourceHandlers()
   notices.showWarningMessage.mockClear()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -77,6 +78,7 @@ it.each(['half', 'empty', 'null'] as const)('makes a list that is %s again from 
     shop: { source: { source: 'git', url: 'https://me:hush@example.test/shop.git' }, installLocation: shop, lastUpdated: expect.any(String) },
     team: { source: { source: 'github', repo: 'owner/team' }, installLocation: team, lastUpdated: expect.any(String) },
   })
+  await flushStateWrites()
   expect(json(`.kbridge/${LIST}`)).toEqual(knownMarketplaces())
   expect(aside().map(name => text(`.kbridge/plugins/${name}`))).toEqual([before])
   await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledOnce())
@@ -94,6 +96,7 @@ it('keeps an address with a token as Bridge itself keeps it, and shows the token
   put(`.kbridge/${LIST}`, '{')
 
   expect(knownMarketplaces().team!.source).toEqual(own)
+  await flushStateWrites()
   if (process.platform !== 'win32') expect(fs.statSync(at(`.kbridge/${LIST}`)).mode & 0o777).toBe(0o600)
   await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledOnce())
   const page = listMarketplaces()

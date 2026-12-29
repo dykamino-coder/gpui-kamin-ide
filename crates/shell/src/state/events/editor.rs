@@ -8,7 +8,7 @@ use crate::events::CzEvent;
 use crate::events::EdEvent;
 use crate::events::TreeEvent;
 use crate::file_names::norm_path;
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::state::fs_ops::report_failure;
 use crate::ui::modal::{Modal, ModalAction};
 use gpui::Context;
@@ -19,6 +19,13 @@ impl RootView {
     /// Редактор: вкладки, сохранение, диагностика, quick-open.
     pub(crate) fn apply_editor(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
+            ShellEvent::Ed(EdEvent::Document {
+                generation,
+                id,
+                action,
+            }) => {
+                self.extension_request(generation, id, *action, cx);
+            }
             ShellEvent::OpenDevtools(view_id) => {
                 crate::web::open_devtools(&view_id);
             }
@@ -57,7 +64,7 @@ impl RootView {
                 // RMB по строке проекта, контекст-меню сессии), и все живут в
                 // `ui/`, которому про `state/` знать нельзя (ARCHITECTURE.md) —
                 // пронести туда значение префа было бы нечем.
-                if self.cz.app_prefs.is_some_and(|(_, _, skip)| skip)
+                if self.cz.app_prefs.is_some_and(|(_, skip)| skip)
                     && matches!(
                         modal.action,
                         ModalAction::DeleteSession(_) | ModalAction::DeleteProject(_)
@@ -66,11 +73,7 @@ impl RootView {
                     self.run_modal_action(modal, None, cx);
                     return;
                 }
-                // Запоминаем, кто был в фокусе, и просим автофокус Confirm
-                self.modal_focus_return = crate::ui::focus_ring::focused_id();
-                self.modal_autofocus_pending = true;
-                self.modal = Some(modal);
-                self.modal_at = Some(std::time::Instant::now());
+                self.present_modal(modal);
             }
             ShellEvent::OpenToolPicker(slot, x, y, up) => {
                 let open = self.toggles_picker(slot);
@@ -94,6 +97,12 @@ impl RootView {
             ShellEvent::Ed(EdEvent::SelectEditorTab(i)) => {
                 if i < self.ed.editor_tabs.len() {
                     self.ed.editor_active = i;
+                    for request in &mut self.ed.owners.pending {
+                        if Some(&request.owner) == self.ed.editor_tabs_session.as_ref() {
+                            request.select = false;
+                        }
+                    }
+                    self.ed.owners.changed = true;
                     self.ed.tabs_reveal_active = true;
                 }
             }
@@ -120,64 +129,56 @@ impl RootView {
                 if let Some(tab) = self.ed.editor_tabs.get_mut(i) {
                     tab.pinned = !tab.pinned;
                     self.sort_tabs_pinned_first();
+                    self.ed.owners.changed = true;
                 }
             }
             ShellEvent::Ed(EdEvent::CloseEditorTabMenu) => self.ed.editor_tab_menu = None,
             ShellEvent::OpenSaveLayoutPrompt => {
                 self.layout_popover = false;
-                self.modal = Some(Modal {
+                self.present_modal(Modal {
                     title: "Save layout".into(),
-                    body: "".into(),
-                    confirm_label: "OK".into(),
-                    danger: false,
                     prompt: Some(String::new()),
                     placeholder: Some("Layout name".into()),
-                    validate: None,
-                    cancel_label: None,
-                    action: ModalAction::SaveLayoutPreset,
+                    ..Modal::of(ModalAction::SaveLayoutPreset)
                 });
             }
-            ShellEvent::ToggleQuickOpen => {
-                self.sov.quickopen_open = !self.sov.quickopen_open;
-                if self.sov.quickopen_open {
-                    host_link::request_find_file(self.tx.clone(), String::new(), self.sov.qo_gen);
-                } else {
-                    self.sov.quickopen_input = None;
-                    self.sov.quickopen_sub = None;
-                    self.sov.quickopen_results.clear();
-                }
-            }
+            ShellEvent::ToggleQuickOpen => self.toggle_quick_open(),
             ShellEvent::CloseQuickOpen => {
-                self.sov.quickopen_open = false;
-                self.sov.quickopen_input = None;
-                self.sov.quickopen_sub = None;
-                self.sov.quickopen_results.clear();
+                self.sov.close_quick_open();
             }
-            ShellEvent::QuickOpenResults(g, hits) if self.sov.qo_gen == g => {
-                self.sov.quickopen_results = hits;
+            ShellEvent::QuickOpenResults(g, hits)
+                if self.sov.quickopen_open && self.sov.qo_gen == g =>
+            {
+                self.sov.install_files(hits);
             }
+            ShellEvent::ActivateQuickHit(g, index) => self.activate_quick_hit(g, index),
             ShellEvent::Ed(EdEvent::EditorFind) => self.probe_editor_find = true,
             ShellEvent::Ed(EdEvent::FsDelete(path)) => {
+                if !self.allow_file_removal(&path) {
+                    return;
+                }
                 let tx = self.tx.clone();
+                let project = self.undo_project();
                 std::thread::spawn(move || {
                     match trash::delete(&path) {
                         Ok(()) => {
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
+                            crate::file_undo::record(
+                                &tx,
+                                project.as_deref(),
                                 crate::host_link::FsUndo::Delete(path),
-                            )));
+                            );
                         }
                         Err(e) => report_failure(&tx, "delete", &path, &e.to_string()),
                     }
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
                 });
             }
+            ShellEvent::Ed(EdEvent::PathMoved(from, to)) => self.relink_editors(&from, &to, cx),
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
-                let clean = self.ed.editor_tabs.iter().filter(|tab| !tab.dirty);
-                queue_file_reloads(
-                    paths,
-                    clean.map(|tab| tab.path.as_str()),
-                    &mut self.ed.pending_reload,
-                );
+                let mut pending = std::mem::take(&mut self.ed.pending_reload);
+                let clean = self.ed.all_tabs().filter(|tab| !tab.dirty);
+                queue_file_reloads(paths, clean.map(|tab| tab.path.as_str()), &mut pending);
+                self.ed.pending_reload = pending;
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
@@ -187,29 +188,13 @@ impl RootView {
 
 fn queue_file_reloads<'a>(
     changes: Vec<String>,
-    mut clean_tabs: impl Iterator<Item = &'a str>,
+    clean_tabs: impl Iterator<Item = &'a str>,
     pending: &mut Vec<String>,
 ) {
-    if let [path] = changes.as_slice() {
-        let key = norm_path(path);
-        if clean_tabs.any(|tab| norm_path(tab) == key)
-            && !pending.iter().any(|p| norm_path(p) == key)
-        {
-            pending.extend(changes);
-        }
-        return;
-    }
-
-    let mut needed: std::collections::HashSet<_> = clean_tabs.map(norm_path).collect();
-    for path in pending.iter() {
-        needed.remove(&norm_path(path));
-    }
-    for path in changes {
-        if needed.is_empty() {
-            break;
-        }
-        if needed.remove(&norm_path(&path)) {
-            pending.push(path);
+    let changed: std::collections::HashSet<_> = changes.iter().map(|p| norm_path(p)).collect();
+    for tab in clean_tabs {
+        if changed.contains(&norm_path(tab)) && !pending.iter().any(|path| path == tab) {
+            pending.push(tab.to_owned());
         }
     }
 }
@@ -217,7 +202,7 @@ fn queue_file_reloads<'a>(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn file_changes_keep_the_first_matching_path_and_skip_pending_reloads() {
+    fn file_changes_queue_each_matching_tab_only_once() {
         let mut pending = vec!["D:/src/already.rs".to_owned()];
         let changes = [
             r"d:\src\ALREADY.rs",
@@ -230,6 +215,13 @@ mod tests {
             ["D:/src/already.rs", "D:/src/файл.rs", "D:/unrelated.rs"].into_iter(),
             &mut pending,
         );
-        assert_eq!(pending, ["D:/src/already.rs", r"d:\src\.\ФАЙЛ.rs"]);
+        assert_eq!(pending, ["D:/src/already.rs", "D:/src/файл.rs"]);
+    }
+
+    #[test]
+    fn file_guard_reload_uses_the_tab_spelling() {
+        let mut pending = Vec::new();
+        super::queue_file_reloads(vec!["A.txt".into()], ["a.txt"].into_iter(), &mut pending);
+        assert_eq!(pending, ["a.txt"]);
     }
 }

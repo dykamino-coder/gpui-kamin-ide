@@ -9,7 +9,7 @@ import { SessionsApi } from "./api/sessions.js"
 import { StatusBar } from "./api/status-bar.js"
 import { TreeViews } from "./api/tree-views.js"
 import { Webviews } from "./api/webview.js"
-import type { EnvHost, SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
+import type { SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
 import { ExtensionLoader } from "./loader.js"
 import type { Registry } from "./registry.js"
 
@@ -22,7 +22,8 @@ function stubWorkspaceHost(): WorkspaceHost {
   return {
     getFolderPath: () => null,
     onDidChangeFolder: noop,
-    listFiles: () => Promise.resolve([]),
+    findFiles: () => Promise.resolve([]),
+    containedPatterns: () => Promise.resolve([]),
     watchFiles: noop,
     fs: {
       stat: () => Promise.reject(new Error("unused")),
@@ -76,10 +77,6 @@ function stubStorageHost(): StorageHost {
   }
 }
 
-function stubEnvHost(): EnvHost {
-  return { sync: () => { /* no-op */ }, drop: () => { /* no-op */ } }
-}
-
 function stubSessionsHost(): SessionsHost {
   return {
     list: () => ({ projects: [], sessions: [], activeSessionId: null }),
@@ -114,7 +111,6 @@ export function makeLoader(registry: Registry, webviews = new Webviews(() => { /
     writeClipboard: () => { /* no-op */ },
     workspaceHost: stubWorkspaceHost(),
     storage: stubStorageHost(),
-    env: stubEnvHost(),
     languageFeatures: new LanguageFeatures(),
     diagnostics: new Diagnostics(() => { /* no-op */ }),
     webviews,

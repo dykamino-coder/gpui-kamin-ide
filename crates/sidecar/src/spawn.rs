@@ -32,6 +32,16 @@ pub struct HostConfig {
     pub open_folder: Option<PathBuf>,
 }
 
+impl HostConfig {
+    /// The launch folder opens a session once. A host restarted after it was
+    /// ready follows the session the user is in now.
+    pub(crate) fn after_run(&mut self, was_ready: bool) {
+        if was_ready {
+            self.open_folder = None;
+        }
+    }
+}
+
 /// Один запуск: спавн внутри job, ready-парсинг со сроком, ожидание смерти.
 #[allow(
     clippy::print_stderr,
@@ -118,4 +128,26 @@ pub fn run_once(
         state.set_phase(HostPhase::Ready);
         on_endpoint(endpoint);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_launch_folder_survives_a_failed_start_and_not_a_ready_one() {
+        let mut config = HostConfig {
+            mode: HostMode::DevRepo {
+                repo_root: PathBuf::new(),
+            },
+            app_version: "test",
+            data_dir: PathBuf::new(),
+            cache_dir: PathBuf::new(),
+            open_folder: Some("project".into()),
+        };
+        config.after_run(false);
+        assert_eq!(config.open_folder, Some("project".into()));
+        config.after_run(true);
+        assert_eq!(config.open_folder, None);
+    }
 }

@@ -2,6 +2,7 @@ import { sessionClosing } from '../hooks/session-end'
 import { debugLog } from '../logging'
 import { interruptClaudeTurn } from './claude-turn'
 import { replayConsole } from './console-replay'
+import { cancelPreparation } from './submission-expansion'
 import { cancelEndedSessionTasks } from './mcp-tasks'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 import { acknowledgeConversationIdentity } from './session-conversation-identity'
@@ -60,8 +61,8 @@ export async function handleSessionInterrupt(
   // then SIGINT the CLI to end the turn. Escape in the chat also takes
   // back the queue, first, so the turn's end cannot send it.
   if (!ctx.authenticatedSessionId) return
-  if (msg.returnQueue) returnSessionQueue(getSession(ctx.authenticatedSessionId), false)
-  interruptClaudeTurn(ctx.authenticatedSessionId, getSession, writeInput)
+  const returned = msg.returnQueue ? returnSessionQueue(getSession(ctx.authenticatedSessionId), false) : []
+  interruptClaudeTurn(ctx.authenticatedSessionId, getSession, writeInput, returned.length)
   return
 }
 export async function handleSessionSubmitText(
@@ -98,9 +99,8 @@ function chatSelector(ctx: SocketContext, session: PtySession): Selector {
     )
   }
 }
-export async function handleSessionWarm(ctx: SocketContext, msg: SocketMessage<'session:warm'>): Promise<void> {
-  return
-}
+/** Clients of older builds still send it; a chat wakes when a message comes. */
+export async function handleSessionWarm(): Promise<void> {}
 export async function handleSessionConversationIdAck(
   ctx: SocketContext,
   msg: SocketMessage<'session:conversation-id-ack'>,
@@ -116,6 +116,7 @@ export async function handleSessionSubmissionAction(
 ): Promise<void> {
   if (typeof msg.id !== 'string') return
   const session = ctx.authenticatedSessionId ? getSession(ctx.authenticatedSessionId) : undefined
+  if (session && msg.action === 'cancel' && cancelPreparation(session, msg.id)) return
   // Every action is answered: it runs (the queue publishes the outcome) or it is refused with the reason.
   const control = session && sessionCliControl(session)
   const refused = control

@@ -18,6 +18,9 @@ import type { LogItem } from './log-read'
 import { MediaUnavailable } from './media'
 export type { ContinuationContext, NativeDeliveryTimings, NativeSession } from './continuation-context'
 
+/** A locked store cannot safely start an alternative delivery of the same turns. */
+export class NativeStoreBusy extends Error {}
+
 /** Why a native session was not brought up to date natively (a fixed code:
  *  it goes to the lifecycle log; details go to the warning log). */
 export type ContinuationFallback =
@@ -120,20 +123,21 @@ export function opensToWrite(continuation: ConversationContinuation | undefined)
 }
 
 /** Run a driver's sync; a missing operation or a failure is a fallback with a
- *  reason, never an exception. */
+ *  reason. A stopped CLI restart must undo the marker on delivery failure. */
 export async function syncNative(
   continuation: ConversationContinuation | undefined,
   target: NativeSession,
   items: readonly LogItem[],
   context: ContinuationContext,
   op: 'sync' | 'syncOpen' = 'sync',
+  transactional = false,
 ): Promise<ContinuationOutcome> {
   const write = continuation?.[op === 'syncOpen' && continuation.openWrite === 'restart' ? 'sync' : op]
   if (!write) return { kind: 'fallback', reason: 'no_native_sync' }
   try {
     return await write.call(continuation, target, items, context)
   } catch (err) {
-    if (err instanceof MediaUnavailable) throw err
+    if (transactional || err instanceof NativeStoreBusy || err instanceof MediaUnavailable) throw err
     return { kind: 'fallback', reason: 'native_sync_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }
@@ -149,7 +153,7 @@ export async function seedNative(
   try {
     return await continuation.seed(target, items, context)
   } catch (err) {
-    if (err instanceof MediaUnavailable) throw err
+    if (err instanceof NativeStoreBusy || err instanceof MediaUnavailable) throw err
     return { kind: 'fallback', reason: 'native_seed_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }

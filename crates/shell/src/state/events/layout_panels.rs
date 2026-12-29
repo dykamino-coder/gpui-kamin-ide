@@ -14,7 +14,6 @@ use crate::root::RootView;
 impl RootView {
     /// Раскладка: активити-бар, закрепление инструментов в слотах.
     pub(crate) fn apply_layout_panels(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::Cz(CzEvent::ToggleCustomizeContribGroup(id)) => {
                 if !self.cz.customize_contrib_collapsed.remove(&id) {
@@ -153,15 +152,12 @@ impl RootView {
                         let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "preset-import".into(),
                             severity: if n > 0 { "success" } else { "warning" }.into(),
-                            title: None,
                             message: if n > 0 {
                                 format!("Imported {n} layout(s)")
                             } else {
                                 "No layouts found in file".into()
                             },
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
+                            ..Default::default()
                         }));
                     }
                 })
@@ -186,7 +182,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let rx = cx.prompt_for_new_path(
-            std::path::Path::new(&std::env::var("USERPROFILE").unwrap_or_default()),
+            std::path::Path::new(&crate::environment::var("USERPROFILE").unwrap_or_default()),
             Some(filename),
         );
         let tx = self.tx.clone();
@@ -199,11 +195,8 @@ impl RootView {
                 let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                     id: toast_id.into(),
                     severity: if ok { "success" } else { "error" }.into(),
-                    title: None,
                     message: if ok { success } else { "Export failed" }.into(),
-                    actions: Vec::new(),
-                    duration_ms: None,
-                    sticky: false,
+                    ..Default::default()
                 }));
             }
         })

@@ -35,7 +35,7 @@ export async function changeAntigravitySettings(
     if (inTurn) return refused('Antigravity changes the model between turns: wait for this turn to end.')
     const models = await loadAntigravityModels().catch(() => null)
     if (!models) return refused('The Antigravity model list is unavailable; try again.')
-    // Выбор семейства сохраняет усилие чата, если новое семейство его поддерживает.
+    // Another family keeps the effort of the chat when it supports it.
     const model = (!change.exact && session.effort && agyVariant(models, change.model, session.effort)) || change.model
     return { kind: 'restart', model, effort: agyEffortOf(model)?.level ?? null }
   }

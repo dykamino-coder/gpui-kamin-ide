@@ -22,9 +22,12 @@ use crate::host_link::ShellEvent;
 /// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
 const EXPLAIN_AFTER_S: u64 = 3;
 
+/// fa-triangle-exclamation
+const WARNING: &str = "\u{f071}";
+
 fn card(p: &Palette) -> gpui::Div {
     super::webview_body::panel_overlay()
-        .rounded(px(m::RADIUS_MD))
+        .rounded(px(m::RADIUS_PANEL_BODY))
         .overflow_hidden()
         .bg(rgba(p.editor_bg))
 }
@@ -76,6 +79,19 @@ pub fn error_card(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
+    notice_card(WARNING, title, hint, ("wv-retry", "Retry", retry), tx, p).into_any_element()
+}
+
+/// Панель без страницы: знак, что случилось, подсказка и одна кнопка
+/// (id, подпись, событие).
+pub fn notice_card(
+    glyph: &'static str,
+    title: &'static str,
+    hint: impl Into<gpui::SharedString>,
+    (id, label, press): (&'static str, &'static str, ShellEvent),
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> gpui::Div {
     let tx = tx.clone();
     let hover_bg = tint(rgba(p.text_primary), 0.12);
     card(p)
@@ -87,7 +103,7 @@ pub fn error_card(
         .p(px(24.0))
         .text_center()
         .child(
-            // fa-triangle-exclamation 22px accent-yellow @ .85; бокс = advance
+            // 22px accent-yellow @ .85; бокс = advance
             // глифа, как у инлайнового `<i>` (icon::fa жёстко 16×16 — обрежет)
             div()
                 .mb(px(m::SPACE_1))
@@ -95,7 +111,7 @@ pub fn error_card(
                 .font_weight(gpui::FontWeight::BLACK)
                 .text_size(px(22.0))
                 .text_color(tint(rgba(p.accent_yellow), 0.85))
-                .child("\u{f071}"),
+                .child(glyph),
         )
         .child(
             div()
@@ -111,12 +127,13 @@ pub fn error_card(
                 // `.errHint { line-height: 1.4 }`
                 .line_height(px(m::FS_SM * 1.4))
                 .text_color(rgba(p.text_muted))
-                .child(hint),
+                .child(hint.into()),
         )
         .child(
             div()
-                .id("wv-retry")
-                .focus_ring("wv-retry", 4.0, rgba(p.accent_primary))
+                .id(id)
+                .focus_ring(id, 4.0, rgba(p.accent_primary))
+                .relative()
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -134,8 +151,9 @@ pub fn error_card(
                 .hover(move |s| s.bg(hover_bg))
                 .on_press(move |_, cx| {
                     cx.stop_propagation();
-                    let _ = tx.try_send(retry.clone());
+                    let _ = tx.try_send(press.clone());
                 })
+                .child(crate::probe::registry::probe_area(id))
                 .child(
                     // fa-rotate; кегль наследуется от кнопки (fs-sm)
                     div()
@@ -143,7 +161,6 @@ pub fn error_card(
                         .font_weight(gpui::FontWeight::BLACK)
                         .child("\u{f2f1}"),
                 )
-                .child("Retry"),
+                .child(label),
         )
-        .into_any_element()
 }

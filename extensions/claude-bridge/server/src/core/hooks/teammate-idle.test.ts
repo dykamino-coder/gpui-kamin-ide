@@ -37,7 +37,7 @@ afterEach(() => {
   dispatch.mockClear()
 })
 
-it('runs only the current engine’s declaration during overlap and reserves once before dispatch', async () => {
+it('runs the active engine’s settings declaration on every idle event even with once', async () => {
   const old = setup('codex')
   const current = setup('antigravity')
   const hooks = listSession(current.id)
@@ -53,11 +53,11 @@ it('runs only the current engine’s declaration during overlap and reserves onc
   } as const
   await Promise.all([runObservedLifecycle(current, idle), runObservedLifecycle(current, idle)])
   await runObservedLifecycle(current, idle)
-  expect(dispatch).toHaveBeenCalledTimes(1)
-  expect(dispatch.mock.calls[0]).toContain(active.id)
+  expect(dispatch).toHaveBeenCalledTimes(3)
+  for (const call of dispatch.mock.calls) expect(call).toContain(active.id)
   await runObservedLifecycle(old, idle)
-  expect(dispatch).toHaveBeenCalledTimes(2)
-  expect(dispatch.mock.calls[1]).not.toContain(active.id)
+  expect(dispatch).toHaveBeenCalledTimes(4)
+  expect(dispatch.mock.calls[3]).toContain(hooks.find((hook) => hook !== active)!.id)
 })
 
 it('sends the Codex thread identity and nickname without inventing a duration', async () => {

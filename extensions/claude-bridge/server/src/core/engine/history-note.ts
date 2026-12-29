@@ -30,7 +30,7 @@ export const when = (ts: string | null) =>
 
 /** The end section: where the joining engine finds what the block leaves out. */
 export function historyNote(id: string, engine: AgentEngineId, left: LeftOut | null, delta = false): string {
-  const tools = HISTORY_TOOLS.map((t) => `${engineDescriptor(engine).mcpToolPrefix}${t}`)
+  const tools = HISTORY_TOOLS.map((t) => engineDescriptor(engine).mcpTool.name(t))
   const period = left?.from && left.to ? ` from ${left.from} to ${left.to}` : ''
   const omitted = !left
     ? delta

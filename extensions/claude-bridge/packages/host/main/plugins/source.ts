@@ -27,6 +27,8 @@ export type PluginSource = { kind: 'local'; dir: string } | GitSource | { kind: 
 
 const FETCH_TIMEOUT_MS = 120_000
 const text = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
+/** A name, version or description as a page shows it: the files of others can hold anything there. */
+export const shownText = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
 const validName = (name: unknown): name is string =>
   typeof name === 'string' && !!name && !/[\\/:]/.test(name) && !/^[. ]+$/.test(name)
 

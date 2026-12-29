@@ -4,10 +4,11 @@ import fs from 'node:fs'
 import { engineNetworkEnvironment } from '../network/environment'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
-import { AGY_CLI_ENV, agyCommand, engineDescriptor } from '../engine/engines'
+import { AGY_CLI_ENV, agyCommand } from '../engine/antigravity-cli'
+import { engineDescriptor } from '../engine/engines'
 import { devCli } from './dev-cli'
 import { buildInteractiveEnv } from './session-env'
-import { prepareAntigravityHome } from './antigravity-home'
+import { ANTIGRAVITY_SIGN_IN_REQUIRED, antigravityAccount, prepareAntigravityHome } from './antigravity-home'
 import { agyProcessStarted } from './antigravity-forget'
 import { observationTime } from '../engine/observation'
 import { APP_ROOT } from '../utils/app-root'
@@ -46,12 +47,12 @@ export function antigravityProcess(): { command: string; prefix: string[]; env: 
   const { home, appDir } = prepareAntigravityHome()
   const cli = antigravityCli()
   const env: Record<string, string> = { ...buildInteractiveEnv(), ...engineDescriptor('antigravity').cli.env }
-  // Общий дом сервера: вход один раз на сервер.
+  // The server's shared home: one sign-in for the server.
   env.HOME = home
   env.USERPROFILE = home
   env.ANTIGRAVITY_APP_DATA_DIR = appDir
-  // agy — Go, а не Node: доверенный CA Bridge передаём и под его именем
-  // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
+  // agy is written in Go, not Node: it gets the trusted CA of Bridge under its own
+  // name too (AGY_CA_CERT, from the binary), as Codex does with CODEX_CA_CERTIFICATE.
   engineNetworkEnvironment('antigravity', env)
   return { ...cli, env }
 }
@@ -164,17 +165,22 @@ export async function loadAntigravityModels(fresh = false): Promise<AgyModel[]> 
   return (await loadAntigravityModelObservation(fresh)).models
 }
 
+/** Why there is no list: the person can act on a missing sign-in. */
+const unlisted = () =>
+  new Error(
+    antigravityAccount().loggedIn === false ? ANTIGRAVITY_SIGN_IN_REQUIRED : 'Antigravity model list is unavailable',
+  )
+
 export function loadAntigravityModelObservation(fresh = false): Promise<ModelObservation> {
   const cached = fresh ? null : cachedAntigravityModels()
   if (cached) return Promise.resolve(catalog!)
-  if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS)
-    return Promise.reject(new Error('Antigravity model list is unavailable'))
+  if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS) return Promise.reject(unlisted())
   loading ??= runAntigravityCommand(['models'])
     .then(parseAgyModels, () => [])
     .then((models) => {
       if (!models.length) {
         failedAt = Date.now()
-        throw new Error('Antigravity model list is unavailable')
+        throw unlisted()
       }
       failedAt = 0
       const observation = { at: Date.now(), observedAt: observationTime(), models }

@@ -108,12 +108,13 @@ pub(crate) fn check(
     let Some(pixels) = read_points(device_raw, context_raw, own, &points) else {
         return;
     };
-    if cfg!(debug_assertions) && std::env::var_os("KAMIN_DEBUG_FORCE_BLANK").is_some() {
+    if cfg!(debug_assertions) && crate::environment::var_os("KAMIN_DEBUG_FORCE_BLANK").is_some() {
         super::diag_sink::emit_line(format!("[cef] вью {id}: проба кадра {pixels:?}"));
     }
     let blank = all_blank(&pixels) || forced_blank(id);
     let streak = note(id, blank);
     if streak == STREAK {
+        super::respawn::RECOVERY.changed();
         super::diag_sink::emit_line(format!(
             "[cef] вью {id}: accelerated-кадр пуст {STREAK} проб подряд"
         ));
@@ -125,7 +126,8 @@ pub(crate) fn check(
 /// где GPU-кадры рисуются.
 fn forced_blank(id: &str) -> bool {
     cfg!(debug_assertions)
-        && std::env::var("KAMIN_DEBUG_FORCE_BLANK").is_ok_and(|v| v.split(',').any(|s| s == id))
+        && crate::environment::var("KAMIN_DEBUG_FORCE_BLANK")
+            .is_ok_and(|v| v.split(',').any(|s| s == id))
 }
 
 /// Скопировать точки в маленькую staging-текстуру и прочитать их.

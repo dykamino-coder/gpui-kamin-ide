@@ -17,6 +17,9 @@ export interface ScrollAnchor extends ScrollPlace {
   /** The next rows. A folded turn is named by its first step: an older page that
    *  brings an earlier one renames it, and these still tell where the reader was. */
   below?: ScrollPlace[]
+  /** Where the row is in the transcript, and where one a screen below it is: a
+   *  chat that opens without them reads this part of its history (reach-place.ts). */
+  span?: [from: number, before: number]
 }
 
 /** Only anchor is persisted. The other fields describe this DOM projection. */
@@ -27,12 +30,15 @@ export interface ScrollSample {
   historyEnd: string | null
 }
 
-export type ScrollReader = (sample: ScrollSample | null, pinned: boolean) => void
+/** Answers with the place to hold and to remember, when it is not the row of the sample. */
+export type ScrollReader = (sample: ScrollSample | null, pinned: boolean) => ScrollAnchor | void
 
 const BELOW = 3
 
 /** Attribute that carries a drawn row's key. */
 export const ROW_KEY_ATTR = 'data-row-key'
+/** Marks a row that is laid out even while it is out of view (useNearRows). */
+export const NEAR_ATTR = 'data-near'
 
 type Keyed = { uuid?: string | null; message?: { id?: string | null } | null; _ord?: number }
 
@@ -43,9 +49,22 @@ export function rowKey(entry: unknown): string | null {
 }
 
 type Box = { top: number; bottom: number }
-export type RowEl = { getAttribute(name: string): string | null; getBoundingClientRect(): Box }
+export type RowEl = {
+  getAttribute(name: string): string | null
+  setAttribute?(name: string, value: string): void
+  getBoundingClientRect(): Box
+}
 type Host = { getBoundingClientRect(): Box }
 type Rows = { querySelectorAll(selector: string): ArrayLike<RowEl> }
+
+/** The store does not hold a row of ArchivePages. Its page says where it is, up to the end of the
+ *  page after it. */
+function pageSpan(row: RowEl): ScrollAnchor['span'] {
+  const page = (row as Partial<Element>).closest?.('[data-from]')
+  if (!page) return undefined
+  const end = page.nextElementSibling ?? page
+  return [Number(page.getAttribute('data-from')), Number(end.getAttribute('data-cursor'))]
+}
 
 /** The first drawn row that reaches below the viewport top. Rows are in
  *  document order, so their positions are monotonic: a binary search reads
@@ -74,8 +93,9 @@ export function captureAnchor(host: Host, container: Rows): ScrollSample | null 
   const [first, ...below] = places
   if (!first || row.getAttribute(ROW_KEY_ATTR) !== first.key) return null
   const index = row.getAttribute('data-history-index')
+  const span = pageSpan(row)
   return {
-    anchor: { ...first, below },
+    anchor: { ...first, below, ...(span && { span }) },
     row,
     index: index === null ? null : Number(index),
     historyEnd: row.getAttribute('data-history-end'),
@@ -83,15 +103,40 @@ export function captureAnchor(host: Host, container: Rows): ScrollSample | null 
 }
 
 /** The anchored row, or the nearest one below it that is still drawn, with the
- *  offset it had. */
-export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl; offset: number } | null {
-  const rows = container.querySelectorAll(`[${ROW_KEY_ATTR}]`)
-  const drawn = new Map(Array.from(rows, (row) => [row.getAttribute(ROW_KEY_ATTR), row]))
+ *  offset it had; it is `rows[at]` of the drawn ones. */
+export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl; offset: number; rows: RowEl[]; at: number } | null {
+  const rows = Array.from(container.querySelectorAll(`[${ROW_KEY_ATTR}]`))
+  const drawn = new Map(rows.map((row, i) => [row.getAttribute(ROW_KEY_ATTR), i]))
   for (const { key, offset } of [anchor, ...(anchor.below ?? [])]) {
-    const row = drawn.get(key)
-    if (row) return { row, offset }
+    const at = drawn.get(key)
+    if (at !== undefined) return { row: rows[at]!, offset, rows, at }
   }
   return null
+}
+
+/** The place of a reader who has a break in the history at the top of the screen and
+ *  came to it from below: what he reads is the row under the break. The records that
+ *  come go between the two, above him. */
+export function underBreak({ below, span }: ScrollAnchor): ScrollAnchor | undefined {
+  const [next, ...rest] = below ?? []
+  return next && { ...next, below: rest, ...(span && { span }) }
+}
+
+/** Gives the rows of a screen with `rows[at]` at `offset` their real heights in
+ *  this frame. A row not laid out yet has a guessed height: the reader's line deep
+ *  inside a tall one lay past its end, the row itself landed above the screen, and
+ *  the browser then held the wrong row while this one took its height. The rows
+ *  above the anchored one are the screen's too when that one stands below the top:
+ *  one that shrank to its height took the text with it. */
+function layOut(rows: RowEl[], at: number, offset: number, screen: number): void {
+  const topOf = (i: number): number => rows[i]!.getBoundingClientRect().top
+  for (let i = at, portion = 1; i < rows.length; portion *= 2) {
+    for (const row of rows.slice(i, i + portion)) row.setAttribute?.(NEAR_ATTR, '')
+    i += portion
+    const last = rows[Math.min(i, rows.length) - 1]!
+    if (offset + last.getBoundingClientRect().bottom - topOf(at) >= screen) break
+  }
+  for (let i = at - 1; i >= 0 && topOf(at) - topOf(i + 1) < offset; i--) rows[i]!.setAttribute?.(NEAR_ATTR, '')
 }
 
 /** Put the anchored row back at its offset. False when nothing of it is drawn.
@@ -99,7 +144,9 @@ export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl;
 export function restoreAnchor(host: Host & { scrollTop: number }, container: Rows, anchor: ScrollAnchor): boolean {
   const place = drawnPlace(container, anchor)
   if (!place) return false
-  const off = place.row.getBoundingClientRect().top - host.getBoundingClientRect().top - place.offset
+  const { top, bottom } = host.getBoundingClientRect()
+  layOut(place.rows, place.at, place.offset, bottom - top)
+  const off = place.row.getBoundingClientRect().top - top - place.offset
   if (Math.abs(off) >= 1) host.scrollTop += off
   return true
 }
@@ -113,6 +160,22 @@ export function storedIndex(entries: ReadonlyArray<unknown>, key: string): numbe
     if (rowKey(entries[i]) === stored || (entries[i] as Keyed).message?.id === stored) return i
   }
   return -1
+}
+
+/** Stored rows that fill a screen below the reader's one. */
+const SCREEN_ROWS = 48
+
+/** The part of the transcript that holds the row and a screen below it. */
+export function anchorSpan(entries: ReadonlyArray<unknown>, key: string): [from: number, before: number] | undefined {
+  const rows = entries as readonly { _pos?: number; _posEnd?: number }[]
+  const at = storedIndex(entries, key)
+  const from = rows[at]?._pos
+  if (from === undefined) return
+  for (let i = Math.min(at + SCREEN_ROWS, rows.length - 1); i > at; i--) {
+    const before = rows[i]!._pos
+    if (before !== undefined && before > from) return [from, before]
+  }
+  return [from, rows[at]!._posEnd ?? from + 1]
 }
 
 /** A render cap that draws the anchored row and a viewport's worth above it.

@@ -9,7 +9,7 @@ async function journalState(owned, tab, id) {
   return owned.exec(`
     const fs = require('node:fs')
     const { tab, id } = JSON.parse(fs.readFileSync(0, 'utf8'))
-    const data = JSON.parse(fs.readFileSync(process.env.WORKSPACE_STORAGE + '/workspace-submissions.json', 'utf8'))
+    const data = JSON.parse(fs.readFileSync(process.env.WORKSPACE_STORAGE + '/workspace-submissions-v2.json', 'utf8'))
     const rows = data.submissions.filter(row => row.tabId === tab && row.receipt.id === id)
     const r = rows[0]?.receipt
     const done = r?.committed || r?.fallbackQueue?.consumed

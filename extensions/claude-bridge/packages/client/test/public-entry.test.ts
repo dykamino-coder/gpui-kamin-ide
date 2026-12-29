@@ -136,6 +136,7 @@ const TRANSCRIPT = [
   'activeBranchIds',
   'BranchRow',
   'BranchSegments',
+  'rewoundFrom',
   'branchView',
   'BranchView',
   'TranscriptUserRow',
@@ -178,6 +179,7 @@ const TRANSCRIPT = [
   'PartBlocks',
   'PendingHistory',
   'RESUME_NOT_FOUND',
+  'STOPPED_CALL',
   'RangeTransition',
   'RangeTransitions',
   'SYNTHETIC_USER_TEXTS',
@@ -204,7 +206,7 @@ const TRANSCRIPT = [
   'lineEngine',
   'mergeAssistantEntry',
   'minimumOrdinal',
-  'orderEntries',
+  'heldBefore', 'orderEntries',
   'prependInOrder',
   'projectAgentReplayRow',
   'projectForTools',
@@ -336,8 +338,8 @@ const CHAT_VIEW = [
   'TurnSteps', 'TurnStepsEntry', 'rowBlocks', 'isPromptRow', 'members',
   'stepLabel', 'toolUses', 'workedText', 'contentWithThinkingDuration', 'separateThinkingRows',
   'isCaveatOnlyEntry', 'isSyntheticUserText', 'isToolOnlyAssistantEntry', 'isToolResultEntry', 'isVisibleAttachment',
-  'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'askedQuestions', 'AskedQuestion', 'assistantHasVisibleContent',
-  'compactSummaryText', 'systemEntryDraws', 'toolGroupDraws', 'turnEndNotice', 'TurnEndAction',
+  'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'askedQuestions', 'AskedQuestion', 'askedCall', 'askedRow', 'AskedRow', 'assistantHasVisibleContent',
+  'compactSummaryText', 'endedPromptLine', 'systemEntryDraws', 'toolGroupDraws', 'turnEndNotice', 'TurnEndAction',
   'TurnEndNotice', 'turnRetry', 'TurnRetry', 'mergeRows', 'MergedRows',
   'RepeatedRow', 'SeenRows', 'answerOf', 'joinAnswer', 'joinAnswers',
   'answerIndex', 'growAnswer', 'isStub', 'renewStubs', 'retireStubs',
@@ -404,6 +406,7 @@ it('exports the portable composer contract from ./composer', () => {
     'modelOption', 'modelOptions', 'modelsOf', 'pickedModel', 'planModelSelection', 'selectedOption', 'ModelOption', 'ModelSelection',
     'AUTO_EFFORT', 'EFFORT_OPTIONS', 'effortMenuOptions', 'effortShown', 'levelOption', 'reportedEffortOptions', 'variantEffortOf',
     'EffortOption',
+    'commandList', 'enterInCommands', 'moveInCommands', 'CommandEnter', 'CommandList',
   ].sort())
 })
 

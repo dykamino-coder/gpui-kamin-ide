@@ -1,5 +1,14 @@
 import { withoutBridgeContext } from './bridge-context.js'
-import { isMainTranscriptRow, mainPromptText, normalizePrompt as norm, type TranscriptScope } from './prompt-text.js'
+import { promptEnding, type EndedPrompt } from './prompt-ending.js'
+import {
+  isMainTranscriptRow,
+  mainPromptText,
+  normalizePrompt as norm,
+  picturedPrompt,
+  pictureSources,
+  samePictured,
+  type TranscriptScope,
+} from './prompt-text.js'
 
 export interface LocalQueueItem {
   id: string
@@ -14,6 +23,7 @@ export interface LocalQueueItem {
   /** Server time (ms): a row with an older CLI timestamp cannot confirm it. */
   notBefore?: number
   requireUuid?: boolean
+  requireSubmissionId?: boolean
   requireOrdinal?: boolean
 }
 
@@ -22,6 +32,7 @@ export interface QueueEntry extends TranscriptScope {
   submissionId?: string
   engine?: string | undefined
   uuid?: string
+  parentUuid?: string | null
   _ord?: number
   timestamp?: string | undefined
   content?: unknown
@@ -38,16 +49,10 @@ export function queueRowIdentity(row: QueueEntry): string | undefined {
   if (typeof row._ord === 'number') return `ord:${row._ord}`
 }
 
-function attachmentOnly(content: string): boolean {
-  const lines = content.trim().split(/\r?\n/)
-  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()))
-}
-
-const IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i
-
-/** `/name args` as typed: the CLI reads only the first line as the command. */
+/** `/name args` as typed: the CLI reads only the first line as the command. A name is a file's
+ *  name: any letters, dots and brackets. A path only looks like one, and no row records it. */
 function typedCommand(text: string): string | undefined {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text)
+  const match = /^\s*\/([^\s/]\S*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text)
   return match ? `${match[1]!.toLowerCase()} ${norm(match[2] ?? '')}` : undefined
 }
 
@@ -61,16 +66,28 @@ function recordedCommand(text: string): string | undefined {
 /** Output of a local command: it follows the command, it never is one. */
 const COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i
 
+/** `ended`: the row does not confirm the send, it says the message was turned away. */
+export type QueueMatch = { item: LocalQueueItem; entry: QueueEntry; ended?: EndedPrompt }
+
 type QueueRow = {
   entry: QueueEntry
+  ended?: EndedPrompt | undefined
   ord: number
   ts: number
   position: number
+  /** What the row says and the files of its pictures, when it can be a prompt with pictures. */
+  pictured?: { text: string; sources?: string[] | undefined }
 }
 
 // Positions are sorted, but timestamps and ordinal cutoffs can differ for
 // adjacent submissions. Skip only the prefix already claimed by earlier items.
-function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, used: ReadonlySet<number>): QueueRow | undefined {
+function firstEligible(
+  rows: QueueRow[],
+  cursor: number,
+  item: LocalQueueItem,
+  used: ReadonlySet<number>,
+  pictured?: true,
+): QueueRow | undefined {
   let lo = 0,
     hi = rows.length
   while (lo < hi) {
@@ -80,7 +97,7 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, u
   }
   for (; lo < rows.length; lo++) {
     const row = rows[lo]!
-    if (used.has(row.position)) continue
+    if (used.has(row.position) || (pictured && !samePictured(item.content, row.pictured!.text, row.pictured!.sources))) continue
     if (!(row.ord > item.afterOrd) || (item.requireOrdinal && typeof row.entry._ord !== 'number')) continue
     if (item.requireUuid && !row.entry.uuid) continue
     if (item.uuid && row.entry.uuid !== item.uuid) continue
@@ -95,32 +112,37 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, u
 /** Match each main user row at most once, in both the desktop and headless host.
  * System notices and tool results cannot acknowledge a send.
  * A slash command is confirmed only by a row recording that same command, never
- * by position: an empty command-output row cannot acknowledge an arbitrary item. */
+ * by position: an empty command-output row cannot acknowledge an arbitrary item.
+ * The record of a prompt that was turned away takes its place in the same order,
+ * by the prompt it quotes: of two equal sends, one refused and one stored, each
+ * gets its own answer. A turned away prompt that stayed has a row of its own. */
 export function matchSubmissionQueue(
   items: readonly LocalQueueItem[],
   entries: readonly QueueEntry[],
   consumed?: Pick<ReadonlySet<string>, 'has'>,
-): Array<{ item: LocalQueueItem; entry: QueueEntry }> {
+): QueueMatch[] {
   if (!items.length) return []
   const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity)
   const rows = new Map<string, QueueRow[]>()
   const commands = new Map<string, QueueRow[]>()
-  const attachments: QueueRow[] = []
+  const pictured = new Map<string, QueueRow[]>()
   // Index only requested keys. Never keep normalized copies of unrelated
   // large messages alive while walking the rest of the transcript.
   const pending = items.map((item) => {
     const text = item.uuid ? '' : norm(item.content)
     const command = item.uuid ? undefined : typedCommand(item.content)
     rows.set(text, [])
+    const pictures = item.uuid ? undefined : picturedPrompt(item.content)
     if (command !== undefined) commands.set(command, [])
-    return { item, text, command }
+    if (pictures !== undefined) pictured.set(pictures, [])
+    return { item, text, command, pictures }
   })
   // Hashing an unrelated trimmed history string can copy its entire backing text.
   // Only equal-length normalized keys can match any pending prompt.
   const textLengths = new Set([...rows.keys()].map((text) => text.length))
   const identities = new Map<string, QueueRow[]>()
   for (const { item } of pending) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, [])
-  const textFallback = items.some((item) => !item.uuid)
+  const textFallback = items.some((item) => !item.uuid && !item.requireSubmissionId)
   const seen = new Set<string>()
   for (const [position, entry] of entries.entries()) {
     const identity = queueRowIdentity(entry)
@@ -137,12 +159,17 @@ export function matchSubmissionQueue(
     }
     if (entry.submissionId || !textFallback) continue
     let text: string
+    let sent: string | undefined
     let command: string | undefined
     let repeated: string | undefined
-    if (entry.type === 'attachment') {
+    const ended = promptEnding(entry)
+    if (ended) {
+      if (ended.kept || ended.prompt === undefined) continue
+      text = norm((sent = ended.prompt))
+    } else if (entry.type === 'attachment') {
       const prompt = mainPromptText(entry)
       if (prompt === undefined) continue
-      text = norm(prompt)
+      text = norm((sent = prompt))
     } else if (
       entry.type === 'system' &&
       isMainTranscriptRow(entry) &&
@@ -158,7 +185,7 @@ export function matchSubmissionQueue(
       const visible = withoutBridgeContext(raw)
       if (COMMAND_OUTPUT.test(visible)) continue
       command = recordedCommand(visible)
-      text = norm(visible)
+      text = norm((sent = visible))
       // Duplicated text blocks are still one user row, never two receipts.
       if (
         !command &&
@@ -173,15 +200,17 @@ export function matchSubmissionQueue(
     const exact = textLengths.has(text.length) ? rows.get(text) : undefined
     const echo = command && commands.get(command)
     const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
-    const image = !command && IMAGE_PLACEHOLDER.test(text)
-    if (!exact && !echo && !duplicate && !image) continue
-    const row = { entry, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
+    const pictures = pictured.size && !command && sent !== undefined ? picturedPrompt(sent) : undefined
+    const shown = pictures === undefined ? undefined : pictured.get(pictures)
+    if (!exact && !echo && !duplicate && !shown) continue
+    const told = shown && { pictured: { text: sent!, sources: pictureSources(entries[position + 1], entry.uuid) } }
+    const row = { entry, ended, position, ord, ...told, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
     exact?.push(row)
     if (echo) echo.push(row)
     if (duplicate && duplicate !== exact) duplicate.push(row)
-    if (image) attachments.push(row)
+    shown?.push(row)
   }
-  const matches: Array<{ item: LocalQueueItem; entry: QueueEntry }> = []
+  const matches: QueueMatch[] = []
   let cursor = 0
   const used = new Set<number>()
   const directMatches = new Map<LocalQueueItem, QueueRow>()
@@ -194,17 +223,17 @@ export function matchSubmissionQueue(
       used.add(match.position)
     }
   }
-  for (const { item, text, command } of pending) {
+  for (const { item, text, command, pictures } of pending) {
     let match = directMatches.get(item)
+    if (!match && item.requireSubmissionId) continue
     if (!match && !item.uuid) match = firstEligible(rows.get(text)!, cursor, item, used)
     if (!match && !item.uuid && command !== undefined) {
       const echo = firstEligible(commands.get(command)!, cursor, item, used)
       if (echo) match = echo
     }
-    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(attachments, cursor, item, used)
+    if (!match && pictures !== undefined) match = firstEligible(pictured.get(pictures)!, cursor, item, used, true)
     if (match) {
-      matches.push({ item, entry: match.entry })
+      matches.push({ item, entry: match.entry, ...(match.ended ? { ended: match.ended } : {}) })
       used.add(match.position)
       if (!directMatches.has(item)) cursor = match.position + 1
     }

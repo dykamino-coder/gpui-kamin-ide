@@ -1,15 +1,9 @@
-// Helpers for resuming + deleting Claude CLI sessions by their
-// conversationId / settingsDir slug. Extracted from session-core.ts
-// (Sprint 5 / Stage E1) — these are the FS-level reverse-engineering bits
-// that bridge the gap between the JSONL projects/ slug and our own
-// SESSIONS_BASE token-dir layout.
-
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import { SESSIONS_BASE } from './session-paths'
-import { descendsFrom, lastAncestryRow } from './transcript-ancestry'
+import { reverseSlugToPath, SESSIONS_BASE } from './session-paths'
+import { lastAncestryRow, succeeds } from './transcript-ancestry'
 import { archiveBeforeResume, readArchiveMeta, restoreArchivedTranscript } from './transcript-archive'
 import { convertDataUrlImages } from './claude-log-images'
 import { lastAssistantFieldFromJsonlTail } from './transcript-tail'
@@ -19,7 +13,6 @@ import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { projectOwner, type ProjectOwner } from '../conversation/project-owner'
 import { isConversationDir } from '../conversation/manifest'
 import {
-  computeProjectSlug,
   projectsDir as cliProjectsDir,
   slugDirOf,
   transcriptIdOf,
@@ -28,12 +21,7 @@ import {
 
 export type { JsonlRepairStats } from './jsonl-repair'
 
-/** Cross-platform basename: handles both / and \ separators (server may
- *  run on Linux with Windows paths inside JSONL). */
-export function xbasename(p: string): string {
-  const parts = p.split(/[/\\]/).filter(Boolean)
-  return parts.length > 0 ? parts[parts.length - 1]! : ''
-}
+export { reverseSlugToPath, xbasename } from './session-paths'
 
 /**
  * Find or recreate the settingsDir for a previous conversation.
@@ -99,96 +87,21 @@ async function locateSettingsDir(
           warnLog('repairJsonl failed', { jsonlPath, error: String(e) })
         }
       }
-      // Archive AFTER the repair, so the durable copy is the resumable one.
-      await archiveBeforeResume(jsonlPath, conversationId)
-      if (existing) return existing
-
-      // Not found — reverse the slug back to a path and recreate.
-      // Slug format: -tmp-claude-bridge-sessions-TOKENID-CWD-SESSIONUUID
-      // Original path: /tmp/claude-bridge-sessions/TOKENID-CWD/SESSIONUUID
-      const reconstructed = reverseSlugToPath(slug, tokenId)
-      if (reconstructed) {
-        fs.mkdirSync(reconstructed, { recursive: true })
-        debugLog('Resume: recreated settingsDir from slug', { slug, path: reconstructed })
-        return reconstructed
+      const root = existing ?? reverseSlugToPath(slug, tokenId)
+      if (!root) continue
+      if (!existing) {
+        fs.mkdirSync(root, { recursive: true })
+        debugLog('Resume: recreated settingsDir from slug', { slug, path: root })
       }
+      // Archive after repair. Recover the upload receipts before preview.
+      await archiveBeforeResume(jsonlPath, conversationId, root)
+      return root
     }
   } catch {
     /* ignore */
   }
   return null
 }
-
-/** An existing token directory under SESSIONS_BASE whose slug is `slug`. */
-function findTokenDirBySlug(slug: string): string | null {
-  try {
-    for (const entry of fs.readdirSync(SESSIONS_BASE, { withFileTypes: true })) {
-      if (entry.isDirectory() && computeProjectSlug(path.join(SESSIONS_BASE, entry.name)) === slug) return entry.name
-    }
-  } catch {
-    /* no base yet */
-  }
-  return null
-}
-
-/**
- * Reverse a slug back to a filesystem path. The slug is the CLI's project
- * folder name (`computeProjectSlug`) so we can't perfectly reverse, but we
- * know the prefix is SESSIONS_BASE and the trailing
- * 36-char block is a UUID (preserved literally — its hyphens survive the
- * slugify pass since they were already hyphens).
- *
- * After the base prefix the structure is TOKEN_DIR/SESSION_UUID, where
- * TOKEN_DIR = `<tokenId>[-<sanitizeDirName(cwd)>]`. Every candidate has the
- * same slug, so the CLI finds the transcript either way; the choice only
- * decides whether a DUPLICATE token directory appears (INC-2026-0070 side
- * issue: an underscored copy of the token id next to the real one). In order
- * of fidelity:
- * 1. an existing token directory with this exact slug (the usual case: the
- *    token's other sessions keep it alive);
- * 2. the caller's token id restored literally when the slug starts with it
- *    (its hyphens are real), the cwd remainder with -→_ because
- *    sanitizeDirName produces underscores;
- * 3. legacy: the whole token segment with -→_.
- *
- * A candidate whose own project folder name is not `slug` is refused: the CLI
- * would look for the transcript elsewhere and the resume would fail in a new,
- * wrongly named directory. A name the CLI cut and hashed (past 200 characters)
- * has lost the session id, so it cannot be rebuilt at all.
- */
-export function reverseSlugToPath(slug: string, tokenId?: string): string | null {
-  const rebuilt = reverseSlugCandidate(slug, tokenId)
-  return rebuilt !== null && computeProjectSlug(rebuilt) === slug ? rebuilt : null
-}
-
-function reverseSlugCandidate(slug: string, tokenId?: string): string | null {
-  const basePath = path.resolve(SESSIONS_BASE)
-  const baseSlug = computeProjectSlug(basePath)
-  if (!slug.startsWith(baseSlug + '-')) return null
-
-  const remainder = slug.slice(baseSlug.length + 1)
-  const uuidMatch = remainder.match(/^(.+)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/)
-  if (!uuidMatch) {
-    // No UUID found — treat entire remainder as token dir name
-    return path.join(SESSIONS_BASE, remainder)
-  }
-  const tokenDirSlug = uuidMatch[1]!
-  const sessionUuid = uuidMatch[2]!
-  const existing = findTokenDirBySlug(`${baseSlug}-${tokenDirSlug}`)
-  if (existing) return path.join(SESSIONS_BASE, existing, sessionUuid)
-  const tokenSlug = tokenId ? tokenId.replace(/[^a-zA-Z0-9]/g, '-') : ''
-  if (tokenId && tokenSlug && (tokenDirSlug === tokenSlug || tokenDirSlug.startsWith(tokenSlug + '-'))) {
-    const rest = tokenDirSlug.slice(tokenSlug.length + 1)
-    const tokenDirName = rest ? `${tokenId}-${rest.replace(/-/g, '_')}` : tokenId
-    return path.join(SESSIONS_BASE, tokenDirName, sessionUuid)
-  }
-  const tokenDirName = tokenDirSlug.replace(/-/g, '_')
-  return path.join(SESSIONS_BASE, tokenDirName, sessionUuid)
-}
-
-// ---------------------------------------------------------------------------
-// JSONL repair on resume
-// ---------------------------------------------------------------------------
 
 /** Repair a Claude CLI conversation JSONL before --resume: its tail
  *  (`jsonl-repair.ts`) and pictures Claude's API refuses (`claude-log-images.ts`). */
@@ -253,7 +166,7 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       if (candidate.id === conversationId || candidate.mtime < base.mtime) continue
       const candidatePath = path.join(dir, `${candidate.id}.jsonl`)
       if (!mayHaveSuccessors(candidatePath)) continue
-      if (await descendsFrom(candidatePath, baseTip.uuid)) return candidate.id
+      if (await succeeds(basePath, baseTip.uuid, candidatePath)) return candidate.id
     }
     return null
   } catch (e) {
@@ -275,7 +188,7 @@ export async function repairTranscriptForResume(
   if (!fs.existsSync(jsonlPath)) return NO_REPAIR
   try {
     const stats = await repairJsonl(jsonlPath)
-    await archiveBeforeResume(jsonlPath, conversationId)
+    await archiveBeforeResume(jsonlPath, conversationId, settingsDir)
     return stats
   } catch (e) {
     warnLog('repairTranscriptForResume failed', { jsonlPath, error: String(e) })

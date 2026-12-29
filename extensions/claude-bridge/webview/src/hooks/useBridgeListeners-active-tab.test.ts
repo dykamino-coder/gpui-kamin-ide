@@ -10,6 +10,7 @@ import { tabPromptReady } from '../signals/connection'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { activeWidgets, showQuestion } from '../signals/widgets'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
+import { askCard } from '../signals/question-cards.test-support'
 
 // The active tab and every tab's state follow the host, whichever event says it:
 // a sequenced switch, an unsequenced one, a close, or a tab-list snapshot.
@@ -49,7 +50,7 @@ it('a tab missing from the host tab list is released like a closed tab', () => {
   emit('onTabCreated', tab('kept'))
   emit('onTabSwitched', 'gone', 20, 0)
   emit('onJsonlEntries', 'gone', [{ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } }])
-  showQuestion('gone', 'askUser', 'q1', { tabId: 'gone' })
+  showQuestion('gone', 'askUser', 'q1', askCard('gone', 'q1'))
   expect(jsonlEntriesByTab.value.has('gone')).toBe(true)
   emit('onTabListChanged', [tab('kept')])
   expect(tabs.value.map(t => t.id)).toEqual(['kept'])

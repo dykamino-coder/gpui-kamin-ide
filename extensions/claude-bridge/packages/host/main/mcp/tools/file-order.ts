@@ -72,9 +72,25 @@ function rankBatch(batch: string[], newest: NewestFiles): Promise<void> {
   })
 }
 
+export type DenyPath = (file: string) => boolean | Promise<boolean>
+
+/** Resolve a bounded group before counting or ranking any of its paths. */
+export async function visiblePaths(files: string[], denied: DenyPath, signal?: AbortSignal): Promise<string[]> {
+  const visible: string[] = []
+  for (let i = 0; i < files.length; i += STAT_CONCURRENCY) {
+    if (i && i % 256 === 0) await yieldLoop()
+    signal?.throwIfAborted()
+    const group = files.slice(i, i + STAT_CONCURRENCY)
+    const hidden = await Promise.all(group.map(file => denied(file)))
+    signal?.throwIfAborted()
+    for (const [index, file] of group.entries()) if (!hidden[index]) visible.push(file)
+  }
+  return visible
+}
+
 export async function newestPaths(
   files: Iterable<string>, limit: number, signal?: AbortSignal, onProgress?: () => void,
-  denied?: (file: string) => boolean,
+  denied?: DenyPath,
 ): Promise<string[]> {
   signal?.throwIfAborted()
   const iterator = files[Symbol.iterator]()
@@ -82,7 +98,7 @@ export async function newestPaths(
   if (next.done) return []
   const first = next.value
   next = iterator.next()
-  if (next.done) return denied?.(first) ? [] : [first]
+  if (next.done) return denied ? visiblePaths([first], denied, signal) : [first]
   const newest = new NewestFiles(limit)
   const rest = function* () {
     yield first
@@ -94,26 +110,19 @@ export async function newestPaths(
   const batch: string[] = []
   const flush = async () => {
     signal?.throwIfAborted()
-    await rankBatch(batch, newest)
+    const allowed = denied ? await visiblePaths(batch, denied, signal) : batch
+    if (allowed.length) await rankBatch(allowed, newest)
+    else await yieldLoop()
     onProgress?.()
     signal?.throwIfAborted()
     batch.length = 0
   }
   // Windows opens a handle for each stat. Keep several requests in flight.
   // On Linux avoid the thread pool for hot metadata until storage stalls.
-  let asyncIO = process.platform === 'win32'
+  let asyncIO = !!denied || process.platform === 'win32'
   let start = performance.now()
   let i = 0
-  let skipped = 0
   for (const file of rest()) {
-    if (denied?.(file)) {
-      // No stat completion to yield to when an entire subtree is denied.
-      if (++skipped % 256 === 0) {
-        await yieldLoop()
-        signal?.throwIfAborted()
-      }
-      continue
-    }
     if (asyncIO) {
       batch.push(file)
       if (batch.length === STAT_CONCURRENCY * 2) await flush()

@@ -1,10 +1,7 @@
-// Clipboard write that works from a sandboxed webview iframe.
-//
-// navigator.clipboard.writeText requires the DOCUMENT to be focused; a copy
-// gesture inside the Bridge iframe keeps focus in the iframe, so the direct
-// call rejects with "Document is not focused". The host bridge routes the
-// write through vscode.env.clipboard → the native KaminIDE clipboard, which has no
-// focus requirement (see memory: reference_kaminide_clipboard).
+// An interactive browser page has user activation only until the first host
+// round trip. A native CEF frame uses the IDE clipboard regardless of focus.
+import { isBrowserHost } from './webview-api'
+import { copyText } from '@kamin/bridge-ui/copy-text'
 import { showToast } from '../signals/toasts'
 import { errorText, ownErrors } from './own-errors'
 
@@ -12,18 +9,54 @@ interface ClipboardBridge {
   writeClipboard?: (text: string) => Promise<void> | void
 }
 
-export async function copyToClipboard(bridge: ClipboardBridge, text: string): Promise<void> {
+export const keyboardPasteHint = 'This page cannot read the clipboard. Press Ctrl+V to paste.'
+
+async function readClipboardText(bridge: { readClipboard(): Promise<string> }): Promise<string> {
+  if (!isBrowserHost()) return bridge.readClipboard()
+  if (!navigator.clipboard?.readText) throw new Error(keyboardPasteHint)
+  try {
+    return await navigator.clipboard.readText()
+  } catch {
+    return bridge.readClipboard()
+  }
+}
+
+/** Own both the request and the toast so the transport does not report a refusal twice. */
+export function consoleClipboard(bridge: ClipboardBridge & { readClipboard(): Promise<string> }) {
+  const host = ownErrors(bridge)
+  return {
+    readText: () => readClipboardText(host),
+    writeText: (text: string) => copyToClipboard(host, text),
+    onClipboardError(action: 'paste' | 'copy', error: unknown) {
+      const reason = errorText(error)
+      if (isBrowserHost() && reason === 'Browser action cancelled') return
+      const paste = action === 'paste'
+      showToast({
+        type: 'error',
+        title: paste ? 'Paste failed' : 'Copy failed',
+        message: paste && isBrowserHost() ? keyboardPasteHint : reason,
+      })
+    },
+  }
+}
+
+async function copyToClipboard(bridge: ClipboardBridge, text: string): Promise<void> {
+  if (isBrowserHost()) {
+    try {
+      if (navigator.clipboard?.writeText) return await navigator.clipboard.writeText(text)
+      return await copyText(document, text)
+    } catch (error) {
+      if (!bridge.writeClipboard) throw error
+    }
+  }
   if (typeof bridge.writeClipboard === 'function') {
     await bridge.writeClipboard(text)
     return
   }
-  await navigator.clipboard.writeText(text)
+  await copyText(document, text)
 }
 
-/** Convenience for call sites that don't already hold the bridge (global click
- *  delegates, tool renderers): reads window.kaminBridge and routes through
- *  the host clipboard (the caller shows a failure), falling back to navigator.clipboard only outside the
- *  webview (dashboard). */
+/** Copy from a gesture without requiring the caller to hold the bridge. */
 export async function writeClipboardText(text: string): Promise<void> {
   const bridge = (window as unknown as { kaminBridge?: ClipboardBridge }).kaminBridge
   await copyToClipboard(bridge ? ownErrors(bridge) : {}, text)

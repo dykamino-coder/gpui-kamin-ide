@@ -33,6 +33,7 @@ import { handleRequest } from './mitm-request'
 import { leafContexts } from './mitm-tls'
 import { createTunnelServer } from './mitm-tunnel'
 import { acquirePool } from './upstream-pool'
+import { bridgeUpgradePolicy, forwardUpgrade } from './upgrade-forward'
 
 export interface NativeMitmHandle {
   port: number
@@ -65,6 +66,12 @@ export async function startNativeMitm(opts: NativeMitmOptions): Promise<NativeMi
   httpsServer.on('request', (req, res) => {
     void handleRequest(req, res, opts, active).catch((err) => refuse(res, err, opts.ptySessionId))
   })
+
+  // WebSocket upgrades (Codex Responses) are spliced upstream under the same policy.
+  httpsServer.on(
+    'upgrade',
+    (req, socket, head) => void forwardUpgrade(req, socket, head, bridgeUpgradePolicy(opts.upstreamProxyUrl)),
+  )
   httpsServer.on('tlsClientError', (err: Error) => {
     // Common when CLI snaps a tab; not interesting unless a real handshake fails.
     const code = (err as { code?: string }).code

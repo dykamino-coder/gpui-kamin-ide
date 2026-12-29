@@ -4,6 +4,7 @@ import type { ClientMessage } from '../session/client-frames.js'
 import type { McpOutcome } from './mcp-types.js'
 import type { ToolCategory } from '@kamin/bridge-contracts/client-tools'
 import type { HookOutcome } from '@kamin/bridge-contracts/hook-decision'
+import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
 
 /** A cancellation signal (the runtime's AbortSignal fits). */
 export interface CallSignal {
@@ -78,10 +79,17 @@ export interface McpExecuteOptions {
   resultByteLimit: number
   taskDeadlineMs: number | undefined
   shellOwner: string | undefined
+  fileOwner: string
+  fileChat: string
+  afterRead?: ((commit: () => void) => void) | undefined
   serverSkillCatalog: boolean
   onProgress?: (() => void) | undefined
   onOutput: (chunk: string) => void
+  /** Shows the person what the tool is about to do. In every permission mode. */
+  askPerson: (review: ExtensionReview) => Promise<PermissionOutcome>
 }
+
+export type PermissionOutcome = { allowed: true } | { allowed: false; reason: string }
 
 /** The host's permission policy for one tab. */
 export interface McpPermissionPolicy {
@@ -106,6 +114,7 @@ export interface McpCallCtx<D extends string = string> {
   pendingMcpCalls: Map<string, PendingMcpExecution>
   pendingPermissions: Map<string, (decision: PendingPermissionDecision<D>) => void>
   workingDirectory?: () => string | undefined
+  conversationId?: string | null | undefined
   commandOwner?: () => string | undefined
   permissionMode: () => string
   permissionManager: McpPermissionPolicy

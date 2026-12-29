@@ -9,6 +9,7 @@ const bridge = vi.hoisted(() => ({
   onMarketplaceUpdated: () => () => {},
   listInstalledPlugins: vi.fn(async (): Promise<object[]> => []),
   getPluginOptionsSchema: async () => null,
+  updateExtension: vi.fn(),
   listMarketplaces: vi.fn(),
   browseMarketplace: vi.fn(),
 }))
@@ -41,6 +42,36 @@ it('lists every installed plugin, those turned off after the rest and marked', a
   const search = root.querySelector('input')!
   act(() => { search.value = 'alpha'; search.dispatchEvent(new Event('input', { bubbles: true })) })
   expect(names()).toEqual(['Gamma alpha', 'Alpha', 'Alpha two'])
+})
+
+it('says why the installed plugins could not be read, and keeps those it has', async () => {
+  const plugin = { name: 'beta', enabled: true, marketplace: 'gone', version: '1.0.0' }
+  const alert = () => root.querySelector('[role=alert]')?.textContent
+  localStorage.clear()
+  bridge.listInstalledPlugins.mockRejectedValueOnce(new Error('installed_plugins.json could not be read')).mockResolvedValueOnce([plugin])
+  await act(async () => render(<PluginsPanel />, root))
+  await vi.waitFor(() => expect(alert()).toContain('installed_plugins.json could not be read'))
+  expect(root.textContent).not.toContain('No plugins installed')
+  await act(async () => button('Retry').click())
+  await vi.waitFor(() => expect(root.textContent).toContain('Beta'))
+  expect(alert()).toBeUndefined()
+
+  act(() => render(null, root))
+  bridge.listInstalledPlugins.mockRejectedValueOnce(new Error('busy'))
+  await act(async () => render(<PluginsPanel />, root))
+  await vi.waitFor(() => expect(alert()).toContain('busy'))
+  expect(root.textContent).toContain('Beta')
+})
+
+it('what an update came to stays on its card while the list is read again', async () => {
+  bridge.listInstalledPlugins.mockClear()
+  bridge.listInstalledPlugins.mockResolvedValue([{ name: 'beta', enabled: true, marketplace: 'local', version: '1.0.0', isCached: true }])
+  bridge.updateExtension.mockResolvedValue({ item: { version: '1.0.0' }, server: { state: 'accepted' }, version: '1', unchanged: true })
+  await act(async () => render(<PluginsPanel />, root))
+  await vi.waitFor(() => expect(button('Update')).toBeTruthy())
+  await act(async () => button('Update').click())
+  await vi.waitFor(() => expect(bridge.listInstalledPlugins).toHaveBeenCalledTimes(2))
+  expect(root.textContent).toContain('This is the latest version, 1.0.0.')
 })
 
 it('says that no plugin is installed', async () => {

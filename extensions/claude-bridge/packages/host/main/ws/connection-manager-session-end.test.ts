@@ -164,3 +164,30 @@ it('closes ended sockets at once when the host shuts down, and only once', async
   expect(socket.close).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it.each([true, false])('keeps the final relay for a requested handoff, supported = %s', supported => {
+  const { manager, socket } = fixture()
+  const recover = vi.fn()
+  manager.tabHooks.closingQueue = (tab, session) => {
+    expect([tab, session]).toEqual(['tab', 'pty-1'])
+    return recover
+  }
+  manager.dispose({ endSession: true })
+  expect(socket.sent.at(-1)).toEqual({ type: 'session:end', handoff: true })
+  const receive = (msg: object) => socket.emit('message', Buffer.from(JSON.stringify(msg)))
+  vi.advanceTimersByTime(60_000)
+  expect(socket.close).not.toHaveBeenCalled()
+  receive({ type: 'session:closed', sessionId: 'pty-1', outcome: 'success' })
+  receive({ type: 'session:handoff', sessionId: 'foreign', transferable: ['wrong'] })
+  expect(socket.close).not.toHaveBeenCalled()
+  expect(recover).not.toHaveBeenCalled()
+  if (supported) {
+    receive({ type: 'session:handoff', sessionId: 'pty-1', transferable: ['held'] })
+    expect(recover).toHaveBeenCalledWith(['held'])
+  } else {
+    vi.advanceTimersByTime(5000)
+    expect(recover).toHaveBeenCalledWith([])
+  }
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})

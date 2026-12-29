@@ -133,6 +133,29 @@ describe('the window while the row being read is not a live one', () => {
     expect(end).toBe(32)
   })
 
+  it('opens at the saved place again, not at the live row the reader last passed', () => {
+    const rows = some(600, 'r')
+    const Tabs = ({ tab }: { tab: string }) => {
+      const ref = useRef<HTMLDivElement>(null)
+      end = useHistoryWindow(ref, reader, tab, 'live', rows, 700, false).end
+      return h('div', { ref })
+    }
+    const go = (tab: string) => act(() => render(h(Tabs, { tab }), host))
+    go('test-not-live')
+    read('r500', 500)
+    expect(end).toBe(532)
+    // He went on into the archive pages. On his return that part is among the held rows.
+    read('r20', null)
+    go('test-other')
+    go('test-not-live')
+    expect(end).toBe(52)
+    // His row is a part of a longer fold now: the next one tells where he was.
+    rememberScroll('test-not-live', { scrollTop: 500, atBottom: false, anchor: { key: 'steps-r299', offset: 0, below: [{ key: 'r300', offset: 40 }] } })
+    go('test-other')
+    go('test-not-live')
+    expect(end).toBe(332)
+  })
+
   it('stays around the reader when an older page changes the key of the row being read', () => {
     const rows = some(300, 'r')
     show(rows)

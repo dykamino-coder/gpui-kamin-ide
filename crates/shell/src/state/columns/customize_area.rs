@@ -89,7 +89,7 @@ impl RootView {
                                     // страницы срезались прямыми).
                                     .child(crate::web::web_view(
                                         contrib_id,
-                                        kamin_metrics::RADIUS_MD,
+                                        kamin_metrics::RADIUS_PANEL_BODY,
                                     ))
                                     .into_any_element()
                             } else {
@@ -119,6 +119,7 @@ impl RootView {
                             crate::ui::customize::customize_panel(
                                 self.cz.customize_panel,
                                 self.cz.app_prefs,
+                                self.term.skip_paste_warning,
                                 self.cz.extensions.as_ref(),
                                 &self.cz.ext_icons,
                                 &self.output,

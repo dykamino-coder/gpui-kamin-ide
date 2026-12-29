@@ -4,7 +4,8 @@ import type { PluginCompatibility } from '@kamin/bridge-contracts/plugin-compati
 import type { InstalledPlugin } from '../plugins/enabled'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { emptyOption, savedPluginOptions } from '../plugins/installed'
-import { installedPlugins, type InstalledPluginInfo } from '../plugins/installed-list'
+import type { InstalledPluginInfo } from '@kamin/bridge-contracts/plugin-contents'
+import { installedPlugins } from '../plugins/installed-list'
 import type { PendingPluginHookApproval } from '../sync/hook-approvals'
 import { pluginEngines, reportedPlugin, type ServerReport } from './engines'
 

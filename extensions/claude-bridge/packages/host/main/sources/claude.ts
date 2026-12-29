@@ -7,7 +7,7 @@ import { readJsonObject } from '../json-settings'
 import { lostMarketplaces, marketplacesIn } from '../marketplace/rebuild'
 import { findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, pages, type Place } from './files'
-import { objectOf, type Context, type Found, type Json } from './found'
+import { failures, objectOf, type Context, type Failed, type Found, type Json } from './found'
 import type { SourceFolder } from './moved-paths'
 import { findPlugins } from './plugins'
 import { findSettings } from './settings'
@@ -15,21 +15,21 @@ import { findSettings } from './settings'
 export const claudeFolders = (): SourceFolder[] =>
   [{ root: claudeHome().root, kinds: { skills: 'skill', commands: 'command', agents: 'agent', rules: 'rule', plugins: 'plugin' } }]
 
-async function places(): Promise<Place[]> {
+async function places(failed: Failed): Promise<Place[]> {
   const theirs = claudeHome()
   const own = bridgeHome()
   const instructions = ['CLAUDE.md', 'AGENTS.md'].find((name) => fs.existsSync(path.join(theirs.root, name)))
   return [
-    ...await entries('skill', theirs.skills, own.skills),
-    ...await pages('command', theirs.commands, own.commands),
-    ...await entries('agent', theirs.agents, own.agents),
-    ...await pages('rule', theirs.rules, own.rules),
+    ...await entries('skill', theirs.skills, own.skills, failed),
+    ...await pages('command', theirs.commands, own.commands, failed),
+    ...await entries('agent', theirs.agents, own.agents, failed),
+    ...await pages('rule', theirs.rules, own.rules, failed),
     ...(instructions ? [instructionsAt(path.join(theirs.root, instructions))] : []),
   ]
 }
 
 /** A list that is cut or empty is made again from the downloads: nothing is written there. */
-function marketplacesOf(home: ReturnType<typeof claudeHome>, installed: Json, failed: (file: string, error: unknown) => void): Json {
+function marketplacesOf(home: ReturnType<typeof claudeHome>, installed: Json, failed: Failed): Json {
   try { return readJsonObject(home.knownMarketplaces) } catch (error) {
     const again = marketplacesIn(home.marketplaces)
     const lost = lostMarketplaces(Object.keys(objectOf(installed.plugins)), again)
@@ -41,26 +41,15 @@ function marketplacesOf(home: ReturnType<typeof claudeHome>, installed: Json, fa
 
 export async function findInClaude(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable'] }> {
   const home = claudeHome()
-  const unreadable: SourceList['unreadable'] = []
-  const failed = (file: string, error: unknown) => {
-    unreadable.push({ file, error: error instanceof Error ? error.message : String(error) })
-  }
-  const read = (file: string): Json => {
-    try { return readJsonObject(file) } catch (error) {
-      failed(file, error)
-      return {}
-    }
-  }
+  const { unreadable, failed, read: readAs } = failures()
+  const read = (file: string): Json => readAs(file, readJsonObject)
   const settings = read(home.settings)
   const [older, connectors, credentials] = [read(path.join(home.root, '.claude.json')), read(home.connectors), read(home.credentials)]
   const installed = read(home.installedPlugins)
   const marketplaces = marketplacesOf(home, installed, failed)
   // Bridge took a connector that is in both files from the older place.
   const all = { ...connectors, mcpServers: { ...objectOf(connectors.mcpServers), ...objectOf(older.mcpServers) } }
-  const files = await places().then((all) => findFiles(context, all, failed)).catch((error) => {
-    failed(home.root, error)
-    return []
-  })
-  const plugins = await findPlugins(context, { root: home.root, data: home.pluginData, settings, credentials, marketplaces, installed })
+  const files = await findFiles(context, await places(failed), failed)
+  const plugins = await findPlugins(context, { root: home.root, data: home.pluginData, settings, credentials, marketplaces, installed }, failed)
   return { found: [...plugins, ...files, ...findSettings(context, settings), ...findConnectors(context, { settings, connectors: all, credentials })], unreadable }
 }

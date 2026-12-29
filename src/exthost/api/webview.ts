@@ -59,7 +59,7 @@ export class Webviews {
   // workspaceHost is optional so unit tests can `new Webviews(broadcast)`; when
   // absent, default localResourceRoots simply omit the workspace folder. store
   // is optional too (no cross-restart persistence in tests).
-  constructor(private readonly broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore, chooseLegacyOwner?: ChooseLegacyOwner) {
+  constructor(broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore, chooseLegacyOwner?: ChooseLegacyOwner) {
     this.posts = new WebviewPostQueue(broadcast)
     this.workspace = new WebviewWorkspace(workspaceHost, store)
     this.viewStates = new WebviewStateCache(store)
@@ -295,6 +295,7 @@ export class Webviews {
   /** Close every panel an extension opened — called when it's disabled so its
    *  webviews don't linger as orphaned, script-running tabs. */
   disposeForExtension(extId: string, extensionRoot?: string, contributedViews: string[] = []): void {
+    if (!this.workspace.active()) return
     forgetExtensionViews(extId, extensionRoot, contributedViews, this.viewOwners, this.viewStates, id => {
       this.disposeFromRenderer(id)
       this.viewProviders.delete(id)

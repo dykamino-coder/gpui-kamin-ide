@@ -3,6 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { config as serverConfig } from '../config'
+import { treeFingerprint } from '../sync/content-identity'
+import { userConfigSnapshot } from './user-config-snapshot'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { PtySession } from '../types/pty'
 import { AGY_MCP_SERVER, type AntigravityChat } from './antigravity-chat'
@@ -31,9 +33,9 @@ export async function prepareAntigravityWorkspace(
   mcpEndpoint: McpEndpoint,
 ): Promise<AntigravityWorkspace> {
   const { config, settingsDir, signal, sessionId } = chat.launch
-  // Контекст сессии (реальный путь пользователя, шлюз, синхронизированные
-  // правила) — тот же текст, что у остальных движков; agy читает GEMINI.md
-  // рабочего каталога (встроенная документация правил CLI).
+  // The context of the session (the person's real path, the gateway, the synced
+  // rules) is the same text as for the other engines. agy reads GEMINI.md of the
+  // working folder (the CLI's own documentation of rules).
   assertAntigravitySnapshot(config)
   fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
   // Before GEMINI.md and its generation: see syncedInstructionsBaseline.
@@ -42,7 +44,11 @@ export async function prepareAntigravityWorkspace(
   const { bearerHash } = config
   if (bearerHash)
     await startupStep(signal, 'Syncing Antigravity settings', () =>
-      withSyncSnapshotLock(bearerHash, () => {
+      withSyncSnapshotLock(bearerHash, async () => {
+        if (chat.launch.pluginsLinked) {
+          const { pluginRoot } = userConfigSnapshot(bearerHash, config.cwd)
+          chat.launch.pluginsLinked(await treeFingerprint(pluginRoot))
+        }
         signal?.throwIfAborted()
         return refreshAntigravityUserConfiguration({
           id: sessionId,
@@ -59,7 +65,7 @@ export async function prepareAntigravityWorkspace(
   return { settings: writeAntigravitySessionSettings(settingsDir), syncedBaseline }
 }
 
-// Сессионный MCP-шлюз — документированный файл workspace (cwd agy = каталог сессии).
+// The session's MCP gateway is a documented workspace file (agy's cwd is the session's folder).
 function writeGateway(chat: AntigravityChat, mcpEndpoint: McpEndpoint): void {
   const { config, settingsDir } = chat.launch
   const workspace = path.join(settingsDir, '.agents')

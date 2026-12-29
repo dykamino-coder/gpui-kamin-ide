@@ -7,7 +7,7 @@ import { askToConfirm } from '../../../signals/confirm'
 import { MarketplaceChipMenu } from './MarketplaceChipMenu'
 import { SetTokenModal } from './SetTokenModal'
 import styles from './MarketplaceChip.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   name: string
@@ -20,7 +20,6 @@ interface Props {
 export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh }: Props): JSX.Element {
   const bridge = useBridge()
   const confirm = usePluginFeedback()
-  const [menuVisible, setMenuVisible] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [tokenModalOpen, setTokenModalOpen] = useState(false)
   const [localAutoUpdate, setLocalAutoUpdate] = useState(autoUpdate)
@@ -63,11 +62,11 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
           message: result.error || 'Update failed',
         })
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast({
         type: 'error',
         title: name,
-        message: err?.message || String(err),
+        message: errorText(err),
       })
     } finally {
       setUpdating(false)
@@ -101,31 +100,24 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
     try {
       await ownErrors(bridge).removeMarketplace(name)
       onRefresh()
-    } catch (err: any) {
-      showToast({ type: 'error', title: name, message: err?.message || String(err) })
+    } catch (err) {
+      showToast({ type: 'error', title: name, message: errorText(err) })
     }
   }
 
   return (
-    <div class={`${styles.chip} ${isActive ? styles.active : ''}`} style="position:relative;">
-      <span style="cursor:pointer;" onClick={onClick}>
+    <div class={`${styles.chip} ${isActive ? styles.active : ''}`}>
+      <button type="button" class={styles.name} aria-pressed={isActive} onClick={onClick}>
         {name}
-        {updating && <i class="fas fa-sync-alt fa-spin" style="margin-left:6px;font-size:10px;opacity:0.7;" />}
-      </span>
-      <span
-        class={styles.dotsMenu}
-        onClick={(e) => { e.stopPropagation(); setMenuVisible((v) => !v) }}
-      >
-        &middot;&middot;&middot;
-      </span>
+        {updating && <i class="fas fa-sync-alt fa-spin" aria-hidden="true" />}
+      </button>
       <MarketplaceChipMenu
-        visible={menuVisible}
+        name={name}
         autoUpdate={localAutoUpdate}
         onUpdate={handleUpdate}
         onToggleAutoUpdate={handleToggleAutoUpdate}
         onSetToken={() => setTokenModalOpen(true)}
         onRemove={handleRemove}
-        onClose={() => setMenuVisible(false)}
       />
       {tokenModalOpen && (
         <SetTokenModal

@@ -48,7 +48,23 @@ export function tabElicitations<S extends TabSocket>(tab: TabSession<S>): TabEli
       }
     },
     plans: {
+      previousPermission: () => tab.permissions.codexCollaboration?.selected === 'plan'
+        ? tab.permissions.getPermissionSelection()?.beforePlan?.workspace : undefined,
       conversation: () => tab.identity.conversationId,
+      ...(tabHooks.submitMessage && { saveDecision: async (id: string, plan: string, approve: boolean, mode: unknown) => {
+        const { permissions } = tab
+        const chat = tab.identity.conversationId
+        const before = permissions.getPermissionSelection()?.beforePlan
+        const pick = typeof mode === 'string' && mode !== 'plan'
+        const text = approve ? approvedPlanMessage(plan, pick || !!before) : rejectedPlanMessage(plan)
+        if (!chat || !tabHooks.submitMessage) return false
+        return tabHooks.submitMessage(tabId, text, 'plan-' + id, () => {
+          if (approve && tab.identity.conversationId === chat && !tab.disposed &&
+              tab.elicitations.has(id) && permissions.getPermissionSelection()?.beforePlan === before) {
+            if (!(pick && permissions.selectPermissionMode(mode))) permissions.finishPlanMode()
+          }
+        }, approve ? (pick ? mode : 'previous') : undefined)
+      } }),
       approve: (plan, mode) => {
         const { permissions } = tab
         const inPlan = !!permissions.getPermissionSelection()?.beforePlan
@@ -117,6 +133,10 @@ export function tabEngine<S extends TabSocket>(tab: TabSession<S>): TabEngine {
     basePrompt: () => tabHooks.getBasePrompt?.(tab.config.cwd),
     entries: () => tab.history.cachedJsonlEntries,
     infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model),
+    picked: () => tabHooks.enginePicked?.(tab.tabId),
+    settled: () => tabHooks.engineSettled?.(tab.tabId),
+    openAsleep: () => tab.start.openAsleep(),
+    look: (engine) => tab.start.look(engine),
   }, tab.config)
 }
 

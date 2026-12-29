@@ -161,6 +161,7 @@ impl WindowTextSystem {
             COMPOSED,
             None,
             letter_spacing,
+            None,
             |_, _| compose(),
         );
         self.font_runs_pool.lock().push(font_runs);

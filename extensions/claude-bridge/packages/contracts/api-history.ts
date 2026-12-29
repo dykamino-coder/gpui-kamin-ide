@@ -1,4 +1,5 @@
 import type { StreamingTextDelta } from './streaming-delta.js'
+import type { StreamingStatus } from './jsonl-types.js'
 import type { HistoryRange } from './history-range.js'
 import type { JsonlStatus } from './jsonl-types.js'
 
@@ -8,14 +9,14 @@ export interface HistoryApi {
   /** Live text override by journal UUID. Never part of history or model context. */
   onMessageDisplay?(cb: (tabId: string, messageId: string, displayContent: string) => void): () => void
   onJsonlEntries(cb: (tabId: string, entries: any[]) => void): () => void
-  onJsonlStatus(cb: (tabId: string, status: JsonlStatus) => void): () => void
+  onJsonlStatus(cb: (tabId: string, status: JsonlStatus & { historyId?: string }) => void): () => void
   onJsonlSubagentEntries(cb: (tabId: string, agentName: string, entries: any[], agentId?: string) => void): () => void
   // ─── Live MITM streaming (replaces by message.id) ────
   onStreamingEntry?(cb: (tabId: string, entry: any) => void): () => void
   /** Incremental text/thinking append between boundary snapshots (protocol>=1). */
   onStreamingDelta?(cb: (tabId: string, delta: StreamingTextDelta) => void): () => void
-  /** Rate-limit / overload surfaced from the proxy while the CLI retries. */
-  onStreamingStatus?(cb: (tabId: string, info: { code: number; retryAfterMs?: number | undefined }) => void): () => void
+  /** Provider retries while the current turn is running. */
+  onStreamingStatus?(cb: (tabId: string, info: StreamingStatus) => void): () => void
   // ─── JSONL Replay (after renderer reload) ────────────
   /** `tabId` replays just that session (a background tab refilling after memory
    *  eviction); omitted replays every open tab (renderer lost everything). */
