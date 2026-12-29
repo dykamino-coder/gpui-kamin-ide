@@ -91,6 +91,16 @@ impl HostQuad {
     }
 }
 
+impl PaintGroup {
+    /// KaminIDE patch: the only quad of a group that is a moving quad
+    /// (`Window::paint_moving_quad`). It needs no image of its own: a renderer
+    /// paints it straight into the target of the group's label.
+    pub fn lone_quad(&self) -> Option<&Quad> {
+        self.host_quad.as_ref()?.place.as_ref()?;
+        self.scene.quads.first()
+    }
+}
+
 impl Window {
     /// Requests a frame after a live host property changes. Element geometry and
     /// state must remain unchanged; ordinary refreshes from the same event still

@@ -67,6 +67,7 @@ mod quad_clear;
 mod retained;
 mod group_cache;
 mod group_scrub;
+mod lone_quad;
 pub use group_scrub::group_scrub_mismatches;
 mod damage_audit;
 pub use damage_audit::{damage_audit_mismatches, set_damage_audit};
@@ -181,6 +182,8 @@ struct BlurScratch {
     group_blend: Vec<u32>,
     /// KaminIDE patch: sampled live opacity of each group (`PaintGroup::live`).
     group_alpha: Vec<f32>,
+    /// KaminIDE patch: the groups painted as one quad, without an image (`lone_quad`).
+    group_lone: Vec<Option<Quad>>,
     /// Обрезающий многоугольник каждой группы: вершины парами и их число.
     group_poly: Vec<([[f32; 4]; 4], u32)>,
     /// Маска-изображение каждой группы: SRV плитки, её прямоугольник
@@ -466,6 +469,8 @@ struct DirectXResources {
 struct DirectXRenderPipelines {
     shadow_pipeline: PipelineState<Shadow>,
     quad_pipeline: PipelineState<Quad>,
+    /// KaminIDE patch: a buffer of its own for one quad at a time (`lone_quad`).
+    lone_quad_pipeline: PipelineState<Quad>,
     quad_gradient: analytic_gradient::GradientProgram,
     path_rasterization_pipeline: PipelineState<PathRasterizationSprite>,
     path_sprite_pipeline: PipelineState<PathSprite>,
@@ -1050,7 +1055,12 @@ impl DirectXRenderer {
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
                     self.draw_polychrome_sprites(texture_id, b[5] + range.start, range.len())
                 }
-                PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
+                PrimitiveBatch::Surfaces(range) => {
+                    self.surface_parts(scene, range).into_iter().try_for_each(|part| match part {
+                        lone_quad::Part::Quad(quad) => self.draw_lone_quad(quad),
+                        lone_quad::Part::Surfaces(run) => self.draw_surfaces(&scene.surfaces[run]),
+                    })
+                }
                 PrimitiveBatch::Layer(_) => Ok(()),
             }
             .with_context(|| {
@@ -1082,7 +1092,8 @@ impl DirectXRenderer {
     /// поэтому дети группы идут в текстуру её области с полем размытия.
     /// Общий staging сохраняет viewport и точность интерполяции исходного кадра.
     fn render_groups(&mut self, scene: &Scene, needed: Option<&[bool]>) -> Result<()> {
-        if scene.groups.is_empty() {
+        // KaminIDE patch: a frame without groups that need an image is one without groups.
+        if self.read_lone_quads(scene) {
             self.blur.groups.clear();
             self.blur.group_place.clear();
             self.blur.level_backdrop = None;
@@ -1192,7 +1203,7 @@ impl DirectXRenderer {
         for (i, group) in scene.groups.iter().enumerate() {
             // KaminIDE patch: a frame drawn within a rectangle skips groups no
             // composite in it needs (`Scene::groups_needed`).
-            if reuse[i] || needed.is_some_and(|n| !n.get(i).copied().unwrap_or(true)) {
+            if reuse[i] || self.blur.group_lone[i].is_some() || needed.is_some_and(|n| !n.get(i).copied().unwrap_or(true)) {
                 continue;
             }
             valid[i] = true;
@@ -2409,6 +2420,13 @@ impl DirectXRenderPipelines {
             64,
             create_blend_state(device)?,
         )?;
+        let lone_quad_pipeline = PipelineState::new(
+            device,
+            "lone_quad_pipeline",
+            ShaderModule::Quad,
+            1,
+            create_blend_state(device)?,
+        )?;
         let quad_gradient = analytic_gradient::GradientProgram::new()?;
         let path_rasterization_pipeline = PipelineState::new(
             device,
@@ -2479,6 +2497,7 @@ impl DirectXRenderPipelines {
             group_tiles_pipeline,
             shadow_pipeline,
             quad_pipeline,
+            lone_quad_pipeline,
             quad_gradient,
             path_rasterization_pipeline,
             path_sprite_pipeline,

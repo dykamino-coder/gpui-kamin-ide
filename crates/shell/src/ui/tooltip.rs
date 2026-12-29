@@ -119,7 +119,7 @@ pub fn tooltip_box_at(text: &SharedString, spot: Spot, window: &mut Window) -> g
                 .child(text.clone()),
         )
         .map(|d| {
-            if crate::ui::motion::at_once() {
+            if crate::ui::motion::large_at_once() {
                 return d.into_any_element();
             }
             let fade = gpui::Animation::new(std::time::Duration::from_millis(100));

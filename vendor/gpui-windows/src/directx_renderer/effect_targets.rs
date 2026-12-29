@@ -29,8 +29,12 @@ impl Demand {
                 self.cascade |= surface.color_matrix.is_none() || surface.blur_radius > 0.0;
             }
         }
-        self.groups |= !scene.groups.is_empty();
         for group in &scene.groups {
+            // A lone quad is painted without an image (`lone_quad`).
+            if group.lone_quad().is_some() {
+                continue;
+            }
+            self.groups = true;
             self.blend |= group.blend != 0;
             if group.blur_radius > 0.0 {
                 match gaussian::direct_radius(group.blur_radius) {

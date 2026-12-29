@@ -74,7 +74,7 @@ impl Bloom {
             },
             most: 0.0,
             clock: Clock::default(),
-            open: super::at_once(),
+            open: super::large_at_once(),
             runs: false,
             at: Bounds::default(),
             from: Bounds::default(),

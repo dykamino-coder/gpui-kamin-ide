@@ -94,7 +94,7 @@ impl State {
         }
         self.clock.borrow_mut().stop();
         // A window that is opening shows it with everything else.
-        let still = super::at_once() || bloom::is_inside();
+        let still = super::large_at_once() || bloom::is_inside();
         let mut step = self.step.borrow_mut();
         step.side = if page > before { 1.0 } else { -1.0 };
         step.done = if still { 1.0 } else { 0.0 };

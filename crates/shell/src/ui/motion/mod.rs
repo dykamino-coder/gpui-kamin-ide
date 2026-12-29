@@ -41,6 +41,13 @@ pub(crate) fn at_once() -> bool {
     cfg!(test) || crate::win_integration::reduce_motion()
 }
 
+/// Windows, pages and tooltips appear in one step: every frame of their opening
+/// paints a large part of the window, which is dear without a graphics card. A
+/// ground that glides within its strip is small and goes on moving.
+pub(crate) fn large_at_once() -> bool {
+    at_once() || crate::web::software_render()
+}
+
 fn blend(from: Rgba, to: Rgba, share: f32) -> Rgba {
     let of = |from: f32, to: f32| from + (to - from) * share;
     Rgba {
