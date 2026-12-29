@@ -14,9 +14,6 @@ import type { TabManager } from './main/tab-manager'
 import { submissionAddress } from './submission-address'
 import type { SubmissionStorage } from './submission-state'
 
-/** How much of a chat's mirror a restored receipt is settled against. */
-const RESTORE_SETTLE_RECORDS = 200
-
 export function messageLedgers({ config, history, tabs, broadcast, root, submissions: storage }: {
   config: () => ReturnType<ConfigStore['get']>
   history?: () => string[]
@@ -48,8 +45,8 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     publish: broadcast,
     entries: (tabId) => tabs.getConnection(tabId)?.getChatEntries() ?? [],
     chat: (tabId) => drafts.chat(tabId), returned: drafts.returned,
-    transcriptOnDisk: async (tabId) =>
-      ((await tabs.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
+    transcriptOnDisk: async (tabId, since) =>
+      ((await tabs.getConnection(tabId)?.readMessagesSince(since)) ?? []) as QueueEntry[],
     attach: wake,
     delivery: {
       target: id => {
@@ -76,6 +73,7 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
   })
   chatReaders.set(tabs.hooks, id => submissions.record(id))
   tabs.hooks.messageWaits = tab => submissions.delivery?.waits(tab) ?? false
+  tabs.hooks.withheldRows = (tab, rows) => submissions.withheldRows(tab, rows as readonly QueueEntry[])
   tabs.hooks.enginePicked = tab => submissions.delivery?.picked(tab)
   tabs.hooks.engineSettled = tab => submissions.delivery?.attached(tab)
   tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)

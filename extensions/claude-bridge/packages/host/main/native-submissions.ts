@@ -107,7 +107,10 @@ export class NativeSubmissions {
       // Attach a dormant chat for the server's receipt inventory.
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId)
     }
-    try { void read(tabId).then(settle, () => settle()) } catch { settle() }
+    // Back to the oldest message in doubt, whatever was written after it.
+    const since = Math.min(...this.presentation.journal.receipts(tabId)
+      .filter(({ state, committed }) => state === 'uncertain' && !committed).map(({ createdAt }) => createdAt ?? 0))
+    try { void read(tabId, since).then(settle, () => settle()) } catch { settle() }
   }
 
   keptDraft(tabId: string, id: string) { return this.account.active() ? this.presentation.keptDraft(tabId, id) : undefined }
@@ -126,6 +129,11 @@ export class NativeSubmissions {
     if (frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args))
       this.presentation.restored.observe(frame.channel, frame.args, id => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk)
     return this.presentation.observe(frame, drafts)
+  }
+
+  /** Rows of a chat off screen: no view is sent them. */
+  withheldRows(tabId: string, rows: readonly QueueEntry[]): void {
+    if (this.account.active()) this.presentation.readRows(tabId, rows, true)
   }
 
   /** False stops a duplicate or refused frame before dispatch. */

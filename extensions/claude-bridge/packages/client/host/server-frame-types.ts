@@ -115,6 +115,8 @@ export interface HandlerCtx {
   noteReplayComplete: () => void
   /** Rows the chat has just written: the ends of its turns, the messages past its left cards. */
   noteLiveRows?: (rows: readonly SentRecord[]) => void
+  /** Rows of a chat off screen: cached, and sent to no page. */
+  withheldRows?: (rows: readonly SentRecord[]) => void
   notifyActivity: (working: boolean, hookDriven: boolean) => void
 
   handleMcpCall: (msg: FrameOf<'mcp:call'>) => void

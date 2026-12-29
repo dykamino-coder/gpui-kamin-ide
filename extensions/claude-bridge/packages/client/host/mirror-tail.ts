@@ -54,3 +54,48 @@ async function scan(file: string, maxRecords: number, keep?: Filter): Promise<un
   }
   return recs.reverse()
 }
+
+const BLOCK = 1024 * 1024
+/** The clock of the machine that stamped the rows may run behind this host's. */
+const CLOCK_MARGIN_MS = 60 * 60 * 1000
+/** Rows of the other types are not parsed: they never say what became of a message. */
+const SPOKEN = /"type":"(?:user|system|attachment)"/
+
+type Row = { type?: unknown; timestamp?: unknown }
+
+/** The rows `keep` takes, back to the first one older than `since` (however many
+ *  and however large the rows after it are), and before them the oldest row
+ *  reached, in file order. Read in blocks: only what is kept stays in memory. */
+export async function readMirrorSince(file: string, since: number, keep: Filter): Promise<unknown[]> {
+  let fh
+  try { fh = await transcriptStorage().open(file) } catch { return [] }
+  try {
+    const kept: unknown[] = []
+    let oldest: Row | undefined
+    let { size: end } = await fh.stat()
+    let rest = new Uint8Array(0) // the end of the line the block before cuts
+    while (end > 0) {
+      const start = Math.max(0, end - BLOCK)
+      const bytes = new Uint8Array(end - start + rest.length)
+      const { bytesRead } = await fh.read(bytes, 0, end - start, start)
+      if (bytesRead < end - start) throw new Error('The transcript copy became shorter while it was read')
+      bytes.set(rest, end - start)
+      end = start
+      const cut = start > 0 ? bytes.indexOf(10) + 1 || bytes.length : 0
+      rest = bytes.slice(0, cut)
+      const lines = utf8Text(bytes, cut).split('\n')
+      let first: Row | undefined
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i] || (i > 0 && !SPOKEN.test(lines[i]!))) continue
+        let row: Row
+        try { row = JSON.parse(lines[i]!) as Row } catch { continue } // torn line
+        if (keep(row)) kept.push(row)
+        if (typeof row.timestamp === 'string') first = row
+      }
+      oldest = first ?? oldest
+      if (first && Date.parse(first.timestamp as string) < since - CLOCK_MARGIN_MS) break
+    }
+    if (oldest && kept.at(-1) !== oldest) kept.push(oldest)
+    return kept.reverse()
+  } finally { await fh.close() }
+}
