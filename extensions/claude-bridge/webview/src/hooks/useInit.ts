@@ -1,5 +1,4 @@
 import { useEffect } from 'preact/hooks'
-import { askHost } from '../lib/page-shown'
 
 import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -196,7 +195,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         startSwitch = undefined
         // The chat viewer handles cold start. Refresh its visible tab on folder changes.
         const active = activeTabId.peek()
-        if (role === 'chat' && startedOnce && active) askHost(() => bridge.requestJsonlReplay(active))
+        if (role === 'chat' && startedOnce && active) bridge.requestJsonlReplay(active)
         startedOnce = true
       }
       if (!disposed && role === 'tools' && section !== 'console') {
