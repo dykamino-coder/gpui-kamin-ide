@@ -8,8 +8,10 @@
   /* Surfaces. The page is one sheet with its panel; what stands out of it is a
      little lighter (raised), and lighter again under the pointer or inside a
      raised thing (surface). */
-  /* In the program the panel lies under the page and is seen through it; in a
-     browser the page is the sheet. */
+  /* In the program this is the flat colour the window puts its panel in place
+     of; in a browser the page is the sheet. What scrolls over the page takes it
+     too: Chromium keeps a layer for a scroller, and colour in the edges of its
+     letters, only when the scroller has an opaque ground. */
   --page-ground: var(--kamin-page-ground, var(--bg-primary));
   --bg-base: var(--bg-primary);
   --bg-mantle: var(--bg-primary);
@@ -42,9 +44,6 @@
   --accent-rosewater: var(--accent-maroon);
 
   /* The main action of a view is the one filled thing in it. */
-  --accent-action: var(--kamin-accent-action, var(--accent-primary));
-  --accent-action-hover: var(--kamin-accent-action-hover, color-mix(in srgb, var(--accent-action) 82%, var(--text-primary)));
-  --accent-action-fg: var(--kamin-accent-action-fg, var(--bg-primary));
   --pill-hover: color-mix(in srgb, var(--pill) 86%, var(--bg-primary));
 
   --overlay-modal: rgba(6, 6, 8, 0.42);

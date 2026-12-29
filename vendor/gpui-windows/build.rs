@@ -45,6 +45,8 @@ mod shader_compilation {
             "monochrome_sprite",
             "subpixel_sprite",
             "polychrome_sprite",
+            // KaminIDE patch: opaque pages whose ground gives way to the frame
+            "keyed_sprite",
             // KaminIDE patch: backdrop blur (тосты)
             "blur",
             // KaminIDE patch: frame clear drawn with blending off (Intel)

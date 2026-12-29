@@ -161,9 +161,8 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
         // создании вью; сменился транспорт — новые вью получат новый темп).
         windowless_frame_rate: super::diag_why::frame_rate(id),
         // Until Chromium has laid the page out for a new size, the rest of its
-        // frame is this colour. A page of an extension is clear: the panel is
-        // seen there. A site expects paper under it, and gets ours.
-        background_color: if super::is_clear(id) { 0 } else { 0xFF1E1E2E },
+        // frame is this colour; a clear one would leave the text without colour.
+        background_color: super::page_ground::before_layout(id),
         ..Default::default()
     };
     // АСИНХРОННО: синхронный вариант требует потока CEF, а он теперь свой

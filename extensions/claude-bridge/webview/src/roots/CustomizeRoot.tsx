@@ -37,7 +37,7 @@ export function CustomizeRoot(): JSX.Element {
 
   return (
     <Fragment>
-      <div style="height:100%;width:100%;overflow:auto;box-sizing:border-box">
+      <div style="height:100%;width:100%;overflow:auto;box-sizing:border-box;background:var(--page-ground)">
         <CustomizeContentPanel />
       </div>
       <Tooltip />

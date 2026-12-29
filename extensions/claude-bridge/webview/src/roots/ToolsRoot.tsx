@@ -85,7 +85,7 @@ export function ToolsRoot(): JSX.Element {
 
   return (
     <Fragment>
-      <div style="display:flex;flex-direction:column;height:100%;width:100%;overflow:auto;padding:8px;gap:10px;box-sizing:border-box">
+      <div style="display:flex;flex-direction:column;height:100%;width:100%;overflow:auto;padding:8px;gap:10px;box-sizing:border-box;background:var(--page-ground)">
         {section === 'agents' && <AgentsToolPanel />}
         {section === 'toolsUsage' && <ToolsUsagePanel />}
         {section === 'plan' &&

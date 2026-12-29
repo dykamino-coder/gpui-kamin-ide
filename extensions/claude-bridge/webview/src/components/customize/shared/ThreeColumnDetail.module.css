@@ -1,6 +1,7 @@
 .detail {
   flex: 1;
   overflow-y: auto;
+  background: var(--page-ground);
   padding: 24px;
   display: flex;
   flex-direction: column;

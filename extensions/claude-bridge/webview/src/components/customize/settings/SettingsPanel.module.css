@@ -1,6 +1,7 @@
 .panel {
   flex: 1;
   overflow-y: auto;
+  background: var(--page-ground);
   padding: 22px 24px;
   max-width: 740px;
   width: 100%;

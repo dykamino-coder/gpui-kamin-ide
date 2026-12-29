@@ -23,6 +23,7 @@ mod lone_quad;
 mod moved;
 mod paths;
 // KaminIDE patch: a colour sprite reads the same pixels at any atlas place.
+mod keyed;
 mod sprites;
 // KaminIDE patch: output-merger blend series equal their formulas.
 mod tiles;

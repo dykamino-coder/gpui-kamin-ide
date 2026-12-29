@@ -34,3 +34,14 @@ test('new hand-built controls, literal colours and durations are detected', () =
   }
   assert.deepEqual(errors, [])
 })
+
+test('each page palette binds the same native colours exactly once', () => {
+  const page = readFileSync(new URL('../../crates/shell/src/ui/webview_theme/page.rs', import.meta.url), 'utf8')
+  const supplied = Array.from(page.matchAll(/^\s*\("([\w-]+)",/gm), match => match[1]).sort()
+  assert.ok(supplied.includes('switch-thumb'))
+  for (const theme of ['dark', 'light']) {
+    const sheet = readFileSync(new URL('../../extensions/claude-bridge/webview/src/theme/' + theme + '-theme.css', import.meta.url), 'utf8')
+    const required = Array.from(sheet.matchAll(/var\(--kamin-([\w-]+),/g), match => match[1]).sort()
+    assert.deepEqual(required, supplied, theme)
+  }
+})

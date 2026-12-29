@@ -3544,7 +3544,7 @@ impl Window {
         let size = size(DevicePixels(width), DevicePixels(height));
         self.platform_window
             .register_external_texture(texture, size)
-            .map(ExternalTexture)
+            .map(|tile| ExternalTexture(tile, None))
     }
 
     /// KaminIDE patch: подменить кадр в УЖЕ выданном описателе: запись
@@ -3597,6 +3597,7 @@ impl Window {
         texture: &ExternalTexture,
     ) {
         self.invalidator.debug_assert_paint();
+        let (pad, wash) = crate::scene::page_sprite(texture.1);
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
@@ -3604,12 +3605,12 @@ impl Window {
         let opacity = self.element_opacity();
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
-            wash: Default::default(),
+            wash,
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: crate::scene::SPRITE_PREMULTIPLIED,
+            pad,
             grayscale: false.into(),
             bounds,
             content_mask,
@@ -3634,6 +3635,7 @@ impl Window {
         texture: &ExternalTexture,
     ) {
         self.invalidator.debug_assert_paint();
+        let (pad, wash) = crate::scene::page_sprite(texture.1);
         let scale_factor = self.scale_factor();
         let bounds = Bounds {
             origin: point(
@@ -3650,12 +3652,12 @@ impl Window {
         let opacity = self.element_opacity();
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
-            wash: Default::default(),
+            wash,
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: crate::scene::SPRITE_PREMULTIPLIED,
+            pad,
             grayscale: false.into(),
             bounds,
             content_mask,
@@ -6607,6 +6609,7 @@ impl Window {
     /// отдельно, и виден был фриз с недорастянутой текстурой. Здесь тайл
     /// атласа режется до региона (физические px кадра), и спрайт рисуется
     /// пиксель-в-пиксель — ровно как `ExternalTexture::region` у GPU-пути.
+    /// `ground` is that of `ExternalTexture::on_ground`.
     pub fn paint_image_region(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -6615,8 +6618,10 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
         region: Bounds<DevicePixels>,
+        ground: Option<crate::Rgba>,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
+        let (pad, wash) = crate::scene::page_sprite(ground);
 
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
@@ -6654,12 +6659,12 @@ impl Window {
         let transformation = self.current_transformation();
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
-            wash: Default::default(),
+            wash,
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: crate::scene::SPRITE_PREMULTIPLIED,
+            pad,
             grayscale: grayscale.into(),
             bounds: bounds
                 .map_origin(|origin| origin.floor())

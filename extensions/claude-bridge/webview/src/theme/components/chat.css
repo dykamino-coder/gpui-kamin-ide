@@ -56,10 +56,10 @@ body {
   border-radius: var(--radius-xs);
   transition: background var(--motion-normal), color var(--motion-normal);
 }
-.status.connected { background: var(--accent-green); color: var(--bg-primary); }
-.status.disconnected { background: var(--accent-red); color: var(--bg-primary); }
-.status.connecting { background: var(--accent-yellow); color: var(--bg-primary); }
-.status.error { background: var(--accent-red); color: var(--bg-primary); }
+.status.connected { background: var(--accent-green); color: var(--pill-ink); }
+.status.disconnected { background: var(--accent-red); color: var(--pill-ink); }
+.status.connecting { background: var(--accent-yellow); color: var(--pill-ink); }
+.status.error { background: var(--accent-red); color: var(--pill-ink); }
 .header-btn {
   background: none;
   border: none;
@@ -118,7 +118,7 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 550px;
-  background: transparent;
+  background: var(--page-ground);
   overflow-y: auto;
   margin-right: 4px;
 }

@@ -28,7 +28,12 @@
   --pill: var(--kamin-pill, #19191c);
   --pill-ink: var(--kamin-pill-ink, #ffffff);
   --pill-ink-2: var(--kamin-pill-ink-2, #b9b9bf);
+  --switch-thumb-color: var(--kamin-switch-thumb, var(--pill-ink));
+  --switch-track-off: var(--kamin-switch-off, var(--bg-overlay));
   --accent-primary: var(--kamin-accent, #2f66d8);
+  --accent-action: var(--kamin-accent-action, var(--accent-primary));
+  --accent-action-hover: var(--kamin-accent-action-hover, color-mix(in srgb, var(--accent-action) 82%, var(--text-primary)));
+  --accent-action-fg: var(--kamin-accent-action-fg, var(--bg-primary));
   --accent-blue: var(--kamin-blue, #2f66d8);
   --accent-sapphire: var(--kamin-sapphire, #1f7f8c);
   --accent-red: var(--kamin-red, #c93636);

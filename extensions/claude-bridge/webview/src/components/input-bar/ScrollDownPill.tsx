@@ -37,9 +37,9 @@ export function ScrollDownPill(): JSX.Element | null {
       <button
         type="button"
         onClick={scrollAll}
-        style="pointer-events:auto;background:var(--tint-surface-medium);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid var(--tint-overlay-medium);color:var(--text-primary);padding:4px 14px;border-radius:999px;font-size:var(--fs-xs);cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--shadow-mini);transition:background var(--transition-fast),border-color var(--transition-fast),opacity var(--transition-fast);opacity:0.75"
-        onMouseEnter={(e) => { const b = e.currentTarget as HTMLButtonElement; b.style.background = 'var(--tint-overlay-strong)'; b.style.opacity = '1' }}
-        onMouseLeave={(e) => { const b = e.currentTarget as HTMLButtonElement; b.style.background = 'var(--tint-surface-medium)'; b.style.opacity = '0.75' }}
+        style="pointer-events:auto;background:var(--bg-pop);border:1px solid var(--tint-overlay-medium);color:var(--text-primary);padding:4px 14px;border-radius:999px;font-size:var(--fs-xs);cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--shadow-mini);transition:opacity var(--transition-fast);opacity:0.75"
+        onMouseEnter={(e) => { const b = e.currentTarget as HTMLButtonElement; b.style.opacity = '1' }}
+        onMouseLeave={(e) => { const b = e.currentTarget as HTMLButtonElement; b.style.opacity = '0.75' }}
       >
         <i class="fas fa-arrow-down" style="font-size:13px" />
         Scroll down

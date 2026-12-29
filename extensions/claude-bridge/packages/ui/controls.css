@@ -24,7 +24,7 @@
   width: var(--switch-width);
   height: var(--switch-height);
   border-radius: var(--switch-height);
-  background: var(--kamin-switch-off, var(--bg-overlay, var(--bg-active)));
+  background: var(--switch-track-off, var(--bg-overlay, var(--bg-active)));
   transition: background-color var(--transition-normal);
 }
 .ade-track::after {
@@ -33,12 +33,12 @@
   inset: var(--switch-edge) auto var(--switch-edge) var(--switch-edge);
   width: var(--switch-thumb);
   border-radius: inherit;
-  background: var(--kamin-switch-thumb, var(--pill));
+  background: var(--switch-thumb-color, var(--pill));
   transform: translateX(var(--slide, 0)) scale(var(--swell, 1));
   transition: transform var(--motion-swap) var(--ease-press);
 }
 [data-theme="light"] .ade-track::after {
-  background: var(--kamin-switch-thumb, var(--pill-ink));
+  background: var(--switch-thumb-color, var(--pill-ink));
 }
 [role="switch"][aria-checked="true"] > .ade-track {
   --slide: calc(var(--switch-width) - var(--switch-thumb) - 2 * var(--switch-edge));

@@ -367,7 +367,7 @@ impl DirectXRenderer {
             Kind::Underlines => self.draw_underlines(start, len),
             Kind::Mono(t) => self.draw_monochrome_sprites(t, start, len),
             Kind::Subpixel(t) => self.draw_subpixel_sprites(t, start, len),
-            Kind::Poly(t) => self.draw_polychrome_sprites(t, start, len),
+            Kind::Poly(t) => self.draw_polychrome_sprites(t, &instances.poly[range], start),
         }
     }
 }
