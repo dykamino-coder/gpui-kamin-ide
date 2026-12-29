@@ -7,14 +7,20 @@
   transition: all var(--transition-fast);
 }
 
-.noPadding { padding: 0; }
+.noPadding {
+  padding: 0;
+}
 
 .hoverable:hover {
   background: var(--bg-hover);
 }
 
-.clickable { cursor: pointer; }
-.clickable:active { transform: scale(0.99); }
+.clickable {
+  cursor: pointer;
+}
+.clickable:active {
+  transform: scale(0.99);
+}
 
 .selected {
   border-color: var(--accent-blue);

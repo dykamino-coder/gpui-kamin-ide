@@ -8,7 +8,14 @@
   z-index: var(--z-modal-backdrop);
   animation: fadeIn 0.2s ease;
 }
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 
 .modal {
   background: var(--bg-secondary);
@@ -22,14 +29,28 @@
   animation: slideUp 0.25s ease;
 }
 @keyframes slideUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.sm { width: 400px; }
-.md { width: 520px; }
-.lg { width: min(1280px, 92vw); }
-.xl { width: fit-content; }
+.sm {
+  width: 400px;
+}
+.md {
+  width: 520px;
+}
+.lg {
+  width: min(1280px, 92vw);
+}
+.xl {
+  width: fit-content;
+}
 
 .header {
   display: flex;
@@ -39,17 +60,41 @@
   border-bottom: 1px solid var(--border-primary);
   flex-shrink: 0;
 }
-.title { font-size: 16px; font-weight: 560; color: var(--text-primary); margin: 0; }
+.title {
+  font-size: 16px;
+  font-weight: 560;
+  color: var(--text-primary);
+  margin: 0;
+}
 .closeBtn {
-  width: 28px; height: 28px; border: none; background: transparent;
-  color: var(--text-muted); border-radius: var(--radius-sm); cursor: pointer;
-  display: flex; align-items: center; justify-content: center; font-size: 16px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
   transition: all var(--transition-fast);
 }
-.closeBtn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.closeBtn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
 
-.body { padding: 20px; overflow-y: auto; flex: 1; }
+.body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
 .footer {
-  display: flex; justify-content: flex-end; gap: 8px;
-  padding: 16px 20px; border-top: 1px solid var(--border-primary); flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--border-primary);
+  flex-shrink: 0;
 }

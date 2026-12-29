@@ -26,11 +26,7 @@ export const StatsCard = memo(function StatsCard({ data, range, onRange, loading
     <Card>
       <div style={{ padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <span
-            style={{ fontSize: 12, color: 'var(--text-muted)' }}
-          >
-            Stats
-          </span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Stats</span>
           <div style={{ display: 'flex', gap: 6 }}>
             {(['all', '30d', '7d'] as StatsRange[]).map((r) => (
               <button

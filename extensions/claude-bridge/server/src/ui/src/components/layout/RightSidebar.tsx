@@ -84,20 +84,13 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
             )
           )}
           {u.contextTokens > 0 && (
-            <span
-              class={styles.userMetaItem}
-              title={`Real conversation context: ${u.contextTokens.toLocaleString()}`}
-            >
+            <span class={styles.userMetaItem} title={`Real conversation context: ${u.contextTokens.toLocaleString()}`}>
               <i class="fa-solid fa-layer-group" />
               {compactNumber(u.contextTokens)}
             </span>
           )}
           {costLines(u).map((line) => (
-            <span
-              key={line.engine}
-              class={styles.userMetaItem}
-              title={line.tooltip}
-            >
+            <span key={line.engine} class={styles.userMetaItem} title={line.tooltip}>
               <i class={styles.engineDot} style={{ background: engineColor(line.engine) }} />
               {line.text}
             </span>
