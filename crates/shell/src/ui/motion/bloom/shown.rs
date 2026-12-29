@@ -44,8 +44,10 @@ impl LiveEffect for Shown {
         let x = self.bloom.state.borrow().x.at.clamp(0.0, 1.0);
         LiveSample {
             opacity: match self.part {
-                Part::Content => (x * 3.0).min(1.0),
-                Part::Shadow | Part::Veil => x,
+                // Once the content is opaque the backdrop can be reused.
+                // Growing the shadow must not invalidate the entire screen.
+                Part::Content | Part::Veil => (x * 3.0).min(1.0),
+                Part::Shadow => x,
             },
             transform: self.transform(),
             running: false,
