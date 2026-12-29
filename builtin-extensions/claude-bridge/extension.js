@@ -4293,6 +4293,10 @@ var init_question_ledger = __esm({
       open() {
         return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
       }
+      /** Which cards have no receipt yet, answered or not. */
+      standing() {
+        return [...this.questions.values()].map(({ kind, tabId, requestId }) => [kind, tabId, requestId]);
+      }
       /** The cards of one tab without a receipt: open ones, and those whose answer nobody has taken yet. */
       unsettled(tabId) {
         return [...this.questions.values()].filter((question) => question.tabId === tabId).map((question) => question.frame);
@@ -54873,7 +54877,7 @@ var WORDS = {
 };
 function chatNotices(tabs2, pageVisible, open) {
   const onScreen = (tabId) => tabs2.acts.isBeside(tabId) || tabs2.getActiveTabId() === tabId && pageVisible();
-  const nameOf = (tabId, otherwise = "Session") => {
+  const nameOf2 = (tabId, otherwise = "Session") => {
     const tab = tabs2.getTab(tabId);
     return tab?.sessionTitle || tab?.label || otherwise;
   };
@@ -54890,7 +54894,7 @@ function chatNotices(tabs2, pageVisible, open) {
   const closeNotice = (tabId, requestId) => closeToastsMatching((shown2) => shown2.kind === "question" && shown2.requestId === requestId && shown2.tabId === tabId);
   tabs2.hooks.onSessionIdle = (tabId, rawTitle) => {
     if (onScreen(tabId)) return;
-    spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab \xAB${nameOf(tabId, rawTitle)}\xBB is ready.` });
+    spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab \xAB${nameOf2(tabId, rawTitle)}\xBB is ready.` });
   };
   return {
     /** A card came or went, or the person may see another chat now. A card is
@@ -54909,7 +54913,7 @@ function chatNotices(tabs2, pageVisible, open) {
         if (before) continue;
         known2.set(key2, { tabId, requestId });
         if (onScreen(tabId)) continue;
-        const [title, text8] = words(`Tab \xAB${nameOf(tabId)}\xBB`);
+        const [title, text8] = words(`Tab \xAB${nameOf2(tabId)}\xBB`);
         spawnToast({ kind: "question", tabId, requestId, title, message: text8.slice(0, 240), sticky: true });
       }
       const asking2 = new Set(unseen.map(({ tabId }) => tabId));
@@ -76483,6 +76487,9 @@ var WorkspacePresentation = class {
   openQuestions() {
     return this.questions.open();
   }
+  standingQuestions() {
+    return this.questions.standing();
+  }
   unsettledQuestions(tabId) {
     return this.questions.unsettled(tabId);
   }
@@ -77055,6 +77062,9 @@ var NativeSubmissions = class {
   openQuestions() {
     return this.account.active() ? this.presentation.openQuestions() : [];
   }
+  standingQuestions() {
+    return this.account.active() ? this.presentation.standingQuestions() : [];
+  }
   /** Which cards wait for an answer may have changed. */
   onQuestions(changed2) {
     this.changed = changed2;
@@ -77502,8 +77512,9 @@ init_transcript();
 
 // ../packages/host/one-chat.ts
 init_page_events();
-function frameOfChat(frame, chat, isChat) {
+function frameOfChat(frame, page, isChat) {
   if (frame.kind !== "event" || !Array.isArray(frame.args)) return frame;
+  const chat = page.chat();
   const args = frame.args;
   const [first] = args;
   switch (frame.channel) {
@@ -77511,7 +77522,7 @@ function frameOfChat(frame, chat, isChat) {
     case "tab:switched":
       return void 0;
     case "tab:list-changed":
-      return { ...frame, args: [only(first, chat), ...args.slice(1)] };
+      return { ...frame, args: [only(first, page), ...args.slice(1)] };
     case "tab:created":
       return first?.id === chat ? frame : void 0;
     case "tab:closed":
@@ -77520,17 +77531,18 @@ function frameOfChat(frame, chat, isChat) {
   return typeof first === "string" && first !== chat && isChat(first) ? void 0 : frame;
 }
 function answerOfChat(page, channel, result) {
-  if (!page?.chat) return result;
-  const chat = page.chat();
+  if (!page?.one) return result;
+  const { one } = page;
+  const chat = one.chat();
   switch (channel) {
     case "view:start": {
       const { activeSwitch: _, ...start } = result;
-      return { ...start, tabs: only(start.tabs, chat), persisted: [], activeTabId: chat ?? null };
+      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null };
     }
     case "tab:list":
-      return only(result, chat);
+      return only(result, one);
     case "tab:list-snapshot":
-      return { ...result, tabs: only(result.tabs, chat) };
+      return { ...result, tabs: only(result.tabs, one) };
     case "tab:get-active":
       return chat ?? null;
   }
@@ -77538,15 +77550,19 @@ function answerOfChat(page, channel, result) {
 }
 var OF_THE_WINDOW = /* @__PURE__ */ new Set(["tabs:save-state", "tab:switch", "chat:bound"]);
 function refusedToChat(page, channel) {
-  return page?.chat && OF_THE_WINDOW.has(channel ?? "") ? { ok: true } : void 0;
+  return page?.one && OF_THE_WINDOW.has(channel ?? "") ? { ok: true } : void 0;
 }
-function tellChat(host, view, chat) {
+function tellChat(host, view, page) {
+  tellName(host, view, page);
+  void host.sendTo(view, pageEventFrame("tab:switched", page.chat() ?? null));
+}
+function tellName(host, view, page) {
   const { tabs: tabs2, revision: revision3, generation: generation3 } = host.getTabManager().tabListSnapshot();
-  void host.sendTo(view, pageEventFrame("tab:list-changed", only(tabs2, chat), revision3, generation3));
-  void host.sendTo(view, pageEventFrame("tab:switched", chat));
+  void host.sendTo(view, pageEventFrame("tab:list-changed", only(tabs2, page), revision3, generation3));
 }
-function only(list2, chat) {
-  return Array.isArray(list2) ? list2.filter(({ id }) => id === chat) : [];
+function only(list2, page) {
+  const [chat, name] = [page.chat(), page.name?.()];
+  return Array.isArray(list2) ? list2.filter(({ id }) => id === chat).map((tab) => name ? { ...tab, name } : tab) : [];
 }
 
 // ../packages/host/view-channels.ts
@@ -77565,7 +77581,14 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
   "streaming-delta",
   "streaming-status"
 ]);
-var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
+var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set([
+  "tab:switched",
+  "tab:list-changed",
+  "permission-resolved",
+  "elicitation-resolved",
+  "ask-user-resolved",
+  "mcp-elicitation-resolved"
+]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
 
@@ -77592,7 +77615,7 @@ var AttachedViews = class {
   }
   /** The pages that show the active chat; `uncovered`: where no other panel of the page covers it. */
   chats(uncovered = false) {
-    return [...this.attached].filter(([, page]) => page.role === "chat" && !page.chat && !(uncovered && page.chatCovered)).map(([view]) => view);
+    return [...this.attached].filter(([, page]) => page.role === "chat" && !page.one && !(uncovered && page.chatCovered)).map(([view]) => view);
   }
   coverChat(view, covered) {
     const page = this.attached.get(view);
@@ -77648,8 +77671,8 @@ var AttachedViews = class {
   byChat(views) {
     const groups = /* @__PURE__ */ new Map();
     for (const view of views) {
-      const chat = this.attached.get(view)?.chat;
-      const id = chat ? chat() ?? "" : void 0;
+      const one = this.attached.get(view)?.one;
+      const id = one ? one.chat() ?? "" : void 0;
       groups.set(id, [...groups.get(id) ?? [], view]);
     }
     return groups;
@@ -77657,8 +77680,8 @@ var AttachedViews = class {
   /** What the page gets of the frame; undefined: it is of a chat the page does
    *  not show. */
   meant(view, frame) {
-    const chat = this.attached.get(view)?.chat;
-    return chat ? frameOfChat(frame, chat(), this.isChat) : frame;
+    const one = this.attached.get(view)?.one;
+    return one ? frameOfChat(frame, one, this.isChat) : frame;
   }
   /** The frame with what the page's role draws of its transcript records. */
   shown(view, frame) {
@@ -77951,6 +77974,8 @@ function catchUp(host, views, parts, sink) {
     const waitedFor = host.waitedFor?.(views);
     for (const frame of waitedFor ? usedReceipts(frames, waitedFor) : frames) send(frame.channel, ...frame.args);
   }
+  const standing = parts.delivery && !parts.bracket ? host.standingQuestions?.() : void 0;
+  if (standing) send("questions:standing", standing);
   if (parts.bracket) send("workspace:snapshot-end");
 }
 function* windowFrames(tabs2, id) {
@@ -79210,6 +79235,10 @@ var PageHost = class {
   /** The question cards still waiting for an answer. */
   openQuestions() {
     return this.submissions?.openQuestions() ?? [];
+  }
+  /** Every card without a receipt. */
+  standingQuestions() {
+    return this.submissions?.standingQuestions();
   }
   /** What a page that lost everything gets back besides its transcript: the
    *  questions still waiting, every message's delivery state and the latest
@@ -84305,6 +84334,7 @@ var CUSTOMIZE_VIEW_IDS = [
 // src/chat-views.ts
 var kaminide11 = __toESM(require("kaminide"), 1);
 var chatViewId = (sessionId) => `claudeBridgeChat.${sessionId}`;
+var nameOf = (sessionId) => kaminide11.sessions.all.find(({ id }) => id === sessionId)?.name;
 var ChatViews = class {
   constructor(host, sessions13, register) {
     this.host = host;
@@ -84314,11 +84344,11 @@ var ChatViews = class {
     this.subscription = kaminide11.sessions.onDidChangeSessions(() => {
       this.follow();
     });
-    sessions13.onBound = (sessionId, tabId) => {
+    sessions13.onBound = (sessionId) => {
       const page = this.shown.get(sessionId);
       if (!page) return;
       this.draw(sessionId, page);
-      tellChat(this.host, page.view.webview, tabId);
+      tellChat(this.host, page.view.webview, this.of(sessionId));
     };
   }
   host;
@@ -84327,9 +84357,13 @@ var ChatViews = class {
   named = /* @__PURE__ */ new Map();
   shown = /* @__PURE__ */ new Map();
   subscription;
+  /** What the page of a session is given. */
+  of(sessionId) {
+    return { chat: () => this.sessions.chatOf(sessionId), name: () => nameOf(sessionId) };
+  }
   /** The page of a session starts. */
   show(sessionId, view) {
-    const page = { view };
+    const page = { view, name: nameOf(sessionId) };
     this.shown.set(sessionId, page);
     this.draw(sessionId, page);
     const changes = view.onDidChangeVisibility(() => {
@@ -84360,6 +84394,12 @@ var ChatViews = class {
     for (const [id, view] of this.named) if (!open.has(id)) {
       this.named.delete(id);
       view.dispose();
+    }
+    for (const [id, page] of this.shown) {
+      const name = nameOf(id);
+      if (page.name === name) continue;
+      page.name = name;
+      tellName(this.host, page.view.webview, this.of(id));
     }
     for (const id of open) if (!this.named.has(id)) this.named.set(id, this.register(chatViewId(id), id));
   }
@@ -84474,7 +84514,7 @@ function activate(context3) {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
           console: viewId === "claudeBridgeConsoleView",
-          ...sessionId ? { chat: () => sessionsBridge.chatOf(sessionId) } : {}
+          ...sessionId ? { one: chatViews.of(sessionId) } : {}
         });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached, { dispose: () => reloads.delete(webview) }];

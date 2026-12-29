@@ -25,7 +25,12 @@ export interface PromptsApi {
   onQuestionUndelivered(
     callback: (tabId: string, data: { requestId: string; kind: 'askUser' | 'elicitation'; reason: string }) => void,
   ): () => void
+  /** Every card the host still has. A page that was hidden missed the receipts of the others. */
+  onQuestionsStanding(callback: (questions: StandingQuestion[]) => void): () => void
 }
+
+/** A card the host still has: the channel that brought it, its chat and its id. */
+export type StandingQuestion = [channel: string, tabId: string | null, requestId: string]
 
 /** One question of an AskUserQuestion call. */
 export interface AskUserQuestionItem {

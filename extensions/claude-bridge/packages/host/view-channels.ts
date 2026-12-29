@@ -36,7 +36,11 @@ export const STREAMING_ONLY_CHANNELS = new Set<string>([
  *  implicitly included — this set is the non-heavy remainder. */
 // The tab list is state too: a view that missed one keeps a stale list and
 // cannot reach a chat it does not know (restart 1.0.165). The catch-up sends it.
-export const RESYNC_ON_REVEAL_CHANNELS = new Set<string>(["tab:switched", "tab:list-changed"])
+// So are the cards: one answered in another page must leave this one.
+export const RESYNC_ON_REVEAL_CHANNELS = new Set<string>([
+  "tab:switched", "tab:list-changed",
+  "permission-resolved", "elicitation-resolved", "ask-user-resolved", "mcp-elicitation-resolved",
+])
 
 /** Commands belong to the chat and browser shell.
  *  The Agents panel builds its tree from transcript records. */

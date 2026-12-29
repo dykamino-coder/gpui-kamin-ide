@@ -16,3 +16,10 @@
 .panel.hasWidgets {
   display: flex;
 }
+
+/* A low chat (one of many on the screen): a question takes the room of the feed,
+   and gives way to the input. */
+@media (max-height: 520px) {
+  .panel { max-height: calc(100vh - 140px); flex-shrink: 1; min-height: 96px; }
+  .panel :global(.widget-body) { max-height: max(96px, calc(100vh - 235px)); }
+}

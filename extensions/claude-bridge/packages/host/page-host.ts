@@ -151,9 +151,9 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)
   readonly waitedFor: ViewFeed['waitedFor'] = views => this.feed.waitedFor(views)
   /** The question cards still waiting for an answer. */
-  openQuestions(): QuestionFrame[] {
-    return (this.submissions?.openQuestions() ?? []) as QuestionFrame[]
-  }
+  openQuestions(): QuestionFrame[] { return (this.submissions?.openQuestions() ?? []) as QuestionFrame[] }
+  /** Every card without a receipt. */
+  standingQuestions() { return this.submissions?.standingQuestions() }
 
   /** What a page that lost everything gets back besides its transcript: the
    *  questions still waiting, every message's delivery state and the latest

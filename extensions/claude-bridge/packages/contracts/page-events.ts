@@ -44,6 +44,7 @@ export const EVENT = {
   onAskUserResolved: 'ask-user-resolved',
   onElicitationResolved: 'elicitation-resolved',
   onQuestionUndelivered: 'question-undelivered',
+  onQuestionsStanding: 'questions:standing',
   // The open folder changed under a window-scoped page (it was kept, not reloaded).
   onWorkspaceFolderChanged: 'workspace:folder-changed',
   onAgentSpawned: 'agent-spawned',
