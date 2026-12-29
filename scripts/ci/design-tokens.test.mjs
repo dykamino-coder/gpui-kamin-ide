@@ -45,3 +45,23 @@ test('each page palette binds the same native colours exactly once', () => {
     assert.deepEqual(required, supplied, theme)
   }
 })
+
+test('a dialog separates fields from the sheet and focuses their existing border', () => {
+  const css = path => readFileSync(new URL('../../extensions/claude-bridge/' + path, import.meta.url), 'utf8')
+  const field = css('packages/ui/Field.module.css')
+  const modal = css('packages/ui/Modal.module.css')
+  const focus = field.match(/\.input:focus\s*\{([^}]+)\}/)[1]
+  assert.match(focus, /outline: none;/)
+  assert.match(focus, /border-color: var\(--accent-primary, var\(--border-focus\)\);/)
+  assert.doesNotMatch(field, /\.input:focus-visible\s*\{[^}]*outline:\s*\d/)
+  assert.match(modal, /background: var\(--bg-sidebar, var\(--bg-secondary\)\);/)
+  const server = css('server/src/ui/src/assets/styles/variables.css')
+  for (const [index, mode] of ['dark', 'light'].entries()) {
+    const page = css('webview/src/theme/' + mode + '-theme.css')
+    const fallback = name => page.match(new RegExp(name + ': var\\([^,]+, (#[0-9a-f]+)\\)'))[1]
+    const admin = name => [...server.matchAll(new RegExp(name + ': (#[0-9a-f]+);', 'g'))][index][1]
+    assert.equal(fallback('--bg-sidebar'), admin('--bg-secondary'))
+    assert.equal(fallback('--bg-raised'), admin('--bg-input'))
+    assert.notEqual(fallback('--bg-sidebar'), fallback('--bg-raised'))
+  }
+})

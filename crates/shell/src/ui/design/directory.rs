@@ -16,7 +16,7 @@ const DETAIL_IDS: [&str; 12] = [
     "index-i", "index-j", "index-k", "index-l",
 ];
 const PAGE: usize = DETAIL_IDS.len();
-type Entry = [&'static str; 9];
+type Entry = [&'static str; 10];
 
 fn sources() -> impl Iterator<Item = &'static str> {
     [include_str!("desktop.txt"), include_str!("bridge.txt")]
@@ -71,7 +71,9 @@ fn item(
         scores,
         sample,
         count,
+        key,
     ] = entry;
+    let behavior = super::behavior::Behavior::lookup(key).expect("checked index policy");
     let tx = tx.clone();
     let action = if open { "Close" } else { "Details" };
     let button = ds_btn(DsBtn::Ghost, DETAIL_IDS[index % PAGE], action, p).on_press(move |_, _| {
@@ -112,20 +114,25 @@ fn item(
                 .flex_wrap()
                 .justify_between()
                 .gap(px(m::SPACE_1))
-                .child(grades.summary(sample, p))
+                .child(grades.summary(sample, behavior, p))
                 .child(button),
         )
         .when(open, |card| {
             let sites = if count == "1" { "site" } else { "sites" };
-            card.child(grades.details(p))
-                .child(small().child(format!("In source · {states}")))
-                .child(small().child(format!("{count} matching {sites} · {path}")))
-                .when_some(
-                    super::results::example(surface, title, sample),
-                    |row, measured| {
-                        row.child(small().text_color(rgba(p.text_secondary)).child(measured))
-                    },
-                )
+            card.child(
+                small()
+                    .text_color(rgba(p.text_secondary))
+                    .child(behavior.policy),
+            )
+            .child(grades.details(behavior, p))
+            .child(small().child(format!("In source · {states}")))
+            .child(small().child(format!("{count} matching {sites} · {path}")))
+            .when_some(
+                super::results::example(surface, title, sample),
+                |row, measured| {
+                    row.child(small().text_color(rgba(p.text_secondary)).child(measured))
+                },
+            )
         })
         .into_any_element()
 }
@@ -183,8 +190,8 @@ pub(super) fn directory(
             .gap(px(m::SPACE_4))
             .child(header)
             .child(div().text_size(px(m::FS_SM)).text_color(rgba(p.text_secondary)).child(
-                "Each component shows its lowest available score out of 10. Aim for 8 or better. \
-                 Motion scores refer to a shared action. Open Details for the test and any missing scores."
+                "Each component shows its lowest verified score. The goal is 10 out of 10. \
+                 Open Details to see what moves, which checks apply and where the numbers come from."
             ))
             .child(grid)
             .into_any_element(),
@@ -200,7 +207,11 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for row in sources() {
             let parts = row.split('|').collect::<Vec<_>>();
-            assert_eq!(parts.len(), 9);
+            assert_eq!(parts.len(), 10);
+            assert!(
+                super::super::behavior::Behavior::lookup(parts[9]).is_some_and(|b| b.valid()),
+                "{row}"
+            );
             assert_eq!(parts[6].split('·').count(), 5);
             assert!(super::super::rating::Grades::parse(parts[6]).has_score());
             assert!(parts[8].parse::<usize>().is_ok_and(|count| count > 0));

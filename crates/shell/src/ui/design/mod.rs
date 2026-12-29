@@ -6,6 +6,7 @@
 //!
 //! Сборка панели целиком осталась в `ui::design_panel`.
 
+mod behavior;
 pub mod catalog;
 pub mod components;
 mod directory;

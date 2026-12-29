@@ -1,8 +1,10 @@
 //! The button at the right end of a session tab.
 
 use crate::colors::{rgba, tint};
+use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
+use crate::ui::session_tabs::Tx;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_theme::Palette;
@@ -10,25 +12,28 @@ use kamin_theme::Palette;
 /// The icon of putting a chat to sleep.
 pub(crate) const DISCONNECT: &str = "unplug";
 /// The side of the button and the gap before it.
-const SIDE: f32 = 22.0;
+pub(super) const SIDE: f32 = 22.0;
 pub(super) const GAP: f32 = 9.0;
 /// Extra width charged to an open tab whose action remains visible.
 pub(crate) const RESERVED: f32 = SIDE + GAP;
 
-/// A button of a tab: it comes with the pointer.
-pub(crate) fn chip_action(
-    id: String,
-    icon: &'static str,
-    tip: &'static str,
+/// A tab and its overflow row perform the exact same operation. For an
+/// action revealed on hover, collapse its gap while the button is hidden.
+pub(super) fn disconnect(
+    session: &str,
     group: SharedString,
+    tx: &Tx,
     p: &Palette,
-    on_click: impl Fn() + 'static,
-    always: bool,
+    prefix: &'static str,
+    hover_gap: Option<f32>,
 ) -> AnyElement {
+    let id = format!("{prefix}-{session}");
+    let tx = tx.clone();
+    let session = session.to_owned();
     let hover_bg = tint(rgba(p.text_primary), 0.14);
     let (quiet, bright) = (rgba(p.text_muted), rgba(p.text_primary));
     let own: SharedString = format!("chipact-{id}").into();
-    let icon = crate::ui::icon::ui_icon(icon, 14.0)
+    let icon = crate::ui::icon::ui_icon(DISCONNECT, kamin_metrics::FS_SM)
         .text_color(quiet)
         .group_hover(own.clone(), move |s| s.text_color(bright));
     div()
@@ -43,16 +48,20 @@ pub(crate) fn chip_action(
         .group(own)
         .cursor_pointer()
         // One that is not seen leaves its place to the name
-        .when(!always, |d| {
+        .when_some(hover_gap, |d, gap| {
             d.w(px(0.0))
-                .ml(px(-GAP))
+                .ml(px(-gap))
                 .overflow_hidden()
                 .invisible()
                 .group_hover(group, |s| s.visible().w(px(SIDE)).ml(px(0.0)))
         })
         .hover(move |s| s.bg(hover_bg))
-        .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_press(move |_, _| on_click())
+        .tooltip(crate::ui::tooltip::tooltip("Disconnect (free from memory)"))
+        .on_press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::LocalSessionClosed(session.clone()));
+            let args = vec![serde_json::json!(session)];
+            let _ = tx.try_send(ShellEvent::HostRpc("kamin:sessions:deactivate", args, None));
+        })
         .child(icon)
         .into_any_element()
 }
