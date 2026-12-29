@@ -9,41 +9,12 @@
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
-.input {
-  flex: 1;
-  background: var(--bg-mantle);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
-  padding: 6px 12px;
-  color: var(--text-primary);
-  font-size: var(--fs-sm);
-  outline: none;
-}
-
-.inputNarrow {
-  flex: 0 0 160px;
-}
-
-.input:focus {
-  border-color: var(--accent-primary);
-}
-
-.toggleAuth {
-  align-self: flex-start;
-  background: transparent;
-  border: none;
-  color: var(--accent-primary);
-  font-size: var(--fs-xs);
-  padding: 2px 4px;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.toggleAuth:hover {
-  color: var(--accent-primary-soft-2);
-}
+.input { flex: 1 1 220px; }
+.inputNarrow { flex-basis: 140px; }
+.toggleAuth { align-self: flex-start; white-space: normal; height: auto; min-height: var(--button-height); }
 
 .error {
   font-size: var(--fs-xs);

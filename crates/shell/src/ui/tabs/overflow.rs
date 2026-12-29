@@ -63,20 +63,7 @@ pub fn tabs_overflow_menu(items: &[Session], x: f32, y: f32, tx: &Tx) -> gpui::A
 }
 
 fn sleep_button(s: &Session, group: SharedString, tx: &Tx, p: &Palette) -> AnyElement {
-    let (id, tx) = (s.id.clone(), tx.clone());
-    super::chip_action::chip_action(
-        format!("ovmdc-{id}"),
-        super::chip_action::DISCONNECT,
-        "Disconnect (free from memory)",
-        group,
-        p,
-        move || {
-            let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
-            let args = vec![serde_json::json!(id)];
-            let _ = tx.try_send(ShellEvent::HostRpc("kamin:sessions:deactivate", args, None));
-        },
-        false,
-    )
+    super::chip_action::disconnect(&s.id, group, tx, p, "ovmdc", Some(super::chip_action::GAP))
 }
 
 /// "N ⌄": how many tabs did not fit; it opens their list.

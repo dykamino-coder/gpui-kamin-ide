@@ -12,6 +12,7 @@ pub struct DesignState {
     pub query: String,
     pub group: &'static str,
     pub index_page: usize,
+    pub index_detail: Option<usize>,
     pub replay: usize,
     pub row: usize,
     /// `DropdownRow`: открыт ли список тем.
@@ -33,6 +34,7 @@ pub struct DesignState {
 #[derive(Clone)]
 pub enum DesignAction {
     IndexPage(usize),
+    IndexDetail(usize),
     Group(&'static str),
     Replay,
     Segment(usize),

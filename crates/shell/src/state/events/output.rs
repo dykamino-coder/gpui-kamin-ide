@@ -34,8 +34,16 @@ impl RootView {
                     DesignAction::Group(name) => {
                         self.design.group = name;
                         self.design.index_page = 0;
+                        self.design.index_detail = None;
                     }
-                    DesignAction::IndexPage(page) => self.design.index_page = page,
+                    DesignAction::IndexPage(page) => {
+                        self.design.index_page = page;
+                        self.design.index_detail = None;
+                    }
+                    DesignAction::IndexDetail(index) => {
+                        self.design.index_detail =
+                            (self.design.index_detail != Some(index)).then_some(index);
+                    }
                     DesignAction::Row(i) => self.design.row = i,
                     DesignAction::Segment(i) => self.design.replay = i,
                     DesignAction::Replay => {

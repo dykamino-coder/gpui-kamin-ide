@@ -1,124 +1,124 @@
-# Surface | component | description | interaction | source
-KaminADE|Activity Rail|Pick a tool or reorder its icon on either rail.|t|ui/activity_bar.rs
-KaminADE|Background Picker|Tune a photo, gradient, corners or solid background.|g|ui/style/background.rs
-KaminADE|Breadcrumb|Navigate from the active file to its folder or symbol.|t|ui/editor/crumb.rs
-KaminADE|Browser Pane|Read a site and move through its history.|p|ui/browser_pane.rs
-KaminADE|Button|Run a primary, quiet, secondary or destructive action.|b|ui/ds/buttons.rs
-KaminADE|Chat Mark|Keep the chat color visible through pin and activity changes.|i|ui/sessions/mark.rs
-KaminADE|Chat Skeleton|Hold the space for a conversation while switching chats.|l|ui/chat_switch_skeleton.rs
-KaminADE|Chat Tabs|Find open chats by color, pin or title, including overflow.|t|ui/session_tabs.rs
-KaminADE|Colour Field|Enter and preview an exact color.|e|ui/colour_field.rs
-KaminADE|Command Palette|Filter commands by name and run the selected one.|p|ui/command_palette.rs
-KaminADE|Context Menu|List actions available on the object under the pointer.|p|ui/context_menu.rs
-KaminADE|Customize Navigation|Choose a native or contributed settings page.|t|ui/customize.rs
-KaminADE|Design|Find real controls and inspect their current theme.|t|ui/design_panel.rs
-KaminADE|Dialog Actions|Arrange confirmation and cancellation in a predictable order.|b|ui/dialog_controls.rs
-KaminADE|Drop Hint|Show where the dragged panel can land.|g|ui/drop_hint.rs
-KaminADE|Dropdown|Show the current choice and open its alternatives.|p|ui/ds/dropdowns.rs
-KaminADE|Explorer|Browse folders and move or open files.|t|ui/file_tree/row.rs
-KaminADE|Extension Row|Show version, health and commands for one extension.|t|ui/ext_row.rs
-KaminADE|Extension Tree|Expand the hierarchy and run actions supplied by an extension.|t|ui/contributed_tree.rs
-KaminADE|Extensions List|Browse built-in and installed extensions or add another one.|t|ui/extensions_panel.rs
-KaminADE|File List|Choose a file from a collection of results.|t|ui/file_list.rs
-KaminADE|File Menu|Act on a file, folder or Explorer view.|p|ui/file_menu.rs
-KaminADE|File Tabs|Switch or close documents, including hidden tabs.|t|ui/editor/tab_chrome.rs
-KaminADE|Find In Files|Search the workspace and refine the results.|e|ui/find_in_files.rs
-KaminADE|Focus Ring|Mark a keyboard target without changing its size.|i|ui/focus_ring.rs
-KaminADE|Icon|Draw a command symbol in the surrounding text color.|i|ui/icon.rs
-KaminADE|Inline Name|Rename an item in its own line box.|e|ui/sessions/rename_row.rs
-KaminADE|Layout Picker|Select a saved arrangement of panels.|p|ui/layout_popover.rs
-KaminADE|Loader Examples|Compare indicators for pending operations.|l|ui/debug_loaders.rs
-KaminADE|Log Viewer|Read log messages by channel.|t|ui/logs_panel.rs
-KaminADE|Menu Item|Present a command with its icon and shortcut.|t|ui/popover/button.rs
-KaminADE|Minimap|Locate the current viewport in the document.|g|ui/editor_minimap.rs
-KaminADE|Modal|Keep focus on a decision until the window closes.|p|ui/modal.rs
-KaminADE|New Session Menu|Choose how and where to start a conversation.|p|ui/new_session_menu.rs
-KaminADE|Overlay Cover|Dim the workspace and intercept clicks behind a dialog.|g|ui/overlay_cover.rs
-KaminADE|Panel Head|Align a tool title, its controls and overflow menu.|t|ui/pane/mod.rs
-KaminADE|Panel Placeholder|Explain why a panel has no content.|i|ui/panel_placeholder.rs
-KaminADE|Picker|Anchor a searchable list and limit its height.|p|ui/picker_frame.rs
-KaminADE|Picker Row|Show the icon, label and state of a possible choice.|t|ui/pick_row.rs
-KaminADE|Popover|Place a sheet next to its trigger, flipping near an edge.|p|ui/popover/glass.rs
-KaminADE|Problems List|Browse diagnostics by severity and jump to the source.|t|ui/problems.rs
-KaminADE|Quick Open|Open a file by typing part of its name.|p|ui/quick_open.rs
-KaminADE|Quick Pick|Choose from options supplied by an extension.|p|ui/quick_pick.rs
-KaminADE|Reload Notice|Explain why a change needs a reload.|i|ui/reload_notice.rs
-KaminADE|Scrollbar|Show and move the visible part of a document.|g|ui/editor/scrollbar.rs
-KaminADE|Search Result|Open a matched line in its source file.|t|ui/fif_row.rs
-KaminADE|Segmented Switch|Pick one option while the thumb follows the selection.|t|ui/pane/switch.rs
-KaminADE|Session Actions|Follow the highlighted chat or folder with its actions.|t|ui/sessions/actions.rs
-KaminADE|Session List|Browse conversations by project, activity and recency.|t|ui/sessions_list.rs
-KaminADE|Shell Menu|Choose a shell for a new terminal.|p|ui/term_shell_menu.rs
-KaminADE|Sidebar|Place one tool on the photo between search and Style.|t|ui/sidebar.rs
-KaminADE|Slider|Adjust a number by dragging or using the keyboard.|g|ui/slider.rs
-KaminADE|Splitter|Resize adjacent panels by dragging their common edge.|g|ui/splitter.rs
-KaminADE|Status Bar|Collect workspace state and extension commands.|t|ui/status_bar.rs
-KaminADE|Sticky Scope|Keep the enclosing code scope visible while scrolling.|i|ui/sticky_scroll.rs
-KaminADE|Style|Choose a theme, icons and window layout.|p|ui/style/mod.rs
-KaminADE|Surface|Frame a panel or join it to the surrounding sheet.|g|ui/card.rs
-KaminADE|Switch Row|Change an independent option without closing the menu.|s|ui/popover/switch_row.rs
-KaminADE|Terminal|Draw terminal cells, the cursor and selection.|g|ui/term_canvas.rs
-KaminADE|Terminal Exit|Explain how the process ended and offer a restart.|i|ui/term_exit.rs
-KaminADE|Terminal Find|Find text in terminal output.|e|ui/term_find.rs
-KaminADE|Terminal Tabs|Create, select or close terminal sessions.|t|ui/term_tab.rs
-KaminADE|Titlebar|Arrange window buttons, chat tabs and layout controls.|t|ui/titlebar.rs
-KaminADE|Toast|Show a temporary notice with an optional action.|p|ui/toast_card.rs
-KaminADE|Tool Picker|Choose a tool and see where it is currently docked.|p|ui/tool_picker.rs
-KaminADE|Tool Tabs|Choose the visible tool in a panel.|t|ui/pane/tab.rs
-KaminADE|Tooltip|Explain an action after a short pointer pause.|p|ui/tooltip.rs
-KaminADE|Tree Node|Align a label and icon at the correct nesting depth.|t|ui/pane/tree.rs
-KaminADE|Update Pill|Open an available application update.|b|ui/status_update_pill.rs
-KaminADE|Waiting|Mark pending work only while it is in progress.|l|ui/waiting.rs
-KaminADE|Web Menu|Offer actions for the browser content.|p|ui/web_menu.rs
-KaminADE|Web Skeleton|Hold the page area until its first frame arrives.|l|ui/webview_skeleton.rs
-KaminADE|Web Unavailable|Explain a page failure and offer another attempt.|i|ui/web_unavailable.rs
-KaminADE|Web view|Host a page and supply the active palette.|g|ui/webview_body.rs
-KaminADE|Welcome|Offer a starting point for an empty workspace.|b|ui/welcome.rs
-KaminADE|Workspace Symbols|Find a symbol and jump to its declaration.|t|ui/workspace_symbols.rs
-Admin|Active Terminals|List running terminal sessions.|t|components/dashboard/ActivePtySessions.tsx
-Admin|Activity Heatmap|Compare activity over time.|i|components/dashboard/ActivityHeatmap.tsx
-Admin|API Errors|Group failed requests and inspect their details.|t|components/dashboard/ApiErrorsCard.tsx
-Admin|API Reference|Explain how to call the server API.|i|ui/api-docs.html
-Admin|API Tokens|Manage issued keys and their access.|t|components/tokens/ApiTokens.tsx
-Admin|Brand|Identify Bridge in the page header.|i|components/shared/BridgeLogo.tsx
-Admin|Build Progress|Show how much of a build has completed.|l|components/dashboard/BuildProgress.tsx
-Admin|Certificate|Supply a trusted certificate.|e|components/config/CaCertificateField.tsx
-Admin|Confirm Dialog|Ask before applying an administrative change.|p|components/shared/AskDialog.tsx
-Admin|Console Account|Choose an account for the console.|t|components/terminal/ConsoleAccount.tsx
-Admin|Console Toolbar|Choose a shell and manage open terminals.|t|components/terminal/ConsoleToolbar.tsx
-Admin|Console Welcome|Explain how to open the first terminal.|i|components/terminal/ConsoleWelcome.tsx
-Admin|Dashboard|Switch between the service overview and an individual user.|t|App.tsx
-Admin|Download Mirrors|Locate alternative download sources.|t|components/config/DownloadMirrors.tsx
-Admin|Empty State|Explain why there are no users to display.|i|components/layout/NoUsers.tsx
-Admin|Engine Account|Inspect and manage the account used by an engine.|t|components/dashboard/CodexAccountCard.tsx
-Admin|Engine Card|Start or stop an engine and check its status.|s|components/dashboard/EngineCard.tsx
-Admin|Engine Limits|Check remaining engine capacity.|i|components/dashboard/EngineLimits.tsx
-Admin|Header|Reach commands for the current section.|t|components/layout/Header.tsx
-Admin|Load Error|Explain a loading failure and offer to retry.|b|components/shared/LoadFailed.tsx
-Admin|Login|Sign in to administer the server.|e|components/auth/Login.tsx
-Admin|MCP Report|Break down requests by connected tool.|t|components/dashboard/McpUsageReport.tsx
-Admin|Modal|Keep a decision above the current dashboard.|p|components/shared/Modal.tsx
-Admin|Network Address|Show an address clients can use to connect.|i|components/dashboard/NetworkAddressRow.tsx
-Admin|Network Check|Test whether the listed addresses are reachable.|p|components/dashboard/NetworkCheckModal.tsx
-Admin|Section Title|Label a group and expose its commands.|i|components/shared/SectionHeader.tsx
-Admin|Server Config|Edit the main server settings in a compact form.|e|components/config/CompactConfig.tsx
-Admin|Server Status|Read service health at a glance.|i|components/dashboard/StatusCard.tsx
-Admin|Sidebar|Move between sections while keeping the selected record in context.|t|components/layout/Sidebar.tsx
-Admin|Spend Chart|Compare spending across time periods.|i|components/dashboard/SpendChart.tsx
-Admin|Stats Card|Summarize server, user or token metrics.|i|components/dashboard/StatsCard.tsx
-Admin|Surface|Group related figures on a common ground.|g|components/shared/Card.tsx
-Admin|Terminal|Display output and accept shell commands.|g|components/terminal/Terminal.tsx
-Admin|Token Sessions|Inspect connections made with a specific token.|t|components/dashboard/TokenSessionRow.tsx
-Admin|Usage Chart|Compare user activity and highlight a series on hover.|g|components/dashboard/UsageChart.tsx
-Browser|Action Dialog|Confirm a file transfer or an external action.|p|browser/browser-effects.ts
-Browser|Agents|Show participants available to the workspace.|t|browser/shell/AgentsPanel.tsx
-Browser|Chat Mark|Show the chat color, pin and pending response.|i|browser/shell/ChatMark.tsx
-Browser|Chat Tabs|Switch between open conversations, including pinned ones.|t|browser/shell/SessionTabs.tsx
-Browser|Command Palette|Find commands and chats with the keyboard.|p|browser/shell/CommandPalette.tsx
-Browser|Draft Notice|Point out a saved message that has not been sent.|i|browser/drafts.tsx
-Browser|Login|Connect with a Bridge token and check connection state.|e|webview/browser.html
-Browser|Panel Dock|Arrange the conversation and optional side panels.|g|browser/shell/PanelDock.tsx
-Browser|Session List|Pick a project or return to an earlier chat.|t|browser/shell/SessionSidebar.tsx
-Browser|Settings|Adjust browser workspace preferences.|t|browser/shell/SettingsPanels.tsx
-Browser|Toast|Stack temporary workspace notices in arrival order.|p|browser/notice-stack.ts
-Browser|Workspace|Restore the conversation and arrange the browser panels.|g|browser/WorkspaceShell.tsx
+# Surface | name | purpose | behavior | source | states | C T M S L | reference action | use sites | behavior key
+KaminADE|Activity Rail|Pick a tool or reorder its icon on either rail.|t|ui/activity_bar.rs|chosen, empty, focus, hover, pressed, rest|C 9  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|10|hover
+KaminADE|Background Picker|Tune a photo, gradient, corners or solid background.|g|ui/style/background.rs|chosen, empty, focus, hover, pressed, rest|C 9.4  ·  T 9.8  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|38|style
+KaminADE|Breadcrumb|Navigate from the active file to its folder or symbol.|t|ui/editor/crumb.rs|chosen, empty, focus, hover, pressed, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+KaminADE|Browser Pane|Read a site and move through its history.|p|ui/browser_pane.rs|empty, focus, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|host
+KaminADE|Button|Run a primary, quiet, secondary or destructive action.|b|ui/ds/buttons.rs|chosen, empty, error, focus, hover, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||17|command
+KaminADE|Chat Mark|Keep the chat color visible through pin and activity changes.|i|ui/sessions/mark.rs|error, loading, rest|C 10  ·  T 6.7  ·  M –  ·  S –  ·  L –||13|mark
+KaminADE|Chat Skeleton|Hold the space for a conversation while switching chats.|l|ui/chat_switch_skeleton.rs|loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||3|skeleton
+KaminADE|Chat Tabs|Find open chats by color, pin or title, including overflow.|t|ui/session_tabs.rs|chosen, disabled, empty, focus, hover, loading, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S 2.9  ·  L 1.7|Tabs to overflow;Return to selection;From overflow;Release · Chat tabs with tooltip;Chat tabs with tooltip · GPU;Chat tabs with tooltip · WARP|5|chat
+KaminADE|Colour Field|Enter and preview an exact color.|e|ui/colour_field.rs|rest|C 9.3  ·  T –  ·  M –  ·  S –  ·  L –||10|input
+KaminADE|Command Palette|Filter commands by name and run the selected one.|p|ui/command_palette.rs|chosen, empty, rest|C 10  ·  T 10  ·  M –  ·  S 5.6  ·  L 4.4|Rows and actions;Release · Open command window;Open command window · GPU|1|palette
+KaminADE|Context Menu|List actions available on the object under the pointer.|p|ui/context_menu.rs|chosen, error, focus, hover, pressed, rest|C 9.5  ·  T 5.8  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|4|open
+KaminADE|Customize Navigation|Choose a native or contributed settings page.|t|ui/customize.rs|chosen, error, focus, hover, loading, pressed, rest|C 9.3  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|1|list
+KaminADE|Design|Find real controls and inspect their current theme.|t|ui/design_panel.rs|chosen, disabled, empty, error, focus, hover, pressed, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||12|container
+KaminADE|Dialog Actions|Arrange confirmation and cancellation in a predictable order.|b|ui/dialog_controls.rs|empty, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+KaminADE|Drop Hint|Show where the dragged panel can land.|g|ui/drop_hint.rs|pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||3|immediate
+KaminADE|Dropdown|Show the current choice and open its alternatives.|p|ui/ds/dropdowns.rs|empty, error, hover, pressed, rest|C 7.7  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|5|open
+KaminADE|Explorer|Browse folders and move or open files.|t|ui/file_tree/row.rs|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 8.2  ·  T 10  ·  M –  ·  S –  ·  L –||4|list
+KaminADE|Extension Row|Show version, health and commands for one extension.|t|ui/ext_row.rs|chosen, disabled, error, focus, hover, pressed, rest|C 9.8  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|4|list
+KaminADE|Extension Tree|Expand the hierarchy and run actions supplied by an extension.|t|ui/contributed_tree.rs|chosen, empty, focus, hover, loading, pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||9|list
+KaminADE|Extensions List|Browse built-in and installed extensions or add another one.|t|ui/extensions_panel.rs|empty, focus, hover, loading, pressed, rest|C 8.3  ·  T 10  ·  M –  ·  S –  ·  L –||3|list
+KaminADE|File List|Choose a file from a collection of results.|t|ui/file_list.rs|chosen, disabled, empty, pressed, rest|C 8.8  ·  T –  ·  M –  ·  S –  ·  L –||1|list
+KaminADE|File Menu|Act on a file, folder or Explorer view.|p|ui/file_menu.rs|chosen, empty, error, focus, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|5|open
+KaminADE|File Tabs|Switch or close documents, including hidden tabs.|t|ui/editor/tab_chrome.rs|chosen, focus, hover, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|26|hover
+KaminADE|Find In Files|Search the workspace and refine the results.|e|ui/find_in_files.rs|chosen, empty, loading, rest|C 10  ·  T –  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|1|input
+KaminADE|Focus Ring|Mark a keyboard target without changing its size.|i|ui/focus_ring.rs|chosen, error, focus, pressed, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||59|immediate
+KaminADE|Icon|Draw a command symbol in the surrounding text color.|i|ui/icon.rs|empty, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||21|read
+KaminADE|Inline Name|Rename an item in its own line box.|e|ui/sessions/rename_row.rs|chosen, focus, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L 7.5|Release · Edit four letters;Edit four letters · GPU;Edit four letters · WARP|5|edit
+KaminADE|Layout Picker|Select a saved arrangement of panels.|p|ui/layout_popover.rs|rest|C 10  ·  T –  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|2|open
+KaminADE|Loader Examples|Compare indicators for pending operations.|l|ui/debug_loaders.rs|loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|progress
+KaminADE|Log Viewer|Read log messages by channel.|t|ui/logs_panel.rs|chosen, empty, error, focus, hover, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|2|list
+KaminADE|Menu Item|Present a command with its icon and shortcut.|t|ui/popover/button.rs|chosen, disabled, focus, hover, pressed, rest|C 8.8  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|77|list
+KaminADE|Minimap|Locate the current viewport in the document.|g|ui/editor_minimap.rs|pressed, rest|C 9.4  ·  T 5  ·  M –  ·  S –  ·  L –||1|drag
+KaminADE|Modal|Keep focus on a decision until the window closes.|p|ui/modal.rs|empty, error, focus, pressed, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||9|open
+KaminADE|New Session Menu|Choose how and where to start a conversation.|p|ui/new_session_menu.rs|empty, pressed, rest|C 10  ·  T –  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|2|open
+KaminADE|Overlay Cover|Dim the workspace and intercept clicks behind a dialog.|g|ui/overlay_cover.rs|rest|C 10  ·  T 0  ·  M –  ·  S –  ·  L –||7|immediate
+KaminADE|Panel Head|Align a tool title, its controls and overflow menu.|t|ui/pane/mod.rs|chosen, disabled, empty, focus, hover, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||66|container
+KaminADE|Panel Placeholder|Explain why a panel has no content.|i|ui/panel_placeholder.rs|disabled, empty, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||15|read
+KaminADE|Picker|Anchor a searchable list and limit its height.|p|ui/picker_frame.rs|chosen, empty, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||37|open
+KaminADE|Picker Row|Show the icon, label and state of a possible choice.|t|ui/pick_row.rs|chosen, focus, hover, pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|6|list
+KaminADE|Popover|Place a sheet next to its trigger, flipping near an edge.|p|ui/popover/glass.rs|chosen, empty, error, pressed, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||47|open
+KaminADE|Problems List|Browse diagnostics by severity and jump to the source.|t|ui/problems.rs|chosen, empty, error, focus, hover, pressed, rest|C 8.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|list
+KaminADE|Quick Open|Open a file by typing part of its name.|p|ui/quick_open.rs|chosen, empty, rest|C 10  ·  T –  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|2|open
+KaminADE|Quick Pick|Choose from options supplied by an extension.|p|ui/quick_pick.rs|chosen, empty, focus, hover, pressed, rest|C 9.8  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|1|open
+KaminADE|Reload Notice|Explain why a change needs a reload.|i|ui/reload_notice.rs|error, pressed, rest|C 8.3  ·  T 10  ·  M –  ·  S –  ·  L –||20|command
+KaminADE|Scrollbar|Show and move the visible part of a document.|g|ui/editor/scrollbar.rs|pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|drag
+KaminADE|Search Result|Open a matched line in its source file.|t|ui/fif_row.rs|empty, rest|C 10  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|2|list
+KaminADE|Segmented Switch|Pick one option while the thumb follows the selection.|t|ui/pane/switch.rs|chosen, hover, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||83|segment
+KaminADE|Session Actions|Follow the highlighted chat or folder with its actions.|t|ui/sessions/actions.rs|chosen, empty, error, focus, hover, pressed, rest|C 8.8  ·  T 10  ·  M 10  ·  S 4.9  ·  L 1.9|Rows and actions;From selection;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|14|rows
+KaminADE|Session List|Browse conversations by project, activity and recency.|t|ui/sessions_list.rs|chosen, empty, focus, hover, pressed, rest|C 9  ·  T 10  ·  M 10  ·  S 4.9  ·  L 1.9|Rows and actions;From selection;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|1|rows
+KaminADE|Shell Menu|Choose a shell for a new terminal.|p|ui/term_shell_menu.rs|empty, pressed, rest|C 10  ·  T –  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|2|open
+KaminADE|Sidebar|Place one tool on the photo between search and Style.|t|ui/sidebar.rs|chosen, focus, hover, pressed, rest|C 8.9  ·  T 10  ·  M 10  ·  S 3.4  ·  L –|Join panels;Float panels|4|layout
+KaminADE|Slider|Adjust a number by dragging or using the keyboard.|g|ui/slider.rs|pressed, rest|C 9  ·  T 6.7  ·  M –  ·  S –  ·  L –||2|drag
+KaminADE|Splitter|Resize adjacent panels by dragging their common edge.|g|ui/splitter.rs|hover, pressed, rest|C 9.2  ·  T –  ·  M –  ·  S 3.4  ·  L –|Join panels;Float panels|2|drag
+KaminADE|Status Bar|Collect workspace state and extension commands.|t|ui/status_bar.rs|chosen, disabled, empty, focus, hover, loading, pressed, rest|C 8.9  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|14|hover
+KaminADE|Sticky Scope|Keep the enclosing code scope visible while scrolling.|i|ui/sticky_scroll.rs|empty, focus, hover, pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||4|read
+KaminADE|Style|Choose a theme, icons and window layout.|p|ui/style/mod.rs|chosen, empty, focus, hover, pressed, rest|C 9.7  ·  T 10  ·  M 10  ·  S 3.4  ·  L –|Join panels;Float panels|37|style
+KaminADE|Surface|Frame a panel or join it to the surrounding sheet.|g|ui/card.rs|chosen, empty, focus, hover, pressed, rest|C 9.9  ·  T 9.5  ·  M 10  ·  S 3.4  ·  L –|Join panels;Float panels|40|layout
+KaminADE|Switch Row|Change an independent option without closing the menu.|s|ui/popover/switch_row.rs|disabled, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||3|toggle
+KaminADE|Terminal|Draw terminal cells, the cursor and selection.|g|ui/term_canvas.rs|chosen, empty, error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|host
+KaminADE|Terminal Exit|Explain how the process ended and offer a restart.|i|ui/term_exit.rs|pressed, rest|C 6.7  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+KaminADE|Terminal Find|Find text in terminal output.|e|ui/term_find.rs|chosen, disabled, empty, focus, rest|C 8.1  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+KaminADE|Terminal Tabs|Create, select or close terminal sessions.|t|ui/term_tab.rs|chosen, focus, pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|5|hover
+KaminADE|Titlebar|Arrange window buttons, chat tabs and layout controls.|t|ui/titlebar.rs|chosen, focus, hover, pressed, rest|C 9.5  ·  T 9.3  ·  M –  ·  S 2.9  ·  L 1.7|Tabs to overflow;From overflow;Release · Chat tabs with tooltip;Chat tabs with tooltip · GPU;Chat tabs with tooltip · WARP|3|hover
+KaminADE|Toast|Show a temporary notice with an optional action.|p|ui/toast_card.rs|chosen, error, focus, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|notice
+KaminADE|Tool Picker|Choose a tool and see where it is currently docked.|p|ui/tool_picker.rs|pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.1|Rows and actions;Release · Open tools menu;Open tools menu · GPU;Open tools menu · WARP|5|tools
+KaminADE|Tool Tabs|Choose the visible tool in a panel.|t|ui/pane/tab.rs|chosen, focus, hover, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|19|hover
+KaminADE|Tooltip|Explain an action after a short pointer pause.|p|ui/tooltip.rs|chosen, empty, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||59|tip
+KaminADE|Tree Node|Align a label and icon at the correct nesting depth.|t|ui/pane/tree.rs|chosen, hover, loading, rest|C 9.2  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|24|list
+KaminADE|Update Pill|Open an available application update.|b|ui/status_update_pill.rs|hover, loading, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+KaminADE|Waiting|Mark pending work only while it is in progress.|l|ui/waiting.rs|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||8|progress
+KaminADE|Web Menu|Offer actions for the browser content.|p|ui/web_menu.rs|chosen, pressed, rest|C 10  ·  T –  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|2|open
+KaminADE|Web Skeleton|Hold the page area until its first frame arrives.|l|ui/webview_skeleton.rs|disabled, error, loading, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||7|skeleton
+KaminADE|Web Unavailable|Explain a page failure and offer another attempt.|i|ui/web_unavailable.rs|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||3|command
+KaminADE|Web view|Host a page and supply the active palette.|g|ui/webview_body.rs|chosen, disabled, empty, error, focus, hover, loading, rest|C 10  ·  T 9.8  ·  M –  ·  S –  ·  L –||13|host
+KaminADE|Welcome|Offer a starting point for an empty workspace.|b|ui/welcome.rs|empty, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+KaminADE|Workspace Symbols|Find a symbol and jump to its declaration.|t|ui/workspace_symbols.rs|chosen, empty, rest|C 10  ·  T 10  ·  M –  ·  S 5.6  ·  L 1.9|Rows and actions;Release · Row with actions;Row with actions · GPU;Row with actions · WARP|1|list
+Admin|Active Terminals|List running terminal sessions.|t|components/dashboard/ActivePtySessions.tsx|chosen, empty, error, loading, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|Activity Heatmap|Compare activity over time.|i|components/dashboard/ActivityHeatmap.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Admin|API Errors|Group failed requests and inspect their details.|t|components/dashboard/ApiErrorsCard.tsx|error, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|API Reference|Explain how to call the server API.|i|ui/api-docs.html|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
+Admin|API Tokens|Manage issued keys and their access.|t|components/tokens/ApiTokens.tsx|disabled, empty, error, focus, hover, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|Brand|Identify Bridge in the page header.|i|components/shared/BridgeLogo.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||3|read
+Admin|Build Progress|Show how much of a build has completed.|l|components/dashboard/BuildProgress.tsx|hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|progress
+Admin|Certificate|Supply a trusted certificate.|e|components/config/CaCertificateField.tsx|chosen, disabled, empty, error, focus, hover, rest|C 7.5  ·  T –  ·  M –  ·  S –  ·  L –||1|input
+Admin|Confirm Dialog|Ask before applying an administrative change.|p|components/shared/AskDialog.tsx|error, focus, rest|C 8.3  ·  T 10  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|1|pagepopup
+Admin|Console Account|Choose an account for the console.|t|components/terminal/ConsoleAccount.tsx|disabled, empty, error, focus, hover, pressed, rest|C 8.3  ·  T –  ·  M –  ·  S –  ·  L –||1|container
+Admin|Console Toolbar|Choose a shell and manage open terminals.|t|components/terminal/ConsoleToolbar.tsx|disabled, empty, error, focus, hover, pressed, rest|C 7.8  ·  T –  ·  M –  ·  S –  ·  L –||2|container
+Admin|Console Welcome|Explain how to open the first terminal.|i|components/terminal/ConsoleWelcome.tsx|disabled, empty, focus, hover, pressed, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
+Admin|Dashboard|Switch between the service overview and an individual user.|t|App.tsx|chosen, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|Download Mirrors|Locate alternative download sources.|t|components/config/DownloadMirrors.tsx|chosen, disabled, empty, error, focus, hover, rest|C 8.8  ·  T –  ·  M –  ·  S –  ·  L –||1|container
+Admin|Empty State|Explain why there are no users to display.|i|components/layout/NoUsers.tsx|chosen, empty, error, hover, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
+Admin|Engine Account|Inspect and manage the account used by an engine.|t|components/dashboard/CodexAccountCard.tsx|chosen, disabled, error, hover, loading, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|Engine Card|Start or stop an engine and check its status.|s|components/dashboard/EngineCard.tsx|disabled, error, focus, hover, loading, pressed, rest|C 9.4  ·  T 10  ·  M 10  ·  S 4.1  ·  L –|Bridge switch · Design;Bridge switch off · Design|30|toggle
+Admin|Engine Limits|Check remaining engine capacity.|i|components/dashboard/EngineLimits.tsx|disabled, error, focus, hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Admin|Header|Reach commands for the current section.|t|components/layout/Header.tsx|hover, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|Load Error|Explain a loading failure and offer to retry.|b|components/shared/LoadFailed.tsx|rest|C 8.8  ·  T 10  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|8|command
+Admin|Login|Sign in to administer the server.|e|components/auth/Login.tsx|disabled, empty, error, focus, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+Admin|MCP Report|Break down requests by connected tool.|t|components/dashboard/McpUsageReport.tsx|disabled, error, hover, loading, pressed, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Admin|Modal|Keep a decision above the current dashboard.|p|components/shared/Modal.tsx|rest|C 8.9  ·  T –  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|5|pagepopup
+Admin|Network Address|Show an address clients can use to connect.|i|components/dashboard/NetworkAddressRow.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.3  ·  T –  ·  M –  ·  S –  ·  L –||3|command
+Admin|Network Check|Test whether the listed addresses are reachable.|p|components/dashboard/NetworkCheckModal.tsx|chosen, disabled, error, focus, hover, loading, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|toplayer
+Admin|Section Title|Label a group and expose its commands.|i|components/shared/SectionHeader.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|read
+Admin|Server Config|Edit the main server settings in a compact form.|e|components/config/CompactConfig.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.1  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+Admin|Server Status|Read service health at a glance.|i|components/dashboard/StatusCard.tsx|chosen, disabled, error, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||6|progress
+Admin|Sidebar|Move between sections while keeping the selected record in context.|t|components/layout/Sidebar.tsx|chosen, empty, error, hover, rest|C 9.4  ·  T 9.8  ·  M –  ·  S –  ·  L –||3|container
+Admin|Spend Chart|Compare spending across time periods.|i|components/dashboard/SpendChart.tsx|chosen, empty, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|update
+Admin|Stats Card|Summarize server, user or token metrics.|i|components/dashboard/StatsCard.tsx|chosen, empty, error, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||9|read
+Admin|Surface|Group related figures on a common ground.|g|components/shared/Card.tsx|chosen, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||9|container
+Admin|Terminal|Display output and accept shell commands.|g|components/terminal/Terminal.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||3|host
+Admin|Token Sessions|Inspect connections made with a specific token.|t|components/dashboard/TokenSessionRow.tsx|disabled, error, loading, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|Usage Chart|Compare user activity and highlight a series on hover.|g|components/dashboard/UsageChart.tsx|chosen, empty, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||2|drag
+Browser|Action Dialog|Confirm a file transfer or an external action.|p|browser/browser-effects.ts|chosen, disabled, error, focus, hover, rest|C 10  ·  T 9.4  ·  M –  ·  S –  ·  L –||1|pagepopup
+Browser|Agents|Show participants available to the workspace.|t|browser/shell/AgentsPanel.tsx|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2|segment
+Browser|Chat Mark|Show the chat color, pin and pending response.|i|browser/shell/ChatMark.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||3|mark
+Browser|Chat Tabs|Switch between open conversations, including pinned ones.|t|browser/shell/SessionTabs.tsx|chosen, focus, rest|C 6.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|segment
+Browser|Command Palette|Find commands and chats with the keyboard.|p|browser/shell/CommandPalette.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|pagepopup
+Browser|Draft Notice|Point out a saved message that has not been sent.|i|browser/drafts.tsx|chosen, error, loading, rest|C 8.9  ·  T –  ·  M –  ·  S –  ·  L –||3|read
+Browser|Login|Connect with a Bridge token and check connection state.|e|webview/browser.html|chosen, disabled, empty, error, loading, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+Browser|Panel Dock|Arrange the conversation and optional side panels.|g|browser/shell/PanelDock.tsx|chosen, error, focus, hover, loading, pressed, rest|C 6.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|drag
+Browser|Session List|Pick a project or return to an earlier chat.|t|browser/shell/SessionSidebar.tsx|chosen, empty, error, focus, rest|C 8.4  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|segment
+Browser|Settings|Adjust browser workspace preferences.|t|browser/shell/SettingsPanels.tsx|chosen, rest|C 7.5  ·  T –  ·  M –  ·  S –  ·  L –||1|segment
+Browser|Toast|Stack temporary workspace notices in arrival order.|p|browser/notice-stack.ts|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|notice
+Browser|Workspace|Restore the conversation and arrange the browser panels.|g|browser/WorkspaceShell.tsx|chosen, empty, error, focus, hover, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||2|container

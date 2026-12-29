@@ -28,6 +28,7 @@ impl Default for DesignState {
             query: String::new(),
             group: "Controls",
             index_page: 0,
+            index_detail: None,
             replay: 0,
             row: 0,
             dropdown_open: false,

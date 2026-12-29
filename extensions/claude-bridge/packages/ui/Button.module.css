@@ -17,9 +17,20 @@
   transition: background-color var(--transition-fast), color var(--transition-fast),
     transform var(--motion-normal) var(--ease-press);
 }
-.btn:disabled { opacity: var(--disabled-opacity); cursor: default; }
+.bare { cursor: pointer; }
+.bare:disabled, .btn:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .btn:not(:disabled):active { transform: scale(0.985); }
-.btn:focus-visible { outline: 2px solid var(--accent-primary, var(--accent-blue)); outline-offset: 2px; }
+.bare:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent-primary, var(--accent-blue)); outline-offset: 2px; }
+/* Compact actions occupy one quiet line. The glyph keeps a square hit target. */
+.btn.compact, .btn.iconButton {
+  box-sizing: border-box;
+  height: var(--space-7);
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-tab);
+}
+.btn.iconButton { width: var(--space-7); flex: none; padding: 0; }
 .icon { font-size: var(--fs-sm); }
 
 /* Primary — the affirmative action. */

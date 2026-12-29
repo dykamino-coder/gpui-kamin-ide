@@ -37,7 +37,7 @@ pub(crate) fn sidebar(
                 .flex()
                 .flex_col()
                 .justify_center()
-                .child(command_field(tx, p))
+                .child(command_field(width, tx, p))
                 .when(m::separation() > 0.0, |top| {
                     top.child(sidebar_rule(p, true))
                 }),
@@ -71,7 +71,7 @@ pub(crate) fn sidebar(
         .into_any_element()
 }
 
-fn command_field(tx: &Sender<ShellEvent>, p: &Palette) -> impl IntoElement {
+fn command_field(width: f32, tx: &Sender<ShellEvent>, p: &Palette) -> impl IntoElement {
     let bright = rgba(p.text_secondary);
     let tx = tx.clone();
     div()
@@ -104,17 +104,26 @@ fn command_field(tx: &Sender<ShellEvent>, p: &Palette) -> impl IntoElement {
                 .flex_1()
                 .min_w(px(0.))
                 .truncate()
-                .child("Type a command"),
+                .child(if width < m::PRIMARY_SIDEBAR_WIDTH {
+                    "Commands"
+                } else {
+                    "Type a command"
+                }),
         )
-        .child(
-            div()
-                .flex_shrink_0()
-                .px(px(6.0))
-                .rounded(px(6.0))
-                .bg(rgba(p.raise))
-                .text_size(px(m::FS_XS))
-                .line_height(px(18.0))
-                .child("Ctrl Shift P"),
+        .when(
+            width >= m::SIDEBAR_MIN_WIDTH + m::SIDEBAR_ROW_HEIGHT,
+            |row| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(px(6.0))
+                        .rounded(px(6.0))
+                        .bg(rgba(p.raise))
+                        .text_size(px(m::FS_XS))
+                        .line_height(px(18.0))
+                        .child("Ctrl Shift P"),
+                )
+            },
         )
 }
 

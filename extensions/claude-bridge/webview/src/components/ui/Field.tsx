@@ -1,5 +1,6 @@
-import type { JSX, ComponentChildren } from 'preact'
-import styles from './Field.module.css'
+import { cloneElement, isValidElement, type JSX, type ComponentChildren, type Ref, type VNode } from 'preact'
+import { useId } from 'preact/hooks'
+import styles from '@kamin/bridge-ui/Field.module.css'
 
 interface Props {
   htmlFor?: string
@@ -18,6 +19,16 @@ interface Props {
  *  The `*` marker is a visual affordance (aria-hidden) — required semantics ride
  *  on the wrapped input's own `required`/`aria-required` when the caller sets it. */
 export function Field({ htmlFor, label, required, hint, error, children }: Props): JSX.Element {
+  const unique = useId()
+  if (isValidElement(children) &&
+      (children.type === TextInput || children.type === TextArea || children.type === Select ||
+       children.type === 'input' || children.type === 'select' || children.type === 'textarea')) {
+    const control = children as VNode<{ id?: string; type?: string; class?: string; className?: string }>
+    htmlFor = control.props.id ?? htmlFor ?? unique
+    const nativeCheck = control.type === 'input' && control.props.type === 'checkbox'
+    const styled = nativeCheck && !control.props.class && !control.props.className
+    children = cloneElement(control, styled ? { id: htmlFor, class: styles.checkbox } : { id: htmlFor })
+  }
   return (
     <div class={styles.field}>
       <label htmlFor={htmlFor} class={styles.label}>
@@ -30,11 +41,16 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
 }
 
 /** Single-line field control with the same type and event surface as an input. */
-export function TextInput(props: JSX.IntrinsicElements['input']): JSX.Element {
-  return <input {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+export function TextInput({ inputRef, compact, ...props }: JSX.IntrinsicElements['input'] & { inputRef?: Ref<HTMLInputElement>; compact?: boolean }): JSX.Element {
+  return <input ref={inputRef} {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')} />
 }
 
 /** Multiline input shares focus, contrast and error treatment with TextInput. */
 export function TextArea(props: JSX.IntrinsicElements['textarea']): JSX.Element {
   return <textarea {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+}
+
+/** Native menu and keyboard handling, with the same focus and height as text fields. */
+export function Select({ compact, ...props }: JSX.IntrinsicElements['select'] & { compact?: boolean }): JSX.Element {
+  return <select {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')} />
 }

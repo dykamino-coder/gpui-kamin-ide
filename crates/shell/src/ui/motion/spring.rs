@@ -35,6 +35,17 @@ impl Spring {
         self.at += self.speed * dt;
     }
 
+    /// A travelling edge stops at the destination. Letting it pass would
+    /// repaint the neighbouring cell again on the way back. Reversing the
+    /// target before arrival keeps the current velocity.
+    fn glide(&mut self, force: Force, dt: f32) {
+        let before = self.to - self.at;
+        self.step(force, dt);
+        if before * (self.to - self.at) <= 0.0 {
+            self.rest();
+        }
+    }
+
     pub(super) fn arrived(&self, place: f32, speed: f32) -> bool {
         (self.to - self.at).abs() < place && self.speed.abs() < speed
     }
@@ -99,8 +110,8 @@ impl Drop {
         } else {
             (LEADING, TRAILING)
         };
-        self.start.step(start, dt);
-        self.end.step(end, dt);
+        self.start.glide(start, dt);
+        self.end.glide(end, dt);
         self.shown.step(FADE, dt);
     }
 
@@ -144,6 +155,43 @@ mod tests {
             assert!(longest > 45.0, "the edge ahead runs first: {longest}");
             assert_eq!((drop.start.at, drop.end.at), (to, to + 40.0));
         }
+    }
+
+    #[test]
+    fn overflow_and_return_finish_without_a_second_pass() {
+        for dt in [0.010, 0.016, 0.033] {
+            let mut ground = Drop::default();
+            ground.aim(0.0, 167.0, true);
+            for (start, end) in [(167.0, 221.0), (0.0, 167.0)] {
+                ground.aim(start, end, false);
+                let mut elapsed = 0.0;
+                while ground.moves() {
+                    steps(dt, |step| ground.step(step));
+                    elapsed += dt;
+                    assert!((0.0..=167.0).contains(&ground.start.at));
+                    assert!((167.0..=221.0).contains(&ground.end.at));
+                    assert!(elapsed <= 0.24 + dt);
+                }
+                assert!(elapsed > 0.15);
+                assert_eq!((ground.start.at, ground.end.at), (start, end));
+                assert_eq!(ground.thickness(), 1.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_reversal_keeps_momentum_until_the_edge_turns() {
+        let mut ground = Drop::default();
+        ground.aim(0.0, 40.0, true);
+        ground.aim(170.0, 210.0, false);
+        steps(0.032, |dt| ground.step(dt));
+        let at = ground.start.at;
+        ground.aim(0.0, 40.0, false);
+        ground.step(0.001);
+        assert!(ground.start.at > at);
+        steps(0.4, |dt| ground.step(dt));
+        assert!(!ground.moves());
+        assert_eq!(ground.start.at, 0.0);
     }
 
     #[test]

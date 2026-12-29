@@ -111,8 +111,7 @@ pub(crate) fn chip(
         })
         .child(
             div()
-                .w(px(16.0))
-                .h(px(16.0))
+                .size(px(crate::ui::sessions::mark::SLOT))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -127,19 +126,14 @@ pub(crate) fn chip(
                 .child(div().w_full().truncate().child(s.name.clone())),
         )
         .when(s.open, |t| {
-            t.child(crate::ui::tabs::chip_action::chip_action(
-                format!("tabdc-{}", s.id),
-                crate::ui::tabs::chip_action::DISCONNECT,
-                "Disconnect (free from memory)",
+            let gap = super::chip_style::insets(chip_w).gap;
+            t.child(super::chip_action::disconnect(
+                &s.id,
                 group,
+                tx,
                 p,
-                {
-                    let id = s.id.clone();
-                    let tx = tx.clone();
-                    move || crate::ui::tabs::chip_action::put_to_sleep(&tx, &id)
-                },
-                // Активный чип: disconnect ВСЕГДА виден (оригинал)
-                is_active,
+                "tabdc",
+                (!is_active).then_some(gap),
             ))
         });
     #[allow(clippy::let_and_return)]

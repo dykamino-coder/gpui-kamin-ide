@@ -1,6 +1,5 @@
 import type { JSX } from 'preact'
-import { Field } from '../../ui/Field'
-import styles from './HttpFields.module.css'
+import { Field, TextInput } from '../../ui/Field'
 
 interface Props {
   url: string
@@ -13,8 +12,7 @@ export function HttpFields({ url, headers, onUrlChange, onHeadersChange }: Props
   return (
     <>
       <Field label="URL" required>
-        <input
-          class={styles.input}
+        <TextInput
           type="text"
           placeholder="https://api.example.com/mcp"
           value={url}
@@ -22,8 +20,7 @@ export function HttpFields({ url, headers, onUrlChange, onHeadersChange }: Props
         />
       </Field>
       <Field label="Headers (JSON, optional)">
-        <input
-          class={styles.input}
+        <TextInput
           type="text"
           placeholder='{"Authorization": "Bearer ..."}'
           value={headers}

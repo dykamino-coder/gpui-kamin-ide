@@ -35,48 +35,11 @@
   color: var(--text-primary);
 }
 
-.closeBtn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: var(--fs-md);
-  padding: 4px 8px;
-}
-
-.closeBtn:hover { color: var(--text-primary); }
-
 .body {
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.label {
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
-.input {
-  background: var(--bg-mantle);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-xs);
-  padding: 8px 10px;
-  color: var(--text-primary);
-  font-size: var(--fs-sm);
-  outline: none;
-}
-
-.input:focus {
-  border-color: var(--accent-primary);
 }
 
 .hint {

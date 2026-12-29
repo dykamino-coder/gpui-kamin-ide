@@ -27,18 +27,20 @@ fn match_run(row: &[&str; 4], query: &str) -> bool {
 
 /// A cost belongs to the complete measured interaction on the reference
 /// screen. Never attribute a strip's total to an individual cell.
-pub(super) fn example(surface: &str, title: &str) -> Option<String> {
-    let key = match (surface, title) {
-        ("KaminADE", "Session List" | "Session Actions") => "Rows and actions",
-        ("KaminADE", "Chat Tabs" | "Titlebar") => "Tabs to overflow",
-        ("KaminADE", "Surface" | "Sidebar") => "Join panels",
-        ("KaminADE", "Inline Name") => "Start rename",
-        ("KaminADE", "Style") => "Appearance window",
-        ("Bridge", "Switch") => "Bridge switch",
-        _ => return None,
+pub(super) fn example(surface: &str, title: &str, sample: &str) -> Option<String> {
+    let key = match (surface, title, sample) {
+        ("KaminADE", "Inline Name", "") => "Start rename",
+        ("KaminADE", "Command Palette", "") => "Command palette",
+        ("KaminADE", "Tool Picker", "") => "Tool picker",
+        (_, _, "") => return None,
+        _ => sample,
     };
-    let [_, source, _, cost] = runs().find(|row| row[0] == key)?;
-    Some(format!("{key} · {source}\n{cost}"))
+    let mut samples = Vec::new();
+    for name in key.split(';') {
+        let [_, source, timing, cost] = runs().find(|row| row[0] == name)?;
+        samples.push(format!("Reference · {name}\n{source}\n{timing}\n{cost}"));
+    }
+    Some(samples.join("\n\n"))
 }
 
 pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement> {
@@ -62,13 +64,13 @@ pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement
             "29 Dec 2026 · Core i9-13900H · 2560 × 1380 · 125% · Windows · Iris Xe or WARP. Each row shows the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
         ))
         .child(note().child(
-            "Medians on AC power with clock at 90% or higher. First frame starts at render planning. Host CPU and GPU time exclude browser subprocesses. Rest is the largest frame count in the next 550 ms.",
+            "Absolute medians require AC power and a clock of at least 90%. First frame starts at render planning. Host CPU and GPU time exclude browser subprocesses. Rest is the largest frame count in the next 550 ms.",
         ))
         .child(note().child(
             "Speed starts at 10. The largest penalty wins. First frame and gap each allow two frame intervals. Duration allows one interval plus 10% of the target. Exceeding a limit by a factor of two halves the score.",
         ));
     let stack = stack.child(note().child(
-        "Load compares total CPU and GPU time with ADE d3b990d28. The larger increase sets the penalty. Double the cost scores 5 of 10. Extra frames after settling score 0. A dash means no comparable sample.",
+        "Load compares total CPU and GPU time to 1.1.10 on hardware and 1.1.11 in software. Paired within a minute on AC at 60% clock or above, within 10% of each other. The largest median increase counts. Double the cost scores 5. Extra frames at rest score 0, except for the active caret.",
     ));
     let card = |[name, source, frames, cost]: [&'static str; 4]| {
         div()
@@ -114,8 +116,16 @@ mod tests {
             .filter(|r| super::match_run(r, "3bc8a9 rows"))
             .count();
         assert_eq!(found, 2);
-        assert!(super::example("KaminADE", "Session Actions").is_some());
-        assert!(super::example("Admin", "Sidebar").is_none());
+        assert!(super::example("KaminADE", "Session Actions", "Rows and actions").is_some());
+        assert!(super::example("Admin", "Sidebar", "").is_none());
+        let detail = super::example(
+            "KaminADE",
+            "Session List",
+            "Rows and actions;From selection",
+        )
+        .unwrap();
+        assert_eq!(detail.lines().count(), 9);
+        assert!(!detail.contains(r"\n"));
     }
 
     #[test]
@@ -128,8 +138,14 @@ mod tests {
                     .split_whitespace()
                     .any(|word| word.len() == 12 && word.bytes().all(|b| b.is_ascii_hexdigit()))
             );
-            assert!(frames.contains("ms") && frames.contains("frames"));
-            assert!(cost.contains("CPU") && cost.contains("GPU") && cost.contains("at rest"));
+            assert!(frames.contains("frames") && cost.contains("CPU"));
+            if name.starts_with("Release · ") {
+                assert!(frames.contains("pairs") && frames.contains("at rest"));
+                assert!(cost.contains('×') && cost.contains("Load"));
+                assert!(source.contains("1.1.10") || source.contains("1.1.11"));
+            } else {
+                assert!(frames.contains("ms") && cost.contains("GPU") && cost.contains("at rest"));
+            }
         }
     }
 }

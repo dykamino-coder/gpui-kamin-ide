@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import styles from './ServerTypeSelect.module.css'
+import { Field, Select } from '../../ui/Field'
 
 type ServerType = 'stdio' | 'http' | 'sse' | 'ws'
 
@@ -10,10 +10,8 @@ interface Props {
 
 export function ServerTypeSelect({ value, onChange }: Props): JSX.Element {
   return (
-    <>
-      <label class={styles.label}>Type</label>
-      <select
-        class={styles.select}
+    <Field label="Type">
+      <Select
         value={value}
         onChange={(e) => onChange((e.target as HTMLSelectElement).value as ServerType)}
       >
@@ -21,7 +19,7 @@ export function ServerTypeSelect({ value, onChange }: Props): JSX.Element {
         <option value="http">HTTP (Streamable HTTP)</option>
         <option value="sse">SSE (Server-Sent Events)</option>
         <option value="ws">WebSocket</option>
-      </select>
-    </>
+      </Select>
+    </Field>
   )
 }
