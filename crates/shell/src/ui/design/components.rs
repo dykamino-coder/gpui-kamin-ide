@@ -52,7 +52,7 @@ pub(crate) fn components_section(
     example!(
         "Controls",
         "Menu of switches",
-        "Toggle several options. Press Escape to dismiss the menu.",
+        "Toggle several options without closing the menu.",
         ds::sample_checkbox_dropdown(design.checks, tx)
     );
     example!(

@@ -1,8 +1,9 @@
 //! The switch: a drop runs from one end of the track to the other. The edge ahead
 //! goes first, the one behind follows; under the finger the drop swells.
 
+use super::Clock;
 use super::spring::{Drop, Spring, steps};
-use super::{Clock, next_frame};
+mod live;
 use crate::colors::rgba;
 use gpui::prelude::*;
 use gpui::{
@@ -10,6 +11,7 @@ use gpui::{
     canvas, div, point, px, size,
 };
 use kamin_theme::Palette;
+use live::View;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -93,9 +95,9 @@ impl RenderOnce for Knob {
             .child(
                 crate::ui::ticking::alone(
                     id,
-                    move || View::new(new, on, track),
+                    move || View::new(Motion::new(new, on, track)),
                     move |view: &mut View| {
-                        (view.on, view.faded, view.track) = (on, faded, track);
+                        view.update(on, faded, track);
                     },
                 )
                 .absolute()
@@ -104,7 +106,8 @@ impl RenderOnce for Knob {
     }
 }
 
-struct View {
+struct Motion {
+    running: bool,
     id: SharedString,
     on: bool,
     faded: bool,
@@ -121,12 +124,13 @@ fn place(on: bool) -> (f32, f32) {
     (start, start + DROP_W)
 }
 
-impl View {
+impl Motion {
     fn new(id: SharedString, on: bool, track: (Rgba, Rgba, Rgba)) -> Self {
         let mut drop = Drop::default();
         let (start, end) = place(on);
         drop.aim(start, end, true);
         Self {
+            running: false,
             id,
             on,
             faded: false,
@@ -139,13 +143,20 @@ impl View {
     }
 
     fn advance(&mut self) -> bool {
-        let jump = super::at_once();
         let dt = self.clock.tick();
+        self.step(dt, super::at_once())
+    }
+
+    fn step(&mut self, dt: f32, jump: bool) -> bool {
         let (start, end) = place(self.on);
-        self.drop.aim(start, end, jump);
+        // A new aim also changes which edge leads. Keep that direction
+        // until the value actually changes, including when going left.
+        if jump || self.drop.start.to != start {
+            self.drop.aim(start, end, jump);
+        }
         self.fill.to = f32::from(u8::from(self.on));
         let down = DOWN.with_borrow(|down| down.as_ref() == Some(&self.id));
-        self.swell.to = f32::from(u8::from(down && !jump));
+        self.swell.to = f32::from(u8::from(down && !self.faded && !jump));
         if jump {
             self.fill.rest();
             self.swell.rest();
@@ -180,35 +191,13 @@ impl View {
     }
 }
 
-impl Render for View {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        PRESSED.with_borrow_mut(|views| views.insert(self.id.clone(), cx.entity_id()));
-        if self.advance() {
-            next_frame(window, cx);
-        }
-        let track = super::blend(self.track.0, self.track.1, self.fill.at.clamp(0.0, 1.0));
-        let (middle, width, height) = self.shape();
-        let mut white = self.track.2;
-        if self.faded {
-            white.a = 0.4;
-        }
-        canvas(
-            |_, _, _| {},
-            move |bounds: Bounds<Pixels>, (), window, _| {
-                window.paint_quad(gpui::fill(bounds, track).corner_radii(px(HEIGHT / 2.0)));
-                let from =
-                    bounds.origin + point(px(middle - width / 2.0), px((HEIGHT - height) / 2.0));
-                let drop = Bounds::new(from, size(px(width), px(height)));
-                window.paint_quad(gpui::fill(drop, white).corner_radii(px(height / 2.0)));
-            },
-        )
-        .size_full()
-    }
-}
-
-impl std::ops::Drop for View {
+impl std::ops::Drop for Motion {
     fn drop(&mut self) {
         PRESSED.with_borrow_mut(|views| views.remove(&self.id));
+        // Removing the row can consume the mouse-up that would release it.
+        DOWN.with_borrow_mut(|down| {
+            down.take_if(|id| id == &self.id);
+        });
     }
 }
 

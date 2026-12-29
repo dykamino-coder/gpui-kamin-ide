@@ -3,9 +3,7 @@
 use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
-use crate::ui::motion::knob;
+use crate::ui::ds::switch::Switch;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -29,26 +27,11 @@ pub(crate) fn pref_row(
 ) -> AnyElement {
     let tx = tx.clone();
     let row = div()
-        .id(id)
         .flex()
         .items_center()
         .gap(px(m::SPACE_4))
         .max_w(px(PAGE_W))
         .py(px(6.0))
-        .cursor_pointer()
-        .when(loaded, |row| {
-            row.capture_any_mouse_down(move |e, _, cx| {
-                if e.button == gpui::MouseButton::Left {
-                    knob::press(&id.into(), cx);
-                }
-            })
-        })
-        .on_press(move |_, _| {
-            // Nothing is known of it before the settings are read.
-            if loaded {
-                let _ = tx.try_send(ShellEvent::Cz(CzEvent::SetPref(key, !value)));
-            }
-        })
         .child(
             div()
                 .flex()
@@ -69,13 +52,13 @@ pub(crate) fn pref_row(
                         .text_color(rgba(p.text_muted))
                         .child(desc),
                 ),
-        )
-        .child(knob::knob(id, value, !loaded, p));
-    if loaded {
-        row.focus_ring(id, m::RADIUS_SM, rgba(p.accent_primary))
-            .into_any_element()
-    } else {
-        row.cursor(gpui::CursorStyle::OperationNotAllowed)
-            .into_any_element()
+        );
+    Switch {
+        id,
+        on: value,
+        disabled: !loaded,
     }
+    .setting(row, p, move |_, _| {
+        let _ = tx.try_send(ShellEvent::Cz(CzEvent::SetPref(key, !value)));
+    })
 }
