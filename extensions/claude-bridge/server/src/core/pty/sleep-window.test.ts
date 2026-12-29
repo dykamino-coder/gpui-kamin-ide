@@ -3,7 +3,8 @@
 import type { WebSocket } from 'ws'
 import { expect, it } from 'vitest'
 import type { PtySession } from '../types/pty'
-import { endSleepWindow, keepSleepWindow, publishOpeningWindow } from './sleep-window'
+import { endSleepWindow, keepLeftWindow, keepSleepWindow, publishOpeningWindow } from './sleep-window'
+import { publishSubmission, registerSubmission } from './submission-receipts'
 
 let nextToken = 0
 type Names = [conversation: string, cli: string, resumed: string]
@@ -48,4 +49,42 @@ it('an opening that starts the engine ends every list its names hold', () => {
   const second = opened(token, ['Y'])
   opened(token, ['X', 'Y'], false)
   expect(opened(token, ['Y'])).not.toBe(second)
+})
+
+it('a session that ended without its client says what became of every message, once, and forgets none', () => {
+  const token = `t${nextToken++}`
+  const session = chat(token, ['X', 'X', 'X'])
+  for (const id of ['read', 'refused', 'late', 'silent']) registerSubmission(session, id, id)
+  const said = (id: string, state: string, more = {}) =>
+    publishSubmission(session, { id, state, text: id, cancelable: false, ...more } as never)
+  said('read', 'read', { committed: true })
+  said('refused', 'cancelled', { rejected: true })
+  const settle = keepLeftWindow(session, true)
+  said('late', 'read', { committed: true })
+  settle()
+
+  const frames: Record<string, any>[] = []
+  const ws = { readyState: 1, bufferedAmount: 0, send: (text: string) => void frames.push(JSON.parse(text)) }
+  const open = () =>
+    publishOpeningWindow(ws as unknown as WebSocket, {
+      tokenId: token,
+      sessionId: 'session',
+      names: ['X'],
+      asleep: true,
+    })
+  open()
+  const known = ['read', 'refused', 'late', 'silent']
+  expect(frames).toEqual([
+    expect.objectContaining({ id: '', known, turnInterrupted: true }),
+    expect.objectContaining({ id: 'read', state: 'read', committed: true, snapshot: true }),
+    expect.objectContaining({ id: 'refused', rejected: true }),
+    expect.objectContaining({ id: 'late', state: 'read', committed: true, snapshot: true }),
+    expect.objectContaining({ id: 'silent', state: 'uncertain', snapshot: true }),
+    expect.objectContaining({ id: '', known }),
+  ])
+  expect(frames[2]).not.toHaveProperty('snapshot')
+  expect(frames[5]!.receiptWindow).not.toBe(frames[0]!.receiptWindow)
+  expect(frames[5]).not.toHaveProperty('turnInterrupted')
+  open()
+  expect(frames.slice(6)).toEqual([expect.objectContaining({ id: '', known, receiptWindow: frames[5]!.receiptWindow })])
 })

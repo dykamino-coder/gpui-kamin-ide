@@ -46,6 +46,7 @@ const queueOwners = new WeakMap<PtySession, (id: string) => boolean>()
 // Terminal tombstones contain IDs only: no draft text, context or attachments.
 const dismissed = new WeakMap<PtySession, Set<string>>()
 const MAX_RECEIPTS = 256
+const UNSAID = 'The session ended before delivery was confirmed. Check the conversation before sending again.'
 const turns = new AcceptedTurns<PtySession, Entry>(MAX_RECEIPTS)
 
 /** A queue and its outcomes have one retention boundary. Other command
@@ -195,10 +196,15 @@ export function submissionReceiptIds(session: PtySession): string[] {
 }
 
 /** What became of each message, for a client that left before it was said: a refused one goes back to it, the
- *  others are told as a reattach tells them. */
+ *  others are told as a reattach tells them. One still on its way to the engine has no receipt, and gets none now. */
 export function lastOutcomes(session: PtySession): PublishedSubmissionReceipt[] {
-  return [...(receipts.get(session)?.values() ?? [])].flatMap(({ receipt }) =>
-    receipt ? [receipt.rejected ? { ...receipt } : { ...receipt, snapshot: true }] : [],
+  return [...(receipts.get(session) ?? [])].map(([id, { receipt, text }]) =>
+    receipt?.rejected
+      ? { ...receipt }
+      : {
+          ...(receipt ?? { id, text, state: 'uncertain', cancelable: false, actions: ['dismiss'], warning: UNSAID }),
+          snapshot: true,
+        },
   )
 }
 

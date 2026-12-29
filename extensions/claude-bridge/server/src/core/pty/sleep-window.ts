@@ -49,14 +49,24 @@ const chatNames = (chat: Pick<PtySession, 'conversation' | 'cliConversationId' |
   chat.launchConfig?.resumeConversationId,
 ]
 
-/** The chat's session stops, and the chat sleeps on with the list it had. `interrupted` is given for a session
- *  that ended without its client: its queue is closed by now. */
-export function keepSleepWindow(session: PtySession, interrupted?: boolean): void {
+/** The chat's session stops, and the chat sleeps on with the list it had. */
+export function keepSleepWindow(session: PtySession): void {
   keep(keysOf(session.tokenId, chatNames(session)), {
     receiptWindow: receiptWindow(session),
     known: submissionReceiptIds(session),
-    ...(interrupted === undefined ? {} : { interrupted, outcomes: lastOutcomes(session) }),
   })
+}
+
+/** The same for a session that ends without its client. Its queue is closed by now, but the last receipts come
+ *  while the CLI stops: the returned function takes them in. */
+export function keepLeftWindow(session: PtySession, interrupted: boolean): () => void {
+  const said = () => ({ known: submissionReceiptIds(session), outcomes: lastOutcomes(session) })
+  const kept = keep(keysOf(session.tokenId, chatNames(session)), {
+    receiptWindow: receiptWindow(session),
+    interrupted,
+    ...said(),
+  })
+  return () => void Object.assign(kept, said())
 }
 
 /** The chat takes messages from here on: absence from the list proves nothing more. */
@@ -91,7 +101,7 @@ export function publishOpeningWindow(
   list(window)
   if (!window.outcomes) return
   for (const outcome of window.outcomes) sendToClient(ws, { ...outcome, type: 'session:submission', sessionId })
-  // Said once, to one client. Another one that sent these messages is in doubt about them from here on:
-  // under the same generation it would take their absence for a proof and send them again.
-  if (opening.asleep) list(keep(names, fresh))
+  // Said once, to one client. The ids stay known, but under another generation: another client of the chat is
+  // not told these outcomes, and must not take an absence from this list for a proof.
+  if (opening.asleep) list(keep(names, { ...fresh, known: window.known }))
 }

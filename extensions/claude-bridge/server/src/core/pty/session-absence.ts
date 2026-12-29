@@ -14,7 +14,7 @@ import { pendingMcpCalls } from './session-mcp-call'
 import { sessions } from './session-registry'
 import { destroySession } from './session-teardown'
 import { sessionWork } from './session-work'
-import { keepSleepWindow } from './sleep-window'
+import { keepLeftWindow } from './sleep-window'
 import type { PtySession } from '../types/pty'
 
 const { setTimeout } = registeredTimers('core.pty.session-absence')
@@ -67,6 +67,9 @@ export function watchAbsence(session: PtySession, allowed = awayMs()): void {
 export function leaveWork(session: PtySession, cause: 'computer_away' | 'app_closed', works?: boolean): Promise<void> {
   const record = interruptedTurn(session, cause, works)
   closeSessionQueues(session)
-  keepSleepWindow(session, !!record)
-  return sessionClosing(session).done.then(() => record?.())
+  const settle = keepLeftWindow(session, !!record)
+  return sessionClosing(session).done.then(() => {
+    settle()
+    record?.()
+  })
 }
