@@ -15,13 +15,18 @@ use kamin_theme::Color;
 const GAP: f32 = 11.0;
 const FS_SMALL: f32 = 12.2;
 
+enum Face {
+    Outline(SharedString),
+    Custom(AnyElement),
+}
+
 type OnHover = Box<dyn Fn(bool)>;
 
 pub(crate) struct Item {
     menu: Menu,
     id: SharedString,
     label: SharedString,
-    icon: Option<AnyElement>,
+    icon: Option<Face>,
     note: Option<SharedString>,
     tail: Vec<AnyElement>,
     ground: Option<Ground>,
@@ -54,29 +59,14 @@ impl Item {
     }
 
     /// An outline icon of the interface.
-    pub(crate) fn icon(self, name: &str) -> Self {
-        let g = &self.menu.p.glass;
-        let (quiet, bright) = if self.red {
-            (self.menu.p.accent_red, self.menu.p.accent_red)
-        } else {
-            (g.ink_2, g.ink)
-        };
-        let bright = rgba(bright);
-        let icon = ui_icon(name, ICON)
-            .text_color(rgba(quiet))
-            .group_hover(self.group(), move |s| s.text_color(bright));
-        self.face(icon)
+    pub(crate) fn icon(mut self, name: &str) -> Self {
+        self.icon = Some(Face::Outline(name.to_owned().into()));
+        self
     }
 
     /// Anything else in the place of the icon.
     pub(crate) fn face(mut self, face: impl IntoElement) -> Self {
-        let slot = div()
-            .flex_shrink_0()
-            .size(px(ICON))
-            .flex()
-            .items_center()
-            .justify_center();
-        self.icon = Some(slot.child(face).into_any_element());
+        self.icon = Some(Face::Custom(face.into_any_element()));
         self
     }
 
@@ -146,10 +136,26 @@ impl Item {
         let g = &p.glass;
         let ink = |c: Color| rgba(c);
         let (quiet, bright) = match (self.red, self.off) {
-            (_, true) => (ink(g.ink_3), ink(g.ink_3)),
+            (_, true) => (ink(g.ink_2), ink(g.ink_2)),
             (true, _) => (ink(p.accent_red), ink(p.accent_red)),
             _ => (ink(g.ink_2), ink(g.ink)),
         };
+        let icon = self.icon.map(|face| match face {
+            Face::Outline(name) => ui_icon(&name, ICON)
+                .text_color(quiet)
+                .when(!self.off, |svg| {
+                    svg.group_hover(group.clone(), move |s| s.text_color(bright))
+                })
+                .into_any_element(),
+            Face::Custom(face) => div()
+                .flex_shrink_0()
+                .size(px(ICON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(face)
+                .into_any_element(),
+        });
         let label = div()
             .flex_auto()
             .min_w(px(0.0))
@@ -173,7 +179,7 @@ impl Item {
             .px(px(10.0))
             .rounded(px(ROW_RADIUS))
             .text_size(px(m::FS_LINE))
-            .children(self.icon)
+            .children(icon)
             .child(label)
             .children(self.note.map(|note| {
                 div()
@@ -183,9 +189,10 @@ impl Item {
                     .child(note)
             }))
             .children(self.tail)
-            .when(self.asleep, |row| row.opacity(0.55));
+            .when(self.asleep && !self.off, |row| row.opacity(0.55));
         let row = if self.off {
-            row.cursor(gpui::CursorStyle::OperationNotAllowed)
+            row.opacity(m::controls::DISABLED_OPACITY)
+                .cursor(gpui::CursorStyle::OperationNotAllowed)
         } else {
             row.cursor_pointer()
         };
