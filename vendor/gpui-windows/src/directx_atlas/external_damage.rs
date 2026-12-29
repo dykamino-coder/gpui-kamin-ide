@@ -19,9 +19,9 @@ use gpui::{Bounds, DevicePixels, PolychromeSprite, Scene, SceneDamage, Transform
 /// Filtering margin: a scaled sprite samples neighbouring texels, so pixels
 /// next to the mapped rectangle can change too.
 const MARGIN: f32 = 2.0;
-/// A keyed page also looks for the ink of a letter among its neighbours: three
-/// texels to a side (`keyed_sprite_fragment`).
-const KEYED_REACH: f32 = 3.0;
+/// A keyed page also looks around for ink and for the paint of a label: five
+/// texels to a side, six up and down (`keyed_sprite_fragment`).
+const KEYED_REACH: (f32, f32) = (5.0, 6.0);
 
 #[derive(Default)]
 pub(crate) struct ExternalDamage {
@@ -105,8 +105,8 @@ fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
     {
         let sx = b.size.width.0 / tile.size.width.0 as f32;
         let sy = b.size.height.0 / tile.size.height.0 as f32;
-        let reach = if sprite.pad & gpui::SPRITE_KEYED != 0 { KEYED_REACH } else { 0.0 };
-        let (mx, my) = (MARGIN + reach * sx, MARGIN + reach * sy);
+        let reach = if sprite.pad & gpui::SPRITE_KEYED != 0 { KEYED_REACH } else { (0.0, 0.0) };
+        let (mx, my) = (MARGIN + reach.0 * sx, MARGIN + reach.1 * sy);
         let x0 = b.origin.x.0 + (hit.origin.x.0 - tile.origin.x.0) as f32 * sx;
         let y0 = b.origin.y.0 + (hit.origin.y.0 - tile.origin.y.0) as f32 * sy;
         (
@@ -199,7 +199,7 @@ mod tests {
         s.pad = gpui::SPRITE_KEYED;
         assert_eq!(
             map(dev(10, 20, 2, 16), &s),
-            SceneDamage::Rect { x: 105, y: 65, width: 12, height: 26 }
+            SceneDamage::Rect { x: 103, y: 62, width: 16, height: 32 }
         );
     }
 

@@ -1893,8 +1893,8 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput
         around[i] = on_key(t_sprite.Load(int3(texel, 0)), key);
         float near_off = strongest(abs(around[i] - key));
         inkiest = max(inkiest, near_off);
-        if (column > 0 && near_off <= VEIL_NONE && same_level(around[i], around[max(i, 1) - 1])) {
-            if (near_off < faintest) {
+        if (column > 0 && same_level(around[i], around[max(i, 1) - 1])) {
+            if (near_off <= VEIL_NONE && near_off < faintest) {
                 faintest = near_off;
                 under = around[i];
             }
@@ -1905,24 +1905,26 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput
         under = page;
     }
     float3 rows[6];
-    float3 paint = page;
     [unroll]
     for (int n = 0; n < 6; n++) {
         int2 texel = at + int2((n % 3 - 1) * 5, n < 3 ? -6 : 6);
         rows[n] = on_key(
             t_sprite.Load(int3(tile_first + clamp(texel, int2(0, 0), tile_last), 0)), key);
-        if (strongest(abs(rows[n] - key)) > strongest(abs(paint - key))) {
-            paint = rows[n];
-        }
     }
     int painted = 0;
     int faint = 0;
     [unroll]
     for (int r = 0; r < 6; r++) {
-        painted += same_level(rows[r], paint) ? 1 : 0;
         faint += strongest(abs(rows[r] - key)) <= VEIL_NONE ? 1 : 0;
+        int equal = 0;
+        [unroll]
+        for (int q = r + 1; q < 6; q++) {
+            equal += same_level(rows[q], rows[r]) ? 1 : 0;
+        }
+        painted = max(painted, strongest(abs(rows[r] - key)) > VEIL_NONE ? equal + 1 : 0);
     }
-    if (painted >= 3 && faint <= 1 && strongest(abs(paint - key)) > VEIL_NONE) {
+    // A strong colour of more than one pixel hides the ground by itself.
+    if ((painted >= 3 && faint <= 1) || (!lone && off > VEIL_NONE)) {
         output.foreground = float4(page, 1.0);
     }
     float3 ink = float3(KEYED_FULL, KEYED_FULL, KEYED_FULL);

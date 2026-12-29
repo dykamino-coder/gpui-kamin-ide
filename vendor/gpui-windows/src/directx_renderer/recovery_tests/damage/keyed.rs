@@ -147,9 +147,14 @@ fn a_veil_has_no_halo_around_its_text() {
 #[test]
 fn a_label_near_the_ground_stays_the_ink_it_is() {
     let ground = [130.0, 90.0, 110.0];
-    let labels = [([19.0, 19.0, 21.0], [244.0, 243.0, 239.0]), ([255.0; 3], [24.0, 24.0, 27.0])];
+    let labels = [
+        (KEYS[0], [19.0, 19.0, 21.0], [244.0, 243.0, 239.0]),
+        (KEYS[1], [255.0; 3], [24.0, 24.0, 27.0]),
+        // A colour that has as much red as the ground is no less solid for it.
+        (KEYS[0], [207.0, 212.0, 226.0], [52.0, 101.0, 164.0]),
+    ];
     devices(|r, name| {
-        for (key, (ink, paint)) in KEYS.into_iter().zip(labels) {
+        for (key, ink, paint) in labels {
             // Letters of ten rows in the middle of a button of twenty-four.
             let at = |x: u32, y: u32| match y {
                 11..=20 => mix(paint, ink, stem(x)),
