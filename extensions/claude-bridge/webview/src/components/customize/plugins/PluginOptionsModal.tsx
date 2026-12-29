@@ -1,3 +1,4 @@
+import field from '@kamin/bridge-ui/Field.module.css'
 import { Modal } from '../../ui/Modal'
 import { Field, Select, TextInput, TextArea } from '../../ui/Field'
 import { Switch } from '../../ui/Switch'
@@ -120,9 +121,6 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       s.default !== undefined ? `default: ${String(s.default)}` :
       ''
 
-    if (s.type === 'boolean') {
-      return <Switch label={s.description || key} checked={Boolean(v)} onChange={value => updateValue(key, value)} />
-    }
     if (Array.isArray(s.enum) && s.enum.length > 0) {
       return (
         <Select
@@ -185,14 +183,19 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       )}
       {!loading && !loadFailed && entries.length > 0 && (
         <div class={styles.body}>
-          {entries.map(([key, s]) => (
-            <Field key={key} label={key} required={s.required} hint={(sensitiveKeys.has(key) || s.sensitive || s.description) && <>
-              {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" />}
-              {s.type !== 'boolean' && s.description}
-            </>}>
-              {renderField(key, s)}
-            </Field>
-          ))}
+          {entries.map(([key, s]) => {
+            const lock = (sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" />
+            if (s.type === 'boolean') {
+              return <Switch key={key} checked={Boolean(values[key])} onChange={value => updateValue(key, value)}
+                label={<>{key}{s.required && <span class={field.required} aria-hidden="true">*</span>} {lock}</>}
+                description={s.description} />
+            }
+            return (
+              <Field key={key} label={key} required={s.required} hint={lock ? <>{lock} {s.description}</> : s.description}>
+                {renderField(key, s)}
+              </Field>
+            )
+          })}
         </div>
       )}
     </Modal>

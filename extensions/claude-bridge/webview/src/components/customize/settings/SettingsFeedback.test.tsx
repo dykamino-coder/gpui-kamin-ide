@@ -104,6 +104,19 @@ it('allows retry when plugin options fail to load without writing defaults', asy
   expect(api.savePluginOptions).not.toHaveBeenCalled()
 })
 
+it('shows a single name for a boolean option and saves the switched value', async () => {
+  api.getPluginOptionsSchema.mockResolvedValueOnce({ schema: { label: { type: 'boolean' } } })
+  act(() => render(<PluginOptionsModal pluginId="sample@test" pluginName="Sample" onClose={vi.fn()} />, root))
+  await act(async () => { await Promise.resolve() })
+  const toggle = root.querySelector<HTMLButtonElement>('[role=switch]')!
+  expect(toggle.textContent?.trim()).toBe('label')
+  expect(root.textContent?.match(/label/g)).toHaveLength(1)
+  act(() => toggle.click())
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  await act(async () => Array.from(root.querySelectorAll('button')).find(b => b.textContent === 'Save')!.click())
+  expect(api.savePluginOptions).toHaveBeenCalledWith('sample@test', { label: true })
+})
+
 it('keeps failed plugin changes open and confirms a retry outside the closed dialog', async () => {
   const close = vi.fn()
   api.savePluginOptions.mockResolvedValueOnce({ ok: false, restartRequired: false })
