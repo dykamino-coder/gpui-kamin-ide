@@ -9,6 +9,7 @@ import { hasSubmissionContent } from '@kamin/bridge-submissions'
 import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
+import { showChatEnd } from '../../lib/open-segment'
 import { sendMessageToTab, rememberOriginal } from '../../lib/send-message'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
@@ -62,6 +63,7 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
 
   function sendToTerminal(tabId: string, message: string, steer = false): void {
     sendMessageToTab(bridge, tabId, message, steer)
+    if (tabId === activeTabId.peek()) showChatEnd(bridge)
   }
 
   function stop(tabId: string): void {
