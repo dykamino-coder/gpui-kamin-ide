@@ -260,14 +260,17 @@ button.attach-btn { font-size: var(--fs-md); }
   font-weight: 600;
   font-size: var(--fs-xl);
   pointer-events: none;
-  animation: voice-countdown-pulse var(--motion-urgent) ease-in-out infinite;
 }
 .voice-btn.recording {
   color: var(--accent-red);
-  animation: voice-pulse var(--motion-pulse) ease-in-out infinite;
 }
 .voice-btn.recording:hover { color: var(--accent-red); }
 .voice-btn.processing { color: var(--accent-yellow); opacity: 0.7; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .voice-btn.countdown { animation: voice-countdown-pulse var(--motion-urgent) steps(8) infinite; }
+  .voice-btn.recording { animation: voice-pulse var(--motion-pulse) steps(8) infinite; }
+}
+
 @keyframes voice-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
 @keyframes voice-countdown-pulse { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
 
@@ -409,7 +412,6 @@ button.attach-btn { font-size: var(--fs-md); }
   font-size: var(--fs-base);
   color: var(--text-secondary);
 }
-@keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes mic-bar { 0% { height: 3px; } 100% { height: 18px; } }
 @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
@@ -571,26 +573,13 @@ pre.hljs-block::-webkit-scrollbar-corner,
   gap: 8px;
   padding: 4px 0 8px;
 }
-.block-text-skeleton .skeleton-line {
-  display: block;
+.block-text-skeleton > span {
   height: 12px;
   border-radius: var(--radius-xs);
-  background: linear-gradient(
-    90deg,
-    var(--bg-surface) 0%,
-    var(--bg-overlay) 50%,
-    var(--bg-surface) 100%
-  );
-  background-size: 200% 100%;
-  animation: skeleton-shimmer var(--motion-shimmer) ease-in-out infinite;
 }
-.block-text-skeleton .skeleton-line:nth-child(1) { width: 65% }
-.block-text-skeleton .skeleton-line:nth-child(2) { width: 90% }
-.block-text-skeleton .skeleton-line:nth-child(3) { width: 42% }
-@keyframes skeleton-shimmer {
-  0%   { background-position:  200% 0 }
-  100% { background-position: -200% 0 }
-}
+.block-text-skeleton > :nth-child(1) { width: 65% }
+.block-text-skeleton > :nth-child(2) { width: 90% }
+.block-text-skeleton > :nth-child(3) { width: 42% }
 
 /* Accessibility — honor the OS "reduce motion" setting (a11y + premium polish).
    Collapses the webview's transitions/keyframes to ~instant for users who opt
