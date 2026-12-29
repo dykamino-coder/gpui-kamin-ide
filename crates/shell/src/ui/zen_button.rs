@@ -2,9 +2,9 @@
 //! stroke is drawn when the mode is switched on.
 
 use crate::colors::rgba;
+use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
-use crate::state::zen::ZenEvent;
 use crate::ui::activate::Activate;
 use crate::ui::icon::ui_icon;
 use gpui::prelude::*;

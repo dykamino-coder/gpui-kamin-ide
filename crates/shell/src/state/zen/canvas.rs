@@ -1,6 +1,5 @@
 //! The canvas of the Zen mode and the chats on it.
 
-use super::ZenEvent;
 use super::head::BUTTONS;
 use super::hold::Held;
 use super::lane::LANE;
@@ -8,6 +7,7 @@ use super::order::ordered;
 use super::places::{Place, places};
 use crate::activity::DynView;
 use crate::colors::{rgba, tint};
+use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;

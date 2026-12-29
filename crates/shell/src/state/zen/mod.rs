@@ -10,20 +10,12 @@ mod lane;
 mod order;
 mod places;
 
+use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;
-
-#[derive(Clone, Debug)]
-pub enum ZenEvent {
-    Toggle,
-    /// The person works in this chat now.
-    Pick(String),
-    /// Only this chat, in the usual layout.
-    Alone(String),
-}
 
 #[derive(Default)]
 pub(crate) struct Zen {

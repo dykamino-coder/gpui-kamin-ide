@@ -1,6 +1,6 @@
 //! The end of a chat's head that belongs to the program.
 
-use super::ZenEvent;
+use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use gpui::prelude::*;
