@@ -77,6 +77,9 @@ fn item([surface, title, description, kind, path]: Entry, p: &Palette) -> AnyEle
                 .child(description),
         )
         .child(small().truncate().child(path))
+        .when_some(super::results::example(surface, title), |row, measured| {
+            row.child(small().text_color(rgba(p.text_secondary)).child(measured))
+        })
         .into_any_element()
 }
 

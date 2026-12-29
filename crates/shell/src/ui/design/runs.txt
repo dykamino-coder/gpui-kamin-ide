@@ -1,0 +1,27 @@
+# Reference measurements. Title / device and build / frame results / costs
+Bridge switch|GPU · CEF · 10cb5ceb8b9d · n = 3|First 58 ms · 326 ms total · 340 ms target · 11 frames · 48 ms largest gap|CPU 93.8 ms · GPU 18.4 ms · 0 at rest · Speed 3.4 · Load —
+From selection|GPU · 24520e5da3a3 · n = 5|First 41 ms · 214 ms total · 230 ms target · 16 frames · 27 ms largest gap|CPU 187.5 ms · GPU 25.1 ms · 0 at rest · Speed 4.9 · Load 7.9
+Rows and actions|GPU · 3bc8a9e422d0 · n = 8|First 31 ms · 214 ms total · 230 ms target · 15 frames · 36 ms largest gap|CPU 164.1 ms · GPU 34 ms · 0 at rest · Speed 5.6 · Load 6.3
+Tabs to overflow|GPU · 3bc8a9e422d0 · n = 5|First 19 ms · 365 ms total · 350 ms target · 19 frames · 98 ms largest gap|CPU 218.8 ms · GPU 29.7 ms · 0 at rest · Speed 2 · Load —
+Join panels|GPU · 3bc8a9e422d0 · n = 6|First 30.5 ms · 244.5 ms total · 210 ms target · 8 frames · 50.5 ms largest gap|CPU 343.8 ms · GPU 62.1 ms · 0 at rest · Speed 4 · Load 4.3
+Float panels|GPU · 3bc8a9e422d0 · n = 3|First 40 ms · 252 ms total · 210 ms target · 7 frames · 58 ms largest gap|CPU 312.5 ms · GPU 50.9 ms · 0 at rest · Speed 3.4 · Load 5
+Rows and actions|Software · 3bc8a9e422d0 · n = 3|First 29 ms · 226 ms total · 231 ms target · 8 frames · 35 ms largest gap|CPU 375 ms · GPU — · 0 at rest · Speed 10 · Load 6.3
+Tabs to overflow|Software · 3bc8a9e422d0 · n = 3|First 31 ms · 335 ms total · 363 ms target · 10 frames · 69 ms largest gap|CPU 218.8 ms · GPU — · 0 at rest · Speed 9.6 · Load —
+Join panels|Software · 3bc8a9e422d0 · n = 3|First 49 ms · 287 ms total · instant · 4 frames · 152 ms largest gap|CPU 859.4 ms · GPU — · 0 at rest · Speed — · Load 10
+Float panels|Software · 3bc8a9e422d0 · n = 3|First 32 ms · 252 ms total · instant · 3 frames · 204 ms largest gap|CPU 1125 ms · GPU — · 0 at rest · Speed — · Load —
+Command palette|GPU · 3bc8a9e422d0 · n = 3|First 29 ms · 18 frames · 70 ms worst frame|CPU 500 ms · GPU 215.8 ms · 1 at rest
+Tab to tab|GPU · 3bc8a9e422d0 · n = 3|First 16 ms · 25 frames · 27 ms worst frame|CPU 406.2 ms · GPU 44.9 ms · 0 at rest
+Overflow menu|GPU · 3bc8a9e422d0 · n = 3|First 49 ms · 21 frames · 193 ms worst frame|CPU 328.1 ms · GPU 72.8 ms · 0 at rest
+Overflow menu|Software · 3bc8a9e422d0 · n = 3|First 29 ms · 2 frames · 47 ms worst frame|CPU 343.8 ms · GPU — · 0 at rest
+Appearance window|GPU · 3bc8a9e422d0 · n = 3|First 53 ms · 24 frames · 71 ms worst frame|CPU 390.6 ms · GPU 176.2 ms · 0 at rest
+Appearance window|Software · 3bc8a9e422d0 · n = 3|First 36 ms · 2 frames · 144 ms worst frame|CPU 515.6 ms · GPU — · 0 at rest
+Bridge scroll · fixture|GPU · 3bc8a9e422d0 · n = 3|First 51 ms · 10 frames · 6 ms worst frame|CPU 125 ms · GPU 31.1 ms · 0 at rest
+Bridge scroll · fixture|Software · 3bc8a9e422d0 · n = 3|First 51 ms · 3 frames · 37 ms worst frame|CPU 859.4 ms · GPU — · 0 at rest
+Start rename|GPU · 3bc8a9e422d0 · n = 4|First 57 ms · 4 frames · 83 ms worst frame|CPU 164.1 ms · GPU 6.9 ms · 1 at rest (blinking)
+Start rename|Software · 3bc8a9e422d0 · n = 4|First 64 ms · 4 frames · 66 ms worst frame|CPU 218.8 ms · GPU — · 1 at rest (blinking)
+Insert four letters|GPU · 3bc8a9e422d0 · n = 5|First 60 ms · 6 frames · 27 ms worst frame|CPU 140.6 ms · GPU 8.4 ms · 1 at rest (blinking)
+Insert four letters|Software · 3bc8a9e422d0 · n = 3|First 67 ms · 4 frames · 66 ms worst frame|CPU 125 ms · GPU — · 1 at rest (blinking)
+Caret · 2.2 s|GPU · 3bc8a9e422d0 · n = 4|First 158.5 ms · 6 frames · 68 ms worst frame|CPU 132.8 ms · GPU 6.5 ms · 2 at rest (blinking)
+Caret · 2.2 s|Software · 3bc8a9e422d0 · n = 3|First 157 ms · 6 frames · 38 ms worst frame|CPU 109.4 ms · GPU — · 2 at rest (blinking)
+Rest · 2.2 s|GPU · 3bc8a9e422d0 · n = 4|0 frames · 2,200 ms observed|CPU 15.6 ms · GPU 0 ms · 0 at rest
+Rest · 2.2 s|Software · 3bc8a9e422d0 · n = 3|0 frames · 2,200 ms observed|CPU 15.6 ms · GPU — · 0 at rest

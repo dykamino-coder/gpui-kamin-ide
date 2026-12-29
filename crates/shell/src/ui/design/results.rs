@@ -1,0 +1,135 @@
+//! Hardware references are immutable, collected off line. Opening Design
+//! never attaches a profiler to the running window or starts a sampling timer.
+
+use crate::colors::rgba;
+use crate::ui::design_samples::DesignState;
+use gpui::{AnyElement, div, prelude::*, px};
+use kamin_metrics as m;
+use kamin_theme::Palette;
+
+fn runs() -> impl Iterator<Item = [&'static str; 4]> {
+    include_str!("runs.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(|line| {
+            let mut fields = line.split('|');
+            std::array::from_fn(|_| fields.next().unwrap_or_default())
+        })
+}
+
+fn match_run(row: &[&str; 4], query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let terms = format!("measurements reference motion {}", row.join(" ")).to_lowercase();
+    query.split_whitespace().all(|word| terms.contains(word))
+}
+
+/// A cost belongs to the complete measured interaction on the reference
+/// screen. Never attribute a strip's total to an individual cell.
+pub(super) fn example(surface: &str, title: &str) -> Option<String> {
+    let key = match (surface, title) {
+        ("KaminADE", "Session List" | "Session Actions") => "Rows and actions",
+        ("KaminADE", "Chat Tabs" | "Titlebar") => "Tabs to overflow",
+        ("KaminADE", "Surface" | "Sidebar") => "Join panels",
+        ("KaminADE", "Inline Name") => "Start rename",
+        ("KaminADE", "Style") => "Appearance window",
+        ("Bridge", "Switch") => "Bridge switch",
+        _ => return None,
+    };
+    let [_, source, _, cost] = runs().find(|row| row[0] == key)?;
+    Some(format!("{key} · {source}\n{cost}"))
+}
+
+pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement> {
+    if design.group != "Measurements" && design.query.is_empty() {
+        return None;
+    }
+    let mut selected = runs()
+        .filter(|row| match_run(row, &design.query))
+        .peekable();
+    selected.peek()?;
+    let note = || {
+        div()
+            .text_size(px(m::FS_SM))
+            .text_color(rgba(p.text_secondary))
+    };
+    let stack = div()
+        .flex()
+        .flex_col()
+        .gap(px(m::SPACE_3))
+        .child(note().child(
+            "29 Dec 2026 · Core i9-13900H · 2560 × 1380 · 125% · Windows · Iris Xe or WARP. Each row shows the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
+        ))
+        .child(note().child(
+            "Medians on AC power with clock at 90% or higher. First frame starts at render planning. Host CPU and GPU time exclude browser subprocesses. Rest is the largest frame count in the next 550 ms.",
+        ))
+        .child(note().child(
+            "Speed starts at 10. The largest penalty wins. First frame and gap each allow two frame intervals. Duration allows one interval plus 10% of the target. Exceeding a limit by a factor of two halves the score.",
+        ));
+    let stack = stack.child(note().child(
+        "Load compares total CPU and GPU time with ADE d3b990d28. The larger increase sets the penalty. Double the cost scores 5 of 10. Extra frames after settling score 0. A dash means no comparable sample.",
+    ));
+    let card = |[name, source, frames, cost]: [&'static str; 4]| {
+        div()
+            .flex()
+            .flex_col()
+            .flex_grow(1.0)
+            .flex_basis(px(340.0))
+            .min_w(px(0.0))
+            .gap(px(m::SPACE_1))
+            .border_t_1()
+            .border_color(rgba(p.line))
+            .pt(px(m::SPACE_2))
+            .child(
+                div()
+                    .text_color(rgba(p.text_primary))
+                    .text_size(px(m::FS_MD))
+                    .child(name),
+            )
+            .child(note().child(source))
+            .child(note().child(frames))
+            .child(note().child(cost))
+    };
+    Some(super::layout::block(
+        "Reference runs",
+        stack
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(m::SPACE_4))
+                    .children(selected.map(card)),
+            )
+            .into_any_element(),
+        p,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn measured_rows_are_searchable_by_source_and_action() {
+        let found = super::runs()
+            .filter(|r| super::match_run(r, "3bc8a9 rows"))
+            .count();
+        assert_eq!(found, 2);
+        assert!(super::example("KaminADE", "Session Actions").is_some());
+        assert!(super::example("Admin", "Sidebar").is_none());
+    }
+
+    #[test]
+    fn measurements_have_sources_and_explicit_units() {
+        assert!(super::runs().count() > 0);
+        for [name, source, frames, cost] in super::runs() {
+            assert!(!name.is_empty() && source.contains("n = "));
+            assert!(
+                source
+                    .split_whitespace()
+                    .any(|word| word.len() == 12 && word.bytes().all(|b| b.is_ascii_hexdigit()))
+            );
+            assert!(frames.contains("ms") && frames.contains("frames"));
+            assert!(cost.contains("CPU") && cost.contains("GPU") && cost.contains("at rest"));
+        }
+    }
+}

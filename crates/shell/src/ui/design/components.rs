@@ -156,9 +156,12 @@ pub(crate) fn components_section(
         design,
         "Motion",
         "Spring and timing",
-        "hover selected row actions layout islands speed load",
+        "hover selected row actions layout islands",
     ) {
         entries.push(super::catalog::details(design, tx, p));
+    }
+    if let Some(results) = super::results::references(design, p) {
+        entries.push(results);
     }
     if let Some(index) = super::directory::directory(design, tx, p) {
         entries.push(index);

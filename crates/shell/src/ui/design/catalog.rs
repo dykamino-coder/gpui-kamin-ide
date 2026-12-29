@@ -29,13 +29,14 @@ pub(crate) fn header(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
             let _ = tx.try_send(ShellEvent::Cz(event.clone()));
         }
     };
-    const GROUPS: [&str; 6] = [
+    const GROUPS: [&str; 7] = [
         "Controls",
         "Navigation",
         "Feedback",
         "Tokens",
         "Motion",
         "Index",
+        "Measurements",
     ];
     let group = |name| {
         let chosen = state.group == name && state.query.is_empty();
@@ -122,7 +123,6 @@ pub(super) fn details(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette)
         ("Panel layout",format!("Joined and Islands share one {} ms transition. Web content keeps its raster until the last frame.",c::MOTION_FOLD)),
         ("Forms and pages",format!("Background controls resize in {} ms. Native tabs enter in {} ms. Web pages and terminals keep their own content.", c::MOTION_NORMAL,c::MOTION_PAGE)),
         (motion,format!("Frame requests are spaced by at least {} ms on hardware or {} ms in software. Large surfaces appear immediately in software. Close, caret and text selection respond immediately.",c::FAST_FRAME_MS,c::SLOW_FRAME_MS)),
-        ("Measurements","No verified run for this build. Speed and load stay unrated until a trace includes build, machine and power data. Samples on battery or below 90% clock are discarded.".to_owned()),
     ];
     let mut stack =
         div()
