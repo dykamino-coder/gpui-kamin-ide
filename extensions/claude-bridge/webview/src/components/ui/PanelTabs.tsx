@@ -1,5 +1,6 @@
 import { Strip } from './Strip'
 import type { JSX } from 'preact'
+import strip from '@kamin/bridge-ui/Strip.module.css'
 import styles from './PanelTabs.module.css'
 
 export interface PanelTab<T extends string> {
@@ -20,7 +21,7 @@ export function PanelTabs<T extends string>({ tabs, active, onChange, disabled, 
   onChange: (key: T) => void
 }): JSX.Element {
   return (
-    <div role="tablist" aria-label={label} data-wrap={wrap || undefined} class={styles.strip}>
+    <div role="tablist" aria-label={label} data-wrap={wrap || undefined} class={[strip.group, styles.strip].join(' ')}>
       <Strip items='[role="tab"]' />
       {tabs.map(t => (
         <button
@@ -28,7 +29,7 @@ export function PanelTabs<T extends string>({ tabs, active, onChange, disabled, 
           type="button"
           role="tab"
           disabled={disabled}
-          class={styles.tab}
+          class={[strip.item, styles.tab].join(' ')}
           aria-selected={active === t.key}
           onClick={() => { onChange(t.key) }}
         >

@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     "./Button.module.css": "./Button.module.css",
+    "./strip": "./strip.ts",
+    "./Strip.module.css": "./Strip.module.css",
     "./Modal.module.css": "./Modal.module.css",
     "./Field.module.css": "./Field.module.css",
     "./controls.css": "./controls.css",
