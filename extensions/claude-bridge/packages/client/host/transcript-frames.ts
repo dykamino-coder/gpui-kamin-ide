@@ -58,6 +58,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       ctx.pushJsonlCache(entries, msg.replay === true)
       ctx.streams?.reconcile(entries)
       ctx.batcher.queueMain(entries)
+      if (ctx.isRendererMuted?.()) ctx.withheldRows?.(entries)
       if (msg.replay !== true) ctx.noteLiveRows?.(entries)
       break
     }

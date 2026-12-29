@@ -1,4 +1,4 @@
-import { confirmedReceiptIds, matchReceiptsToTranscript, needsTextMatch, promptRefusal, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
+import { confirmedReceiptIds, delivered, matchReceiptsToTranscript, needsTextMatch, promptRefusal, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { SubmissionJournal } from './submission-journal.js'
 
 function claimedRows(receipts: SubmissionUpdate[], used: ReadonlySet<string>): Set<string> {
@@ -11,12 +11,14 @@ function claimedRows(receipts: SubmissionUpdate[], used: ReadonlySet<string>): S
 export class TranscriptReceipts {
   constructor(private journal: SubmissionJournal, readonly entries: (tabId: string) => readonly QueueEntry[]) {}
 
-  settle(tabId: string, entries: readonly QueueEntry[]): void {
-    this.byUuid(tabId, entries)
+  /** `withheld`: no page is sent these rows. A page shows a read message until
+   *  its row comes and settles it then; told before that, it would drop it. */
+  settle(tabId: string, entries: readonly QueueEntry[], withheld = false): void {
+    this.byUuid(tabId, entries, withheld)
     this.byText(tabId, entries)
   }
 
-  private byUuid(tabId: string, entries: readonly QueueEntry[]): void {
+  private byUuid(tabId: string, entries: readonly QueueEntry[], withheld: boolean): void {
     const { submissions, rows } = this.journal
     if (!submissions.waitingForRows(tabId) || !entries.length) return
     const confirmed = confirmedReceiptIds(entries, this.journal.receipts(tabId), rows.get(tabId))
@@ -27,8 +29,9 @@ export class TranscriptReceipts {
       if (!confirmed.has(receipt.id)) continue
       if (submissions.get(tabId, held.id) !== held) continue
       rows.rememberIdentities(tabId, [`uuid:${receipt.uuid}`])
-      receipt.committed = true
-      this.journal.changed(held)
+      const quiet = withheld && receipt.state === 'read'
+      Object.assign(receipt, delivered(receipt))
+      this.journal.changed(held, quiet)
     }
   }
 
@@ -55,7 +58,7 @@ export class TranscriptReceipts {
       }
       if (held.receipt.state === 'fallback')
         held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue!, consumed: true }
-      else held.receipt.committed = true
+      else Object.assign(held.receipt, delivered(held.receipt))
       this.journal.changed(held)
     }
     if (returned) this.journal.commit()

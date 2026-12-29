@@ -3086,9 +3086,9 @@ function isMainTranscriptRow(row2) {
 }
 function mainPromptText(row2) {
   if (!isMainTranscriptRow(row2)) return;
-  const delivered = row2.type === "attachment" && row2.attachment?.type === "queued_command";
-  if (!delivered && row2.type !== "user") return;
-  const content = delivered ? row2.attachment.prompt : row2.message?.content;
+  const delivered2 = row2.type === "attachment" && row2.attachment?.type === "queued_command";
+  if (!delivered2 && row2.type !== "user") return;
+  const content = delivered2 ? row2.attachment.prompt : row2.message?.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return;
   const texts = [];
@@ -3407,11 +3407,15 @@ var init_submission_queue = __esm({
 function isFinal(receipt) {
   return !!receipt.committed || !!receipt.rejected || receipt.state === "read" || receipt.state === "cancelled";
 }
+function delivered(receipt) {
+  if (receipt.state !== "uncertain") return { ...receipt, committed: true, actions: [] };
+  return { ...receipt, state: "read", committed: true, cancelable: false, retryable: false, actions: [], warning: void 0 };
+}
 function endSubmission(receipt, how) {
   if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
   switch (how.end) {
     case "delivered":
-      return { ...receipt, committed: true, actions: [] };
+      return delivered(receipt);
     case "returned":
       return {
         ...receipt,
@@ -4107,12 +4111,12 @@ function conversationRecordKind(row2) {
   const content = conversationContent(row2);
   const text8 = userText(content).trim();
   if (taskNotificationContent(content) !== null) return "task";
-  const delivered = asUserRecord(row2);
-  const peer = delivered.origin?.kind === "peer";
+  const delivered2 = asUserRecord(row2);
+  const peer = delivered2.origin?.kind === "peer";
   if (peer || isPeerEnvelope(text8) || isSubagentRecord(row2)) return "teammate";
   const blocks2 = Array.isArray(content) ? content : [];
   if (blocks2.some((b) => b?.type === "tool_result")) return "tool";
-  if (isMainChatUserEntry(delivered) && (readerText(text8) || blocks2.some((b) => b?.type === "image"))) return "human";
+  if (isMainChatUserEntry(delivered2) && (readerText(text8) || blocks2.some((b) => b?.type === "image"))) return "human";
   if (row2.type === "assistant" && !row2.isMeta && !row2.isVisibleInTranscriptOnly) {
     if (readerText(text8)) return "assistant";
     if (blocks2.some((b) => b?.type === "tool_use" && /(?:^|__)(AskUserQuestion|ExitPlanMode|ShowWidget)$/.test(String(b.name)))) return "action";
@@ -58333,10 +58337,10 @@ async function handleMcpCall(ctx, msg, publishSkills) {
       ...ran ? { postHooks: { ran } } : {}
     });
     result = void 0;
-    const delivered = await delivery;
+    const delivered2 = await delivery;
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
-    if (!controller.signal.aborted && delivered.type === "mcp:response" && !delivered.result?.isError) commitRead?.();
-    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered), durationMs: Date.now() - start });
+    if (!controller.signal.aborted && delivered2.type === "mcp:response" && !delivered2.result?.isError) commitRead?.();
+    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered2), durationMs: Date.now() - start });
   } catch (error) {
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
     ctx.reportDeliveryFailure();
@@ -59630,6 +59634,7 @@ function transcriptFrame(msg, ctx) {
       ctx.pushJsonlCache(entries3, msg.replay === true);
       ctx.streams?.reconcile(entries3);
       ctx.batcher.queueMain(entries3);
+      if (ctx.isRendererMuted?.()) ctx.withheldRows?.(entries3);
       if (msg.replay !== true) ctx.noteLiveRows?.(entries3);
       break;
     }
@@ -60398,6 +60403,8 @@ var TabHooks = class {
   onNotRunning = null;
   /** The host still holds a message of this chat, or waits to hear what became of one: it must connect. */
   messageWaits;
+  /** Transcript rows of a tab off screen: no page is sent them, the host still learns from them. */
+  withheldRows;
   onActivity = null;
   // A card of the chat waits for the person, who does not see it; false: no more.
   onAsking = null;
@@ -60878,6 +60885,7 @@ function events(tab) {
       idle.read(turnBounds(rows3));
       tab.left.read(rows3);
     },
+    withheldRows: (rows3) => tabHooks.withheldRows?.(tabId, rows3),
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven);
     },
@@ -61336,6 +61344,7 @@ init_jsonl_cache_order();
 init_recent_tool_usage();
 
 // ../packages/client/host/chat-history-mirror.ts
+init_submission_contract();
 init_chat_stored_entries();
 
 // ../packages/client/host/mirror-records.ts
@@ -61408,6 +61417,52 @@ async function scan(file, maxRecords, keep) {
     if (!keep || keep(row2)) recs.push(row2);
   }
   return recs.reverse();
+}
+var BLOCK = 1024 * 1024;
+var CLOCK_MARGIN_MS = 60 * 60 * 1e3;
+var SPOKEN = /"type":"(?:user|system|attachment)"/;
+async function readMirrorSince(file, since, keep) {
+  let fh;
+  try {
+    fh = await transcriptStorage().open(file);
+  } catch {
+    return [];
+  }
+  try {
+    const kept2 = [];
+    let oldest;
+    let { size: end } = await fh.stat();
+    let rest = new Uint8Array(0);
+    while (end > 0) {
+      const start = Math.max(0, end - BLOCK);
+      const bytes = new Uint8Array(end - start + rest.length);
+      const { bytesRead } = await fh.read(bytes, 0, end - start, start);
+      if (bytesRead < end - start) throw new Error("The transcript copy became shorter while it was read");
+      bytes.set(rest, end - start);
+      end = start;
+      const cut = start > 0 ? bytes.indexOf(10) + 1 || bytes.length : 0;
+      rest = bytes.slice(0, cut);
+      const lines2 = utf8Text(bytes, cut).split("\n");
+      let first;
+      for (let i = lines2.length - 1; i >= 0; i--) {
+        if (!lines2[i] || i > 0 && !SPOKEN.test(lines2[i])) continue;
+        let row2;
+        try {
+          row2 = JSON.parse(lines2[i]);
+        } catch {
+          continue;
+        }
+        if (keep(row2)) kept2.push(row2);
+        if (typeof row2.timestamp === "string") first = row2;
+      }
+      oldest = first ?? oldest;
+      if (first && Date.parse(first.timestamp) < since - CLOCK_MARGIN_MS) break;
+    }
+    if (oldest && kept2.at(-1) !== oldest) kept2.push(oldest);
+    return kept2.reverse();
+  } finally {
+    await fh.close();
+  }
 }
 
 // ../packages/client/host/mirror-range.ts
@@ -61605,6 +61660,12 @@ var TranscriptMirrorIO = class {
     if (this.resetting) return [];
     const epoch = this.resetEpoch;
     const rows3 = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
+    return epoch === this.resetEpoch ? rows3 : [];
+  }
+  async readSince(since, keep) {
+    if (this.resetting) return [];
+    const epoch = this.resetEpoch;
+    const rows3 = await readMirrorSince(this.file, since, keep);
     return epoch === this.resetEpoch ? rows3 : [];
   }
   /** The server says its file is a different one (compaction rewrote it). Start
@@ -61805,11 +61866,12 @@ async function getMirrorCursor() {
   const cursor = await this.mirror?.readCursor();
   return cursor ?? null;
 }
-async function readMirrorTail2(maxRecords) {
+var settlesMessage = (row2) => mainPromptText(row2) !== void 0 || promptEnding(row2) !== void 0;
+async function readMessagesSince(since) {
   this.ensureMirror();
   const { mirror, conversationId } = this;
   if (!mirror || !await mirror.readCursor() || mirror !== this.mirror) return [];
-  const rows3 = await mirror.readTail(maxRecords);
+  const rows3 = await mirror.readSince(since, settlesMessage);
   return mirror === this.mirror && conversationId === this.conversationId ? rows3 : [];
 }
 async function loadOlderPage(beforePos, count, range) {
@@ -62197,8 +62259,8 @@ var ChatHistoryStore = class {
   async getMirrorCursor() {
     return getMirrorCursor.call(this);
   }
-  async readMirrorTail(maxRecords) {
-    return readMirrorTail2.call(this, maxRecords);
+  async readMessagesSince(since) {
+    return readMessagesSince.call(this, since);
   }
   async loadOlderPage(beforePos, count, range) {
     return loadOlderPage.call(this, beforePos, count, range);
@@ -63343,8 +63405,8 @@ var SessionTab = class {
   getMirrorCursor() {
     return this.session.history.getMirrorCursor();
   }
-  readMirrorTail(maxRecords) {
-    return this.session.history.readMirrorTail(maxRecords);
+  readMessagesSince(since) {
+    return this.session.history.readMessagesSince(since);
   }
   loadOlderPage(beforePos, count, range) {
     return this.session.history.loadOlderPage(beforePos, count, range);
@@ -75626,8 +75688,7 @@ var RestoredSubmissions = class {
       if (!item2.delivery?.chatKey && item2.delivery?.conversation === "") item2.delivery.returning = true;
       if (item2.draft) sent.push({ tabId: item2.tabId, draft: item2.draft });
       acceptObserved(this.journal, item2);
-      const receipt = { ...item2.receipt, cancelable: false };
-      if (item2.delivery) receipt.requireSubmissionId = true;
+      const receipt = { ...item2.receipt, ...item2.receipt.committed ? delivered(item2.receipt) : {}, cancelable: false, ...item2.delivery ? { requireSubmissionId: true } : {} };
       const returned = this.journal.returns.get(item2.tabId)?.lookup(receipt.id);
       reconcileReturn(receipt, returned);
       if (item2.delivery && returned === "queue") Object.assign(receipt, endSubmission(receipt, { end: "withdrawn" }));
@@ -76039,12 +76100,12 @@ var SubmissionJournal = class {
   announce(tab, receipt) {
     this.publish("session:submission", tab, receipt);
   }
-  /** A receipt changed in place: recount its window place, then tell every view. */
-  changed(held2) {
+  /** A receipt changed in place: recount its window place, then tell every view (unless quiet). */
+  changed(held2, quiet = false) {
     consumeCommitted(held2.receipt);
     this.submissions.update(held2, held2.receipt);
     this.persist();
-    this.announce(held2.tabId, held2.receipt);
+    if (!quiet) this.announce(held2.tabId, held2.receipt);
   }
   // The broadcast re-enters the ledger synchronously. If it needs to write a
   // draft first, keep the original receipt recoverable until that succeeds.
@@ -76200,11 +76261,13 @@ var TranscriptReceipts = class {
   }
   journal;
   entries;
-  settle(tabId, entries3) {
-    this.byUuid(tabId, entries3);
+  /** `withheld`: no page is sent these rows. A page shows a read message until
+   *  its row comes and settles it then; told before that, it would drop it. */
+  settle(tabId, entries3, withheld = false) {
+    this.byUuid(tabId, entries3, withheld);
     this.byText(tabId, entries3);
   }
-  byUuid(tabId, entries3) {
+  byUuid(tabId, entries3, withheld) {
     const { submissions, rows: rows3 } = this.journal;
     if (!submissions.waitingForRows(tabId) || !entries3.length) return;
     const confirmed = confirmedReceiptIds(entries3, this.journal.receipts(tabId), rows3.get(tabId));
@@ -76214,8 +76277,9 @@ var TranscriptReceipts = class {
       if (!confirmed.has(receipt.id)) continue;
       if (submissions.get(tabId, held2.id) !== held2) continue;
       rows3.rememberIdentities(tabId, [`uuid:${receipt.uuid}`]);
-      receipt.committed = true;
-      this.journal.changed(held2);
+      const quiet = withheld && receipt.state === "read";
+      Object.assign(receipt, delivered(receipt));
+      this.journal.changed(held2, quiet);
     }
   }
   /** One transcript cursor for lost receipts and terminal sends in submission order.
@@ -76240,7 +76304,7 @@ var TranscriptReceipts = class {
       }
       if (held2.receipt.state === "fallback")
         held2.receipt.fallbackQueue = { ...held2.receipt.fallbackQueue, consumed: true };
-      else held2.receipt.committed = true;
+      else Object.assign(held2.receipt, delivered(held2.receipt));
       this.journal.changed(held2);
     }
     if (returned) this.journal.commit();
@@ -76338,9 +76402,7 @@ var WorkspacePresentation = class {
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId);
     }
     if (channel === "session:submission" && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known), args[1]);
-    if (channel === "jsonl-entries" && Array.isArray(args[1]) && this.submissions.needsTranscript(args[0])) {
-      this.receipts.settle(args[0], args[1]);
-    }
+    if (channel === "jsonl-entries" && Array.isArray(args[1])) this.readRows(args[0], args[1]);
     if (channel === "session:submission" && typeof args[1]?.capable === "boolean") this.latest.set(`submission-capability:${args[0]}`, frame);
     if (channel === "mcp-activity" && args[1]?.requestId) {
       const key2 = `mcp:${args[0]}:${args[1].requestId}`;
@@ -76350,10 +76412,12 @@ var WorkspacePresentation = class {
     this.journal.delivery?.observe(channel, args);
     if (channel === "tab:closed") this.forgetTab(args[0]);
   }
+  readRows(tabId, rows3, withheld = false) {
+    if (this.submissions.needsTranscript(tabId)) this.receipts.settle(tabId, rows3, withheld);
+  }
   /** Return a draft sent to a closed or unrestored chat. */
   refuseForMissingChat(args) {
-    if (typeof args[0] !== "string" || typeof args[1] !== "string" || typeof args[2] !== "string") return;
-    this.journal.refuse(args, CHAT_MISSING_WARNING);
+    if (args.slice(0, 3).every((arg) => typeof arg === "string") && args.length > 2) this.journal.refuse(args, CHAT_MISSING_WARNING);
   }
   accept(frame, draft2) {
     if (frame.kind === "invoke") return this.acceptInvoke(frame);
@@ -77033,8 +77097,9 @@ var NativeSubmissions = class {
       this.presentation.restored.settle(tabId, entries3 ?? [], entries3 !== void 0);
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId);
     };
+    const since = Math.min(...this.presentation.journal.receipts(tabId).filter(({ state, committed }) => state === "uncertain" && !committed).map(({ createdAt }) => createdAt ?? 0));
     try {
-      void read(tabId).then(settle2, () => settle2());
+      void read(tabId, since).then(settle2, () => settle2());
     } catch {
       settle2();
     }
@@ -77065,6 +77130,10 @@ var NativeSubmissions = class {
     if (frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args))
       this.presentation.restored.observe(frame.channel, frame.args, (id) => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk);
     return this.presentation.observe(frame, drafts);
+  }
+  /** Rows of a chat off screen: no view is sent them. */
+  withheldRows(tabId, rows3) {
+    if (this.account.active()) this.presentation.readRows(tabId, rows3, true);
   }
   /** False stops a duplicate or refused frame before dispatch. */
   accept(frame, draft2) {
@@ -77344,7 +77413,6 @@ var SubmissionOrder = class {
 };
 
 // ../packages/host/message-ledgers.ts
-var RESTORE_SETTLE_RECORDS = 200;
 function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, root, submissions: storage }) {
   const storageDir = () => bridgeStatePath();
   const wake = (id) => {
@@ -77376,7 +77444,7 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
     entries: (tabId) => tabs2.getConnection(tabId)?.getChatEntries() ?? [],
     chat: (tabId) => drafts.chat(tabId),
     returned: drafts.returned,
-    transcriptOnDisk: async (tabId) => await tabs2.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS) ?? [],
+    transcriptOnDisk: async (tabId, since) => await tabs2.getConnection(tabId)?.readMessagesSince(since) ?? [],
     attach: wake,
     delivery: {
       target: (id) => {
@@ -77414,6 +77482,7 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
   });
   chatReaders.set(tabs2.hooks, (id) => submissions.record(id));
   tabs2.hooks.messageWaits = (tab) => submissions.delivery?.waits(tab) ?? false;
+  tabs2.hooks.withheldRows = (tab, rows3) => submissions.withheldRows(tab, rows3);
   tabs2.hooks.enginePicked = (tab) => submissions.delivery?.picked(tab);
   tabs2.hooks.engineSettled = (tab) => submissions.delivery?.attached(tab);
   tabs2.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session);
@@ -77779,13 +77848,13 @@ var ViewOutbox = class {
     } };
   }
   send(item2) {
-    const delivered = this.deliver(item2.frame).catch(() => false);
+    const delivered2 = this.deliver(item2.frame).catch(() => false);
     if (item2.done) {
-      void delivered.then(item2.done);
+      void delivered2.then(item2.done);
       return;
     }
     this.inFlight++;
-    void delivered.then((ok) => {
+    void delivered2.then((ok) => {
       this.inFlight--;
       item2.each?.(ok);
       this.pump();

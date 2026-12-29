@@ -112,12 +112,12 @@ export class SubmissionJournal {
     this.publish('session:submission', tab, receipt)
   }
 
-  /** A receipt changed in place: recount its window place, then tell every view. */
-  changed(held: Held): void {
+  /** A receipt changed in place: recount its window place, then tell every view (unless quiet). */
+  changed(held: Held, quiet = false): void {
     consumeCommitted(held.receipt)
     this.submissions.update(held, held.receipt)
     this.persist()
-    this.announce(held.tabId, held.receipt)
+    if (!quiet) this.announce(held.tabId, held.receipt)
   }
 
   // The broadcast re-enters the ledger synchronously. If it needs to write a

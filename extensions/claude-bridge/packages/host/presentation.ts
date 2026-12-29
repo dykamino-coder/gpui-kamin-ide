@@ -106,9 +106,7 @@ export class WorkspacePresentation {
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId)
     }
     if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known), args[1])
-    if (channel === 'jsonl-entries' && Array.isArray(args[1]) && this.submissions.needsTranscript(args[0])) {
-      this.receipts.settle(args[0], args[1])
-    }
+    if (channel === 'jsonl-entries' && Array.isArray(args[1])) this.readRows(args[0], args[1])
     if (channel === 'session:submission' && typeof args[1]?.capable === 'boolean') this.latest.set(`submission-capability:${args[0]}`, frame)
     if (channel === 'mcp-activity' && args[1]?.requestId) {
       const key = `mcp:${args[0]}:${args[1].requestId}`
@@ -119,10 +117,13 @@ export class WorkspacePresentation {
     if (channel === 'tab:closed') this.forgetTab(args[0])
   }
 
+  readRows(tabId: string, rows: readonly QueueEntry[], withheld = false): void {
+    if (this.submissions.needsTranscript(tabId)) this.receipts.settle(tabId, rows, withheld)
+  }
+
   /** Return a draft sent to a closed or unrestored chat. */
   refuseForMissingChat(args: unknown[]): void {
-    if (typeof args[0] !== 'string' || typeof args[1] !== 'string' || typeof args[2] !== 'string') return
-    this.journal.refuse(args, CHAT_MISSING_WARNING)
+    if (args.slice(0, 3).every(arg => typeof arg === 'string') && args.length > 2) this.journal.refuse(args, CHAT_MISSING_WARNING)
   }
 
   accept(frame: ClientFrame, draft?: DraftRef): boolean | Promise<boolean> {
