@@ -120,9 +120,11 @@ export class HostDelivery {
     }
     if (channel === 'session:submission') {
       if (Array.isArray(item?.known)) {
-        // A server snapshot must not mark messages still on this host as lost.
-        const local = this.local(tab)
-        if (local.length) item.known = [...new Set([...item.known, ...local.map(h => h.id)])]
+        // A server snapshot must not mark messages this host still answers for as lost:
+        // the ones that wait here, and one that went out while the list was on its way.
+        const ours = this.journal.submissions.of(tab).filter(h =>
+          h.delivery && !h.delivery.attempt?.answered && !h.receipt.committed && h.receipt.state === 'queued')
+        if (ours.length) item.known = [...new Set([...item.known, ...ours.map(h => h.id)])]
       }
       if (item?.receiptWindow && item.sessionId) {
         this.windows.set(tab, { session: item.sessionId, generation: item.receiptWindow })

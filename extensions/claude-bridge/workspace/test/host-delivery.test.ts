@@ -143,6 +143,27 @@ for (const closed of ['before restart', 'conversation replaced']) test('rescue t
   assert.deepEqual(f.sent(), [])
 })
 
+test('a list made before the server read a message does not call it lost', async t => {
+  const f = await fixture(t)
+  const a = await f.start()
+  a.message('one')
+  await a.receipt('one', 'queued')
+  // The chat opens and takes what waited; the list was written before that.
+  a.peer.send(JSON.stringify({ type: 'session:created', sessionId: 'session' }))
+  a.reply({ id: '', capable: true, receiptWindow: 'generation' })
+  await f.wire('one')
+  a.reply({ id: '', known: ['earlier'], receiptWindow: 'generation' })
+  const list = await a.wait(frame => frame.channel === 'session:submission' && frame.args[1].known, 'list')
+  assert.deepEqual(list.args[1].known, ['earlier', 'one'])
+  // Once the server answered for it, its own list decides.
+  a.reply({ id: 'one', state: 'queued' })
+  await a.wait(frame => frame.channel === 'session:submission' && frame.args[1].id === 'one' && frame.args[1].sessionId, 'answer')
+  a.reply({ id: '', known: ['later'], receiptWindow: 'generation' })
+  await a.receipt('one', 'uncertain')
+  const next = await a.wait(frame => frame.channel === 'session:submission' && frame.args[1].known?.includes('later'), 'next list')
+  assert.deepEqual(next.args[1].known, ['later'])
+  assert.deepEqual(f.sent(), ['one'])
+})
 for (const window of ['generation', 'after-eviction']) test('reattach after host recovery: ' + window, async t => {
   const f = await fixture(t)
   const offline = await f.start()

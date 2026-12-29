@@ -10,6 +10,7 @@ import { placeOnTheWay } from '../../signals/restored-places'
 import { restorePlaces, save, tabScrollMemory } from '../../signals/scroll-memory'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { JsonlViewer } from './JsonlViewer'
+import { longChat, rows } from './long-chat.test-support'
 
 type Listener = (tab: string, page: unknown) => void
 const bridge = vi.hoisted(() => ({
@@ -26,38 +27,10 @@ const bridge = vi.hoisted(() => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
 const TAB = 'start'
-const VIEW = 900
 const TOTAL = 318
 const HELD = 162
-let rowHeight = 80
-const panel = document.createElement('div')
-const root = document.createElement('div')
-panel.className = 'chat-panel'
-panel.append(root)
-document.body.append(panel)
+const { root, panel, visible, frames, layOut } = longChat()
 
-const row = (n: number) => ({
-  type: 'user', uuid: 'q' + n, _pos: n * 100, _posEnd: n * 100 + 100, timestamp: new Date(1.8e12 + n * 1000).toISOString(),
-  message: { role: 'user' as const, content: 'Question ' + n },
-})
-const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => row(from + i))
-
-/** The layout: a spacer has the height it is given, a row has rowHeight. */
-const boxes = () => [...root.querySelectorAll<HTMLElement>('[data-window-start],[data-window-end],[data-history-index]')]
-const heightOf = (el: HTMLElement) => el.dataset.historyIndex === undefined ? parseFloat(el.style.height) || 0 : rowHeight
-const contentHeight = () => boxes().reduce((sum, el) => sum + heightOf(el), 0)
-const topOf = (el: HTMLElement) => boxes().slice(0, boxes().indexOf(el)).reduce((sum, box) => sum + heightOf(box), -panel.scrollTop)
-const visible = () => boxes().filter(el => el.dataset.historyIndex !== undefined && topOf(el) + rowHeight > 0 && topOf(el) < VIEW)
-  .map(el => el.dataset.rowKey ?? el.querySelector<HTMLElement>('[data-row-key]')?.dataset.rowKey)
-
-let resized: (() => void)[] = []
-/** Frames of a page whose list tells its observers of each new height. */
-function frames(count: number): void {
-  for (let i = 0; i < count; i++) act(() => {
-    vi.advanceTimersByTime(17)
-    for (const tell of resized) tell()
-  })
-}
 function answer(before: number, from: number): void {
   act(() => {
     for (const receive of [...bridge.listeners])
@@ -67,28 +40,7 @@ function answer(before: number, from: number): void {
 
 beforeEach(() => {
   vi.useFakeTimers()
-  rowHeight = 80
-  let top = 0
-  Object.defineProperty(panel, 'scrollTop', {
-    configurable: true,
-    get: () => Math.min(top, Math.max(0, contentHeight() - VIEW)),
-    set: (n: number) => { top = Math.max(0, Math.min(n, contentHeight() - VIEW)) },
-  })
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => Math.max(VIEW, contentHeight()))
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const box = this.closest<HTMLElement>('[data-window-start],[data-window-end],[data-history-index]')
-    const y = box && root.contains(box) ? topOf(box) : 0
-    return { top: y, bottom: y + (box ? heightOf(box) : VIEW), height: box ? heightOf(box) : VIEW } as DOMRect
-  })
-  resized = []
-  vi.stubGlobal('ResizeObserver', class {
-    tell: () => void
-    constructor(notify: (boxes: object[]) => void) { this.tell = () => notify([{ contentRect: { height: VIEW } }]) }
-    observe() { if (!resized.includes(this.tell)) resized.push(this.tell) }
-    unobserve() {}
-    disconnect() { resized = resized.filter(tell => tell !== this.tell) }
-  })
+  layOut()
 })
 afterEach(() => {
   act(() => render(null, root))
@@ -118,7 +70,7 @@ function reload(place: 'first' | 'after the rows' = 'first'): void {
 
 // The first rows of the short ones do not fill the screen: it is at zero and at its end.
 it.each([80, 30])('returns to the first message of a long chat after a reload, rows of %i px', height => {
-  rowHeight = height
+  layOut(height)
   reload()
   const place = tabScrollMemory.get(TAB)
   expect(place?.anchor?.key).toBe('q0')

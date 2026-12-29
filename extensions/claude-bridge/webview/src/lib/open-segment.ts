@@ -6,7 +6,7 @@
 // to retry, while the reader keeps the view they had.
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import type { DisplaySegment } from '../signals/compact-segments'
-import { setActiveSegment } from '../signals/compact-segments'
+import { activeSegmentTsByTab, setActiveSegment } from '../signals/compact-segments'
 import { setArchivedView, archivedViewTs, archivedRange } from '../signals/jsonl'
 import { activeTabId } from '../signals/tabs'
 import { beginSegmentNav, failSegmentNav, segmentNavByTab, settleSegmentNav } from '../signals/segment-nav'
@@ -47,6 +47,23 @@ function loadArchived(bridge: KaminBridgeApi, tabId: string, seg: DisplaySegment
   }
 }
 
+function openCurrent(bridge: KaminBridgeApi, tabId: string): void {
+  settleSegmentNav(tabId)
+  if (archivedRange(tabId) === undefined) return
+  setArchivedView(tabId, null)
+  askCurrent(bridge, tabId)
+}
+
+/** The end of the shown chat, whatever part of it is being read: the person sent
+ *  a message from here and waits for it and its answer. */
+export function showChatEnd(bridge: KaminBridgeApi): void {
+  const id = activeTabId.peek()
+  if (!id) return
+  openCurrent(bridge, id)
+  if (activeSegmentTsByTab.peek().has(id)) setActiveSegment(-1)
+  window.__scrollChatToBottom?.()
+}
+
 /** Show `seg`. Resident (in-window) → just move the index. Out-of-window → load
  *  it from the mirror as an archived view. Latest → back to the live Current
  *  view, reloading if we were parked in an archived one. */
@@ -59,11 +76,7 @@ export function openDisplaySegment(
   const wasArchived = archivedRange(id) !== undefined
   const previous = pending?.status === 'loading' ? pending.previous : archivedRange(id)
   if (seg.isLatest) {
-    settleSegmentNav(id)
-    if (wasArchived) {
-      setArchivedView(id, null)
-      askCurrent(bridge, id)
-    }
+    openCurrent(bridge, id)
     setActiveSegment(seg.residentIdx >= 0 ? seg.residentIdx : totalSegments - 1)
     return
   }
