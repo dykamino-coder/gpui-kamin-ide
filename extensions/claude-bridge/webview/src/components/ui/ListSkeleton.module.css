@@ -37,7 +37,11 @@
     color-mix(in srgb, var(--text-primary, #cdd6f4) 9%, transparent),
     transparent
   );
-  animation: kaminListShimmer var(--motion-shimmer) ease-in-out infinite;
+}
+
+/* As in LoadingCue, keep the page still between steps of an indefinite wait. */
+@media (prefers-reduced-motion: no-preference) {
+  .sk::after { animation: kaminListShimmer var(--motion-shimmer) steps(20) infinite; }
 }
 
 @keyframes kaminListShimmer {

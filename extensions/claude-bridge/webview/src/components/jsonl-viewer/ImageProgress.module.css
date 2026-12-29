@@ -23,7 +23,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .glint {
-    animation: glimmer var(--motion-glimmer) ease-in-out infinite;
+    /* Each interval between keyframes has its own steps. */
+    animation: glimmer var(--motion-glimmer) steps(12) infinite;
   }
 }
 
