@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 import { EVENT } from '@kamin/bridge-contracts/page-events'
 
@@ -216,4 +217,22 @@ it('installs the host snapshot receiver before sync, replaces stale projection a
   expect(activeWidgets.value.map(widget => widget.requestId)).toEqual(['still-pending'])
   for (const cleanup of state.effects.splice(0)) cleanup()
   expect(state.receivers.size).toBe(0)
+})
+
+it('a page whose link is lost as it starts to listen keeps one set of listeners and asks again', () => {
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  const listen = () => useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  const asked = () => state.postMessage.mock.calls.filter(([frame]) => frame.channel === 'workspace:sync').length
+  state.postMessage.mockImplementationOnce(() => { throw new NotSentError('disconnected') })
+  expect(listen).not.toThrow()
+  const held = state.receivers.size
+  // The link is back: the effect runs again (reconnectNonce).
+  for (const cleanup of state.effects.splice(0)) cleanup()
+  expect(state.receivers.size).toBe(0)
+  listen()
+  expect(state.receivers.size).toBe(held)
+  expect(asked()).toBe(2)
 })

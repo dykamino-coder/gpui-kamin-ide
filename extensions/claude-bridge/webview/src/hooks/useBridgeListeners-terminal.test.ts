@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/headless'
 import type { Terminal as BrowserTerminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
 
 const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
@@ -135,4 +136,27 @@ it('holds the output of a console with no live terminal while this view hosts co
     expect(held.chunks.map((c) => c.data).join('')).toContain('Session exited with code 1')
     expect(held.needsClear).toBe(true)
   } finally { release(); dropColdOutput('cold') }
+})
+
+it('a page that has ended hides without an error: its consoles cannot be reported any more', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  for (const cleanup of effects.splice(0)) cleanup()
+  const page = { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  vi.stubGlobal('document', page)
+  let ended = false
+  const bridge = new Proxy({}, { get: (_, name: string) => name.startsWith('on')
+    ? (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
+    : (...args: unknown[]) => {
+      if (ended) throw new NotSentError('page-closed')
+      calls.push([name, args])
+      return Promise.resolve(name === 'listTabs' ? [] : null)
+    } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
+  listeners.get('onOutput')!('a', 'stamped', 7)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(calls.filter(([name]) => name === 'reportTerminalDrawn').map(([, args]) => args)).toEqual([['a', 7]])
+  const onVisibility = page.addEventListener.mock.calls.find(([name]) => name === 'visibilitychange')![1] as () => void
+  ended = true
+  page.visibilityState = 'hidden' // the browser hides the document after pagehide
+  expect(onVisibility).not.toThrow()
 })

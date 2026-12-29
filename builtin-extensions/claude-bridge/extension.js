@@ -57696,7 +57696,8 @@ function retryingState({ delay: delay3, attempt, at: at2 }, prev) {
     error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay3 / 1e3)}s)`,
     nextRetryAt: at2,
     retryAttempt: attempt,
-    transportFailure: prev.transportFailure
+    transportFailure: prev.transportFailure,
+    closeCode: prev.closeCode
   };
 }
 function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision3, workspaceSyncFailed = false) {
@@ -60630,7 +60631,8 @@ function tabCoreHost(tab) {
     sessionId: () => connection.state.sessionId,
     authenticated: () => connection.authenticated,
     connecting: () => tab.setState({ status: "connecting", transportFailure: connection.state.transportFailure }),
-    socketError: (error) => tab.setState(socketError(error)),
+    // Its close, or the retry itself, follows: the views see a chat that reconnects.
+    socketError: (error) => tab.setState({ ...socketError(error), status: "connecting" }),
     opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
     start: (sock) => void tab.start.begin(sock),
     dispatch: (msg) => tab.dispatchMessage(msg),
@@ -60641,13 +60643,13 @@ function tabCoreHost(tab) {
         tab.elicitations.taken();
         tab.tools.mcp.taken();
       }
-      tab.setState(peerClosedState(code, reason2, connection.state));
+      tab.enterState(peerClosedState(code, reason2, connection.state));
     },
     retrying: (plan) => tab.setState(retryingState(plan, connection.state)),
     mayRedial: () => !!tab.config.token,
     terminal: terminalClose,
     tick: () => tab.tools.mcp.announce(),
-    showHeld: (error) => tab.setState({ status: "error", error }),
+    showHeld: (error) => tab.setState({ status: "error", error, closeCode: connection.state.closeCode }),
     showParked: (identityHeld) => tab.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
     showNotFound: () => tab.setState({ status: "error", resumeNotFound: true, error: RESUME_NOT_FOUND }),
     // An explicit way out instead of silently rebinding the tab (resume-notice.ts).
@@ -62961,6 +62963,11 @@ var TabSession = class {
   }
   /** Update the state and tell the views and the host. */
   setState(state) {
+    this.enterState(state);
+    this.connection.publishState();
+  }
+  /** The state without telling the views: another one follows in the same step. */
+  enterState(state) {
     const { connection, link, history, tools } = this;
     const next = nextState(connection.state, state, this.identity.hold !== null, link.intentional);
     if (next.status !== "authenticated" || next.sessionId !== connection.state.sessionId) {
@@ -62978,7 +62985,6 @@ var TabSession = class {
       this.commands.reset();
       tools.mcp.lost();
     }
-    connection.publishState();
   }
   disconnect(opts = {}) {
     disconnectTab(this, opts);
@@ -64541,7 +64547,7 @@ function safeRole(value2) {
   return "unknown";
 }
 function classifyCause(value2, status, closeCode) {
-  if (status !== "error" && status !== "disconnected") return "none";
+  if (status === "connected" || status === "connecting" && typeof closeCode !== "number") return "none";
   if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network";
   if (typeof closeCode === "number") return "remote-close";
   if (typeof value2 !== "string" || value2.length === 0) return "unknown";

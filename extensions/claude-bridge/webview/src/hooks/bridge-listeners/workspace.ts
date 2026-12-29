@@ -1,4 +1,5 @@
 import { installWorkspaceFilePanel } from '../../signals/workspace-file-panel'
+import { askHost } from '../../lib/page-shown'
 import { installEngineSwitch } from '../../signals/engine-switch'
 import { activeTabId } from '../../signals/tabs'
 import { showToast } from '../../signals/toasts'
@@ -63,7 +64,7 @@ export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
 
   const unsubEngineSwitch = installEngineSwitch(bridge)
 
-  if (browserWorkspace) sendToWorkspaceHost(vscodeApi, 'workspace:sync')
+  if (browserWorkspace) askHost(() => sendToWorkspaceHost(vscodeApi, 'workspace:sync'))
 
   return () => {
     unsubWorkspaceSnapshot()

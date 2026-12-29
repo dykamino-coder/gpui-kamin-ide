@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { useBridge } from '../../hooks/useBridge'
+import { askHost, canRead } from '../../lib/page-shown'
 
 export const isCommandActive = (command: RunningCommand): boolean =>
   ['running', 'stopping', 'disconnected'].includes(command.status)
@@ -41,7 +42,7 @@ export function CommandOutput({ tabId, id, poll }: { tabId: string; id: string; 
       received = true
       if (!poll) clearInterval(timer)
     })
-    const read = () => bridge.commandAction(tabId, 'output', id)
+    const read = () => { if (canRead()) askHost(() => bridge.commandAction(tabId, 'output', id)) }
     const refresh = () => {
       clearInterval(timer)
       if (document.hidden || (!poll && received)) return
