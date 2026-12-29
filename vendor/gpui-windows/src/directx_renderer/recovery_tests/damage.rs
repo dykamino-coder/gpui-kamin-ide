@@ -17,6 +17,8 @@ mod corner_clip;
 mod ellipse;
 mod ellipse_large;
 mod groups;
+// KaminIDE patch: a moving quad painted without a group image.
+mod lone_quad;
 // KaminIDE patch: a scroll step drawn as the canvas moved; path batches in a rectangle.
 mod moved;
 mod paths;

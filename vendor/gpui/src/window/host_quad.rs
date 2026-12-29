@@ -47,6 +47,19 @@ fn each_quad(scene: &mut Scene, mut write: impl FnMut(&mut Quad)) {
 }
 
 impl HostQuad {
+    /// KaminIDE patch: a quad that stands where `place` says.
+    pub fn moving(place: QuadPlace) -> Self {
+        Self {
+            opacity: AnimatedOpacity::new(1.),
+            background: Background::default(),
+            border: Hsla::default(),
+            sampled: Weak::new(),
+            alpha: 1.,
+            place: Some(place),
+            stands: None,
+        }
+    }
+
     /// KaminIDE patch: where a moving quad was drawn last.
     pub(crate) fn stands(&self) -> Option<(Bounds<ScaledPixels>, ScaledPixels, Hsla)> {
         self.stands
@@ -163,10 +176,8 @@ impl Window {
         }
         // Any opaque colour: the first sample writes the real one.
         self.paint_host_quad(crate::fill(area, crate::black()), AnimatedOpacity::new(1.));
-        if let Some(host) = (self.next_frame.scene.groups.last_mut())
-            .and_then(|group| group.host_quad.as_mut())
-        {
-            host.place = Some(place);
+        if let Some(group) = self.next_frame.scene.groups.last_mut() {
+            group.host_quad = Some(HostQuad::moving(place));
         }
     }
 
