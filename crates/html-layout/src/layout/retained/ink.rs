@@ -24,7 +24,7 @@
 use super::FragmentTarget;
 use crate::hooks::{IntoHooked, Wrap};
 use gpui::{AnyElement, App, Bounds, InkSinkList, Pixels, ScaledPixels, Window};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 
 /// `el`, a paragraph of the flow of `target`'s box that places no
 /// fragments, measuring its ink into the box's slot when it paints.
@@ -67,7 +67,7 @@ impl Wrap for Measured {
         });
         if root && crate::hooks::paint_left(window) != left {
             if let Some(store) = self.target.store.upgrade() {
-                store.late_ink().0.borrow_mut().push(Measure {
+                store.late_ink().push(Measure {
                     target: self.target.clone(),
                     sinks: self.sinks.clone(),
                     at: self.at,
@@ -89,9 +89,15 @@ struct Measure {
 
 /// The measures of the frame being painted that wait for boxes in a queue.
 #[derive(Default)]
-pub(crate) struct LateInk(RefCell<Vec<Measure>>);
+pub(crate) struct LateInk(Cell<Vec<Measure>>);
 
 impl LateInk {
+    fn push(&self, measure: Measure) {
+        let mut waiting = self.0.take();
+        waiting.push(measure);
+        self.0.set(waiting);
+    }
+
     /// Every queue of the frame is empty: the measures are whole.
     pub(crate) fn settle(&self) {
         for measure in self.0.take() {
