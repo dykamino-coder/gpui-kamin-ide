@@ -14,7 +14,7 @@ export function canReturn(delivery: Delivery): boolean {
   return !waiting.has(delivery)
 }
 
-function settled(receipt: Held['receipt']) {
+export function settled(receipt: Held['receipt']) {
   return isFinal(receipt) || receipt.fallbackQueue?.consumed || receipt.fallbackQueue?.dismissed
 }
 

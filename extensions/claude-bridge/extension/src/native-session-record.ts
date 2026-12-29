@@ -13,6 +13,7 @@ export function nativeSessionRecord(s: KaminSession): SessionRecord {
     // folder must not become the chat's on restore. An empty one is none.
     cwd: meta?.cwd || projectFolder,
     ...(meta?.conversationId ? { conversationId: meta.conversationId } : {}),
+    ...(typeof s.metadata?.bridgeChatKey === 'string' ? { chatKey: s.metadata.bridgeChatKey } : {}),
     title: s.name,
     ...(meta?.engine ? { engine: meta.engine } : {}),
     ...sessionChoice({ model: s.metadata?.bridgeModel, effort: s.metadata?.bridgeEffort }),

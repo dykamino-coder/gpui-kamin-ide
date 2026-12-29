@@ -63384,6 +63384,7 @@ function sessionRecordOf(saved, choice, cwd = (dir) => dir) {
   return {
     cwd: cwd(saved.cwd),
     conversationId: saved.conversationId ?? void 0,
+    ...saved.chatKey ? { chatKey: saved.chatKey } : {},
     title: saved.sessionTitle,
     ...choice === "replace" ? { engine: saved.engine, model: chosen.model } : {
       ...saved.engine ? { engine: saved.engine } : {},
@@ -63399,6 +63400,7 @@ function openSessionRecord(tabs2, base, record7, creation = {}) {
   for (const key2 of ["engine", "model", "effort"]) if (key2 in record7) Object.assign(config, { [key2]: record7[key2] });
   const opts = {
     ...creation,
+    ...record7.chatKey ? { chatKey: record7.chatKey } : {},
     workspacePermission: record7.workspacePermission,
     permissionSelection: record7.permissionSelection
   };
@@ -73754,7 +73756,7 @@ function newTab(host, config, opts, tabId, resume) {
   connection.prepareHookSnapshot = () => syncConfiguration(config, false);
   const tab = {
     id: tabId,
-    restoredKey: opts.restored?.chatKey,
+    restoredKey: opts.chatKey,
     chatRecord: () => chatReaders.get(host.hooks)?.(tabId),
     config,
     connection,
@@ -76876,6 +76878,20 @@ var ChatFiledStorage = class {
     }
     return !this.blocked;
   }
+  /** The journal is written with the message, the list of open chats is not: after a
+   *  stop at any moment it alone names every chat whose message has no outcome yet. */
+  waiting() {
+    const chats3 = /* @__PURE__ */ new Map();
+    for (const { delivery, receipt } of this.stored().submissions) {
+      if (!delivery?.chatKey || settled(receipt)) continue;
+      const { chatKey, conversation, engine, model, effort, cwd, attempt } = delivery;
+      const chat = chats3.get(chatKey) ?? { chatKey, conversation, engine, model, effort, cwd, queued: false, closed: true };
+      chat.queued ||= receipt.state === "queued" && !attempt;
+      chat.closed &&= !!attempt?.answered;
+      chats3.set(chatKey, chat);
+    }
+    return [...chats3.values()];
+  }
   /** The records of the chats being restored, under their tab ids; they leave
    *  the dormant set (the presentation holds them from now on). */
   load() {
@@ -76997,6 +77013,12 @@ var NativeSubmissions = class {
     const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
     for (const tabId of tabIds) this.settleFromDisk(tabId);
     return sent;
+  }
+  /** Chats no tab shows whose messages have no outcome; undefined: the journal cannot be read now. */
+  waitingChats() {
+    this.select();
+    if (!this.storage) return [];
+    return this.storage.readable() ? this.storage.waiting() : void 0;
   }
   onRestored;
   settleFromDisk(tabId) {
@@ -79017,6 +79039,9 @@ var PageHost = class {
   }
   getDrafts() {
     return this.drafts;
+  }
+  waitingChats() {
+    return this.submissions ? this.submissions.waitingChats() : [];
   }
   /** Attach a page. Each gets its own message listener; events go to every page
    *  that draws them, invoke replies to the page that asked. */
@@ -83417,6 +83442,7 @@ var NativeRespawnState = class {
           createdAt,
           cwd,
           conversationId,
+          chatKey,
           sessionTitle,
           engine,
           model,
@@ -83431,6 +83457,7 @@ var NativeRespawnState = class {
           createdAt,
           cwd,
           conversationId,
+          chatKey,
           sessionTitle,
           engine,
           workspacePermission: workspacePermission2,
@@ -83474,6 +83501,7 @@ function nativeSessionRecord(s) {
     // folder must not become the chat's on restore. An empty one is none.
     cwd: meta?.cwd || projectFolder,
     ...meta?.conversationId ? { conversationId: meta.conversationId } : {},
+    ...typeof s.metadata?.bridgeChatKey === "string" ? { chatKey: s.metadata.bridgeChatKey } : {},
     title: s.name,
     ...meta?.engine ? { engine: meta.engine } : {},
     ...sessionChoice({ model: s.metadata?.bridgeModel, effort: s.metadata?.bridgeEffort }),
@@ -83638,6 +83666,7 @@ var ViewResync = class {
 var kaminide7 = __toESM(require("kaminide"), 1);
 var RESTORE_DELAY_MS = 4e3;
 var POOL_MAX = 4;
+var JOURNAL_RETRY_MS = 2e3;
 var PREFILL_START_MS = 8e3;
 var PREFILL_STAGGER_MS = 3e3;
 var WarmPool = class {
@@ -83653,16 +83682,44 @@ var WarmPool = class {
   bind;
   timer = null;
   prefills = /* @__PURE__ */ new Set();
-  schedule() {
+  /** `waitingOnly`: a replaced host has its tabs back, only messages may be without one. */
+  schedule(waitingOnly = false, delay3 = RESTORE_DELAY_MS) {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       try {
-        this.restore();
+        if (!this.openWaiting()) this.schedule(true, JOURNAL_RETRY_MS);
+        if (!waitingOnly) this.restore();
       } catch (error) {
         console.warn("[sessions] Could not prepare the recent chats", error);
       }
-    }, RESTORE_DELAY_MS);
+    }, delay3);
+  }
+  /** A chat with a message that has no outcome is open after every start, whatever the
+   *  pool holds: a queued one goes out when the server answers, any other shows its card.
+   *  False: the journal could not be read. */
+  openWaiting() {
+    const { serverUrl, token } = this.host.getConfigStore().get();
+    if (!token) return true;
+    const waiting5 = this.host.waitingChats();
+    const tm = this.host.getTabManager();
+    const asleep = { background: true, dormant: true };
+    for (const { chatKey, conversation, engine, model, effort, cwd, queued: queued2, closed } of waiting5 ?? []) {
+      const owner3 = kaminide7.sessions.all.find((s) => s.metadata?.bridgeChatKey === chatKey || conversation && readBridgeMeta(s.metadata)?.conversationId === conversation);
+      if (owner3) {
+        const current3 = this.pairs.tabs.get(owner3.id);
+        if (!queued2 || !owner3.open || this.closed.has(owner3.id) || current3 && tm.getTab(current3)) continue;
+        const tabId = openSessionRecord(tm, { serverUrl, token }, nativeSessionRecord(owner3), asleep);
+        if (!this.pairs.sessions.has(tabId)) this.bind(owner3.id, tabId);
+      } else if (!conversation && !closed) {
+        openSessionRecord(tm, { serverUrl, token }, {
+          cwd,
+          chatKey,
+          ...isAgentEngine(engine) ? { engine, model, ...effort ? { effort } : {} } : {}
+        }, asleep);
+      }
+    }
+    return waiting5 !== void 0;
   }
   restore() {
     const cfg = this.host.getConfigStore().get();
@@ -83772,7 +83829,7 @@ var SessionsBridge = class {
     const respawned = this.storageDir ? this.recover(this.storageDir) : false;
     if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide8.sessions.active, respawned);
     this.recovery?.save();
-    if (!respawned) this.warm.schedule();
+    this.warm.schedule(respawned);
   }
   /** What a tab tells goes onto the session that owns it. */
   followTabs() {
@@ -83784,7 +83841,8 @@ var SessionsBridge = class {
     this.follow(tm.hooks, "onConversationId", (tabId, conversationId) => {
       const cwd = tm.getTab(tabId)?.config.cwd ?? null;
       const bridge2 = bridgeMetaFor(conversationId, cwd, tm.getConnection(tabId)?.getEngine());
-      update(tabId, { metadata: { bridge: bridge2 }, ...conversationId === null ? { name: "New conversation" } : {} });
+      const bridgeChatKey = tm.getTab(tabId)?.chatRecord?.()?.chatKey;
+      update(tabId, { metadata: { bridge: bridge2, ...bridgeChatKey ? { bridgeChatKey } : {} }, ...conversationId === null ? { name: "New conversation" } : {} });
     });
     this.follow(tm.hooks, "onWorkspacePermission", (tabId, mode) => {
       const bridgePermissionSelection = tm.getConnection(tabId)?.getPermissionSelection() ?? null;
@@ -83932,7 +83990,15 @@ var SessionsBridge = class {
     this.pairs.bind(kaminId, tabId);
     this.recovery?.save();
     this.drafts()?.bound(tabId);
+    this.rememberRecord(kaminId, tabId);
     this.rememberChoice(tabId);
+  }
+  /** Keep the chat's record key on its session as soon as the two are paired, before
+   *  anything is written there: a chat without a conversation has no other name. */
+  rememberRecord(kid, tabId) {
+    const bridgeChatKey = this.host.getTabManager().getTab(tabId)?.chatRecord?.()?.chatKey;
+    if (!bridgeChatKey || kaminide8.sessions.all.find((s) => s.id === kid)?.metadata?.bridgeChatKey === bridgeChatKey) return;
+    void kaminide8.sessions.updateSession(kid, { metadata: { bridgeChatKey } });
   }
   /** Keep the chat's model and effort on its session when they change. */
   rememberChoice(tabId) {

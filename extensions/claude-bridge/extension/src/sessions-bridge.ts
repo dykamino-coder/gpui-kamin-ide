@@ -102,7 +102,7 @@ export class SessionsBridge {
     // BR-05A: a respawn already restored the user's tab set, warm tabs included.
     // The warm pool is for a cold start; running it again here added up to
     // four more tabs per respawn, including sessions the user closed.
-    if (!respawned) this.warm.schedule()
+    this.warm.schedule(respawned)
   }
 
   /** What a tab tells goes onto the session that owns it. */
@@ -115,7 +115,9 @@ export class SessionsBridge {
     this.follow(tm.hooks, 'onConversationId', (tabId, conversationId) => {
       const cwd = tm.getTab(tabId)?.config.cwd ?? null
       const bridge = bridgeMetaFor(conversationId, cwd, tm.getConnection(tabId)?.getEngine())
-      update(tabId, { metadata: { bridge }, ...(conversationId === null ? { name: 'New conversation' } : {}) })
+      // A new conversation is a new record: the key goes with the identity.
+      const bridgeChatKey = tm.getTab(tabId)?.chatRecord?.()?.chatKey
+      update(tabId, { metadata: { bridge, ...(bridgeChatKey ? { bridgeChatKey } : {}) }, ...(conversationId === null ? { name: 'New conversation' } : {}) })
     })
     this.follow(tm.hooks, 'onWorkspacePermission', (tabId, mode) => {
       const bridgePermissionSelection = tm.getConnection(tabId)?.getPermissionSelection() ?? null
@@ -302,7 +304,16 @@ export class SessionsBridge {
     this.pairs.bind(kaminId, tabId)
     this.recovery?.save()
     this.drafts()?.bound(tabId)
+    this.rememberRecord(kaminId, tabId)
     this.rememberChoice(tabId)
+  }
+
+  /** Keep the chat's record key on its session as soon as the two are paired, before
+   *  anything is written there: a chat without a conversation has no other name. */
+  private rememberRecord(kid: string, tabId: string): void {
+    const bridgeChatKey = this.host.getTabManager().getTab(tabId)?.chatRecord?.()?.chatKey
+    if (!bridgeChatKey || kaminide.sessions.all.find((s) => s.id === kid)?.metadata?.bridgeChatKey === bridgeChatKey) return
+    void kaminide.sessions.updateSession(kid, { metadata: { bridgeChatKey } })
   }
 
   /** Keep the chat's model and effort on its session when they change. */
