@@ -56,6 +56,29 @@ fn local_logical_arguments_restyle_only_the_mutated_subject() {
 }
 
 #[test]
+fn a_disabled_ancestor_restyles_the_controls_below_it() {
+    let (_, section, inside, _) = nodes();
+    let changed = Changed {
+        attrs: vec!["disabled".into()],
+        ..changed()
+    };
+    for (selector, below) in [
+        ("p:disabled", true),
+        ("p:not(:enabled)", true),
+        ("p:read-only", true),
+        ("p:required", false),
+    ] {
+        let css = format!("{selector}{{background:red}}");
+        let rules = crate::style::css::parse_stylesheet(&css).unwrap();
+        let found = targets(&rules, &changed, std::slice::from_ref(&section));
+        // The mutated element itself is always a target.
+        assert!(Rc::ptr_eq(&found[0], &section), "{selector}");
+        assert_eq!(found.len(), 1 + usize::from(below), "{selector}");
+        assert!(!below || Rc::ptr_eq(&found[1], &inside), "{selector}");
+    }
+}
+
+#[test]
 fn cached_logical_ancestor_features_follow_each_mutated_root() {
     let (html, section, inside, outside) = nodes();
     let rules = crate::style::css::parse_stylesheet(":not([class]) p{background:red}").unwrap();

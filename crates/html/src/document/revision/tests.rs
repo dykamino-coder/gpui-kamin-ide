@@ -54,6 +54,7 @@ mod records;
 mod repaint;
 mod repaint_background;
 mod repaint_borders;
+mod repaint_controls;
 mod repaint_has;
 mod repaint_images;
 mod repaint_inherited;

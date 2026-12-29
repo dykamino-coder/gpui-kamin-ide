@@ -157,13 +157,12 @@ fn reads(sel: &Selector, changed: &Changed) -> bool {
         let mut names = changed.classes.iter().chain(&changed.attrs);
         names.any(|n| mentions(raw, n))
     };
-    // A changed state, or the attributes `:checked` derives from (`form_state`).
+    // A changed state, or an attribute a control state derives from (`form_state`).
     let state = |raw: &String| {
-        changed.states.intersects(sel.pseudo_of(raw).1.state())
-            || mentions(raw, "checked")
-                && crate::dom::form_state::READS
-                    .iter()
-                    .any(|name| among(&changed.attrs, name))
+        let kind = sel.pseudo_of(raw).1;
+        changed.states.intersects(kind.state())
+            || crate::dom::form_state::reads(kind)
+                .is_some_and(|(names, _)| names.iter().any(|name| among(&changed.attrs, name)))
     };
     sel.classes.iter().any(|c| among(&changed.classes, c))
         || sel.attrs.iter().any(|a| among(&changed.attrs, &a.name))

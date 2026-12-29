@@ -103,6 +103,85 @@ fn checked_pseudo_class_matches_subjects_siblings_and_ancestors() {
     assert_eq!(width("w"), Some(Len::Px(5.0)));
 }
 
+/// Ids of the elements the rule `selector { width: 7px }` applies to.
+fn matched(selector: &str, body: &str) -> Vec<String> {
+    use crate::style::values::value::Len;
+    let source = format!("<style>*{{width:1px}} {selector}{{width:7px}}</style>{body}");
+    let parsed = crate::dom::parse(&source, "");
+    let mut ids: Vec<_> = ('a'..='z').map(String::from).collect();
+    ids.retain(|id| {
+        crate::dom::test_support::find(&parsed.nodes, &|e| e.attr("id") == Some(id))
+            .is_some_and(|e| e.style.used().reset_box_layout.width == Some(Len::Px(7.0)))
+    });
+    ids
+}
+
+#[test]
+fn a_control_is_disabled_by_itself_or_by_a_fieldset_above() {
+    let body = "<input id=a><input id=b disabled><button id=c></button><a id=d href=x></a>\
+        <fieldset id=e disabled><legend id=f><input id=g></legend><legend><input id=h></legend>\
+        <div><select id=i></select><fieldset id=j><textarea id=k></textarea></fieldset></div>\
+        </fieldset><fieldset id=l><input id=m></fieldset>";
+    assert_eq!(matched(":disabled", body), ["b", "e", "h", "i", "j", "k"]);
+    assert_eq!(matched(":enabled", body), ["a", "c", "g", "l", "m"]);
+    assert_eq!(matched("input:not(:disabled)", body), ["a", "g", "m"]);
+    let before = ":enabled + #b";
+    assert_eq!(matched(before, body), ["b"], "in a sibling compound");
+}
+
+#[test]
+fn an_option_is_disabled_by_itself_or_by_its_group() {
+    let body = "<select><optgroup id=a disabled><option id=b></optgroup>\
+        <optgroup id=c><option id=d><option id=e disabled></optgroup><option id=f></select>\
+        <select id=g disabled><option id=h></select>";
+    assert_eq!(matched(":disabled", body), ["a", "b", "e", "g"]);
+    assert_eq!(matched(":enabled", body), ["c", "d", "f", "h"]);
+}
+
+#[test]
+fn attributes_that_do_not_apply_to_an_input_type_change_nothing() {
+    for kind in [
+        "hidden", "range", "color", "submit", "image", "reset", "button",
+    ] {
+        let body = format!("<input id=a type={kind} required placeholder=x>");
+        assert_eq!(matched(":required", &body), [""; 0], "{kind}");
+        assert_eq!(matched(":optional", &body), ["a"], "{kind}");
+        assert_eq!(matched(":read-only", &body), ["a"], "{kind}");
+        assert_eq!(matched(":placeholder-shown", &body), [""; 0], "{kind}");
+    }
+    for kind in ["checkbox", "radio", "file"] {
+        let body = format!("<input id=a type={kind} required placeholder=x>");
+        assert_eq!(matched(":required", &body), ["a"], "{kind}");
+        assert_eq!(matched(":read-write", &body), [""; 0], "{kind}");
+        assert_eq!(matched(":placeholder-shown", &body), [""; 0], "{kind}");
+    }
+}
+
+#[test]
+fn an_editable_element_is_read_write_and_any_other_read_only() {
+    let body = "<input id=a><input id=b readonly><input id=c disabled><input id=d type=checkbox>\
+        <input id=e type=date><textarea id=f></textarea><select id=g></select><p id=h></p>\
+        <div id=i contenteditable><p id=j></p><p id=k contenteditable=false></p></div>";
+    assert_eq!(matched(":read-write", body), ["a", "e", "f", "i", "j"]);
+    assert_eq!(matched(":read-only", body), ["b", "c", "d", "g", "h", "k"]);
+}
+
+#[test]
+fn required_and_optional_split_the_controls_that_can_be_required() {
+    let body = "<input id=a required><input id=b><input id=c type=submit required>\
+        <select id=d required></select><textarea id=e></textarea><button id=f required></button>";
+    assert_eq!(matched(":required", body), ["a", "d"]);
+    assert_eq!(matched(":optional", body), ["b", "c", "e"]);
+}
+
+#[test]
+fn a_placeholder_is_shown_by_an_empty_text_control_only() {
+    let body = "<input id=a placeholder=x><input id=b placeholder=x value=y><input id=c>\
+        <input id=d type=checkbox placeholder=x><input id=e placeholder=''>\
+        <textarea id=f placeholder=x></textarea><textarea id=g placeholder=x>y</textarea>";
+    assert_eq!(matched(":placeholder-shown", body), ["a", "e", "f"]);
+}
+
 #[test]
 fn single_select_has_one_selected_option() {
     let ids = checked_ids(
