@@ -161,7 +161,7 @@ it.each(['close', 'snapshot'])('releases only the removed tab on %s, including h
   emit('onTabClosed', 'kept')
 })
 
-it.each(['close', 'disconnect', 'hook', 'restart', 'dispose'])('cancels a pending terminal prompt on %s', mode => {
+it.each(['close', 'disconnect', 'reconnection', 'hook', 'restart', 'dispose'])('cancels a pending terminal prompt on %s', mode => {
   vi.useFakeTimers()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const emit = listen(timers)
@@ -171,6 +171,7 @@ it.each(['close', 'disconnect', 'hook', 'restart', 'dispose'])('cancels a pendin
   expect(timers.has(id)).toBe(true)
   if (mode === 'close') emit('onTabClosed', id)
   if (mode === 'disconnect') emit('onConnectionStateChange', id, { status: 'disconnected' })
+  if (mode === 'reconnection') emit('onConnectionStateChange', id, { status: 'connecting', nextRetryAt: Date.now() + 1000 })
   if (mode === 'hook') emit('onSessionActivity', id, { hookDriven: true, promptReady: false })
   if (mode === 'restart') emit('onSessionRestarted', id, { engine: 'codex' })
   if (mode === 'dispose') for (const cleanup of effects.splice(0)) cleanup()
@@ -239,13 +240,13 @@ it('does not reactivate a closed tab on a delayed switch', () => {
   expect(activeTabId.peek()).toBe(selected)
 })
 
-it('disconnect cancels the delayed completion before the next agent replay', async () => {
+it.each([{ status: 'disconnected' }, { status: 'connecting', nextRetryAt: 1 }])('a lost connection cancels the delayed completion before the next agent replay (%o)', async lost => {
   vi.useFakeTimers()
   const emit = listen()
   const id = 'interrupted-replay'
   emit('onTabCreated', tab(id))
   emit('onJsonlStatus', id, { replayComplete: true })
-  emit('onConnectionStateChange', id, { status: 'disconnected' })
+  emit('onConnectionStateChange', id, lost)
   await Promise.resolve()
   expect(tabJsonlLive.peek().has(id)).toBe(false)
   emit('onJsonlStatus', id, { status: 'watching', replayComplete: false })

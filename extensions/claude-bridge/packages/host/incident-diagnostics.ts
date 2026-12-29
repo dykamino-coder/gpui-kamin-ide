@@ -92,7 +92,8 @@ function safeRole(value: unknown): RendererRole {
 }
 
 function classifyCause(value: unknown, status: ConnectionStatus, closeCode: unknown): ConnectionCause {
-  if (status !== "error" && status !== "disconnected") return "none"
+  // A reconnection keeps the code of the close that caused it.
+  if (status === "connected" || (status === "connecting" && typeof closeCode !== "number")) return "none"
   if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network"
   if (typeof closeCode === "number") return "remote-close"
   if (typeof value !== "string" || value.length === 0) return "unknown"
