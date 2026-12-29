@@ -114,8 +114,7 @@ impl RootView {
                 self.apply_layout_flags(&[key], value);
             }
             ShellEvent::ToggleSlotPanel(slot) => {
-                let patch = crate::slot_toggle::toggle_slot(&mut self.layout, slot);
-                self.persist_layout_patch(patch);
+                self.toggle_slot_panel(slot);
             }
             ShellEvent::ToggleFileCard => {
                 let patch = crate::slot_toggle::toggle_file_card(&mut self.layout);

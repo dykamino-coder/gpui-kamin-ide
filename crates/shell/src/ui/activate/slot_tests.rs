@@ -24,7 +24,7 @@ impl Render for Slots {
             .key_context("Root")
             .on_action(|_: &crate::actions::PressEnter, _, cx| cx.propagate())
             .child(crate::ui::rail::rail(
-                slot, &state, None, None, p, false, &self.tx,
+                slot, &state, None, None, p, true, &self.tx,
             ))
             .child(crate::ui::slot_tabs::tab(
                 PanelSlot::MainBottom,

@@ -11,23 +11,13 @@ impl RootView {
         }
         let sessions = self.sessions.as_ref();
         let open = sessions.is_some_and(|s| s.sessions.iter().any(|s| s.open));
-        match slot.as_str() {
-            "sidebar" => self.layout.sidebar_visible,
-            "main" => {
-                self.layout.main_visible && sessions.is_some_and(|s| s.active_session_id.is_some())
-            }
-            "mainBottom" => self.layout.main_visible && self.layout.main_bottom_visible && open,
-            "centralBottom" => {
-                self.layout.file_panel_visible && self.layout.file_panel_bottom_visible && open
-            }
-            "rightTop" => {
-                self.layout.right_panel_visible && self.layout.right_panel_top_visible && open
-            }
-            "rightBottom" => {
-                self.layout.right_panel_visible && self.layout.right_panel_bottom_visible && open
-            }
-            _ => false,
-        }
+        use crate::activity::PanelSlot::{Main, Sidebar};
+        let session = match slot {
+            Sidebar => true,
+            Main => sessions.is_some_and(|s| s.active_session_id.is_some()),
+            _ => open,
+        };
+        session && crate::slot_toggle::slot_shown(&self.layout_on_screen(), slot)
     }
 
     pub(super) fn schedule_loader_tick(&mut self, cx: &mut Context<Self>) {

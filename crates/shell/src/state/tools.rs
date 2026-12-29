@@ -53,6 +53,7 @@ impl RootView {
             let id = crate::activity::static_id(id);
             let _ = self.tx.try_send(ShellEvent::ActivityClicked(id));
         } else {
+            self.want_slot(slot);
             // A rail stays on screen while its panel is hidden; choosing a
             // tool there shows the panel with it.
             let patch = crate::layout_visibility::activate_from_rail(

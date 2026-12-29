@@ -12,14 +12,15 @@ use kamin_theme::Palette;
 
 impl RootView {
     pub(crate) fn right_rail(&self, p: &'static Palette) -> AnyElement {
-        let half = |slot, bottom| {
+        let layout = self.layout_on_screen();
+        let half = |slot| {
             div().flex_1().min_h(px(0.)).child(crate::ui::rail::rail(
                 slot,
                 self.activity.state(slot),
                 self.tool_drag_over_index(slot),
                 self.tool_dragging_in(slot),
                 p,
-                bottom,
+                crate::slot_toggle::slot_shown(&layout, slot),
                 &self.tx,
             ))
         };
@@ -35,8 +36,8 @@ impl RootView {
             .flex_col()
             .child(bar(p, Bar::Right))
             .child(crate::ui::activity::tile::strip(PanelSlot::RightTop).ground())
-            .child(half(PanelSlot::RightTop, false))
-            .child(half(PanelSlot::RightBottom, true))
+            .child(half(PanelSlot::RightTop))
+            .child(half(PanelSlot::RightBottom))
             .child(crate::ui::activity::tile::strip(PanelSlot::RightTop).layer())
             .into_any_element()
     }

@@ -193,6 +193,7 @@ impl RootView {
             browser_url_stash: std::collections::HashMap::new(),
             file_w_live: None,
             panel_scale: Default::default(),
+            right_aside: Default::default(),
             viewport_settle: None,
             problems_filter: None,
             problems_collapsed: std::collections::HashSet::new(),

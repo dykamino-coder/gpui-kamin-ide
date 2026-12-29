@@ -118,7 +118,8 @@ impl RootView {
                 let (mv, fv, rv) = (
                     self.layout.main_visible,
                     crate::layout_visibility::file_column_visible(&self.layout) && !no_sessions,
-                    crate::layout_visibility::right_column_visible(&self.layout) && !no_sessions,
+                    crate::layout_visibility::right_column_visible(&self.layout_on_screen())
+                        && !no_sessions,
                 );
                 // Without the strip the last panel stands beside the window's edge.
                 let rail = if no_sessions {

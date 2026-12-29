@@ -35,8 +35,8 @@ pub fn body_height(window: f32) -> f32 {
 /// рапортует крошечные размеры, и такой кадр обрабатывать нельзя.
 pub const VIEWPORT_MIN_FLOOR_W: f32 = 500.0;
 pub const VIEWPORT_MIN_FLOOR_H: f32 = 400.0;
-/// `SIDEBAR_MIN_WIDTH_PX` — минимум, ниже которого адаптер сайдбар не жмёт.
-pub const SIDEBAR_MIN_WIDTH: f32 = 100.0;
+/// The names of chats are readable from this width of the sidebar on.
+pub const SIDEBAR_MIN_WIDTH: f32 = 200.0;
 /// `RESIZE_SETTLE_MS` — адаптер реагирует на УСТОЯВШИЙСЯ размер окна.
 pub const RESIZE_SETTLE: std::time::Duration = std::time::Duration::from_millis(80);
 

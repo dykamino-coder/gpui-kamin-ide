@@ -8,8 +8,9 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-/// The pinned tools of the slot and its menu. `bottom`: they stand at the lower
-/// end, the menu above them.
+/// The pinned tools of the slot and its menu; those of the bottom slot stand at
+/// the lower end, the menu above them. `shown`: the panel is on the screen, so
+/// its tool is marked as the open one.
 pub(crate) fn rail(
     slot: PanelSlot,
     state: &PanelState,
@@ -17,9 +18,10 @@ pub(crate) fn rail(
     drop_index: Option<usize>,
     dragging: Option<&str>,
     p: &Palette,
-    bottom: bool,
+    shown: bool,
     tx: &Sender<ShellEvent>,
 ) -> AnyElement {
+    let bottom = slot == PanelSlot::RightBottom;
     let mut r = div()
         .flex_shrink_0()
         .w(px(m::RIGHT_RAIL_WIDTH))
@@ -49,7 +51,7 @@ pub(crate) fn rail(
     let list = crate::ui::activity::tile::tool_tiles(
         slot,
         state,
-        state.active.as_deref(),
+        state.active.as_deref().filter(|_| shown),
         drop_index,
         dragging,
         p,

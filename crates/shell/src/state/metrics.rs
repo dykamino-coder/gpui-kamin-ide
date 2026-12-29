@@ -7,6 +7,9 @@ use crate::state::model::RootView;
 use gpui::Window;
 use kamin_metrics as m;
 
+/// The least width of the right column with its strip in a narrow window.
+pub(crate) const RIGHT_NARROW: f32 = 190.0 + m::RIGHT_RAIL_WIDTH;
+
 /// Размеры кадра, от которых зависит раскладка.
 pub(crate) struct Metrics {
     pub viewport_w: f32,
@@ -51,6 +54,9 @@ impl RootView {
         let visible = window.is_visible();
         if !visible {
             self.viewport_settle = None;
+        }
+        if visible && viewport_w >= m::VIEWPORT_MIN_FLOOR_W {
+            self.right_fits(viewport_w);
         }
         let settled = visible
             && match self.viewport_settle {
@@ -170,10 +176,15 @@ impl RootView {
     }
     pub(crate) fn panel_widths(&self) -> (f32, f32) {
         let factor = self.panel_factor();
+        let right_min = if self.right_is_narrow() {
+            RIGHT_NARROW
+        } else {
+            m::PANEL_MIN_SIZE
+        };
         let px = |saved: f64, min: f32| ((saved * factor).round() as f32).max(min);
         (
             px(self.layout.sidebar_width_px, m::SIDEBAR_MIN_WIDTH),
-            px(self.layout.right_panel_width_px, m::PANEL_MIN_SIZE),
+            px(self.layout.right_panel_width_px, right_min),
         )
     }
 

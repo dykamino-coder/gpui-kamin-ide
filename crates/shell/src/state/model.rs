@@ -208,6 +208,7 @@ pub struct RootView {
     pub(crate) file_w_live: Option<f32>,
     /// Reference size for legacy layouts and the last settled window width.
     pub(crate) panel_scale: super::metrics::PanelScale,
+    pub(crate) right_aside: super::right_aside::RightAside,
     /// Дебаунс адаптера (`RESIZE_SETTLE_MS`): свёртывание/восстановление
     /// сыплют очередью промежуточных размеров, реагировать надо на
     /// УСТОЯВШИЙСЯ — иначе накопительный фактор уезжает.

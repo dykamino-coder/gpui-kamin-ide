@@ -80,6 +80,12 @@ impl RootView {
                         &container,
                         tool.as_ref().map(|tool| tool.location.as_str()),
                     );
+                    if let Some(slot) = crate::activity::PanelSlot::ALL
+                        .into_iter()
+                        .find(|slot| self.activity.is_pinned(*slot, &container))
+                    {
+                        self.want_slot(slot);
+                    }
                     self.save_activity();
                     if opened {
                         self.persist_active_session_layout();

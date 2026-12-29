@@ -29,7 +29,10 @@ pub(crate) fn add_menus_context(
     }
 
     if r.layout_popover {
-        layer = layer.child(crate::ui::layout_popover::layout_popover(&r.layout, tx));
+        layer = layer.child(crate::ui::layout_popover::layout_popover(
+            &r.layout_on_screen(),
+            tx,
+        ));
     }
     if r.style_window {
         let style = &r.style;

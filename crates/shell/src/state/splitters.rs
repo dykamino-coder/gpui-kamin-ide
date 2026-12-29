@@ -22,7 +22,7 @@ impl RootView {
         } else {
             0.0
         };
-        let right_w = if crate::layout_visibility::right_column_visible(&self.layout) {
+        let right_w = if crate::layout_visibility::right_column_visible(&self.layout_on_screen()) {
             self.panel_widths().1
         } else {
             0.0
@@ -84,8 +84,10 @@ impl RootView {
                 // clampGrowth оригинала (centre-column-width.ts): расти можно,
                 // пока центру остаётся >= MAIN_MIN_WIDTH_PX (100), а НЕ 550
                 let max_w = self.max_panel_w(viewport_w, PanelSide::Sidebar);
-                self.layout.sidebar_width_px =
-                    f64::from((init.0.round() + d).clamp(m::PANEL_MIN_SIZE, max_w));
+                self.layout.sidebar_width_px = f64::from(
+                    (init.0.round() + d)
+                        .clamp(m::SIDEBAR_MIN_WIDTH, max_w.max(m::SIDEBAR_MIN_WIDTH)),
+                );
             }
             DragKind::MainFile => {
                 // Граница main|file: вправо → main шире, file уже.
