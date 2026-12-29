@@ -84,7 +84,6 @@ pub(crate) use edge::Edge;
         overflow,
         x,
         y,
-        cb,
         avail,
         shapes,
         float_margins,
