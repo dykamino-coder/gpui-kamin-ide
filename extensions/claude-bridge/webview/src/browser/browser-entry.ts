@@ -1,3 +1,4 @@
+import '../lib/page-ending' // its listener comes before the one that closes the connection
 import { workspaceOnline } from '../signals/connection'
 import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'

@@ -2,6 +2,7 @@ import { useEffect } from 'preact/hooks'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import { consoleWhole } from '../signals/terminal-cold'
+import { askHost } from '../lib/page-shown'
 import { useBridge } from './useBridge'
 
 interface UseTerminalResizeArgs {
@@ -21,6 +22,8 @@ export function useTerminalResize({
 
   useEffect(() => {
     let resizeTimer: ReturnType<typeof setTimeout> | null = null
+    // The page sends the size by itself; the next connection gets it from the interval below.
+    const tellSize = (cols: number, rows: number): void => askHost(() => bridge.resize(tabId, cols, rows))
 
     // A hidden container (display:none, e.g. an inactive tab or a TerminalPanel
     // that isn't the active tool) reports 0×0. Fitting to that clamps xterm to
@@ -41,7 +44,7 @@ export function useTerminalResize({
         const fitAddon = fitAddonRef.current
         if (!terminal || !fitAddon || !isVisible()) return
         fitAddon.fit()
-        bridge.resize(tabId, terminal.cols, terminal.rows)
+        tellSize(terminal.cols, terminal.rows)
       }, 150)
     })
 
@@ -53,7 +56,7 @@ export function useTerminalResize({
     const sigwinchInterval = setInterval(() => {
       const terminal = terminalRef.current
       if (terminal && isVisible()) {
-        bridge.resize(tabId, terminal.cols, terminal.rows)
+        tellSize(terminal.cols, terminal.rows)
       }
     }, 5000)
 
@@ -68,8 +71,8 @@ export function useTerminalResize({
       const terminal = terminalRef.current
       if (consoleWhole(tabId) || !terminal || !isVisible() || terminal.cols <= 2) return
       const { cols, rows } = terminal
-      bridge.resize(tabId, cols - 1, rows)
-      setTimeout(() => bridge.resize(tabId, cols, rows), 150)
+      tellSize(cols - 1, rows)
+      setTimeout(() => tellSize(cols, rows), 150)
     }
     // The 9000ms attempt covers a reconnect's fresh CLI cold-spawn (the PTY is
     // respawned + `--resume`d, which can take several seconds to first paint) so

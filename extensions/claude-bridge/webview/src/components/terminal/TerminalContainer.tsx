@@ -9,6 +9,7 @@ import { tabHibernation } from '../../signals/ui'
 import { engineInfo } from '../../signals/agent'
 import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import { snd, sub } from '../../lib/bridge-transport'
+import { askHost } from '../../lib/page-shown'
 import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { LoadingCue } from '../common/LoadingCue'
@@ -46,7 +47,7 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
       // The live tab's engine still gives its console a mode (registry), not a name.
       return id === tabId && runtime === sessionId && activeTabId.value === tabId && !!live && !!engineInfo(live.engine).consoleModeHint && live.sessionId === runtime
     }
-    const ready = (id: unknown, runtime: unknown) => { if (current(id, runtime)) snd('permission-console:ready', tabId, sessionId) }
+    const ready = (id: unknown, runtime: unknown) => { if (current(id, runtime)) askHost(() => snd('permission-console:ready', tabId, sessionId)) }
     const offered = sub('permission-console:requested', ready)
     const focus = sub('permission-console:focus', (id, runtime) => { if (current(id, runtime)) terminalRef.current?.focus() })
     ready(tabId, sessionId)
