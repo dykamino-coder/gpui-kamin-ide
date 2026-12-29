@@ -3,7 +3,7 @@
 //! built and in one the host keeps (CSS 2.1 Appendix E, the hit order is the
 //! paint order in reverse).
 
-use super::tests::{View, frame, open};
+use super::super::tests::{View, frame, open};
 use crate::style::css::ElementState;
 use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 use markup5ever_rcdom::{Handle, NodeData};
