@@ -29,7 +29,10 @@ pub(crate) fn ink(p: &Palette, mut colour: Color) -> Color {
     let near = |a: f32, b: f32| (a - b).abs() < 1.5 / 255.0;
     if near(colour.r, ground[0]) && near(colour.g, ground[1]) && near(colour.b, ground[2]) {
         let away = if ground[1] < 0.5 { 3.0 } else { -3.0 } / 255.0;
-        for (v, from) in [&mut colour.r, &mut colour.g, &mut colour.b].into_iter().zip(ground) {
+        for (v, from) in [&mut colour.r, &mut colour.g, &mut colour.b]
+            .into_iter()
+            .zip(ground)
+        {
             *v = from + away;
         }
     }
