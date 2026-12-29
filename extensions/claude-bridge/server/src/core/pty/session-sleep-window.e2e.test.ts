@@ -50,12 +50,16 @@ it('repeats its list of accepted messages with every opening until a message goe
   expect(third.receiptWindow).not.toBe(receiptWindow)
 }, 90_000)
 
-it.each([true, false])('an opening that starts the engine says the list too, slept before: %s', async (slept) => {
-  const id = await conversation()
-  const before = slept ? await listed(await open(id)) : undefined
-  const used = await listed(await open(id, false))
-  expect(used.known).toEqual([])
-  if (before) expect(used.receiptWindow).toBe(before.receiptWindow)
-  await endTestSessions()
-  expect((await listed(await open(id))).receiptWindow).not.toBe(used.receiptWindow)
-}, 90_000)
+it.each([true, false])(
+  'an opening that starts the engine says the list too, slept before: %s',
+  async (slept) => {
+    const id = await conversation()
+    const before = slept ? await listed(await open(id)) : undefined
+    const used = await listed(await open(id, false))
+    expect(used.known).toEqual([])
+    if (before) expect(used.receiptWindow).toBe(before.receiptWindow)
+    await endTestSessions()
+    expect((await listed(await open(id))).receiptWindow).not.toBe(used.receiptWindow)
+  },
+  90_000,
+)
