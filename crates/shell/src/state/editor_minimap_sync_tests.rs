@@ -15,7 +15,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
             st.set_value(text.to_string(), window, cx);
             st
         });
-        let minimap = new_mirror("rust", text.to_string(), window, cx);
+        let minimap = new_mirror("rust", Default::default(), text.to_string(), window, cx);
         (input, minimap)
     });
     EditorTab {
@@ -25,6 +25,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
         input,
         minimap,
         minimap_stale: false,
+        indent: Default::default(),
         reload_error: None,
         dirty: false,
         base: None,

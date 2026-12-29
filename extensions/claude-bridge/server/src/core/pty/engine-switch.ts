@@ -8,19 +8,34 @@ import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { nativeTranscriptPath } from '../conversation/native-paths'
-import { unifiedLogPath } from '../conversation/conversation-ref'
-import { activeSegment, loadManifest, UnreadableManifestError } from '../conversation/manifest'
+import { type ConversationRef, unifiedLogPath } from '../conversation/conversation-ref'
+import {
+  activeSegment,
+  loadManifest,
+  UnreadableManifestError,
+  type ConversationManifest,
+} from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
-import { abandonHookSummary, holdHookSummary } from '../hooks/hook-notices'
-import { keepSessionHooks, rememberSessionHooks } from '../hooks/session-end'
 import { holdConversationSync } from './conversation-sync'
 import { engineDriver } from './engine-drivers'
 import { runEngineSwitch, type EngineSwitchResult } from './engine-switch-run'
 import { holdConversationIdentity } from './session-conversation-identity'
 import { sessions } from './session-registry'
-import { isRetiring } from './session-retire'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
-import { settleSwitchTurn } from './switch-turn'
+import { runningSource, type SwitchSource } from './switch-source'
+
+/** Where the chat goes, and for which client. */
+export interface SwitchRequest {
+  target: { engine: AgentEngineId; model: string | null }
+  ws: WS
+  userName: string
+  tokenId: string
+  /** The turn the client shows, for the words the leaving engine did not record. */
+  shownTurn?: unknown
+  /** The client keeps the chat it shows across the switch. */
+  keepHistory: boolean
+}
+
 /**
  * Continue the chat's conversation on the other engine, in the same chat
  * (conversation/manifest.ts). The joining engine starts first, beside the
@@ -40,34 +55,61 @@ export async function switchSessionEngine(
 ): Promise<EngineSwitchResult> {
   const old = sessions.get(sessionId)
   if (!old) throw new Error('Session not found')
-  const t0 = performance.now()
-  const fromEngine = old.engine
-  if (!fromEngine) throw new Error('Session has no engine')
-  if (engineDriver(fromEngine).navigationBusy?.(old))
+  const { engine } = old
+  if (!engine) throw new Error('Session has no engine')
+  if (engineDriver(engine).navigationBusy?.(old))
     throw new Error('History navigation must be reconciled before switching engines')
   const known = old.conversation ? loadManifest(old.conversation.dir) : null
   if (old.conversation && !known) throw new UnreadableManifestError()
-  debugLog('Switching engine', { sessionId, from: fromEngine, to: target.engine, model: target.model })
+  const request = { target, ws, userName, tokenId, shownTurn, keepHistory }
+  return moveChat(request, holdConversationIdentity(old), known, () => ({
+    known,
+    source: runningSource(Object.assign(old, { engine })),
+  }))
+}
 
-  const folderSuffix = old.cwd ? '-' + sanitizeDirName(old.cwd) : ''
-  const sessionsDir = path.join(SESSIONS_BASE, tokenId + folderSuffix)
-  // First hold, before any await: no engine's identity is published; a concurrent switch stops here.
-  const identity = holdConversationIdentity(old)
+/** An engine that has not named the conversation yet has the one it was started with. */
+function resumedId({ settingsDir, launchConfig }: SwitchSource['chat']): string | null {
+  const nativeId = launchConfig?.resumeConversationId ?? null
+  const file = nativeTranscriptPath({ settingsDir, nativeId })
+  return file && fs.existsSync(file) ? nativeId : null
+}
+
+interface Opened {
+  source: SwitchSource
+  /** The chat's list of engines; null: it has had one. */
+  known: ConversationManifest | null
+}
+
+/** One switch, `identity` held (before any await: no engine's identity is published, a concurrent
+ *  switch stops there); `open` reads its source once nothing else can move the chat. */
+export async function moveChat(
+  request: SwitchRequest,
+  identity: ReturnType<typeof holdConversationIdentity>,
+  conversation: ConversationRef | null,
+  open: () => Opened | Promise<Opened>,
+): Promise<EngineSwitchResult> {
+  const t0 = performance.now()
+  const { target, tokenId, shownTurn } = request
   // Until the switch commits, the background sync stays off this conversation.
-  const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
+  const releaseSync = conversation ? holdConversationSync({ id: conversation.id, dir: conversation.dir }) : () => {}
+  let source: SwitchSource | undefined
   let stagedDir: string | undefined
-  // The leaving instance's hook declarations; the switch's hook summary waits for its SessionEnd.
-  rememberSessionHooks(old)
-  holdHookSummary(sessionId)
   try {
-    old.segmentPump?.flush()
-    const nativeId = known ? activeSegment(known).nativeId : old.cliConversationId
-    const native = nativeTranscriptPath({ settingsDir: old.settingsDir, nativeId })
+    const opening = open()
+    const { known, source: from } = opening instanceof Promise ? await opening : opening
+    source = from
+    const { chat } = from
+    debugLog('Switching engine', { sessionId: chat.id, from: chat.engine, to: target.engine, model: target.model })
+    from.flush()
+    const nativeId = known ? activeSegment(known).nativeId : (chat.cliConversationId ?? resumedId(chat))
+    const native = nativeTranscriptPath({ settingsDir: chat.settingsDir, nativeId })
     const settle = async (interrupt: boolean) => {
-      const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native, shownTurn, interrupt)
-      if (stopped.timedOut) warnLog('Engine switch: native turn end timed out', { sessionId, engine: fromEngine })
+      const stopped = await from.settleTurn(native, shownTurn, interrupt)
+      if (stopped.timedOut)
+        warnLog('Engine switch: native turn end timed out', { sessionId: chat.id, engine: chat.engine })
       // Flush only after the native writer has had its interruption grace period.
-      old.segmentPump?.flush()
+      from.flush()
       let transcript: { file: string; nativeEnd: number } | undefined
       if (!interrupt && stopped.entries.length && known) {
         ;(await UnifiedLog.ready(unifiedLogPath(known))).append(stopped.entries)
@@ -82,28 +124,21 @@ export async function switchSessionEngine(
       }
       return transcript
     }
+    const folderSuffix = chat.cwd ? '-' + sanitizeDirName(chat.cwd) : ''
     return await runEngineSwitch({
-      old,
+      ...request,
+      source: from,
       known,
-      fromEngine,
-      sessionsDir,
-      target,
-      ws,
-      userName,
-      tokenId,
+      nativeId,
+      sessionsDir: path.join(SESSIONS_BASE, tokenId + folderSuffix),
       t0,
       settle,
       identity,
-      keepHistory,
     })
   } finally {
     identity.finish(null)
     if (stagedDir) UnifiedLog.removeDirectory(stagedDir)
     releaseSync()
-    if (!isRetiring(old)) {
-      // Abandoned before the leaving engine stopped: it keeps the chat and its declarations.
-      keepSessionHooks(old)
-      abandonHookSummary(old.id)
-    }
+    source?.close()
   }
 }

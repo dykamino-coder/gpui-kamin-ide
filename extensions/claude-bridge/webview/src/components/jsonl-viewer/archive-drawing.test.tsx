@@ -164,6 +164,21 @@ it('does not show what the chat left with /rewind, also when that happens later'
   expect(shown()).toBe(ROWS - 150)
 })
 
+it('stands as far from the page below while it is drawn as when it has its height', () => {
+  read(5000, 4000)
+  drawAll(5000)
+  // Rows of 100 px with a margin of 12; the page that is drawn holds the last one inside.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this === pageAt(5000)) return { top: 112, bottom: 500 } as DOMRect
+    return { top: 0, bottom: this.dataset.rowKey ? 88 : 100 } as DOMRect
+  })
+  read(4000, 3000)
+  const rows = pageAt(4000).firstElementChild as HTMLElement
+  expect(rows.style.marginBottom).toBe('-12px')
+  drawAll(4000)
+  expect(rows.style.marginBottom).toBe('')
+})
+
 it('sizes the next portion by the time the last one took', () => {
   expect(nextPortion(8, 32)).toBe(2)
   expect(nextPortion(8, 1)).toBe(16)

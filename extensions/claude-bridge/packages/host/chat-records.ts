@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Address } from './submission-window.js'
+import type { Address } from './submission-address.js'
 import type { Target } from './submission-journal.js'
 
 export interface ChatRecord {

@@ -128,7 +128,9 @@ export function receiveEngineModels(payload: EngineModelsPayload): void {
   batch(() => {
     if (catalogTimers.has(engine)) releaseCatalogs([engine])
     rememberModelNames(engine, models)
-    engineCatalogs.value = { ...engineCatalogs.peek(), [engine]: { ...payload, models } }
+    // A list that could not be read again is still the last one known.
+    const known = payload.error && !models.length ? engineCatalogs.peek()[engine] : undefined
+    engineCatalogs.value = { ...engineCatalogs.peek(), [engine]: { ...known, ...payload, models: known?.models ?? models } }
   })
 }
 

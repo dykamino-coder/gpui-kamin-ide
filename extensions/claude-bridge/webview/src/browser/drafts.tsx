@@ -51,13 +51,13 @@ function migrateLegacy(id: string): void {
     error => console.warn('An earlier draft stays in this document until the host takes it', error))
 }
 let client: WorkspaceDraftClient
-/** Why the host's last answer about a tab's draft did not come; gone with the next one. */
+/** Why the last exchange about a tab's draft failed; gone when a save succeeds. */
 const unanswered = new Map<string, string>()
 /** A failure is a state of the draft, shown by DraftNotice. */
 function ask(channel: string, ...args: unknown[]): Promise<unknown> {
   const answer = invShown(channel, ...args)
   const id = String(args[0])
-  if (channel.startsWith('workspace:draft:')) void answer.then(() => unanswered.delete(id), error => unanswered.set(id, errorText(error)))
+  if (channel.startsWith('workspace:draft:')) void answer.then(() => { if (channel.endsWith(':update')) unanswered.delete(id) }, error => unanswered.set(id, errorText(error)))
   return answer
 }
 type Selection = { engine?: string; model?: string; effort?: string }
@@ -196,12 +196,12 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const why = unanswered.get(id)?.replace(/\.$/, '')
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
-    unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. Keep this page open.`, returned: 'Saving draft…' }[status]
+    unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. It will be tried again. Keep this page open.`, returned: 'Saving draft…' }[status]
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">
     <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}
       <span>{reason && <>{reason}<br /></>}{text}</span></span>
     {status === 'conflict' && <div><button type="button" onClick={() => choose(id, () => client.resolve(id, false))}>Use workspace draft</button>
       <button type="button" onClick={() => choose(id, () => client.resolve(id, true))}>Keep this draft</button></div>}
-    {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Check saved draft</button>}
+    {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Try now</button>}
   </div>
 }

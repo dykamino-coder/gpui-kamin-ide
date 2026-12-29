@@ -61,7 +61,7 @@ impl RootView {
         let active = self.ed.editor_active.min(self.ed.editor_tabs.len() - 1);
         let tab = &self.ed.editor_tabs[active];
         let (input, path) = (tab.input.clone(), tab.path.clone());
-        let (readonly, source) = (tab.base.is_none(), tab.revision());
+        let (readonly, source) = (tab.base.is_none(), (tab.revision(), tab.indent));
         div()
             .flex()
             .flex_col()

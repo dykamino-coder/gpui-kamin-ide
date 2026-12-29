@@ -15,7 +15,7 @@ impl RootView {
         input: &Entity<CodeEditorState>,
         apath: String,
         readonly: bool,
-        source: (gpui::EntityId, u64),
+        (source, indent): ((gpui::EntityId, u64), gpui_component::input::TabSize),
         cx: &mut Context<Self>,
         p: &'static Palette,
     ) -> gpui::Div {
@@ -28,7 +28,7 @@ impl RootView {
         let rows = self
             .ed
             .sticky_cache
-            .rows(source, input.read(cx).text(), first_visible);
+            .rows(source, indent, input.read(cx).text(), first_visible);
         let lines = input.read(cx).text().len_lines(ropey::LineType::LF);
         let sticky = crate::ui::sticky_scroll::sticky_overlay(rows, lines, &apath, p, &self.tx);
         let read_error = self.ed.editor_errors.get(&apath).cloned();

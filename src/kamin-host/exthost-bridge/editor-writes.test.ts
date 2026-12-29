@@ -1,4 +1,5 @@
 // Requests of a TextEditor as the shell gets them.
+import { dirname } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { DocumentHost } from "../../exthost/host-services.js"
 import * as documents from "../services/documents.js"
@@ -13,7 +14,7 @@ const docs = {
   requestEditor: (method: string, payload: unknown) => { asked.push([method, payload]); return Promise.resolve(answer) },
 } as unknown as DocumentHost
 const stat = vi.fn(() => Promise.resolve())
-const writes = editorWrites(docs, stat)
+const writes = editorWrites(docs, stat, () => dirname(PATH))
 const at = (line: number, character: number) => ({ line, character })
 const range = { startLine: 1, startChar: 2, endLine: 1, endChar: 2 }
 
@@ -70,4 +71,17 @@ it("puts a snippet at the selection and selects its first stop", async () => {
     { edits: [{ range: { startLine: 1, startChar: 2, endLine: 1, endChar: 5 }, text: "if (x) {\n  \t\n  }" }] },
     { do: "select", selection: { anchor: at(1, 6), active: at(1, 7) } },
   ])
+})
+
+it("does not insert a snippet it would have to leave text out of", async () => {
+  const warn = vi.spyOn(console, "warn").mockReturnValue()
+  expect(await writes.insertSnippet(PATH, "paste: $CLIPBOARD")).toBe(false)
+  expect(asked).toEqual([])
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("CLIPBOARD"))
+  warn.mockRestore()
+})
+
+it("tells a snippet the open folder", async () => {
+  expect(await writes.insertSnippet(PATH, "$WORKSPACE_NAME/$RELATIVE_FILEPATH $LINE_COMMENT", range)).toBe(true)
+  expect(asked[0]?.[1]).toMatchObject({ edits: [{ text: "p/a.ts //" }] })
 })

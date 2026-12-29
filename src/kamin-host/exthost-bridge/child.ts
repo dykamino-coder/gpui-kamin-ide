@@ -21,6 +21,7 @@ import { buildInvokeTable } from "./child-invoke.js"
 import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
+import { shareEditorOptions } from "./editor-options.js"
 import {
   CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, CHILD_WATCHES,
   type ExtHostSeed,
@@ -189,4 +190,5 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   // `extensions:list` шёл 12-13 с (очередь за блокировками родителя), и клиент
   // узнавал об активации через 35 с при том, что она заняла меньше секунды.
   broadcast("kamin:extensions:changed", { initial: true, list: host.listExtensions() })
+  shareEditorOptions(broadcast)
 }

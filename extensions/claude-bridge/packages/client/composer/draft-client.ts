@@ -1,7 +1,8 @@
-// Compare-and-set client of drafts: writes without a confirmation are not replayed after a reconnect.
+// Compare-and-set client of drafts: a write without a confirmation is never replayed blindly, the draft is read first.
 import { returnInto } from '@kamin/bridge-submissions'
 import { copyDraft, draftSnapshots, equal, equalAttachments } from './draft-copy.js'
 import { disconnectDraft, choosing, recoverChoice, rememberChoice, type DraftChoices, newDraftEntry, offeredReturn, vacant, type DraftEntry, type DraftStatus } from './draft-entry.js'
+import { DraftRetries, goesOn, landed, noteWrite } from './draft-retry.js'
 import { emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from './draft.js'
 export type { DraftStatus } from './draft-entry.js'
 export interface WorkspaceDraftCalls {
@@ -13,6 +14,7 @@ export class WorkspaceDraftClient {
   private entries = new Map<string, DraftEntry>()
   private retained: Set<string> | undefined
   private readonly snapshot = draftSnapshots()
+  private readonly retries = new DraftRetries((id, entry) => { if (this.entries.get(id) === entry) void this.read(id) })
   constructor(private calls: WorkspaceDraftCalls, private changed: () => void = () => {}, private choices?: DraftChoices) {}
   private entry(id: string): DraftEntry {
     let entry = this.entries.get(id)
@@ -37,6 +39,17 @@ export class WorkspaceDraftClient {
   private emit(entry: DraftEntry): void {
     for (const listener of entry.listeners) listener(this.snapshot(entry.state.value))
   }
+  private told(id: string, entry: DraftEntry): void {
+    this.retries.settle(entry)
+    rememberChoice(id, entry, this.choices)
+    this.changed()
+  }
+  /** What this page kept over a reload: a choice waits for the person, unsaved text is saved. */
+  private recover(id: string, entry: DraftEntry): boolean {
+    const found = recoverChoice(id, entry, this.choices)
+    if (found) void this.pump(id, entry)
+    return found
+  }
   observe(id: string, incoming: WorkspaceDraftWireState): void {
     const entry = this.entries.get(id)
     if (!entry || incoming.revision <= entry.state.revision) return
@@ -45,20 +58,19 @@ export class WorkspaceDraftClient {
       (incoming.manifest !== undefined && incoming.manifest === entry.state.manifest ? entry.state.value.attachments : undefined)
     if (!attachments) { entry.reading = undefined; void this.read(id); return }
     const state: WorkspaceDraftState = { ...incoming, value: this.snapshot({ text: incoming.value.text, attachments }) }
-    const own = entry.flight && state.revision === entry.flight.base + 1 && equal(state.value, entry.flight.value)
-    if (own) state.value.attachments = entry.flight!.value.attachments
+    const own = landed(entry, state)
+    if (own) state.value.attachments = own.value.attachments
     entry.state = state
-    if (recoverChoice(id, entry, this.choices)) { this.changed(); return }
+    if (this.recover(id, entry)) { this.changed(); return }
     entry.loaded = true
     if (entry.desired === undefined) { this.emit(entry); entry.status = 'saved' }
-    else if (!own && (entry.blocked || !vacant(state.value))) {
+    else if (!own && (choosing(entry) || !vacant(state.value))) {
       entry.returned = offeredReturn(entry, incoming)
       // Only this page's clear after Send is unsaved: the host refuses it by its revision.
       if (!choosing(entry) && vacant(entry.desired)) { this.take(id, entry, entry.returned ?? state.value); return }
       Object.assign(entry, { blocked: true, status: entry.returned ? 'returned' : 'conflict' })
     }
-    rememberChoice(id, entry, this.choices)
-    this.changed()
+    this.told(id, entry)
   }
   /** The input shows `value` from now on; it is saved unless the host already holds it.
    *  A save still on its way was made against an older revision: its answer no longer counts. */
@@ -67,9 +79,7 @@ export class WorkspaceDraftClient {
     Object.assign(entry, { returned: undefined, blocked: false, flight: undefined, serial: entry.serial + 1,
       desired: held ? undefined : value, status: held ? 'saved' : 'saving' })
     for (const listener of entry.listeners) listener(copyDraft(value))
-    rememberChoice(id, entry, this.choices)
-    this.changed()
-    void this.pump(id, entry)
+    this.told(id, entry); void this.pump(id, entry)
   }
   returnedMessage(id: string): WorkspaceDraft | undefined { return this.entries.get(id)?.returned }
   /** `putBack`: the message goes in front of the typed text (the shared return rule, as when
@@ -87,9 +97,9 @@ export class WorkspaceDraftClient {
     if (entry.loaded && entry.desired === undefined && equal(value, entry.state.value)) return
     entry.desired = value
     entry.serial++
-    if (!entry.blocked) entry.status = 'saving'
-    rememberChoice(id, entry, this.choices)
-    this.changed()
+    if (!entry.blocked && !entry.failures) entry.status = 'saving'
+    this.told(id, entry)
+    this.retries.edited(id, entry)
     if (!entry.loaded && !entry.blocked) void this.read(id)
     else void this.pump(id, entry)
   }
@@ -142,6 +152,7 @@ export class WorkspaceDraftClient {
     const serial = entry.serial
     const flight = { base: entry.state.revision, value: entry.desired }
     entry.flight = flight
+    noteWrite(entry, flight)
     try {
       const patch: WorkspaceDraftUpdate = { text: flight.value.text }
       if (!equalAttachments(flight.value.attachments, entry.state.value.attachments)) patch.attachments = flight.value.attachments
@@ -152,13 +163,9 @@ export class WorkspaceDraftClient {
       // An unknown attachment manifest starts a full read in observe().
       // Until that read confirms the draft, keep local typing and don't
       // send another patch against the previous revision.
-      if (entry.state.revision < result.state.revision) {
-        entry.blocked = true
-        entry.status = 'unsaved'
-        return
-      }
+      if (entry.state.revision < result.state.revision) { this.retries.failed(id, entry); return }
       const settled = equal(entry.desired, entry.state.value)
-      const holds = result.accepted || settled || equal(entry.state.value, flight.value)
+      const holds = result.accepted || settled || equal(entry.state.value, flight.value) || !!landed(entry, entry.state)
       // A return announced before this reply keeps its offer. A vacant revision
       // leaves newer typing queued for the next compare-and-set in finally.
       if (!holds && (entry.blocked || !vacant(entry.state.value))) {
@@ -170,12 +177,10 @@ export class WorkspaceDraftClient {
         if (!settled) this.emit(entry)
       }
     } catch {
-      if (entry.flight === flight && !choosing(entry)) { entry.blocked = true; entry.status = 'unsaved' }
+      if (entry.flight === flight && !choosing(entry)) this.retries.failed(id, entry)
     } finally {
       if (entry.flight === flight) {
-        entry.flight = undefined
-        rememberChoice(id, entry, this.choices)
-        this.changed()
+        entry.flight = undefined; this.told(id, entry)
         if (!entry.blocked && entry.desired !== undefined) void this.pump(id, entry)
       }
     }
@@ -197,38 +202,33 @@ export class WorkspaceDraftClient {
       // advanced host revision can invalidate the outstanding write.
       if (entry.flight) { this.observe(id, state); return }
       // Nobody wrote the draft since this page held it: text typed offline goes on from that revision.
-      const untouched = entry.loaded && state.revision === entry.state.revision && state.revision >= entry.seen &&
-        equal(this.snapshot(state.value), entry.state.value)
+      const untouched = goesOn(entry, { ...state, value: this.snapshot(state.value) })
       if (state.revision >= entry.state.revision) entry.state = { ...state, value: this.snapshot(state.value) }
-      if (recoverChoice(id, entry, this.choices)) return
+      if (this.recover(id, entry)) return
       if (choosing(entry) && (entry.returned || !entry.desired || !equal(entry.desired, entry.state.value))) {
         if (!untouched) { entry.status = 'conflict'; entry.returned = undefined }
         return
       }
       // Only the first read of a pristine draft may send edits typed during loading.
       // Reconnects and changed revisions still require explicit reconciliation.
-      const initial = !entry.loaded && !entry.blocked && entry.state.revision === 0 && equal(entry.state.value, emptyDraft())
+      const initial = !entry.loaded && !choosing(entry) && entry.state.revision === 0 && equal(entry.state.value, emptyDraft())
       entry.loaded = true
       if (entry.desired === undefined || equal(entry.desired, entry.state.value) || (vacant(entry.desired) && !untouched)) {
-        entry.desired = undefined; entry.blocked = false; entry.status = 'saved'; this.emit(entry)
-      } else if (initial) void this.pump(id, entry)
-      else if (untouched && entry.status === 'unsaved') {
-        entry.blocked = false; entry.status = 'saving'; void this.pump(id, entry)
-      } else {
-        entry.blocked = true
-        entry.status = 'conflict'
-      }
+        Object.assign(entry, { desired: undefined, blocked: false, status: 'saved' }); this.emit(entry)
+      } else if (initial || (untouched && entry.status === 'unsaved')) {
+        entry.blocked = false
+        if (!entry.failures) entry.status = 'saving'
+        void this.pump(id, entry)
+      } else Object.assign(entry, { blocked: true, status: 'conflict' })
     } catch {
-      if (current() && !entry.flight && !choosing(entry) && entry.state.revision === revision) {
-        entry.status = 'unsaved'
-        entry.blocked = true
-      }
+      if (current() && !entry.flight && !choosing(entry) && entry.state.revision === revision) this.retries.failed(id, entry)
     } finally {
-      if (current()) { entry.reading = undefined; rememberChoice(id, entry, this.choices); this.changed() }
+      if (current()) { entry.reading = undefined; this.told(id, entry) }
     }
   }
   refresh(id?: string): void {
     if (id !== undefined) { if (this.entries.has(id)) void this.read(id); return }
+    this.retries.away = false
     for (const key of this.entries.keys()) void this.read(key)
   }
   retain(ids: string[]): ReadonlySet<string> {
@@ -238,12 +238,12 @@ export class WorkspaceDraftClient {
     return keep
   }
   dispose(): void {
-    for (const entry of this.entries.values()) { entry.listeners.clear(); entry.flight = undefined }
-    this.entries.clear()
-    this.retained = undefined
+    for (const entry of this.entries.values()) { entry.listeners.clear(); entry.flight = undefined; this.retries.stop(entry) }
+    this.entries.clear(); this.retained = undefined
   }
   disconnected(): void {
-    for (const entry of this.entries.values()) disconnectDraft(entry)
+    this.retries.away = true
+    for (const [id, entry] of this.entries) { disconnectDraft(entry); rememberChoice(id, entry, this.choices) }
     this.changed()
   }
 }

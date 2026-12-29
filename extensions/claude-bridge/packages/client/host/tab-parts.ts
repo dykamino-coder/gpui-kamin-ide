@@ -133,6 +133,10 @@ export function tabEngine<S extends TabSocket>(tab: TabSession<S>): TabEngine {
     basePrompt: () => tabHooks.getBasePrompt?.(tab.config.cwd),
     entries: () => tab.history.cachedJsonlEntries,
     infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model),
+    picked: () => tabHooks.enginePicked?.(tab.tabId),
+    settled: () => tabHooks.engineSettled?.(tab.tabId),
+    openAsleep: () => tab.start.openAsleep(),
+    look: (engine) => tab.start.look(engine),
   }, tab.config)
 }
 

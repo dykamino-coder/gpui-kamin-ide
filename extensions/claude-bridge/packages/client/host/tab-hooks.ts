@@ -27,6 +27,10 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   onSessionInfo: ((tabId: string, effort?: string | null, model?: string | null) => void) | null = null
   // The server told this tab the user's main agent (agent:preferences).
   onAgentPreferences: ((tabId: string, engine: AgentEngine) => void) | null = null
+  /** The person picked a model: messages still held for the chat go to its engine. */
+  enginePicked?: (tabId: string) => void
+  /** The chat's session runs the engine it goes to. */
+  engineSettled?: (tabId: string) => void
   /** An explicit close can ask for proof that the terminal never took queued ids. */
   closingQueue?: (tab: string, session: string) => ((ids: readonly string[]) => void) | undefined
   // Optional callback when session title arrives from server

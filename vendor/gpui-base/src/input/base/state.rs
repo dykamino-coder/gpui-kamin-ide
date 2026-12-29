@@ -679,7 +679,10 @@ impl<M: InputModeKind> InputBaseState<M> {
                 break;
             }
             if in_indent && (ch == ' ' || ch == '\t') {
-                indent += if ch == '\t' { 4 } else { 1 };
+                indent = match ch {
+                    '\t' => self.mode.tab_size().next_stop(indent),
+                    _ => indent + 1,
+                };
             } else {
                 in_indent = false;
                 len += 1;

@@ -128,6 +128,27 @@ describe('engine switch feedback in the model selector', () => {
     expect(f.bridge.changeModel).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps showing the pick while the chat opens on the engine it leaves', () => {
+    const { bridge, fire } = events()
+    uninstall = installEngineSwitch(bridge)
+    pickGpt()
+    const shown = { label: 'GPT-5.5', owner: 'ChatGPT', secondaryLabel: 'Starting ChatGPT…' }
+    fire('restarted', 't1', { sessionId: 's1', engine: 'claude', leaving: true })
+    expect(trigger(render())).toMatchObject(shown)
+    fire('restarted', 't1', { inPlace: true, engineNotice: 'Claude is disabled by the administrator.', leaving: true })
+    expect(trigger(render())).toMatchObject(shown)
+    fire('restarted', 't1', { sessionId: 's2', engine: 'codex' })
+    expect(engineSwitchByTab.value.has('t1')).toBe(false)
+  })
+
+  it('shows the pick at once in a chat that never opened and has not named its engine', () => {
+    receiveEngineModels({ engine: 'claude', models: [{ ...gpt, id: 'haiku', model: 'claude-haiku-5-5', displayName: 'Haiku 5.5' }] } as never)
+    tabs.value = [{ id: 't1', status: 'error' } as unknown as TabInfo]
+    options(render()).find(o => o.name === 'Haiku 5.5')!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledOnce()
+    expect(trigger(render())).toMatchObject({ label: 'Haiku 5.5', owner: 'Claude', secondaryLabel: 'Starting Claude…' })
+  })
+
   it('ends once the tab runs the picked engine another way', () => {
     const { bridge } = events()
     uninstall = installEngineSwitch(bridge)
