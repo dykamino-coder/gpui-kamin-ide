@@ -16,7 +16,7 @@ function Install-Version($v) {
 }
 function Get-Files { @(Get-ChildItem $home1 -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($home1.Length + 1) }) }
 function Get-SizeMb { [math]::Round((Get-ChildItem $home1 -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB, 1) }
-$old, $before, $after = '1.1.6', '1.1.8', '1.1.9'
+$old, $before, $after = '1.1.6', '1.1.9', '1.1.10'
 Install-Version $old
 [IO.File]::WriteAllText((Join-Path $home1 'my-note.txt'), 'MINE', $u); New-Item -ItemType Directory -Force (Join-Path $home1 'locales\mine') | Out-Null; [IO.File]::WriteAllText((Join-Path $home1 'locales\mine\note.txt'), 'MINE TOO', $u)
 $f1 = Get-Files; Say "files $old $($f1.Count) $(Get-SizeMb) MB"
@@ -33,6 +33,8 @@ $env:KAMIN_PROBE_PORT = '9368'; $env:KAMIN_CEF_FORCE_SW = '1'
 node scripts/ci/live-cut/upd.mjs $exe (Join-Path $pkg "KaminIDE_${after}_x64-setup.exe") $before $after C:\kl\src\alpha.txt D:\kl\dst\beta.txt $out | Tee-Object -Append (Join-Path $out 'env.txt')
 $code = $LASTEXITCODE
 Say "final $((Get-Item $exe).VersionInfo.ProductVersion) $(Get-SizeMb) MB; own note $((Get-Content -Raw (Join-Path $home1 'my-note.txt') -ErrorAction SilentlyContinue))"
+Get-ChildItem $env:LOCALAPPDATA -Recurse -Directory -Filter 'replaced-files' | ForEach-Object { $r = @(Get-ChildItem $_.FullName -Recurse -File); Say "replaced at the end $($_.FullName): $($r.Count) files $([math]::Round(($r | Measure-Object Length -Sum).Sum / 1MB, 1)) MB"; $r | ForEach-Object { "$($_.Length) $($_.FullName)" } | Set-Content (Join-Path $out 'replaced-end.txt') }
+Say "setup files left: $(@(Get-ChildItem $home1, $env:TEMP -Recurse -File -Filter '*setup*.exe' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $([math]::Round($_.Length / 1MB)) MB" }) -join '; ')"
 Get-ChildItem $env:TEMP -Filter 'kaminide-*.log' | Copy-Item -Destination $out
 Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 3 -Include 'host.log', 'incident.log' | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) }
 Get-Process kaminide-gpui -ErrorAction SilentlyContinue | Stop-Process -Force
