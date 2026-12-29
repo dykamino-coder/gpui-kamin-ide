@@ -138,17 +138,19 @@ fn download(info: &UpdateInfo, tx: &Sender<ShellEvent>) -> Result<std::path::Pat
 /// Установка внутри приложения: скачать → запустить инсталлятор → выйти
 /// (иначе он не перезапишет exe). Порт `updater_install` оригинала.
 pub fn install(info: UpdateInfo, tx: Sender<ShellEvent>) {
-    ulog(&format!(
-        "install start url={} sha256={:?}",
-        info.url, info.sha256
-    ));
-    std::thread::spawn(move || match download(&info, &tx) {
-        Ok(path) => {
-            let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateReady(path)));
-        }
-        Err(e) => {
-            ulog(&format!("download failed: {e}"));
-            let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(e)));
+    std::thread::spawn(move || {
+        ulog(&format!(
+            "install start url={} sha256={:?}",
+            info.url, info.sha256
+        ));
+        match download(&info, &tx) {
+            Ok(path) => {
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateReady(path)));
+            }
+            Err(e) => {
+                ulog(&format!("download failed: {e}"));
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(e)));
+            }
         }
     });
 }

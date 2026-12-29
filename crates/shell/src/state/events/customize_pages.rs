@@ -63,7 +63,7 @@ impl RootView {
                     && let Some(active) = self.contrib_theme_id.clone()
                     && !themes.iter().any(|(id, _, _, _)| *id == active)
                 {
-                    let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
+                    crate::theme_sync::forget_cached();
                     let choice = self.theme_choice;
                     let _ = self.tx.try_send(ShellEvent::SetThemeChoice(choice));
                 }

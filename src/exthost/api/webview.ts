@@ -2,7 +2,7 @@
 // messages between extension APIs and sandboxed renderer documents.
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
-import { type ClosedPage, deliverControlFrame, reviveSpeakingPage } from "./webview-control-frames.js"
+import { type ClosedPage, deliverControlFrame, ownMessage } from "./webview-control-frames.js"
 import { EarlyViewMessages } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
 import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
@@ -261,8 +261,7 @@ export class Webviews {
       replayExtensions: this.replayExtensions, closed: this.closedPages }
     const control = deliverControlFrame(ctx, id, msg, owner)
     if (control !== undefined) return control
-    reviveSpeakingPage(ctx, id, owner)
-    return deliverOwnedMessage(this.messageOwner(), id, msg, owner)
+    return deliverOwnedMessage(this.messageOwner(), id, ownMessage(ctx, id, msg, owner), owner)
   }
   /** A page's queued frames, in order, in one call. A frame whose delivery
    *  threw ends the answer: it and the rest stay unanswered (sent again). */

@@ -4,6 +4,7 @@
 //! канал хоста не нужен). fontCharacter-дефиниции — известный гэп (как в
 //! оригинале): такие темы дают фолбэк на Catppuccin.
 
+mod files;
 pub mod img;
 pub mod lang;
 pub mod maps;

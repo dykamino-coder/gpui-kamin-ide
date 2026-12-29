@@ -1,14 +1,15 @@
 //! Реестр экземпляров CEF. Вызовы CEF всегда вне блокировки автомата.
 mod recovery;
+mod registry;
 
 pub(crate) use super::browser_size::{nudge, resize, resize_pending, scale_of, wanted_size};
 use super::runtime::Runtime;
 use cef::*;
 pub(super) use recovery::{Failure, failed, watchdog};
-use std::sync::{LazyLock, Mutex};
+pub(super) use registry::{publish, with_owner};
+use std::sync::LazyLock;
 use std::time::Instant;
-static RUNTIME: LazyLock<Mutex<Runtime<Browser>>> =
-    LazyLock::new(|| Mutex::new(Runtime::default()));
+static RUNTIME: LazyLock<registry::Registry> = LazyLock::new(Default::default);
 #[cfg(debug_assertions)]
 pub(super) fn observe_keyed_mutex(id: &str, present: bool) -> bool {
     RUNTIME
@@ -28,19 +29,6 @@ pub(super) fn snapshot_address(id: &str) -> Option<(String, u64, u64)> {
     }
     let document = crate::host::webview_state::document(&e.owner)?;
     Some((e.owner.clone(), e.incarnation, document))
-}
-pub(super) fn publish<T>(id: &str, token: u64, f: impl FnOnce() -> T) -> Option<T> {
-    let r = RUNTIME.lock().ok()?;
-    r.current(id, token).then(f)
-}
-/// Capture and use a document address without crossing a renderer replacement.
-pub(super) fn with_owner<T>(id: &str, owner: &str, f: impl FnOnce(u64) -> T) -> Option<T> {
-    let r = RUNTIME.lock().ok()?;
-    let e = r.entries.get(id)?;
-    (e.owner == owner
-        && crate::host::webview_owner::key(id) == owner
-        && r.current(id, e.incarnation))
-    .then(|| f(e.incarnation))
 }
 pub(super) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {
     let mut r = RUNTIME.lock().unwrap();

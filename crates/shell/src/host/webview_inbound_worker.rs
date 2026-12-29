@@ -4,7 +4,7 @@
 //! start: invokes, their diagnostics, sends) costs one round trip, not one per
 //! frame, and a user's frame never waits behind more than the request already
 //! on its way.
-use super::lifecycle::complete;
+use super::lifecycle::{complete, refused};
 use super::{Address, Entry, Job, QUEUE};
 use serde_json::{Value, json};
 use std::sync::Mutex;
@@ -49,6 +49,14 @@ fn step() -> bool {
         for (job, result) in finished {
             complete(&address, job, result);
         }
+        // Nothing comes from a page that is gone, so its last answer ends it.
+        let mut queue = QUEUE.lock().unwrap();
+        if let Some(entry) = queue.entries.get(&address)
+            && entry.left
+            && entry.jobs.is_empty()
+        {
+            queue.entries.remove(&address);
+        }
     }
     answered
 }
@@ -71,7 +79,7 @@ fn progress(
             || !crate::host::webview_state::accepts_document(&address.0, address.1));
     let mut queue = QUEUE.lock().unwrap();
     let Some(entry) = queue.entries.get_mut(address) else {
-        return Vec::new(); // the owner was forgotten: the journal keeps the frames
+        return Vec::new();
     };
     if cancel && entry.jobs.front().is_some_and(|job| job.notice) {
         entry.flight = None;
@@ -105,14 +113,14 @@ fn progress(
         // Nothing settled (an older host refused the batch method): the same
         // frames go again at once, unless this link already left them unanswered.
     }
-    let Some((generation, client)) = link else {
-        return Vec::new();
-    };
     // Sent once per link.
-    if entry.sent_on != Some(*generation) {
-        send(address, entry, *generation, client);
+    match link {
+        Some((generation, client)) if entry.sent_on != Some(*generation) => {
+            send(address, entry, *generation, client);
+            Vec::new()
+        }
+        _ => refused(entry),
     }
-    Vec::new()
 }
 
 /// Sends the head of the document's queue in one request.
@@ -140,9 +148,13 @@ fn send(address: &Address, entry: &mut Entry, generation: u64, client: &kamin_ws
         .iter()
         .take(count)
         .map(|job| {
-            let msg = job.value.get("msg").cloned().unwrap_or(Value::Null);
-            crate::host::webview_documents::inbound_activity(&address.0, &job.id, &msg);
-            msg
+            crate::host::webview_documents::inbound_activity(&address.0, &job.id, &job.msg);
+            // It must not count as a word of the page that took its place.
+            if entry.left && address.1 != super::REPLAY {
+                json!({"__kaminLeft":true,"msg":&*job.msg})
+            } else {
+                Value::clone(&job.msg)
+            }
         })
         .collect();
     let (method, msg) = if single {

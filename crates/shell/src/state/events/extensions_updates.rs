@@ -5,6 +5,7 @@
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
 use crate::events::CzEvent;
+use crate::file_writer::{self, Change, Keep};
 use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::request_extensions_blocking;
 use gpui::Context;
@@ -83,7 +84,7 @@ impl RootView {
                     self.ed.owners.installer = Some(path);
                     self.save_and_quit(true, cx);
                 } else {
-                    crate::update_leftovers::discard(&path);
+                    file_writer::queue(path, Change::Remove, Keep::Once);
                     let _ = self
                         .tx
                         .try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(
@@ -111,7 +112,7 @@ impl RootView {
                 kamin_theme::set_contributed(None);
                 crate::ui::webview_theme::set_contrib_colors(None);
                 crate::theme_sync::set_contrib_syntax(None);
-                let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
+                crate::theme_sync::forget_cached();
                 self.contrib_theme_id = None;
                 self.contrib_theme_asked = None;
                 self.theme_choice = choice;

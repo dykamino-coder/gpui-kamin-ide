@@ -13,6 +13,8 @@ pub enum CzEvent {
     /// Customize-режим (gear): вкл/выкл + выбор подпанели.
     ToggleCustomize,
     SetCustomizePanel(&'static str),
+    /// What is left on this machine of the old Bridge.
+    LegacyBridge(crate::legacy_bridge::BridgeFootprint),
     /// Открыть Customize НА разделе (без переключения туда-обратно):
     /// `SetCustomizePanel` сам режим не включает.
     OpenCustomizePanel(&'static str),

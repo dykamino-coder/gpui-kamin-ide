@@ -1,4 +1,4 @@
-//! Page→host frames: `ok` once durable, in-order delivery, redelivery on a new
+//! Page→host frames: `ok` once taken, in-order delivery, redelivery on a new
 //! link, replay after a restart. A real WS RPC receiver stands for the host.
 use super::*;
 use crate::host::webview_protocol_tests::Receiver;
@@ -29,6 +29,9 @@ impl Document {
 impl Drop for Document {
     fn drop(&mut self) {
         webview_editor::close(&self.id);
+        // Its unanswered frames would still go to the host of the next test.
+        let mut queue = QUEUE.lock().unwrap();
+        queue.entries.retain(|(owner, _), _| *owner != self.owner);
     }
 }
 
@@ -74,14 +77,12 @@ fn a_batch_is_journaled_whole_repeats_are_skipped_and_the_host_gets_each_frame_o
 }
 
 #[test]
-fn ok_means_on_disk_and_the_next_frame_does_not_wait_for_the_host() {
+fn ok_means_taken_and_the_next_frame_does_not_wait_for_the_host() {
     let _serial = view_resolution::serial_test();
     let doc = Document::new("inbound-durable");
     // No host at all: the page is still answered `ok` (one request per frame).
-    let started = Instant::now();
     assert_eq!(submit(doc.body(1, "first")), "ok");
     assert_eq!(submit(doc.body(2, "second")), "ok");
-    println!("two frames durable in {} us", started.elapsed().as_micros());
     assert_eq!(
         submit(doc.body(2, "second")),
         "ok",
@@ -162,37 +163,6 @@ fn a_refused_frame_ends_the_document_visibly_and_leaves_the_journal() {
         QUEUE.lock().unwrap().entries[&(doc.owner.clone(), doc.document)]
             .jobs
             .is_empty()
-    );
-}
-
-#[test]
-fn a_restart_replays_what_the_host_never_answered_once_the_page_is_ready() {
-    let _serial = view_resolution::serial_test();
-    let doc = Document::new("inbound-replay");
-    // An earlier run journaled two frames of this owner and died.
-    crate::host::webview_journal::write_earlier_run_for_tests(
-        &doc.owner,
-        &doc.id,
-        &[json!({"kind":"send","n":1}), json!({"kind":"send","n":2})],
-    );
-    let receiver = Receiver::new();
-    replay(&doc.owner);
-    tick();
-    let first = receiver.next("kamin:webview:inboundBatch");
-    assert_eq!(
-        first[1],
-        json!([{"kind":"send","n":1,"__kaminReplayed":true},
-            {"kind":"send","n":2,"__kaminReplayed":true}])
-    );
-    assert_eq!(first[2], json!(doc.owner));
-    settle(&receiver);
-    replay(&doc.owner);
-    tick();
-    receiver.client.request("fixture:barrier", vec![]).unwrap();
-    assert_eq!(
-        receiver.next_method(),
-        "fixture:barrier",
-        "replayed only once"
     );
 }
 
@@ -295,6 +265,9 @@ fn a_host_without_the_batch_method_gets_the_same_frames_one_per_request() {
 
 #[path = "webview_inbound_admission_tests.rs"]
 mod admission_tests;
+
+#[path = "webview_inbound_disk_tests.rs"]
+mod disk_tests;
 
 #[path = "webview_inbound_wake_tests.rs"]
 mod wake_tests;
