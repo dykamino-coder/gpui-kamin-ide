@@ -16,7 +16,7 @@ import { deleteNativeSession } from './delete-native-session'
 import { DisplayGap } from './display-gap'
 import { sessionDraftChats } from './native-draft-chats'
 import { NativeRespawnState } from './native-respawn-state'
-import { nativeSessionRecord } from './native-session-record'
+import { chatKeyOf, nativeSessionRecord, rememberChatKey } from './native-session-record'
 import { SessionIndicators } from './session-indicators'
 import { sessionMenu } from './session-menu'
 import { SessionPairs } from './session-pairs'
@@ -99,10 +99,9 @@ export class SessionsBridge {
     // Background warm tabs remain dormant until explicitly selected.
     if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide.sessions.active, respawned)
     this.recovery?.save()
-    // BR-05A: a respawn already restored the user's tab set, warm tabs included.
-    // The warm pool is for a cold start; running it again here added up to
-    // four more tabs per respawn, including sessions the user closed.
-    if (!respawned) this.warm.schedule()
+    // BR-05A: a respawn already restored the user's tab set, warm tabs included. The
+    // pool is for a cold start: here only a message without a tab opens one.
+    this.warm.schedule(respawned)
   }
 
   /** What a tab tells goes onto the session that owns it. */
@@ -115,7 +114,7 @@ export class SessionsBridge {
     this.follow(tm.hooks, 'onConversationId', (tabId, conversationId) => {
       const cwd = tm.getTab(tabId)?.config.cwd ?? null
       const bridge = bridgeMetaFor(conversationId, cwd, tm.getConnection(tabId)?.getEngine())
-      update(tabId, { metadata: { bridge }, ...(conversationId === null ? { name: 'New conversation' } : {}) })
+      update(tabId, { metadata: { bridge, ...chatKeyOf(tm.getTab(tabId)) }, ...(conversationId === null ? { name: 'New conversation' } : {}) })
     })
     this.follow(tm.hooks, 'onWorkspacePermission', (tabId, mode) => {
       const bridgePermissionSelection = tm.getConnection(tabId)?.getPermissionSelection() ?? null
@@ -302,6 +301,7 @@ export class SessionsBridge {
     this.pairs.bind(kaminId, tabId)
     this.recovery?.save()
     this.drafts()?.bound(tabId)
+    rememberChatKey(kaminId, this.host.getTabManager().getTab(tabId))
     this.rememberChoice(tabId)
   }
 

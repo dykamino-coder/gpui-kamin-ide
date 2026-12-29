@@ -5,7 +5,7 @@ import type { DraftRef } from '../submission-window'
 import { WorkspacePresentation } from '../presentation'
 import { deliveryKey } from '../submission-state'
 import { HostDelivery } from '../host-delivery'
-import { ChatFiledStorage, scopeOf, type NativeSubmissionsContext } from './submission-files'
+import { ChatFiledStorage, scopeOf, type NativeSubmissionsContext, type WaitingChat } from './submission-files'
 export type { NativeSubmissionsContext } from './submission-files'
 
 interface Account {
@@ -86,6 +86,12 @@ export class NativeSubmissions {
     const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
     for (const tabId of tabIds) this.settleFromDisk(tabId)
     return sent
+  }
+  /** Chats no tab shows whose messages have no outcome; undefined: the journal cannot be read now. */
+  waitingChats(): WaitingChat[] | undefined {
+    this.select()
+    if (!this.storage) return []
+    return this.storage.readable() ? this.storage.waiting() : undefined
   }
   onRestored?: (tabId: string) => void
   private settleFromDisk(tabId: string): void {

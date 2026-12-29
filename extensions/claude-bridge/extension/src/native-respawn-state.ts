@@ -15,6 +15,7 @@ type RestoredTab = Pick<
   | 'createdAt'
   | 'cwd'
   | 'conversationId'
+  | 'chatKey'
   | 'sessionTitle'
   | 'engine'
   | 'model'
@@ -141,6 +142,7 @@ export class NativeRespawnState {
             createdAt,
             cwd,
             conversationId,
+            chatKey,
             sessionTitle,
             engine,
             model,
@@ -155,6 +157,7 @@ export class NativeRespawnState {
             createdAt,
             cwd,
             conversationId,
+            chatKey,
             sessionTitle,
             engine,
             workspacePermission,
