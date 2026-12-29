@@ -29,6 +29,7 @@ pub(crate) struct Kept {
     far: std::rc::Rc<FarSkipped>,
     /// Records of boxes off the screen, waiting for a frame that shows them.
     deferred: super::deferred::Deferred,
+    late_ink: crate::layout::retained::LateInk,
 }
 
 impl Kept {
@@ -38,6 +39,11 @@ impl Kept {
 }
 
 impl Store {
+    /// The ink measures that wait for the boxes in the queues of the frame.
+    pub(crate) fn late_ink(&self) -> &crate::layout::retained::LateInk {
+        &self.layer.late_ink
+    }
+
     /// The whole document was copied to the same frame slots and its scene
     /// layer kept its version. Only inline, complete block output can carry.
     pub fn copied_layer_ranges(&self) {
@@ -97,6 +103,7 @@ impl Store {
         let (_, layer) = window.record_scene_layer(source.as_ref(), |window| {
             inner = Some(window.with_render_context(far, |w| w.record_retained_paint(f).1));
         });
+        self.layer.late_ink.settle();
         let (layer, why) = match layer {
             gpui::RecordedLayer::Layer(layer) => {
                 window.paint_scene_layer(&layer);

@@ -8,6 +8,7 @@ mod ink;
 
 pub(crate) use fragments::FragmentTarget;
 pub use fragments::InlineFragments;
+pub(crate) use ink::LateInk;
 pub use ink::measured;
 
 /// The layout result of one box between frames.

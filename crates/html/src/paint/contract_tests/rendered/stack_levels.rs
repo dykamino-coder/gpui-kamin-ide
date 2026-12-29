@@ -1,7 +1,8 @@
 //! Positive stack levels inside a stacking context below the root
 //! (CSS 2.1 §9.9.1 and Appendix E steps 8 and 9).
 
-use super::{kept_quads, quads};
+use super::{cursors, kept_quads, quads, top};
+use gpui::CursorStyle;
 
 pub(super) const TWO: u32 = 0xff0000;
 pub(super) const ONE: u32 = 0x0000ff;
@@ -9,26 +10,48 @@ pub(super) const FLOW: u32 = 0x00ff00;
 pub(super) const OUTER: u32 = 0xffff00;
 
 /// The colors named above in paint order, the same in a document drawn once and
-/// in one the host keeps.
+/// in one the host keeps. The pointer meets the box painted last at a place.
 pub(super) fn order(body: &str) -> Vec<u32> {
     let html = format!(
         "<style>html{{background:white}} body{{margin:0}} \
          .two,.one,.outer{{width:60px;height:30px}} \
-         .two{{background:#f00}} .one{{background:#00f}} .outer{{background:#ff0}} \
-         .flow{{height:20px;background:#0f0}}</style>{body}"
+         .two{{background:#f00;cursor:pointer}} .one{{background:#00f;cursor:crosshair}} \
+         .outer{{background:#ff0;cursor:not-allowed}} \
+         .flow{{height:20px;background:#0f0;cursor:help}}</style>{body}"
     );
-    let named = |found: Vec<(_, gpui::Hsla)>| -> Vec<u32> {
-        found
+    let name = |color: gpui::Hsla| {
+        [TWO, ONE, FLOW, OUTER]
             .into_iter()
-            .filter_map(|(_, color)| {
-                [TWO, ONE, FLOW, OUTER]
-                    .into_iter()
-                    .find(|&c| color.alpha(1.).to_rgb() == gpui::rgb(c))
-            })
-            .collect()
+            .find(|&c| color.alpha(1.).to_rgb() == gpui::rgb(c))
     };
-    let found = named(quads(&html, 300., 300.));
-    assert_eq!(named(kept_quads(&html, 300., 300.)), found, "kept: {body}");
+    let named = |found: &[(_, gpui::Hsla)]| -> Vec<u32> {
+        found.iter().filter_map(|&(_, color)| name(color)).collect()
+    };
+    let painted = quads(&html, 300., 300.);
+    let found = named(&painted);
+    let kept = named(&kept_quads(&html, 300., 300.));
+    assert_eq!(kept, found, "kept: {body}");
+    if body.contains("z-index:-") {
+        // A box of the flow over a negative level is met even where nothing of
+        // it is painted; `below_flow` checks the pointer there.
+        return found;
+    }
+    let places: Vec<(f32, f32)> = painted
+        .iter()
+        .filter(|&&(_, color)| name(color).is_some())
+        .map(|(bounds, _)| bounds.center())
+        .map(|at| (at.x.into(), at.y.into()))
+        .collect();
+    let met = cursors(&html, false, 300., 300., &places);
+    for (&(x, y), met) in places.iter().zip(met) {
+        let expected = match top(&painted, x, y).and_then(name) {
+            Some(TWO) => CursorStyle::PointingHand,
+            Some(ONE) => CursorStyle::Crosshair,
+            Some(OUTER) => CursorStyle::OperationNotAllowed,
+            _ => continue,
+        };
+        assert_eq!(met, expected, "pointer at {x}, {y}: {body}");
+    }
     found
 }
 

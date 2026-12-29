@@ -2,7 +2,23 @@
 //! of their effect group; bounds after the matrix of the primitive. A group stands among the
 //! quads of its scene at the mark that puts it in the frame.
 
-use gpui::{Bounds, Pixels, ScaledPixels, Scene, point, px, size};
+use gpui::{Bounds, PaintGroup, Pixels, ScaledPixels, Scene, point, px, size};
+
+/// The groups the marks of a scene number. The groups of the scene of a group
+/// may lie in the list of the scene around it, under one numbering.
+struct Groups<'a> {
+    list: &'a [PaintGroup],
+    shown: Vec<bool>,
+}
+
+impl<'a> Groups<'a> {
+    fn of(scene: &'a Scene) -> Self {
+        Self {
+            list: &scene.groups,
+            shown: vec![false; scene.groups.len()],
+        }
+    }
+}
 
 /// Device bounds of `q` under `m` (four corners).
 fn placed(q: Bounds<ScaledPixels>, m: gpui::TransformationMatrix) -> Bounds<ScaledPixels> {
@@ -32,14 +48,36 @@ pub(super) fn collect(
     let layers = scene.layer_contents();
     let mut groups = 0;
     for layer in layers.iter().rev() {
-        walk(layer.scene(), 0, scale, &mut groups, out);
+        let scene = layer.scene();
+        walk(scene, 0, &mut Groups::of(scene), scale, &mut groups, out);
     }
-    walk(scene, 0, scale, &mut groups, out);
+    walk(scene, 0, &mut Groups::of(scene), scale, &mut groups, out);
 }
 
-fn walk(
-    scene: &Scene,
+/// Paint group `at` of `within` unless its mark has shown it already.
+fn enter<'a>(
+    at: usize,
+    within: &mut Groups<'a>,
+    scale: f32,
+    groups: &mut usize,
+    out: &mut Vec<(Bounds<Pixels>, gpui::Hsla, usize)>,
+) {
+    if std::mem::replace(&mut within.shown[at], true) {
+        return;
+    }
+    *groups += 1;
+    let (inner, scene) = (*groups, &*within.list[at].scene);
+    if scene.groups.is_empty() {
+        walk(scene, inner, within, scale, groups, out);
+    } else {
+        walk(scene, inner, &mut Groups::of(scene), scale, groups, out);
+    }
+}
+
+fn walk<'a>(
+    scene: &'a Scene,
     group: usize,
+    within: &mut Groups<'a>,
     scale: f32,
     groups: &mut usize,
     out: &mut Vec<(Bounds<Pixels>, gpui::Hsla, usize)>,
@@ -47,25 +85,15 @@ fn walk(
     let mut labels: Vec<_> = scene
         .surfaces
         .iter()
-        // A mark inside a group may name a group of the scene around it: the
-        // input of its mask, which that scene shows.
-        .filter(|label| (1..=scene.groups.len()).contains(&(label.group as usize)))
+        .filter(|label| label.group > 0)
         .map(|label| (label.order, label.group as usize - 1))
         .collect();
     labels.sort_by_key(|&(order, _)| order);
     let mut labels = labels.into_iter().peekable();
-    let mut shown = vec![false; scene.groups.len()];
-    let mut enter = |at: usize, out: &mut Vec<_>| {
-        if !std::mem::replace(&mut shown[at], true) {
-            *groups += 1;
-            let inner = *groups;
-            walk(&scene.groups[at].scene, inner, scale, groups, out);
-        }
-    };
     for quad in &scene.quads {
         // The renderer draws the quads of an order before its surfaces.
         while let Some((_, at)) = labels.next_if(|&(order, _)| order < quad.order) {
-            enter(at, out);
+            enter(at, within, scale, groups, out);
         }
         // Non-solid fills (gradients) report a negative hue.
         let color = match quad.background.as_solid() {
@@ -91,11 +119,11 @@ fn walk(
         out.push((logical, color, group));
     }
     for (_, at) in labels {
-        enter(at, out);
+        enter(at, within, scale, groups, out);
     }
     // Groups without a label in the scene keep their own order.
     for at in 0..scene.groups.len() {
-        enter(at, out);
+        enter(at, within, scale, groups, out);
     }
     // Glyphs report as near-opaque black quads (text presence).
     for glyph in &scene.monochrome_sprites {

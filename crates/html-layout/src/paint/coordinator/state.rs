@@ -74,7 +74,8 @@ impl PaintJobQueue {
     pub(crate) fn reopen(&self) -> (bool, usize) {
         self.update(|state| {
             let previous = state.open;
-            state.open = state.saved.last().copied().unwrap_or(false);
+            // Nothing closed the queue since its frame opened: it stays open.
+            state.open |= state.saved.last().copied().unwrap_or(false);
             (previous, state.saved.len())
         })
     }

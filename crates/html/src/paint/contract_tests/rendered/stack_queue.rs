@@ -127,7 +127,7 @@ fn a_nested_document_is_a_context() {
     let found = order(
         "<iframe style='border:0;width:100px;height:60px' srcdoc=\"\
          <body style='margin:0'><div style='width:60px;height:30px;background:#f00;\
-         position:relative;z-index:9'></div>\"></iframe>\
+         position:relative;z-index:9;cursor:pointer'></div>\"></iframe>\
          <div class=one style='position:relative;margin-top:-60px'></div>",
     );
     assert_eq!(found, [TWO, ONE]);
