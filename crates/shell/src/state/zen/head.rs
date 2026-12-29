@@ -5,6 +5,7 @@ use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
+use crate::ui::pane;
 use crate::ui::session_tabs::{TabNames, ordered_chips};
 use crate::ui::sessions::mark::own_color;
 use crate::web::page_head;
@@ -71,20 +72,18 @@ impl RootView {
             .flex()
             .items_center()
             .justify_end()
-            .when(!active, |d| d.opacity(0.6).hover(|s| s.opacity(1.0)))
-            .child(crate::ui::zen_button::head_button(
+            .when(!active, |d| d.opacity(0.8).hover(|s| s.opacity(1.0)))
+            .child(head_button(
                 format!("zen-alone-{}", session.id),
                 "maximize-2",
                 "Open this chat alone",
-                BUTTON,
                 alone,
                 p,
             ))
-            .child(crate::ui::zen_button::head_button(
+            .child(head_button(
                 format!("zen-close-{}", session.id),
                 "x",
                 "Close the chat (free from memory)",
-                BUTTON,
                 close,
                 p,
             ));
@@ -98,6 +97,18 @@ impl RootView {
             .child(buttons)
             .into_any_element()
     }
+}
+
+/// A button of the program in the head of a chat.
+fn head_button(
+    id: String,
+    icon: &str,
+    tip: &'static str,
+    act: impl Fn() + 'static,
+    p: &Palette,
+) -> gpui::Div {
+    let button = pane::button(id, icon, tip, BUTTON, pane::Face::Plain, p, move |_| act());
+    div().occlude().child(button) // under it is the page
 }
 
 /// The outline of a chat and its width: the colour says which chat it is, the

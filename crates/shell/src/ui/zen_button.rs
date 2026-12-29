@@ -4,15 +4,14 @@
 use crate::colors::rgba;
 use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
-use crate::probe::registry::probe_area;
-use crate::ui::activate::Activate;
 use crate::ui::follow::Follow;
 use crate::ui::icon::ui_icon;
-use crate::ui::motion::glide::{Ground, Strip};
+use crate::ui::motion::glide::Strip;
+use crate::ui::titlebar_buttons::strip_button;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, Context, PathBuilder, Pixels, Point, Rgba, SharedString, Window, canvas,
-    div, point, px,
+    AnyElement, App, Bounds, Context, PathBuilder, Pixels, Point, Rgba, SharedString, Window,
+    canvas, div, point, px,
 };
 use kamin_metrics as m;
 use kamin_theme::Palette;
@@ -36,37 +35,17 @@ pub(crate) fn zen_button(
     } else {
         (rgba(p.text_secondary), rgba(p.text_primary))
     };
-    let ground = if on {
-        Ground::Own
+    let tip = if on {
+        "Back to the panels"
     } else {
-        Ground::Hover(rgba(p.raise))
+        "All open chats side by side"
     };
     let tx = tx.clone();
-    let button = div()
-        .id(ID)
-        .group(ID)
-        .occlude() // the strip under it moves the window
-        .relative()
-        .child(probe_area(ID))
-        .flex_shrink_0()
-        .h(px(m::ICON_BUTTON_TITLEBAR))
-        .px(px(11.0))
-        .gap(px(7.0))
-        .flex()
-        .items_center()
-        .rounded(px(m::RADIUS_ITEM))
-        .cursor_pointer()
-        .when(on, |button| button.bg(rgba(p.pill)))
-        .tooltip(crate::ui::tooltip::tooltip(if on {
-            "Back to the panels"
-        } else {
-            "All open chats side by side"
-        }))
-        .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
-        });
-    let button = strip
-        .cell(button, ID, ground)
+    let toggle = move |_: &mut Window, _: &mut App| {
+        let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
+    };
+    let filled = on.then(|| rgba(p.pill));
+    let button = strip_button(ID, tip, true, filled, Some(strip), p, toggle)
         .child(if on {
             // Drawn stroke by stroke when the mode begins.
             let begin = move || Enso {
@@ -93,37 +72,6 @@ pub(crate) fn zen_button(
         );
     crate::ui::focus_ring::focusable(button, "tb:zen", m::RADIUS_ITEM, rgba(p.accent_primary))
         .into_any_element()
-}
-/// A button of the program in the head of a chat.
-pub(crate) fn head_button(
-    id: String,
-    icon: &'static str,
-    tip: &'static str,
-    side: f32,
-    act: impl Fn() + 'static,
-    p: &Palette,
-) -> AnyElement {
-    let (over, bright) = (rgba(p.raise), rgba(p.text_primary));
-    let group = SharedString::from(format!("g-{id}"));
-    let button = div()
-        .id(SharedString::from(id.clone()))
-        .group(group.clone())
-        .occlude() // under it is the page
-        .size(px(side))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(9.0))
-        .cursor_pointer()
-        .hover(move |s| s.bg(over))
-        .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_press(move |_, _| act())
-        .child(
-            ui_icon(icon, 15.0)
-                .text_color(rgba(p.text_secondary))
-                .group_hover(group, move |s| s.text_color(bright)),
-        );
-    crate::ui::focus_ring::focusable(button, &id, 9.0, rgba(p.accent_primary)).into_any_element()
 }
 
 struct Enso {

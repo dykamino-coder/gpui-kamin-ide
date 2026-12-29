@@ -2,7 +2,7 @@
 
 mod action;
 
-pub(crate) use action::action_button;
+pub(crate) use action::{action_button, strip_button};
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
