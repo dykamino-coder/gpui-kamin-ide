@@ -34,10 +34,9 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   // already reports receipts/fallback with this same ID. The id keeps the
   // composer's draft (its own text and attachments) until the outcome is known.
   const draft = original?.message === message ? original.draft : undefined
-  const submissionId = optimisticSubmission(tabId, message, draft)
   // Only the browser has an outbox before the host receipt. The first
   // receipt replaces these actions with the ones the host actually offers.
-  if (vscodeApi.onHostMessage) receiveSubmission(tabId, { id: submissionId, state: 'queued', actions: ['cancel'] })
+  const submissionId = optimisticSubmission(tabId, message, draft, vscodeApi.onHostMessage ? ['cancel'] : [])
 
   const nextSend = new Map(lastSendAt.value)
   nextSend.set(tabId, Date.now())
