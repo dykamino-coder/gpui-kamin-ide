@@ -1,6 +1,6 @@
 //! Поиск в терминале: открыть, искать, перейти, закрыть.
 
-use gpui::{Context, Entity, Focusable as _, Subscription, Window};
+use gpui::{Context, Entity, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState, SelectAll};
 
 use crate::root::RootView;
@@ -24,7 +24,7 @@ impl RootView {
         let case = old.as_ref().is_some_and(|f| f.find.case);
         let seed = seed.or(old.map(|f| f.find.query));
         let input = crate::ui::term_find::query_input(seed.clone(), window, cx);
-        window.focus(&input.read(cx).focus_handle(cx), cx);
+        input.update(cx, |field, cx| field.focus(window, cx));
         window.dispatch_action(Box::new(SelectAll), cx);
         let change = cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {

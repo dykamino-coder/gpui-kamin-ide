@@ -26,7 +26,9 @@ impl RootView {
                     st.set_value(seed, window, cx);
                     st
                 });
-                window.focus(&input.read(cx).focus_handle(cx), cx);
+                // A field created during render has no previous focus path.
+                // InputState::focus also starts its caret before the first paint.
+                input.update(cx, |field, cx| field.focus(window, cx));
                 // `ref.select()` при входе в правку (`SessionItem.tsx:41`):
                 // имя выделено целиком, ввод сразу заменяет его
                 window.dispatch_action(Box::new(gpui_component::input::SelectAll), cx);
@@ -47,7 +49,7 @@ impl RootView {
             if self.style.find.is_none() {
                 let hint = format!("Search {} themes", self.style.themes.len());
                 let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-                window.focus(&input.read(cx).focus_handle(cx), cx);
+                input.update(cx, |field, cx| field.focus(window, cx));
                 self.style.find_sub =
                     Some(cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
                         if matches!(event, InputEvent::Change) {
@@ -71,7 +73,7 @@ impl RootView {
                         .unwrap_or_else(|| "Type to filter…".into()),
                 )
             });
-            window.focus(&input.read(cx).focus_handle(cx), cx);
+            input.update(cx, |field, cx| field.focus(window, cx));
             self.qp_sub = Some(cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
                 if let (InputEvent::Change, Some(pick)) = (event, this.quick_pick.as_mut()) {
                     pick.active = 0;
@@ -141,7 +143,7 @@ impl RootView {
         if self.palette_open && self.palette_input.is_none() {
             let input =
                 cx.new(|cx| InputState::new(window, cx).placeholder("Type a command name…"));
-            window.focus(&input.read(cx).focus_handle(cx), cx);
+            input.update(cx, |field, cx| field.focus(window, cx));
             self.sov.palette_active = 0;
             self.palette_sub = Some(cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {

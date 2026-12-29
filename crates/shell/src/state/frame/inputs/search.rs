@@ -5,7 +5,7 @@ impl RootView {
         // Quick Open: инпут + подписка (Change → findFile-запрос)
         if self.sov.quickopen_open && self.sov.quickopen_input.is_none() {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder("Type a file name…"));
-            window.focus(&input.read(cx).focus_handle(cx), cx);
+            input.update(cx, |field, cx| field.focus(window, cx));
             self.sov.quickopen_sub = Some(cx.subscribe(
                 &input,
                 |this, entity, event: &InputEvent, cx| {
@@ -34,7 +34,7 @@ impl RootView {
         // Find in Files: инпут + подписка (Change → findInFiles при len>=2)
         if self.sov.fif_open && self.sov.fif_input.is_none() {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in files…"));
-            window.focus(&input.read(cx).focus_handle(cx), cx);
+            input.update(cx, |field, cx| field.focus(window, cx));
             self.sov.fif_sub = Some(cx.subscribe(
                 &input,
                 |this, entity, event: &InputEvent, cx| {
@@ -67,7 +67,7 @@ impl RootView {
         if self.sov.ws_open && self.sov.ws_input.is_none() {
             let input =
                 cx.new(|cx| InputState::new(window, cx).placeholder("Go to symbol in workspace…"));
-            window.focus(&input.read(cx).focus_handle(cx), cx);
+            input.update(cx, |field, cx| field.focus(window, cx));
             self.sov.ws_sub = Some(cx.subscribe(&input, |this, entity, _: &InputEvent, cx| {
                 let q = entity.read(cx).value().to_string();
                 this.sov.ws_query_len = q.chars().count();

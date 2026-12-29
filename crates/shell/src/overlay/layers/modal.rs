@@ -44,7 +44,7 @@ impl RootView {
                         }
                     });
                     self.modal_input_sub = Some(sub);
-                    window.focus(&input.read(cx).focus_handle(cx), cx);
+                    input.update(cx, |field, cx| field.focus(window, cx));
                     // `inputRef.current?.select()` при открытии
                     // (`PromptModal.tsx:42-45`): предложенное имя выделено
                     // целиком, ввод сразу заменяет его
