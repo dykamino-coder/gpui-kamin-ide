@@ -111,7 +111,7 @@ impl WindowsWindowInner {
             WM_QUERYENDSESSION => Some(1),
             WM_ENDSESSION => self.handle_end_session_msg(wparam),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
-            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
+            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(handle),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
@@ -456,7 +456,7 @@ impl WindowsWindowInner {
         if handled { Some(0) } else { Some(1) }
     }
 
-    fn handle_mouse_leave_msg(&self) -> Option<isize> {
+    fn handle_mouse_leave_msg(&self, handle: HWND) -> Option<isize> {
         self.state.hovered.set(false);
         // The next window's `WM_SETCURSOR` picks its own cursor, so we just clear
         // the flag for tight `is_cursor_visible()` semantics.
@@ -467,6 +467,14 @@ impl WindowsWindowInner {
                 .callbacks
                 .hovered_status_change
                 .set(Some(callback));
+        }
+        // KaminIDE patch: elements hear of it too. The message for the frame of the
+        // window also comes when the pointer goes on into the window: then it has not left.
+        if pointer_is_elsewhere(handle)
+            && let Some(mut func) = self.state.callbacks.input.take()
+        {
+            func(PlatformInput::MouseExited(MouseExitEvent::default()));
+            self.state.callbacks.input.set(Some(func));
         }
 
         Some(0)
@@ -1858,4 +1866,12 @@ mod forced_frame_tests {
             }
         }
     }
+}
+
+/// KaminIDE patch: another window is under the cursor. False where the cursor
+/// cannot be asked, as on a desktop that is not shown.
+fn pointer_is_elsewhere(handle: HWND) -> bool {
+    let mut cursor = POINT::default();
+    // SAFETY: both calls only read; `cursor` outlives them.
+    unsafe { GetCursorPos(&mut cursor).is_ok() && WindowFromPoint(cursor) != handle }
 }

@@ -25,10 +25,12 @@ struct Clock(Option<Instant>);
 
 impl Clock {
     /// Seconds since the last frame; the first one counts as an ordinary frame.
+    /// On a busy machine frames are rare: the movement takes no longer for it
+    /// (the springs are counted in short steps anyway).
     fn tick(&mut self) -> f32 {
         let now = Instant::now();
         let last = self.0.replace(now);
-        last.map_or(0.016, |last| (now - last).as_secs_f32().clamp(0.001, 0.05))
+        last.map_or(0.016, |last| (now - last).as_secs_f32().clamp(0.001, 0.5))
     }
 
     fn stop(&mut self) {

@@ -95,12 +95,12 @@ impl State {
     pub(super) fn settle(&mut self, mouse: Point<Pixels>) {
         self.cells.retain(|_, cell| std::mem::take(&mut cell.seen));
         let Some(over) = &self.over else { return };
-        // The list went on under a resting pointer.
-        let left = (self.cells.get(over)).is_none_or(|cell| !cell.bounds.contains(&mouse));
-        if left {
-            self.over = (self.cells.iter())
-                .find(|(_, cell)| cell.bounds.contains(&mouse))
-                .map(|(key, _)| key.clone());
+        // The list went on under a resting pointer. The border of an item is no
+        // part of `bounds`: over it the item is still what its listener named.
+        let here = |(_, cell): &(&SharedString, &Cell)| cell.bounds.contains(&mouse);
+        let next = self.cells.iter().find(here).map(|(key, _)| key.clone());
+        if next.is_some() || !self.cells.contains_key(over) {
+            self.over = next;
         }
     }
 

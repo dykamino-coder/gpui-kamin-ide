@@ -9,13 +9,14 @@ const CHOSEN: u32 = 0x65_4321;
 /// Three buttons one under another; the second one is active.
 struct Rail {
     shown: usize,
+    border: f32,
 }
 
 impl Render for Rail {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let strip = Strip::new("test-rail", Axis::Down, 4.0);
         let cell = |i: usize| {
-            let button = div().id(i).size(px(20.0));
+            let button = div().id(i).size(px(20.0)).border(px(self.border));
             let ground = Ground::of(i == 1, gpui::rgb(CHOSEN), gpui::rgb(LIGHT));
             strip.cell(button, i.to_string(), ground)
         };
@@ -58,7 +59,10 @@ fn place(color: u32, cx: &mut VisualTestContext) -> Option<f32> {
 #[gpui::test]
 fn the_highlight_goes_with_the_pointer(cx: &mut TestAppContext) {
     cx.update(crate::startup::configure);
-    let (view, cx) = cx.add_window_view(|_, _| Rail { shown: 3 });
+    let (view, cx) = cx.add_window_view(|_, _| Rail {
+        shown: 3,
+        border: 0.0,
+    });
     assert_eq!(at(150.0, cx), None);
     assert_eq!(at(10.0, cx), Some(0.0));
     assert_eq!(at(30.0, cx), None, "the active one has a ground of its own");
@@ -69,6 +73,18 @@ fn the_highlight_goes_with_the_pointer(cx: &mut TestAppContext) {
         cx.notify();
     });
     assert_eq!(drawn(cx), None, "the button is gone");
+}
+
+#[gpui::test]
+fn the_border_of_an_item_belongs_to_it(cx: &mut TestAppContext) {
+    cx.update(crate::startup::configure);
+    let (_, cx) = cx.add_window_view(|_, _| Rail {
+        shown: 3,
+        border: 2.0,
+    });
+    assert_eq!(at(41.0, cx), Some(42.0));
+    assert_eq!(at(59.0, cx), Some(42.0));
+    assert_eq!(at(1.0, cx), Some(2.0));
 }
 
 /// The same buttons in a window that opens: all of it is laid out at once.
@@ -95,7 +111,12 @@ impl Render for Opening {
 #[gpui::test]
 fn the_chosen_one_has_its_ground_in_the_first_frame_of_a_window(cx: &mut TestAppContext) {
     cx.update(crate::startup::configure);
-    let (_, cx) = cx.add_window_view(|_, cx| Opening(cx.new(|_| Rail { shown: 3 })));
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        Opening(cx.new(|_| Rail {
+            shown: 3,
+            border: 0.0,
+        }))
+    });
     cx.run_until_parked();
     assert_eq!(place(CHOSEN, cx), Some(20.0));
 }

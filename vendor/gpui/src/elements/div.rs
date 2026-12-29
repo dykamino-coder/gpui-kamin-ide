@@ -3332,6 +3332,10 @@ impl Interactivity {
             // and a registered one keeps a retained copy of this paint from
             // moving (`Window::retained_movable`).
             if let Some(hover_state) = hover_state {
+                if !cx.has_active_drag() {
+                    let hovered = hitbox.is_hovered(window);
+                    settle_hover(&hover_state, |state| &mut state.element, hovered, window, cx);
+                }
                 window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
                     let hovered = hitbox.is_hovered(window);
                     let was_hovered = hover_state.borrow().element;
@@ -3351,6 +3355,12 @@ impl Interactivity {
                     .cloned();
                 let current_view = window.current_view();
 
+                if let Some(hover_state) = &hover_state
+                    && !cx.has_active_drag()
+                {
+                    let hovered = group_hitbox_id.is_hovered(window);
+                    settle_hover(hover_state, |state| &mut state.group, hovered, window, cx);
+                }
                 window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
                     let group_hovered = group_hitbox_id.is_hovered(window);
                     let was_group_hovered = hover_state
@@ -3687,6 +3697,7 @@ impl Interactivity {
                     let source_bounds = hitbox.bounds;
                     move |window: &Window| {
                         !window.last_input_was_keyboard()
+                            && !window.mouse_left
                             && pending_mouse_down.borrow().is_none()
                             && source_bounds.contains(&window.mouse_position())
                     }
@@ -4189,6 +4200,33 @@ pub struct ElementHoverState {
 
     /// True if this element is hovered, false otherwise
     pub element: bool,
+
+    /// KaminIDE patch: where the pointer rested when a frame took the hover away.
+    left_at: Option<Point<Pixels>>,
+}
+
+/// KaminIDE patch: an element is laid out with the hover its last mouse move told it of.
+/// A layout, a key or the pointer leaving the window change what is hovered without one:
+/// the painted element tells it. A hover that a frame took away does not come back while
+/// the pointer rests, or a style that moves the element would switch it for ever.
+fn settle_hover(
+    state: &Rc<RefCell<ElementHoverState>>,
+    shown: fn(&mut ElementHoverState) -> &mut bool,
+    hovered: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let pointer = window.mouse_position();
+    {
+        let mut state = state.borrow_mut();
+        if *shown(&mut state) == hovered || hovered && state.left_at == Some(pointer) {
+            return;
+        }
+        *shown(&mut state) = hovered;
+        state.left_at = (!hovered).then_some(pointer);
+    }
+    let view = window.current_view();
+    window.defer(cx, move |window, cx| window.notify_hover(view, cx));
 }
 
 pub(crate) enum ActiveTooltip {
@@ -4260,6 +4298,10 @@ pub(crate) fn register_tooltip_mouse_handlers(
 ) {
     let current_view = window.current_view();
     let show_delay = show_delay.unwrap_or(DEFAULT_TOOLTIP_SHOW_DELAY);
+    // A tooltip shown by a long touch stays for as long as the finger does.
+    if !long_press_tooltip_active.get() {
+        drop_tooltip_of_moved_element(active_tooltip, &check_is_hovered_during_prepaint, window);
+    }
 
     window.on_mouse_event({
         let active_tooltip = active_tooltip.clone();
@@ -4337,6 +4379,30 @@ pub(crate) fn register_tooltip_mouse_handlers(
             }
         }
     });
+}
+
+/// KaminIDE patch: an element that a layout took away from a resting pointer sends no mouse event.
+/// Its tooltip still asks the place where the element stood when the tooltip was scheduled.
+fn drop_tooltip_of_moved_element(
+    active_tooltip: &Rc<RefCell<Option<ActiveTooltip>>>,
+    is_hovered_now: &Rc<dyn Fn(&Window) -> bool>,
+    window: &mut Window,
+) {
+    let shown = match active_tooltip.borrow().as_ref() {
+        Some(ActiveTooltip::WaitingForShow { .. }) => false,
+        Some(ActiveTooltip::Visible {
+            is_hoverable: false,
+            ..
+        }) => true,
+        _ => return,
+    };
+    if is_hovered_now(window) {
+        return;
+    }
+    active_tooltip.borrow_mut().take();
+    if shown {
+        window.on_next_frame(|window, _| window.refresh());
+    }
 }
 
 /// Handles displaying tooltips when an element is hovered.
@@ -5777,6 +5843,216 @@ mod tests {
             .unwrap();
 
         (test_app, any_window, captured_active_tooltip)
+    }
+
+    /// A row whose name brightens with it; `inks` keeps the colour of every layout.
+    struct HoveredRow {
+        left: Pixels,
+        inks: Rc<RefCell<Vec<crate::Hsla>>>,
+    }
+
+    #[derive(crate::IntoElement)]
+    struct Ink(Rc<RefCell<Vec<crate::Hsla>>>);
+
+    impl crate::RenderOnce for Ink {
+        fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+            self.0.borrow_mut().push(window.text_style().color);
+            crate::Empty
+        }
+    }
+
+    impl Render for HoveredRow {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().text_color(crate::black()).child(
+                div()
+                    .id("row")
+                    .group("row")
+                    .absolute()
+                    .left(self.left)
+                    .size(px(40.))
+                    .child(
+                        div()
+                            .id("name")
+                            .group_hover("row", |style| style.text_color(crate::white()))
+                            .child(Ink(self.inks.clone())),
+                    ),
+            )
+        }
+    }
+
+    #[test]
+    fn what_was_laid_out_as_hovered_changes_back_without_a_mouse_move() {
+        for way in ["exit", "key", "layout"] {
+            let mut app = TestAppContext::single();
+            let inks = Rc::new(RefCell::new(Vec::new()));
+            let window = app.add_window({
+                let inks = inks.clone();
+                move |_, _| HoveredRow {
+                    left: px(0.),
+                    inks,
+                }
+            });
+            let any_window: crate::AnyWindowHandle = window.into();
+            let send = |app: &mut TestAppContext, event: crate::PlatformInput| {
+                app.update_window(any_window, |_, window, cx| {
+                    window.dispatch_event(event, cx);
+                })
+                .unwrap();
+                app.run_until_parked();
+            };
+            let position = point(px(10.), px(10.));
+            let enter = MouseMoveEvent {
+                position,
+                ..Default::default()
+            };
+            app.run_until_parked();
+            send(&mut app, enter.to_platform_input());
+            assert_eq!(inks.borrow().last(), Some(&crate::white()), "{way}");
+            match way {
+                "exit" => send(&mut app, MouseExitEvent::default().to_platform_input()),
+                "key" => send(
+                    &mut app,
+                    crate::PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: crate::Keystroke::parse("a").unwrap(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                ),
+                _ => {
+                    window
+                        .update(&mut app, |view, _, cx| {
+                            view.left = px(200.);
+                            cx.notify();
+                        })
+                        .unwrap();
+                    app.run_until_parked();
+                }
+            }
+            app.update_window(any_window, |_, window, _| window.refresh())
+                .unwrap();
+            app.run_until_parked();
+            assert_eq!(inks.borrow().last(), Some(&crate::black()), "{way}");
+            let drawn = inks.borrow().len();
+            app.run_until_parked();
+            assert_eq!(inks.borrow().len(), drawn, "{way}: no more frames");
+            let back = point(if way == "layout" { px(210.) } else { px(11.) }, px(10.));
+            send(
+                &mut app,
+                MouseMoveEvent {
+                    position: back,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+            );
+            assert_eq!(inks.borrow().last(), Some(&crate::white()), "{way}: back");
+        }
+    }
+
+    struct MovingTooltipOwner {
+        left: Pixels,
+        built: Rc<Cell<usize>>,
+    }
+
+    impl Render for MovingTooltipOwner {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let built = self.built.clone();
+            div().size_full().child(
+                div()
+                    .id("moving-target")
+                    .absolute()
+                    .left(self.left)
+                    .size(px(40.))
+                    .tooltip(move |_, cx| {
+                        built.set(built.get() + 1);
+                        cx.new(|_| crate::Empty).into()
+                    }),
+            )
+        }
+    }
+
+    #[test]
+    fn a_tooltip_goes_with_an_element_that_leaves_a_resting_pointer() {
+        for already_shown in [false, true] {
+            let mut app = TestAppContext::single();
+            let built = Rc::new(Cell::new(0));
+            let window = app.add_window({
+                let built = built.clone();
+                move |_, _| MovingTooltipOwner {
+                    left: px(0.),
+                    built,
+                }
+            });
+            let any_window: crate::AnyWindowHandle = window.into();
+            let draw = |app: &mut TestAppContext| {
+                app.update_window(any_window, |_, window, cx| window.draw(cx).clear(cx))
+                    .unwrap();
+            };
+            draw(&mut app);
+            app.update_window(any_window, |_, window, cx| {
+                let position = point(px(10.), px(10.));
+                window.dispatch_event(
+                    MouseMoveEvent {
+                        position,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+            if already_shown {
+                app.dispatcher.advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY);
+                app.run_until_parked();
+                assert_eq!(built.get(), 1);
+            }
+            window
+                .update(&mut app, |view, _, cx| {
+                    view.left = px(200.);
+                    cx.notify();
+                })
+                .unwrap();
+            draw(&mut app);
+            app.dispatcher.advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY * 2);
+            app.run_until_parked();
+            draw(&mut app);
+            assert_eq!(built.get(), usize::from(already_shown));
+            let shown = app
+                .update_window(any_window, |_, window, _| {
+                    window.rendered_frame.tooltip_requests.iter().flatten().count()
+                })
+                .unwrap();
+            assert_eq!(shown, 0, "already shown: {already_shown}");
+        }
+    }
+
+    #[test]
+    fn a_tooltip_ends_with_the_frame_that_shows_it_no_more() {
+        let mut app = TestAppContext::single();
+        let window = app.add_window(|_, _| MovingTooltipOwner {
+            left: px(0.),
+            built: Rc::default(),
+        });
+        let any_window: crate::AnyWindowHandle = window.into();
+        let held = |app: &mut TestAppContext| {
+            app.update_window(any_window, |_, window, _| {
+                window.rendered_frame.tooltip_requests.iter().flatten().count()
+            })
+            .unwrap()
+        };
+        for (left, after) in [(10., 1), (100., 0)] {
+            app.run_until_parked();
+            app.update_window(any_window, |_, window, cx| {
+                let event = MouseMoveEvent {
+                    position: point(px(left), px(10.)),
+                    ..Default::default()
+                };
+                window.dispatch_event(event.to_platform_input(), cx);
+            })
+            .unwrap();
+            app.dispatcher.advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY);
+            app.run_until_parked();
+            assert_eq!(held(&mut app), after);
+        }
     }
 
     #[test]

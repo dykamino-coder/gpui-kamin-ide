@@ -1602,6 +1602,8 @@ pub struct Window {
     default_prevented: bool,
     mouse_position: Point<Pixels>,
     mouse_hit_test: HitTest,
+    /// KaminIDE patch: the pointer is over no part of the window (`hit_pointer`).
+    pub(crate) mouse_left: bool,
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
@@ -2613,6 +2615,7 @@ impl Window {
             default_prevented: true,
             mouse_position,
             mouse_hit_test: HitTest::default(),
+            mouse_left: false,
             modifiers,
             capslock,
             scale_factor,
@@ -4444,7 +4447,7 @@ impl Window {
         );
 
         let _hit_started = std::time::Instant::now();
-        self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
+        self.mouse_hit_test = self.hit_pointer(&self.next_frame);
         crate::frame_perf::HITTEST_US.fetch_add(
             _hit_started.elapsed().as_micros() as u32,
             std::sync::atomic::Ordering::Relaxed,
@@ -4526,7 +4529,7 @@ impl Window {
                 .get(tooltip_request_index)
                 .cloned()
             else {
-                log::error!("Unexpectedly absent TooltipRequest");
+                // KaminIDE patch: given up in the frame it was replayed from.
                 continue;
             };
             let mut element = tooltip_request.tooltip.view.clone().into_any_element();
@@ -4570,6 +4573,9 @@ impl Window {
             let is_visible =
                 (tooltip_request.tooltip.check_visible_and_update)(tooltip_bounds, self, cx);
             if !is_visible {
+                // KaminIDE patch: this frame shows it no more. The request would
+                // hold the view, and what its end tells, until another frame.
+                self.next_frame.tooltip_requests[tooltip_request_index] = None;
                 continue;
             }
 
@@ -7938,6 +7944,18 @@ impl Window {
             self.refresh();
         }
 
+        // KaminIDE patch: once the pointer has left the window nothing is under it.
+        match &event {
+            PlatformInput::MouseExited(_) => self.mouse_left = true,
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::MouseUp(_)
+            | PlatformInput::ScrollWheel(_)
+            | PlatformInput::Touch(_)
+            | PlatformInput::FileDrop(_) => self.mouse_left = false,
+            _ => {}
+        }
+
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
@@ -8269,13 +8287,22 @@ impl Window {
         });
     }
 
+    /// KaminIDE patch: what lies under the pointer in `frame`: nothing after it
+    /// has left the window, though its last place is inside.
+    fn hit_pointer(&self, frame: &Frame) -> HitTest {
+        if self.mouse_left {
+            return HitTest::default();
+        }
+        frame.hit_test(self.mouse_position)
+    }
+
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
         // KaminIDE patch: нажатие мышью гасит `:focus-visible` — как в браузере,
         // где клик даёт `:focus`, но НЕ `:focus-visible`.
         if self.focus_visible && event.downcast_ref::<crate::MouseDownEvent>().is_some() {
             self.focus_visible = false;
         }
-        let hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        let hit_test = self.hit_pointer(&self.rendered_frame);
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
             self.reset_cursor_style(cx);
