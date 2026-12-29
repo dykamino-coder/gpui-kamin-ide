@@ -6,65 +6,60 @@ use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// The rows of the sidebar: the chosen one stands on a raised ground.
-pub(crate) fn sample_list_item(p: &Palette) -> AnyElement {
-    let rows: [(&'static str, &'static str, bool, bool); 4] = [
-        ("\u{ea83}", "Sessions", false, false),
-        ("\u{eb51}", "Settings", true, false),
-        ("\u{eae6}", "Extensions", false, false),
-        ("\u{ead0}", "Disabled", false, true),
-    ];
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
-        .w_full()
-        .max_w(px(280.0));
-    for (glyph, label, active, disabled) in rows {
-        let hover_bg = rgba(p.raise);
-        let mut row = div()
+use crate::events::CzEvent;
+use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::design_samples::{DesignAction, DesignState};
+use crate::ui::motion::glide::{Axis, Ground, Strip};
+use smol::channel::Sender;
+
+pub(crate) fn sample_list_item(
+    st: &DesignState,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> AnyElement {
+    let strip = Strip::new("design-list", Axis::Down, m::RADIUS_ITEM);
+    let mut items = div().flex().flex_col().gap(px(m::SPACE_1));
+    for (i, label) in ["Sessions", "Settings", "Extensions", "Disabled"]
+        .into_iter()
+        .enumerate()
+    {
+        let tx = tx.clone();
+        let selected = st.row == i;
+        let ink = if i == 3 {
+            p.text_disabled
+        } else if selected {
+            p.text_primary
+        } else {
+            p.text_secondary
+        };
+        let item = div()
             .id(label)
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_2))
-            .w_full()
             .px(px(m::SPACE_3))
             .py(px(m::SPACE_2))
-            .rounded(px(m::RADIUS_ITEM))
             .text_size(px(m::FS_LINE))
-            .text_color(rgba(p.text_secondary))
-            // `.listItem { cursor: pointer }`, `.listItemDisabled { cursor:
-            // not-allowed }` — курсора у семпла не было вовсе
-            .cursor(if disabled {
-                gpui::CursorStyle::OperationNotAllowed
-            } else {
-                gpui::CursorStyle::PointingHand
-            })
-            .child(crate::ui::icon::codicon(glyph, 14.0))
-            .child(
-                // `.tabLabel { overflow: hidden; text-overflow: ellipsis;
-                // min-width: 0 }`
-                div()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(label),
-            );
-        if active {
-            row = row.bg(rgba(p.bg_surface)).text_color(rgba(p.text_primary));
-        } else if disabled {
-            row = row.opacity(0.45);
+            .text_color(rgba(ink))
+            .child(label);
+        items = items.child(if i == 3 {
+            item.cursor(gpui::CursorStyle::OperationNotAllowed)
         } else {
-            row = row.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)));
-        }
-        list = list.child(row);
+            let ground = Ground::of(selected, rgba(p.bg_surface), rgba(p.raise));
+            strip
+                .cell(item, label, ground)
+                .cursor_pointer()
+                .on_press(move |_, _| {
+                    let _ =
+                        tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Row(i))));
+                })
+        });
     }
-    list.into_any_element()
+    strip
+        .around(items)
+        .w_full()
+        .max_w(px(280.0))
+        .into_any_element()
 }
-/// `.input` — 8/12, border bg-surface, r-sm, bg-base, fs-md, max-w 360;
-/// `:focus` → рамка accent-primary. Это ЖИВОЙ `<input>` оригинала
-/// (`component-samples.tsx:88-94`), а не статичный div.
+
 pub(crate) fn sample_input(
     input: Option<&gpui::Entity<gpui_component::input::InputState>>,
     focused: bool,

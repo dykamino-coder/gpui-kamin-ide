@@ -3,7 +3,7 @@ import { computed, signal } from '@preact/signals'
 import { DEFAULT_MODEL_ID } from '@kamin/bridge-client/composer'
 
 export type SidebarMode = 'sessions' | 'customize'
-export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp' | 'plugins' | 'sources' | 'monitors' | 'sync' | 'logs' | 'hooks' | 'stats' | 'compatibility' | null
+export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp' | 'plugins' | 'sources' | 'monitors' | 'sync' | 'logs' | 'hooks' | 'stats' | 'design' | 'compatibility' | null
 
 // True until the first `useInit` pass finishes restoring persisted tabs/state.
 // Gates the main panel's empty view: while restoring we show a "Restoring…" cue

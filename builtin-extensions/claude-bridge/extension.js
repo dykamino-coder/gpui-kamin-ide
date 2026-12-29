@@ -84156,7 +84156,8 @@ var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzMonitors",
   "claudeBridgeCzSync",
   "claudeBridgeCzLogs",
-  "claudeBridgeCzStats"
+  "claudeBridgeCzStats",
+  "claudeBridgeCzDesign"
 ];
 
 // src/index.ts

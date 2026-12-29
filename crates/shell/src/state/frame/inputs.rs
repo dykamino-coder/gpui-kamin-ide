@@ -88,6 +88,16 @@ impl RootView {
         {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder("Sample input"));
             self.cz.design_input = Some(input);
+            let search =
+                cx.new(|cx| InputState::new(window, cx).placeholder("Find components or tokens"));
+            cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.design.query = input.read(cx).value().trim().to_lowercase();
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.design.search = Some(search);
         }
         // Фильтр Logs/System: инпут + Change-подписка (перефильтр по вводу)
         if self.cz.customize_open

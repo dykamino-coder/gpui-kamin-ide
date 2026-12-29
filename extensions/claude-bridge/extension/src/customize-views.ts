@@ -7,5 +7,5 @@
 export const CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzSettings", "claudeBridgeCzSkills", "claudeBridgeCzAgents", "claudeBridgeCzMcp",
   "claudeBridgeCzHooks", "claudeBridgeCzPlugins", "claudeBridgeCzSources", "claudeBridgeCzCompatibility", "claudeBridgeCzMonitors",
-  "claudeBridgeCzSync", "claudeBridgeCzLogs", "claudeBridgeCzStats",
+  "claudeBridgeCzSync", "claudeBridgeCzLogs", "claudeBridgeCzStats", "claudeBridgeCzDesign",
 ]

@@ -9,6 +9,7 @@ import { MonitorsPanel } from './monitors/MonitorsPanel'
 import { SyncedDataPanel } from './sync/SyncedDataPanel'
 import { LogsPanel } from './logs/LogsPanel'
 import { HooksPanel } from './hooks/HooksPanel'
+import { DesignPanel } from './DesignPanel'
 import { StatsPanel } from './stats/StatsPanel'
 import { SourcesPanel } from './sources/SourcesPanel'
 import { CompatibilityPanel } from './compatibility/CompatibilityPanel'
@@ -50,4 +51,5 @@ export const SECTIONS: CustomizeSection[] = [
   { panel: 'sync', icon: 'fas fa-cloud-arrow-up', label: 'Synced data', desc: 'Skills / agents / commands on server', Component: SyncedDataPanel },
   { panel: 'logs', icon: 'fas fa-triangle-exclamation', label: 'Logs', desc: 'Errors & warnings since app start', Component: LogsPanel },
   { panel: 'stats', icon: 'fas fa-chart-column', label: 'Stats', desc: 'Token usage overview', Component: StatsPanel },
+  { panel: 'design', icon: 'fas fa-swatchbook', label: 'Bridge components', desc: 'Live controls, theme and motion', Component: DesignPanel },
 ]

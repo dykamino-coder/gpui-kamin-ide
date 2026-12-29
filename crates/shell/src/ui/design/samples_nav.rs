@@ -1,213 +1,85 @@
 //! Семплы: стрип табов, колонка иконок, дерево.
 
-use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
+use crate::ui::activity::tile::{LEFT_SIDE, tile_button};
 pub(crate) use crate::ui::design::samples_tree::sample_tree;
+use crate::ui::design_samples::{DesignAction, DesignState};
+use crate::ui::motion::glide::{Axis, Strip};
+use crate::ui::pane;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-/// Горизонтальный tab-стрип — рецепт `BottomTabBar`: `.strip` gap space-1 +
-/// padding 4/8, `.tab` h24 px10 gap6 r-sm fs11/500 text-secondary,
-/// active = accent 16% + text-primary.
 pub(crate) fn sample_tab_strip(
-    st: &crate::ui::design_samples::DesignState,
+    st: &DesignState,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // Токены тулов, а не готовые глифы: `ToolIcon` отдаёт Phosphor-SVG для
-    // `terminal`/`warning` и кодикон для `output`
-    // `useState("terminal")` оригинала (`component-samples-extra.tsx:45`) —
-    // активный таб живёт в состоянии и переключается кликом
-    let tabs: [(&'static str, &'static str); 3] = [
-        ("terminal", "Terminal"),
-        ("warning", "Problems"),
-        ("output", "Output"),
-    ];
-    // `.strip` — внешняя полоса, `.tabs` — ВНУТРЕННИЙ слой со скроллом
-    // (`BottomTabBar.module.css:14-21`): flex 1, min-width 0, overflow-x auto
-    let mut tabs_layer = div()
+    let strip = pane::tab_strip("design-tools");
+    let mut items = div()
         .id("smp-tabs")
         .flex()
         .items_center()
-        .gap(px(m::SPACE_1))
-        .flex_1()
-        .min_w(px(0.))
+        .gap(px(pane::TAB_GAP))
+        .min_w(px(0.0))
         .overflow_x_scroll()
-        .relative()
-        // Досье 146 — СЕМПЛ стрипа, а не живой стрип панели
         .child(crate::probe::registry::probe_area("sample-tab-strip"));
-    for (icon, label) in tabs {
+    for (icon, label) in [
+        ("terminal", "Terminal"),
+        ("warning", "Problems"),
+        ("output", "Output"),
+    ] {
+        let tx = tx.clone();
         let active = st.strip_tab == icon;
-        let hover_bg = rgba(p.raise);
-        // `TAB_ICON_SIZE_PX = 13` (`BottomTabBar.tsx:24`)
-        let glyph_color = if active {
-            rgba(p.text_primary)
-        } else {
-            rgba(p.text_secondary)
-        };
-        let tab_group = SharedString::from(format!("smp-tabg-{label}"));
-        let mut t = div()
-            .id(SharedString::from(format!("smp-tab-{label}")))
-            .group(tab_group.clone())
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .h(px(30.0))
-            .px(px(10.0))
-            .rounded(px(m::RADIUS_SM))
-            // `.tab { white-space: nowrap }` (`BottomTabBar.module.css:37`)
-            .whitespace_nowrap()
-            .text_size(px(m::FS_LABEL))
-            .letter_spacing(px(m::FS_LABEL * 0.02))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(rgba(p.text_secondary))
-            .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, {
-                let tx = tx.clone();
-                let id = icon.to_string();
-                move |_, _, _| {
+        let key: SharedString = format!("design-tool-{icon}").into();
+        items = items.child(
+            pane::tab(key.clone(), strip, active, p)
+                .child(pane::label(label, key, active, p))
+                .on_press(move |_, _| {
                     let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(
-                        crate::ui::design_samples::DesignAction::PickStripTab(id.clone()),
+                        DesignAction::PickStripTab(icon.into()),
                     )));
-                }
-            })
-            // `.tab:hover { color: text-primary }` через currentColor красит
-            // и глиф — прибитый аргументом цвет ховер не видел
-            .child(crate::ui::activity_bar::tool_glyph_group_hover(
-                icon,
-                13.0,
-                13.0,
-                glyph_color,
-                tab_group,
-                rgba(p.text_primary),
-            ))
-            // `.tabLabel { overflow: hidden; text-overflow: ellipsis }`
-            // (`BottomTabBar.module.css:56-60`)
-            .child(
-                div()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(label),
-            );
-        if active {
-            t = t.bg(rgba(p.raise)).text_color(rgba(p.text_primary));
-        } else {
-            // `.tab:hover` — bg-surface 50 % + text-primary; ховера у семпла
-            // не было вовсе
-            t = t.hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)));
-        }
-        // Табы оригинала — `<button aria-pressed>`, значит таб-стопы с
-        // `button:focus-visible` (`theme/global.css:38-43`)
-        tabs_layer = tabs_layer.child(crate::ui::focus_ring::focusable(
-            t,
-            &format!("smp-tab:{label}"),
-            m::RADIUS_SM,
-            rgba(p.accent_primary),
-        ));
+                }),
+        );
     }
-    // `.strip`: flex, items-center, gap space-1, flex-shrink 0, padding 4/8,
-    // radius-sm — `gap` и `flex-shrink` стояли только на внутреннем `.tabs`
-    div()
-        .flex()
-        .items_center()
-        .gap(px(m::SPACE_1))
-        .flex_shrink_0()
-        .w_full()
-        .max_w(px(360.0))
-        .px(px(m::SPACE_2))
-        .py(px(4.0))
-        .rounded(px(m::RADIUS_SM))
-        .child(tabs_layer)
+    pane::tab_head(p)
+        .child(pane::tabs(strip, items))
         .into_any_element()
 }
-/// Вертикальная колонка иконок — рецепт `ActivityBar`: бар 48 + py space-3,
-/// `.list` gap 2, плитка 32×32 r-sm, active accent 16% + text-primary,
-/// «…»-пикер в конце через gap space-2.
+
 pub(crate) fn sample_icon_column(
-    st: &crate::ui::design_samples::DesignState,
+    st: &DesignState,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // `ToolIcon` по умолчанию 18; токены из `component-samples-extra.tsx:75-78`
-    // (были подменены кодиконами folder/file/search)
-    // `useState("projects")` оригинала (`component-samples-extra.tsx:74`)
-    let tiles: [(&'static str, &'static str); 3] = [
+    let strip = Strip::new("design-rail", Axis::Down, m::RADIUS_ITEM);
+    let mut items = div().flex().flex_col().gap(px(m::SPACE_2));
+    for (icon, label) in [
         ("folders", "Projects"),
         ("tree-view", "Folder tree"),
         ("search", "Search"),
-    ];
-    let mut list = div().flex().flex_col().items_center().gap(px(2.0));
-    for (i, (icon, tip)) in tiles.into_iter().enumerate() {
-        let active = st.column_tile == icon;
-        let hover_bg = rgba(p.raise);
-        let glyph_color = if active {
-            rgba(p.text_primary)
-        } else {
-            rgba(p.text_muted)
-        };
-        let mut b = div()
-            .id(SharedString::from(format!("smp-tile-{i}")))
-            .w(px(40.0))
-            .h(px(40.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(m::RADIUS_ITEM))
-            .text_color(rgba(p.text_muted))
-            .tooltip(crate::ui::tooltip::tooltip(tip))
-            .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, {
-                let tx = tx.clone();
-                let id = icon.to_string();
-                move |_, _, _| {
-                    let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(
-                        crate::ui::design_samples::DesignAction::PickColumnTile(id.clone()),
-                    )));
-                }
-            })
-            .child(crate::ui::activity_bar::tool_glyph_split(
-                icon,
-                18.0,
-                18.0,
-                glyph_color,
-            ));
-        if active {
-            b = b.bg(rgba(p.raise)).text_color(rgba(p.text_primary));
-        } else {
-            // `.btn:hover` — bg-surface 50 % + text-primary
-            b = b.hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)));
-        }
-        list = list.child(b);
+        ("ellipsis", "More"),
+    ] {
+        let tx = tx.clone();
+        let tile = tile_button(
+            format!("design-rail-{icon}").into(),
+            icon,
+            label.into(),
+            LEFT_SIDE,
+            st.column_tile == icon,
+            false,
+            strip,
+            p,
+        );
+        items = items.child(tile.on_press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(
+                DesignAction::PickColumnTile(icon.into()),
+            )));
+        }));
     }
-    div()
-        .w(px(m::LEFT_RAIL_WIDTH))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(m::SPACE_2))
-        .py(px(m::SPACE_3))
-        .child(list)
-        .child({
-            let hover_bg = rgba(p.raise);
-            div()
-                .id("smp-picker")
-                .w(px(40.0))
-                .h(px(40.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(m::RADIUS_ITEM))
-                .text_color(rgba(p.text_muted))
-                // `.picker:hover` — тот же рецепт, что у плиток
-                .hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)))
-                .tooltip(crate::ui::tooltip::tooltip("Add or remove items"))
-                .child(crate::ui::icon::codicon("\u{ea7c}", 18.0))
-        })
-        .into_any_element()
+    strip.around(items).w(px(LEFT_SIDE)).into_any_element()
 }

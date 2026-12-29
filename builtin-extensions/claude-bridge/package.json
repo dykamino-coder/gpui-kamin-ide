@@ -55,7 +55,8 @@
         { "id": "claudeBridgeCzMonitors", "name": "Monitors", "type": "webview", "icon": "pulse" },
         { "id": "claudeBridgeCzSync", "name": "Synced data", "type": "webview", "icon": "cloud" },
         { "id": "claudeBridgeCzLogs", "name": "Logs", "type": "webview", "icon": "output" },
-        { "id": "claudeBridgeCzStats", "name": "Stats", "type": "webview", "icon": "graph" }
+        { "id": "claudeBridgeCzStats", "name": "Stats", "type": "webview", "icon": "graph" },
+        { "id": "claudeBridgeCzDesign", "name": "Bridge components", "type": "webview", "icon": "symbol-color" }
       ]
     },
     "commands": [

@@ -11,3 +11,17 @@
 
 .hint { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
 .error { font-size: var(--fs-xs); color: var(--accent-red); line-height: 1.45; }
+
+.input {
+  box-sizing: border-box;
+  height: var(--button-submit-height);
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--control-border);
+  border-radius: var(--button-radius);
+  padding: 0 var(--space-3);
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+}
+.input:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }

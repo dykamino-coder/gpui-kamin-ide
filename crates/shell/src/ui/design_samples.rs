@@ -24,6 +24,11 @@ use crate::ui::popover::menu::Menu;
 impl Default for DesignState {
     fn default() -> Self {
         Self {
+            search: None,
+            query: String::new(),
+            group: "Controls",
+            replay: 0,
+            row: 0,
             dropdown_open: false,
             picked: "dark".into(),
             checks: [true, false, true],
@@ -41,7 +46,7 @@ impl Default for DesignState {
 pub fn sample_tooltip(p: &Palette) -> AnyElement {
     ds_btn(DsBtn::Ghost, "ds-tooltip-demo", "Hover me", p)
         .tooltip(crate::ui::tooltip::tooltip(
-            "This is a tooltip — hover for the full text. data-tooltip is set on the element, document-level listener does the rest.",
+            "Tooltips explain a control without moving its neighbours.",
         ))
         .into_any_element()
 }

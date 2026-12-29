@@ -5,7 +5,7 @@ import { hasToken, sidebarMode, activeCustomizePanel } from '../../signals/ui'
 import { ownErrors } from '../../lib/own-errors'
 import { Button } from '../ui/Button'
 
-import { Field } from '../ui/Field'
+import { Field, TextInput } from '../ui/Field'
 import { PanelTabs } from '../ui/PanelTabs'
 import styles from './NoTokenGateModal.module.css'
 
@@ -128,7 +128,7 @@ export function NoTokenGateModal(): JSX.Element | null {
             : 'Create a token for this computer on your server.'}</p>
         </header>
         <Field label="Server URL" htmlFor="gate-url" hint={canonicalUrl && canonicalUrl !== serverUrl && <code>{canonicalUrl}</code>}>
-          <input id="gate-url" type="text" value={serverUrl} disabled={busy} spellcheck={false}
+          <TextInput id="gate-url" type="text" value={serverUrl} disabled={busy} spellcheck={false}
             onInput={e => setServerUrl(e.currentTarget.value)} placeholder="localhost:3456" />
         </Field>
         <PanelTabs label="Token setup" disabled={busy}
@@ -138,7 +138,7 @@ export function NoTokenGateModal(): JSX.Element | null {
         <div class={styles.slot}>
           {pasteMode ? (
             <Field label="Token" htmlFor="gate-token">
-              <input id="gate-token" type="password" value={token} disabled={busy}
+              <TextInput id="gate-token" type="password" value={token} disabled={busy}
                 autoComplete="off" onInput={e => setToken(e.currentTarget.value)} />
             </Field>
           ) : (

@@ -8,6 +8,11 @@ pub(crate) fn next_id() -> u64 {
 /// Состояние интерактивных семплов Design-панели (живёт в RootView).
 #[derive(Clone)]
 pub struct DesignState {
+    pub search: Option<gpui::Entity<gpui_component::input::InputState>>,
+    pub query: String,
+    pub group: &'static str,
+    pub replay: usize,
+    pub row: usize,
     /// `DropdownRow`: открыт ли список тем.
     pub dropdown_open: bool,
     /// `DropdownRow`: выбранный пункт (id), начальный — "dark".
@@ -26,6 +31,10 @@ pub struct DesignState {
 /// Что кликнули в семплах (маршрутизируется в RootView).
 #[derive(Clone)]
 pub enum DesignAction {
+    Group(&'static str),
+    Replay,
+    Segment(usize),
+    Row(usize),
     ToggleDropdown,
     Pick(String),
     ToggleCheck(usize),

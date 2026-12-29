@@ -6,7 +6,9 @@
 //!
 //! Сборка панели целиком осталась в `ui::design_panel`.
 
+pub mod catalog;
 pub mod components;
+mod inline;
 pub mod layout;
 pub mod samples_chrome;
 pub mod samples_input;

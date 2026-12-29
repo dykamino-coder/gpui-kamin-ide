@@ -28,3 +28,8 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
     </div>
   )
 }
+
+/** Single-line field control with the same type and event surface as an input. */
+export function TextInput(props: JSX.IntrinsicElements['input']): JSX.Element {
+  return <input {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+}

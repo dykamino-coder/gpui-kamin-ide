@@ -21,64 +21,60 @@ pub fn design_panel(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let (colors, typo, spacing, radius, shadows) =
-        crate::ui::design::tokens_page::token_sections(p);
-    let components = crate::ui::design::components::components_section(
-        design,
-        design_input,
-        design_input_focused,
-        tx,
-        p,
-    );
-
+    use crate::ui::design::catalog::{header, matches};
+    let mut cards = Vec::new();
+    if design.group == "Tokens" || !design.query.is_empty() {
+        let (colors, typo, spacing, radius, shadows) =
+            crate::ui::design::tokens_page::token_sections(p);
+        let groups = [
+            (
+                "Colors",
+                "Active palette, text, backgrounds, borders and accents.",
+                colors,
+            ),
+            ("Typography", "Font families and the five text sizes.", typo),
+            ("Spacing", "Distances between controls.", spacing),
+            (
+                "Radius",
+                "Corners for badges, controls, cards and panels.",
+                radius,
+            ),
+            ("Shadows", "Elevation above the window.", shadows),
+        ];
+        for (title, hint, body) in groups {
+            if matches(design, "Tokens", title, hint) {
+                cards.push(section(title, hint, body, p));
+            }
+        }
+    }
+    if design.group != "Tokens" || !design.query.is_empty() {
+        cards.extend(crate::ui::design::components::components_section(
+            design,
+            design_input,
+            design_input_focused,
+            tx,
+            p,
+        ));
+    }
+    let empty = cards.is_empty();
     div()
         .id("design-panel")
         .relative()
         .child(crate::probe::registry::probe_area("design-panel"))
         .flex()
         .flex_col()
-        // `.root { gap: space-6; padding-bottom: space-6 }` и НИКАКОГО своего
-        // скроллера — страница скроллится телом Customize.
-        // `size_full` тут НЕЛЬЗЯ: внутри скролл-контейнера он прибивает высоту
-        // к вьюпорту, и содержимое ниже становится недостижимым
         .w_full()
-        .gap(px(m::SPACE_6))
+        .min_w(px(0.0))
+        .gap(px(m::SPACE_5))
         .pb(px(m::SPACE_6))
-        .child(section(
-            "Colors",
-            "Theme tokens — resolve from the active dark/light palette.",
-            colors.into_any_element(),
-            p,
-        ))
-        .child(section(
-            "Typography",
-            "Font families + the 5-step size scale.",
-            typo.into_any_element(),
-            p,
-        ))
-        .child(section(
-            "Spacing",
-            "space-1..7 — every gap/padding in the codebase resolves to one of these.",
-            spacing.into_any_element(),
-            p,
-        ))
-        .child(section(
-            "Radius",
-            "Corners for badges, controls, cards and panels.",
-            radius.into_any_element(),
-            p,
-        ))
-        .child(section(
-            "Shadows",
-            "Elevation tokens. Lower index = more grounded.",
-            shadows.into_any_element(),
-            p,
-        ))
-        .child(section(
-            "Components",
-            "Live samples — values track the palette above.",
-            components.into_any_element(),
-            p,
-        ))
+        .child(header(design, tx, p))
+        .when(empty, |el| {
+            el.child(
+                div()
+                    .text_color(crate::colors::rgba(p.text_muted))
+                    .child("No matches. Try a shorter name."),
+            )
+        })
+        .children(cards)
         .into_any_element()
 }

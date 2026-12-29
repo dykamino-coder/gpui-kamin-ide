@@ -31,6 +31,19 @@ impl RootView {
             ShellEvent::Cz(CzEvent::DesignSample(action)) => {
                 use crate::ui::design_samples::DesignAction;
                 match action {
+                    DesignAction::Group(name) => self.design.group = name,
+                    DesignAction::Row(i) => self.design.row = i,
+                    DesignAction::Segment(i) => self.design.replay = i,
+                    DesignAction::Replay => {
+                        self.design.replay = self.design.replay.wrapping_add(1);
+                        let (a, b) = if self.design.strip_tab == "terminal" {
+                            ("warning", "search")
+                        } else {
+                            ("terminal", "folders")
+                        };
+                        self.design.strip_tab = a.into();
+                        self.design.column_tile = b.into();
+                    }
                     DesignAction::ToggleDropdown => {
                         self.design.dropdown_open = !self.design.dropdown_open;
                     }

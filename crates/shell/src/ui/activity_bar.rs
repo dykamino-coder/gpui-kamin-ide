@@ -2,7 +2,7 @@
 //! sidebar, the brightness and the settings. It lies on the picture.
 
 use crate::ui::activate::Activate;
-pub use crate::ui::activity::glyphs::{tool_glyph_group_hover, tool_glyph_split};
+pub use crate::ui::activity::glyphs::tool_glyph_split;
 use crate::ui::activity::tile::{LEFT_SIDE, strip, tile_button, tool_tiles};
 use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
