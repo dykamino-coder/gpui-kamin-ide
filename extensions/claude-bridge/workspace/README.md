@@ -7,7 +7,7 @@ Credential storage, automatic loopback access and reset: [CREDENTIALS.md](CREDEN
 
 The workspace is a Node Bridge **client** whose local machine is a Linux
 container. Its executable composes the same BridgeHost, client tool handlers,
-plugin hooks, MCP/LSP and monitors used by KaminIDE. It serves the existing
+plugin hooks, MCP/LSP and monitors used by KaminADE. It serves the existing
 current ChatRoot, Console and Agents components inside a thin browser shell,
 through an authenticated HTTP/WebSocket adapter implementing KaminBridgeApi. There is one UI and one tool implementation.
 Claude CLI and its login remain on the Bridge server.
@@ -189,7 +189,7 @@ The current ChatRoot and terminal components render the shared host services. Br
 clipboard, downloads, uploads, path dialogs, notifications, links and audio use
 explicit environment adapters; missing services fail explicitly. Actual plugin
 LSP stays shared; unavailable native editor diagnostic commands reject. Native
-KaminIDE editor/reveal/openInVscode features are classified as native host
+KaminADE editor/reveal/openInVscode features are classified as native host
 operations in the matrix; browser attachments use the explicit environment adapter.
 
 PREVIEW/HMR adapters have their own behavioral coverage. The retired FilePanel

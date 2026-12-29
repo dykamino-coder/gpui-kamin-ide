@@ -18,7 +18,7 @@ podman build --format docker --ignorefile extensions/claude-bridge/workspace/con
 The image pins Node 26.15.0 by its multi-platform image digest and installs
 ripgrep 15.2.0 from upstream amd64/arm64 archives with pinned SHA256 checksums.
 A separate Rust build stage compiles the same **kamin-search** helper as
-KaminIDE using the repository lockfile. Grep and Glob reuse that process
+KaminADE using the repository lockfile. Grep and Glob reuse that process
 until it has been idle for ten minutes. Unsupported requests and worker
 failures fall back to ripgrep. Set `KAMIN_SEARCH=0` to force that path.
 It also contains Bash, PowerShell, Git, Python 3 and tini,

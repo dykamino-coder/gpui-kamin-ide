@@ -2,7 +2,7 @@
 
 Framework-agnostic browser client of a Kamin Bridge workspace host
 ([`@kaminide/bridge-workspace-host`](../../workspace/HEADLESS.md) or the bundled
-workspace container). It is the transport the KaminIDE browser UI itself uses:
+workspace container). It is the transport the KaminADE browser UI itself uses:
 the same `/bridge` socket, the same `invoke` / `send` / `event` frames and the
 same Module Federation preview renderer. No UI framework, no runtime
 dependencies; React and the federation runtime are injected only for preview
@@ -13,7 +13,7 @@ The original request and its mapping to this package:
 
 ## Install
 
-Each KaminIDE GitHub Release `kaminide-v<app version>` carries
+Each KaminADE GitHub Release `kaminide-v<app version>` carries
 `kaminide-bridge-browser-client-<version>.tgz`, where `<version>` is the Bridge
 server version of that release and equals the version of the matching
 `kaminide-bridge-workspace-host-<version>.tgz`. Use the same version on both
@@ -80,7 +80,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
 | `extensions.list({ cwd? })`, `extensions.check({ id?, cwd? })`, `extensions.onChanged()` | invoke `extensions:list`, `extensions:check`; event `extensions:changed` |
 | `extensions.install(source, { replace?, onProgress? })`, `extensions.update(id, { onProgress? })`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:folder`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
-| `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
+| `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminADE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
 
@@ -98,7 +98,7 @@ They close the prompt without running the tool. The host ignores ambiguous
 IDs, late replies, preparation reads and tasks owned by a durable executor.
 After approval, the local executor owns the result through acknowledgement.
 
-Connection semantics are those of the KaminIDE browser UI:
+Connection semantics are those of the KaminADE browser UI:
 
 - `connect()` relies on the workspace session cookie. Sign-in is done by the
   embedding site through the host's `POST /auth/login`; the client never sees
@@ -150,7 +150,7 @@ server with the packaged client:
   current state before retrying any change.
 - Attachments are files in the workspace: save the bytes with `saveImage` or
   `saveAttachment` and append each returned path on its own line after the
-  prompt text, as the KaminIDE input bar does.
+  prompt text, as the KaminADE input bar does.
 - `AskUserQuestion` waits for the card. `answerQuestion(id, text, tab)` completes
   the original tool call in the chat that asked.
 - Pass the tab from the prompt callback as the last argument to each response.
@@ -323,7 +323,7 @@ Not included, with the reason:
 
 | Channel | Reason |
 | --- | --- |
-| `skills:open`, `skills:show-in-folder` | Open the file in the KaminIDE editor or the OS file manager; a workspace host without a window has neither. Use `skills.read`. |
+| `skills:open`, `skills:show-in-folder` | Open the file in the KaminADE editor or the OS file manager; a workspace host without a window has neither. Use `skills.read`. |
 | `plugins:install-local` | Starts with a folder dialog of the host window. Add the directory as a marketplace instead. |
 | `mcp:oauth-connect` | Opens the sign-in page in a browser on the host and waits for the redirect on a loopback port of the host, which an embedded page cannot reach. `oauthStatus` and `oauthDisconnect` work. |
 | events `mcp:loading`, `mcp:ready` | Declared but never sent by the host; use `mcp.ready()`. |
@@ -360,7 +360,7 @@ unmounts and stops following.
 Requirements for preview rendering: React 19 with `react-refresh/runtime`
 injected into the global hook before `react-dom` loads (remotes share this
 exact React singleton), and `@module-federation/enhanced` runtime. These are
-optional peer dependencies; the bundled KaminIDE UI is tested with the versions
+optional peer dependencies; the bundled KaminADE UI is tested with the versions
 listed in the package's `peerDependencies`. Remotes are trusted same-origin
 code.
 
