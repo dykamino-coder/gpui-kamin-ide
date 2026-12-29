@@ -1,13 +1,14 @@
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
 
 type Attempt = { session: string; window?: string | undefined; answered?: boolean }
-type Inventory = { sessionId?: string; receiptWindow?: string; known?: readonly string[] }
+type Inventory = { sessionId?: string | undefined; receiptWindow?: string; known?: readonly string[] }
 
-/** Absence proves non-delivery only within an uninterrupted receipt window. */
+/** Absence proves non-delivery only within an uninterrupted receipt window. A chat that slept keeps its window
+ *  while each opening gives it another session. */
 export function canReplay(attempt: Attempt | undefined, inventory: Inventory, id: string,
   conversation: string, current: string | null): boolean {
   return !!conversation && conversation === current && !!attempt?.window && !attempt.answered &&
-    attempt.session === inventory.sessionId && attempt.window === inventory.receiptWindow &&
+    attempt.window === inventory.receiptWindow &&
     !!inventory.known && !inventory.known.includes(id)
 }
 

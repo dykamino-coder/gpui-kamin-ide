@@ -18,6 +18,7 @@ import { ConfigMailbox } from './session-ws-opening'
 import { SocketSleep } from './session-ws-sleep'
 import { WaitingLine } from './session-ws-waiting'
 import { leaveToken, sessionSockets, tokenSockets } from './session-ws-sockets'
+import { endSleepWindow } from './sleep-window'
 import type { TranscriptSource } from './transcript-reader'
 
 /** Source bytes one segment response may carry. The reply is a single frame by
@@ -119,6 +120,7 @@ export class ChatSocket implements SocketContext {
     this.sleep.join(live)
   }
   leaveSleep(): void {
+    if (this.sleep.asleep) endSleepWindow(this.sleep.asleep.session)
     this.sleep.moved()
   }
   showAsleep(): void {

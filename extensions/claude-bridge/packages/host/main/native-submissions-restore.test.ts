@@ -121,7 +121,7 @@ it.each([false, true])('loses the socket at send after writing the attempt, expl
   if (refused) expect(receipts(ledger.snapshot(), 'tab')[0].state).toBe('cancelled')
 })
 
-it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk', 'other writer', 'closed', 'unreadable'])(
+it.each(['safe', 'slept', 'another session', 'no window', 'known', 'answered', 'on disk', 'other writer', 'closed', 'unreadable'])(
   'requires positive proof before replaying an attempt after rebinding: %s', async mode => {
     const target = { conversation: 'same', engine: 'original', cwd: '/project', session: 'session' }
     const send = vi.fn(() => true)
@@ -139,14 +139,14 @@ it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk',
     expect(await before.submitMessage('old', 'test', 'one')).toBe(false)
     expect(send).toHaveBeenCalledOnce()
     send.mockClear()
-    if (mode === 'another session') target.session = 'other'
+    if (mode === 'another session' || mode === 'slept') target.session = 'other'
     const after = host(new Map([['new', 'chat-a']]), async () => {
       if (mode === 'unreadable') throw new Error('unreadable mirror')
       if (mode === 'other writer') return [prompt('test', time)]
       return mode === 'on disk' ? [{ ...prompt('test', time), submissionId: 'one' }] : []
     }, undefined, port).ledger
     after.bound('new')
-    inventory(after, 'new', mode === 'known' ? ['one'] : [], mode === 'no window' ? undefined : mode === 'closed' ? 'changed' : 'window')
+    inventory(after, 'new', mode === 'known' ? ['one'] : [], mode === 'no window' ? undefined : mode === 'closed' || mode === 'another session' ? 'changed' : 'window')
     if (mode === 'closed') {
       await after.flush()
       expect(receipts(after.snapshot(), 'new')[0].state).toBe('uncertain')
@@ -159,7 +159,7 @@ it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk',
     }
     expect(await after.submitMessage('new', 'next', 'two')).toBe(true)
     await after.flush()
-    expect(send.mock.calls.map(call => (call as unknown[])[2])).toEqual(mode === 'safe' || mode === 'other writer' ? ['one', 'two'] : ['two'])
+    expect(send.mock.calls.map(call => (call as unknown[])[2])).toEqual(mode === 'safe' || mode === 'slept' || mode === 'other writer' ? ['one', 'two'] : ['two'])
   })
 
 /** A KaminIDE run that sent `text` and stopped before the receipt was settled. */

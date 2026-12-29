@@ -160,8 +160,15 @@ it('releases the conversation when the preview socket closes before config-ready
 it('adopts the compact-chain tip before preview so the final identity cannot clear the only page', async () => {
   void socket.message(resume({ configPending: true, conversationId: 'alias' }))
   await flush()
-  expect(toClient()[1]).toEqual({ type: 'session:conversation-id', sessionId: 's-new', conversationId: 'tip' })
-  expect(vi.mocked(sendToClient).mock.invocationCallOrder[1]).toBeLessThan(h.preview.mock.invocationCallOrder[0]!)
+  const identity = toClient().findIndex((frame) => frame.type === 'session:conversation-id')
+  expect(toClient()[identity]).toEqual({
+    type: 'session:conversation-id',
+    sessionId: 's-new',
+    conversationId: 'tip',
+  })
+  expect(vi.mocked(sendToClient).mock.invocationCallOrder[identity]).toBeLessThan(
+    h.preview.mock.invocationCallOrder[0]!,
+  )
   void socket.message({ type: 'session:config-ready' })
   await flush()
   started.finish(true)
