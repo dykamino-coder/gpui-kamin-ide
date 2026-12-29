@@ -3,8 +3,6 @@
 // that reloads, or that was hidden when a card was sent, gets every card that
 // still waits for its answer from here.
 
-import type { StandingQuestion } from '@kamin/bridge-contracts/api-prompts'
-
 export type QuestionFrame = { kind: 'event'; channel: string; args: unknown[] }
 
 const QUESTIONS = new Set(['permission-request', 'elicitation-request', 'ask-user-question', 'mcp-elicitation-request'])
@@ -88,7 +86,7 @@ export class QuestionLedger {
   }
 
   /** Which cards have no receipt yet, answered or not. */
-  standing(): StandingQuestion[] {
+  standing(): [channel: string, tabId: string | null, requestId: string][] {
     return [...this.questions.values()].map(({ kind, tabId, requestId }) => [kind, tabId, requestId])
   }
 

@@ -223,15 +223,10 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
  *  each open → closed transition, whether the user chose one chat or many. */
 function closeTabs(match: (row: KaminSession) => boolean): SessionsSnapshot {
   const current = state()
-  let changed = false
-  let switchTab = false
-  const rows = current.sessions.map(row => {
-    if (!match(row)) return row
-    changed = true
-    if (row.id === current.activeSessionId) switchTab = true
-    return { ...row, open: false }
-  })
-  if (!changed) return snapshot()
+  const closing = new Set(current.sessions.filter(match).map(row => row.id))
+  if (!closing.size) return snapshot()
+  const switchTab = current.activeSessionId !== null && closing.has(current.activeSessionId)
+  const rows = current.sessions.map(row => closing.has(row.id) ? { ...row, open: false } : row)
   current.sessions = rows
   if (switchTab) current.activeSessionId = rows.find(row => row.open)?.id ?? null
   emit(switchTab)
