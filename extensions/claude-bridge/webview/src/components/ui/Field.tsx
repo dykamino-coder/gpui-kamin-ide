@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, type JSX, type ComponentChildren, type Ref, type VNode } from 'preact'
 import { useId } from 'preact/hooks'
-import styles from './Field.module.css'
+import styles from '@kamin/bridge-ui/Field.module.css'
 
 interface Props {
   htmlFor?: string
@@ -21,7 +21,8 @@ interface Props {
 export function Field({ htmlFor, label, required, hint, error, children }: Props): JSX.Element {
   const unique = useId()
   if (isValidElement(children) &&
-      (children.type === TextInput || children.type === TextArea || children.type === Select)) {
+      (children.type === TextInput || children.type === TextArea || children.type === Select ||
+       children.type === 'input' || children.type === 'select' || children.type === 'textarea')) {
     const control = children as VNode<{ id?: string }>
     htmlFor = control.props.id ?? htmlFor ?? unique
     children = cloneElement(control, { id: htmlFor })
@@ -38,8 +39,8 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
 }
 
 /** Single-line field control with the same type and event surface as an input. */
-export function TextInput({ inputRef, ...props }: JSX.IntrinsicElements['input'] & { inputRef?: Ref<HTMLInputElement> }): JSX.Element {
-  return <input ref={inputRef} {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+export function TextInput({ inputRef, compact, ...props }: JSX.IntrinsicElements['input'] & { inputRef?: Ref<HTMLInputElement>; compact?: boolean }): JSX.Element {
+  return <input ref={inputRef} {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')} />
 }
 
 /** Multiline input shares focus, contrast and error treatment with TextInput. */
@@ -48,6 +49,6 @@ export function TextArea(props: JSX.IntrinsicElements['textarea']): JSX.Element 
 }
 
 /** Native menu and keyboard handling, with the same focus and height as text fields. */
-export function Select(props: JSX.IntrinsicElements['select']): JSX.Element {
-  return <select {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+export function Select({ compact, ...props }: JSX.IntrinsicElements['select'] & { compact?: boolean }): JSX.Element {
+  return <select {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')} />
 }

@@ -1,5 +1,6 @@
 import { ComponentChildren } from 'preact'
 import { useEffect } from 'preact/hooks'
+import button from '@kamin/bridge-ui/Button.module.css'
 import styles from './Modal.module.css'
 
 interface ModalProps {
@@ -40,7 +41,7 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
         {title && (
           <div class={styles.header}>
             <h3 class={styles.title}>{title}</h3>
-            <button type="button" class={styles.closeBtn} aria-label="Close" onClick={onClose}>
+            <button type="button" class={[button.btn, button.iconButton, button.ghost].join(" ")} aria-label="Close" onClick={onClose}>
               <i class="fa-solid fa-xmark" />
             </button>
           </div>
