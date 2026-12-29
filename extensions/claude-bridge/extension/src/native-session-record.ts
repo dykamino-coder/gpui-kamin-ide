@@ -1,9 +1,11 @@
 // A KaminIDE session as the chat it reopens (the IDE keeps the open set).
 import * as kaminide from 'kaminide'
 import type { KaminSession } from 'kaminide'
-import type { Tab } from '@kamin/bridge-host/main/tabs/tab'
+import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { sessionChoice, type SessionRecord } from '@kamin/bridge-client/host'
 import { readBridgeMeta } from './agent-session'
+
+type Tab = ReturnType<TabManager['getTab']>
 
 export function nativeSessionRecord(s: KaminSession): SessionRecord {
   const meta = readBridgeMeta(s.metadata)
@@ -24,14 +26,14 @@ export function nativeSessionRecord(s: KaminSession): SessionRecord {
 }
 
 /** The key of the chat's record on this host, as its session keeps it. */
-export function chatKeyOf(tab: Tab | undefined): { bridgeChatKey?: string } {
+export function chatKeyOf(tab: Tab): { bridgeChatKey?: string } {
   const bridgeChatKey = tab?.chatRecord?.()?.chatKey
   return bridgeChatKey ? { bridgeChatKey } : {}
 }
 
 /** Kept as soon as the two are paired, before anything is written in the chat: one
  *  without a conversation has no other name. */
-export function rememberChatKey(sessionId: string, tab: Tab | undefined): void {
+export function rememberChatKey(sessionId: string, tab: Tab): void {
   const metadata = chatKeyOf(tab)
   if (!metadata.bridgeChatKey) return
   const session = kaminide.sessions.all.find((s) => s.id === sessionId)
