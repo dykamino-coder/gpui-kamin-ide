@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   savePluginOptions: vi.fn(async () => ({ ok: true, restartRequired: true })),
   onJsonlDownloadAllProgress: () => () => {},
   downloadAllJsonl: vi.fn(async () => ({ success: true, count: 1, dir: '/local-export' })),
+  toggleMcpServer: vi.fn(),
   testMcpServer: vi.fn(async () => ({ ok: true, tools: ['read'] })),
   toast: vi.fn(),
   browser: false,
@@ -125,14 +126,19 @@ it('reports MCP results once and clears testing state after transport failure', 
   const status = vi.fn()
   await act(async () => render(<ConnectorActions serverId="a" serverName="A" enabled autoDiscovered
     hasOAuth={false} onRemoved={vi.fn()} onEdit={vi.fn()} onStatusChange={status} />, root))
-  await act(async () => button().click())
+  const toggle = root.querySelector<HTMLButtonElement>('[role="switch"]')!
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  act(() => toggle.click())
+  expect(api.toggleMcpServer).toHaveBeenCalledWith('a', false)
+  const test = Array.from(root.querySelectorAll('button')).find(b => b.textContent === 'Test')!
+  await act(async () => test.click())
   expect(status).toHaveBeenLastCalledWith('connected', 'connected — 1 tool', 'a')
   expect(api.toast).not.toHaveBeenCalled()
   api.testMcpServer.mockRejectedValueOnce(new Error('offline'))
-  await act(async () => button().click())
+  await act(async () => test.click())
   expect(status).toHaveBeenLastCalledWith('error', 'test failed — offline', 'a')
   api.testMcpServer.mockResolvedValueOnce({ ok: false, tools: [], error: 'spawn missing ENOENT' } as never)
-  await act(async () => button().click())
+  await act(async () => test.click())
   expect(status).toHaveBeenLastCalledWith('error', 'error — spawn missing ENOENT', 'a')
   expect(api.toast).not.toHaveBeenCalled() // the row beside the button says it
 })

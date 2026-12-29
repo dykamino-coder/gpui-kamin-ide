@@ -1,3 +1,5 @@
+import { TextInput } from '../../ui/Field'
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -98,19 +100,19 @@ export function LogsPanel(): JSX.Element {
         <FilterChip label={`Errors (${counts.error})`} active={filter === 'error'} color="var(--accent-red)" onClick={() => setFilter('error')} />
         <FilterChip label={`Warnings (${counts.warn})`} active={filter === 'warn'} color="var(--accent-yellow)" onClick={() => setFilter('warn')} />
         <FilterChip label={`Info (${counts.info})`} active={filter === 'info'} color="var(--accent-primary)" onClick={() => setFilter('info')} />
-        <input
+        <TextInput compact aria-label="Filter log"
           class={styles.search}
           type="text"
           placeholder="Filter by text or source…"
           value={search}
           onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
         />
-        <button class={styles.btn} onClick={handleCopy} title="Copy filtered log to clipboard">
+        <Button onClick={handleCopy} title="Copy filtered log to clipboard">
           <i class="fas fa-copy" /> Copy
-        </button>
-        <button class={styles.btn} onClick={handleClear} title="Clear log buffer">
+        </Button>
+        <Button variant="danger" onClick={handleClear} title="Clear log buffer">
           <i class="fas fa-trash" /> Clear
-        </button>
+        </Button>
       </div>
       {loadError && <PanelError message={loadError} kept={entries.length > 0} onRetry={() => { setLoadError(''); setAttempt(attempt + 1) }} />}
       <div class={styles.list} ref={listRef} onScroll={onScroll}>
@@ -130,13 +132,13 @@ export function LogsPanel(): JSX.Element {
 
 function FilterChip({ label, active, color, onClick }: { label: string; active: boolean; color?: string; onClick: () => void }): JSX.Element {
   return (
-    <button
+    <Button size="bare" aria-pressed={active}
       class={`${styles.chip} ${active ? styles.chipActive : ''}`}
       style={active && color ? `border-color:${color};color:${color}` : undefined}
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   )
 }
 

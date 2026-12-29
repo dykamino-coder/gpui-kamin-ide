@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import styles from './PluginCardHeader.module.css'
 
@@ -32,22 +33,20 @@ export function PluginCardHeader({
         <i class="fas fa-puzzle-piece" style={`color:${iconColor};`} />
       </div>
       {isInstalled ? (
-        <button
-          class={`${styles.actionBtn} ${styles.installed}`}
+        <Button variant="danger"
           onClick={onUninstall}
           disabled={uninstalling}
         >
           {uninstalling ? <i class="fas fa-spinner fa-spin" /> : confirmUninstall ? 'Confirm?' : 'Uninstall'}
-        </button>
+        </Button>
       ) : (
-        <button
-          class={styles.actionBtn}
+        <Button variant="primary"
           onClick={onInstall}
           disabled={installing || installDisabled}
           title={installDisabled ? installDisabledReason : undefined}
         >
           {installing ? <i class="fas fa-spinner fa-spin" /> : 'Install'}
-        </button>
+        </Button>
       )}
     </div>
   )

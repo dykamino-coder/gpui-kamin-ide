@@ -5,54 +5,6 @@
   flex-wrap: wrap;
 }
 
-.primary {
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--pill);
-  color: var(--pill-ink);
-}
-
-.primary:hover {
-  background: var(--pill-hover);
-}
-
-.secondary {
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.secondary:hover {
-  background: var(--bg-overlay);
-}
-
-.danger {
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  background: color-mix(in srgb, var(--accent-red) 14%, transparent);
-  color: var(--accent-red);
-}
-
-.danger:hover {
-  background: color-mix(in srgb, var(--accent-red) 22%, transparent);
-}
-
 .error {
   flex-basis: 100%;
   color: var(--accent-red);

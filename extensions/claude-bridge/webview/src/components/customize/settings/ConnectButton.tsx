@@ -1,3 +1,4 @@
+import { Field, TextInput } from '../../ui/Field'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -162,16 +163,16 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
             <div style="font-size:16px;font-weight:600;color:var(--text-primary);margin-bottom:16px;display:flex;align-items:center;gap:10px">
               <i class="fas fa-key" style="color:var(--accent-green)" /> Create API Token
             </div>
-            <label style="font-size:var(--fs-xs);color:var(--text-muted);display:block;margin-bottom:4px">Token Name</label>
-            <input
-              type="text"
-              value={newTokenName}
-              onInput={(e) => setNewTokenName((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleCreateToken() }}
-              placeholder="e.g. my-kaminide-client"
-              autoFocus
-              style="width:100%;padding:10px 12px;background:var(--bg-raised);border:1px solid var(--control-border);border-radius:10px;color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
-            />
+            <Field label="Token Name">
+              <TextInput
+                type="text"
+                value={newTokenName}
+                onInput={(e) => setNewTokenName((e.target as HTMLInputElement).value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleCreateToken() }}
+                placeholder="e.g. my-kaminide-client"
+                autoFocus
+              />
+            </Field>
             <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
               <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>
               <Button variant="primary" onClick={() => { void handleCreateToken() }} disabled={creating || !newTokenName.trim()}>

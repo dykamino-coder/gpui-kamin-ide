@@ -1,9 +1,9 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { ActionItem, ActionMenu } from '../../dropdown/ActionMenu'
 import { Dropdown } from '../../dropdown/Dropdown'
-import styles from './MarketplaceAddButton.module.css'
 
 interface Props {
   onGithubOrUrl: () => void
@@ -17,9 +17,9 @@ export function MarketplaceAddButton({ onGithubOrUrl, onLocal }: Props): JSX.Ele
   const pick = (act: () => void) => () => { setOpen(false); act() }
   const browser = isBrowserHost()
   const trigger = (
-    <button type="button" class={styles.btn} aria-label={LABEL} title={LABEL} aria-haspopup="menu" aria-expanded={open}>
+    <Button size="icon" aria-label={LABEL} title={LABEL} aria-haspopup="menu" aria-expanded={open}>
       <i class="fas fa-plus" aria-hidden="true" />
-    </button>
+    </Button>
   )
   return (
     <Dropdown trigger={trigger} open={open} onToggle={() => setOpen(!open)} placement="auto">

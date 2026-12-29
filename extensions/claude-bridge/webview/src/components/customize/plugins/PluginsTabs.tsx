@@ -1,3 +1,4 @@
+import { TextInput } from '../../ui/Field'
 import type { JSX } from 'preact'
 import { SectionTabs } from '../shared/SectionTabs'
 import styles from './PluginsTabs.module.css'
@@ -25,7 +26,7 @@ export function PluginsTabs({ activeTab, onTabChange, searchValue, onSearchChang
       />
       <div class={styles.searchWrapper}>
         <i class={`fas fa-search ${styles.searchIcon}`} />
-        <input
+        <TextInput
           type="text"
           class={styles.search}
           placeholder="Search plugins…"

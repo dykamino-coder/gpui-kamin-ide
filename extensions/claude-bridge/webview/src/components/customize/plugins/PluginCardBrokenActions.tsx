@@ -1,6 +1,7 @@
 // Action row for an installed-but-broken-marketplace card: "Open as
 // Marketplace" + double-click-confirm Uninstall.
 
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import styles from './PluginCard.module.css'
 
@@ -18,16 +19,16 @@ export function PluginCardBrokenActions({
   return (
     <div class={styles.brokenActions}>
       {onOpenAsMarketplace && marketplace && (
-        <button
-          class={styles.openMarketplaceBtn}
+        <Button
+          class={styles.grow}
           onClick={() => onOpenAsMarketplace(marketplace)}
           title={`Browse "${marketplace}" marketplace`}
         >
           <i class="fas fa-store" /> Open as Marketplace
-        </button>
+        </Button>
       )}
-      <button
-        class={styles.uninstallBtn}
+      <Button variant="danger"
+        class={styles.grow}
         onClick={onUninstall}
         disabled={uninstalling}
         title="Uninstall this broken entry"
@@ -37,7 +38,7 @@ export function PluginCardBrokenActions({
           : confirmUninstall
             ? <><i class="fas fa-exclamation-triangle" /> Click again</>
             : <><i class="fas fa-trash" /> Uninstall</>}
-      </button>
+      </Button>
     </div>
   )
 }

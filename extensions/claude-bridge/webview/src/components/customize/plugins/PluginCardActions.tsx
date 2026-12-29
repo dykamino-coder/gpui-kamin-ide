@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -85,16 +86,16 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
   return (
     <>
       <div class={styles.actions}>
-        <button class={styles.btn} onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
+        <Button onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
           <i class={`fas ${enabled ? 'fa-toggle-on' : 'fa-toggle-off'}`} /> {enabled ? 'Enabled' : 'Disabled'}
-        </button>
-        <button class={`${styles.btn} ${styles.cacheBtn}`} onClick={handleCache} disabled={updating}>
+        </Button>
+        <Button variant="primary" onClick={handleCache} disabled={updating}>
           {updating ? <><i class="fas fa-spinner fa-spin" /> Updating…</> : isCached ? <><i class="fas fa-sync-alt" /> Update</> : <><i class="fas fa-download" /> Cache</>}
-        </button>
+        </Button>
         {hasUserConfig && (
-          <button class={styles.btn} onClick={() => setShowOptions(true)} title="Configure plugin options">
+          <Button onClick={() => setShowOptions(true)} title="Configure plugin options">
             <i class="fas fa-cog" /> Configure
-          </button>
+          </Button>
         )}
       </div>
       <div class={styles.outcome} role="status">{updated}</div>

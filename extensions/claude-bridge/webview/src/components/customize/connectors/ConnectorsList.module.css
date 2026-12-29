@@ -1,20 +1,14 @@
-.container {}
+.container { position: relative; isolation: isolate; }
 
 .builtinItem {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px 16px;
-  cursor: pointer;
-  transition: background var(--motion-fast);
-}
-
-.builtinItem:hover {
-  background: var(--bg-mantle);
-}
-
-.active {
-  background: var(--bg-mantle);
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
 }
 
 .icon {

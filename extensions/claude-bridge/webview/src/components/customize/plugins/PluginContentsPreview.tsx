@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import type { PluginContents } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
@@ -38,15 +39,14 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
 
   return (
     <div class={styles.wrap}>
-      <button
-        type="button"
-        class={styles.toggle}
+      <Button variant="ghost" aria-expanded={open}
+        style="align-self:flex-start"
         onClick={toggle}
         title={open ? 'Hide contents' : 'Show contents'}
       >
         <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} />
         {open ? 'Hide' : 'Preview'} contents
-      </button>
+      </Button>
       {open && (
         <div class={styles.body}>
           {loading && <div class={styles.muted}><i class="fas fa-spinner fa-spin" /> {dir ? 'Loading…' : 'Downloading…'}</div>}

@@ -34,27 +34,6 @@
 
 .spacer { flex: 1; }
 
-.btn {
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.btn:hover:not(:disabled) {
-  background: var(--bg-overlay);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .list {
   flex: 1;
   overflow-y: auto;

@@ -1,3 +1,5 @@
+import { Strip } from '../ui/Strip'
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 
 interface Props {
@@ -13,17 +15,17 @@ interface Props {
 export function CardTabBar({ groupClass, buttonClass, label, tabs, active, onSelect }: Props): JSX.Element {
   return (
     <div class={groupClass} role="group" aria-label={label}>
+      <Strip items="[aria-pressed]" />
       {tabs.map(tab => (
-        <button
-          type="button"
+        <Button size="bare"
           key={tab.id}
           aria-pressed={active === tab.id}
-          class={buttonClass}
+          class={active === tab.id ? buttonClass + ' selected' : buttonClass}
           onClick={() => onSelect(tab.id)}
         >
           {tab.icon && <i class={`fas ${tab.icon}`} aria-hidden="true" />}
           {tab.label}
-        </button>
+        </Button>
       ))}
     </div>
   )

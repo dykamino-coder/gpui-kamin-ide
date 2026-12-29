@@ -35,40 +35,7 @@
   color: var(--text-primary);
 }
 
-.search {
-  flex: 1;
-  min-width: 140px;
-  height: 30px;
-  padding: 0 11px;
-  background: var(--bg-raised);
-  border: 1px solid var(--ring-soft);
-  border-radius: 9px;
-  color: var(--text-primary);
-  font-size: 13px;
-}
-.search:focus {
-  outline: none;
-  border-color: var(--accent-primary);
-}
-
-.btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.btn:hover {
-  background: var(--bg-overlay);
-}
-.btn i { font-size: 13px; }
+.toolbar .search { flex: 1; min-width: 140px; }
 
 .list {
   flex: 1;

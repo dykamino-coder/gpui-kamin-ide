@@ -1,5 +1,6 @@
 // Groups, sorts and filters the list of the Active tab.
 
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 import { TypeChip } from './HookChips'
@@ -65,8 +66,7 @@ interface RowProps {
 export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
   const summary = commandSummary(fh.handler)
   return (
-    <button
-      type="button"
+    <Button size="bare"
       aria-pressed={selected}
       onClick={onSelect}
       class={selected ? 'hook-row selected' : 'hook-row'}
@@ -82,6 +82,6 @@ export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
       <code style="display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;width:100%;font-size:var(--fs-xs);color:var(--text-secondary)">
         {summary}
       </code>
-    </button>
+    </Button>
   )
 }

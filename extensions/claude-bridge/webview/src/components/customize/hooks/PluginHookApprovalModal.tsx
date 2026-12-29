@@ -190,7 +190,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                   >
                     {h.event}
                   </label>
-                  <Button variant="ghost"
+                  <Button variant="ghost" size="compact"
                     aria-expanded={open}
                     onClick={() => { toggleDetails(h.hash) }}
                     style="grid-column:3;grid-row:1"
@@ -244,7 +244,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
         </div>
 
         <div style="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--hook-approval-pad) var(--space-4);border-top:1px solid var(--tint-surface-soft);flex-wrap:wrap">
-          <Button variant="ghost"
+          <Button variant="ghost" size="compact"
             onClick={() => setSelection({
               approvalKey: pendingApprovalKey,
               hashes: allSelected ? new Set() : new Set(reviewableHashes),

@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -82,8 +83,8 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
         <span class={styles.title}>Connection log</span>
         <span class={styles.count}>{entries.length} line{entries.length === 1 ? '' : 's'}</span>
         <div class={styles.spacer} />
-        <button class={styles.btn} onClick={handleCopy} disabled={entries.length === 0}>Copy</button>
-        <button class={styles.btn} onClick={handleClear} disabled={entries.length === 0}>Clear</button>
+        <Button onClick={handleCopy} disabled={entries.length === 0}>Copy</Button>
+        <Button variant="danger" onClick={handleClear} disabled={entries.length === 0}>Clear</Button>
       </div>
       <div class={styles.list} ref={listRef} onScroll={handleScroll}>
         {loadError && <PanelError message={loadError} kept={entries.length > 0} onRetry={() => setAttempt(attempt + 1)} />}

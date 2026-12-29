@@ -19,7 +19,7 @@ export function CopyDeclaration({ disabled, pluginId, handler }: Props): JSX.Ele
     }
   }
   return (
-    <Button
+    <Button size="compact"
       onClick={() => void copy()}
       disabled={disabled}
       style="position:absolute;top:6px;right:6px"

@@ -16,30 +16,3 @@
   color: var(--text-disabled);
   flex-shrink: 0;
 }
-
-.actionBtn {
-  margin-left: auto;
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.actionBtn:hover {
-  background: var(--bg-overlay);
-}
-
-.actionBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.installed {
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-}
