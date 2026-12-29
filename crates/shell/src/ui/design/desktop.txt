@@ -77,48 +77,48 @@ KaminADE|Welcome|Offer a starting point for an empty workspace.|b|ui/welcome.rs|
 KaminADE|Workspace Symbols|Find a symbol and jump to its declaration.|t|ui/workspace_symbols.rs|chosen, empty, rest|C 10  ·  T 10  ·  M 10  ·  S 7.1  ·  L 2.1|Glide with row actions · GPU;Release · Row with actions;Row with actions · GPU;Row with actions · WARP;Glide with row actions · WARP|1|list
 Admin|Active Terminals|List running terminal sessions.|t|components/dashboard/ActivePtySessions.tsx|chosen, empty, error, loading, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
 Admin|Activity Heatmap|Compare activity over time.|i|components/dashboard/ActivityHeatmap.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
-Admin|API Errors|Group failed requests and inspect their details.|t|components/dashboard/ApiErrorsCard.tsx|error, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|API Errors|Group failed requests and inspect their details.|t|components/dashboard/ApiErrorsCard.tsx|error, loading, pressed, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
 Admin|API Reference|Explain how to call the server API.|i|ui/api-docs.html|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
 Admin|API Tokens|Manage issued keys and their access.|t|components/tokens/ApiTokens.tsx|disabled, empty, error, focus, hover, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
 Admin|Brand|Identify Bridge in the page header.|i|components/shared/BridgeLogo.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||3|read
 Admin|Build Progress|Show how much of a build has completed.|l|components/dashboard/BuildProgress.tsx|hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|progress
-Admin|Certificate|Supply a trusted certificate.|e|components/config/CaCertificateField.tsx|chosen, disabled, empty, error, focus, hover, rest|C 7.5  ·  T –  ·  M –  ·  S –  ·  L –||1|input
+Admin|Certificate|Supply a trusted certificate.|e|components/config/CaCertificateField.tsx|disabled, empty, error, hover, rest|C 7.5  ·  T –  ·  M –  ·  S –  ·  L –||1|input
 Admin|Confirm Dialog|Ask before applying an administrative change.|p|components/shared/AskDialog.tsx|error, focus, rest|C 8.3  ·  T 10  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|1|pagepopup
-Admin|Console Account|Choose an account for the console.|t|components/terminal/ConsoleAccount.tsx|disabled, empty, error, focus, hover, pressed, rest|C 8.3  ·  T –  ·  M –  ·  S –  ·  L –||1|container
-Admin|Console Toolbar|Choose a shell and manage open terminals.|t|components/terminal/ConsoleToolbar.tsx|disabled, empty, error, focus, hover, pressed, rest|C 7.8  ·  T –  ·  M –  ·  S –  ·  L –||2|container
-Admin|Console Welcome|Explain how to open the first terminal.|i|components/terminal/ConsoleWelcome.tsx|disabled, empty, focus, hover, pressed, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
+Admin|Console Account|Choose an account for the console.|t|components/terminal/ConsoleAccount.tsx|empty, error, rest|C 8.3  ·  T –  ·  M –  ·  S –  ·  L –||1|container
+Admin|Console Toolbar|Choose a shell and manage open terminals.|t|components/terminal/ConsoleToolbar.tsx|disabled, empty, error, rest|C 7.8  ·  T –  ·  M –  ·  S –  ·  L –||2|container
+Admin|Console Welcome|Explain how to open the first terminal.|i|components/terminal/ConsoleWelcome.tsx|empty, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
 Admin|Dashboard|Switch between the service overview and an individual user.|t|App.tsx|chosen, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
-Admin|Download Mirrors|Locate alternative download sources.|t|components/config/DownloadMirrors.tsx|chosen, disabled, empty, error, focus, hover, rest|C 8.8  ·  T –  ·  M –  ·  S –  ·  L –||1|container
+Admin|Download Mirrors|Locate alternative download sources.|t|components/config/DownloadMirrors.tsx|empty, hover, rest|C 8.8  ·  T –  ·  M –  ·  S –  ·  L –||1|container
 Admin|Empty State|Explain why there are no users to display.|i|components/layout/NoUsers.tsx|chosen, empty, error, hover, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
 Admin|Engine Account|Inspect and manage the account used by an engine.|t|components/dashboard/CodexAccountCard.tsx|chosen, disabled, error, hover, loading, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
-Admin|Engine Card|Start or stop an engine and check its status.|s|components/dashboard/EngineCard.tsx|disabled, error, focus, hover, loading, pressed, rest|C 9.4  ·  T 10  ·  M 10  ·  S 4.1  ·  L –|Bridge switch · Design;Bridge switch off · Design|30|toggle
-Admin|Engine Limits|Check remaining engine capacity.|i|components/dashboard/EngineLimits.tsx|disabled, error, focus, hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
-Admin|Header|Reach commands for the current section.|t|components/layout/Header.tsx|hover, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Admin|Engine Card|Start or stop an engine and check its status.|s|components/dashboard/EngineCard.tsx|disabled, error, focus, loading, pressed, rest|C 9.5  ·  T 10  ·  M 10  ·  S 4.1  ·  L –|Bridge switch · Design;Bridge switch off · Design|30|toggle
+Admin|Engine Limits|Check remaining engine capacity.|i|components/dashboard/EngineLimits.tsx|error, focus, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Admin|Header|Reach commands for the current section.|t|components/layout/Header.tsx|rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
 Admin|Load Error|Explain a loading failure and offer to retry.|b|components/shared/LoadFailed.tsx|rest|C 8.8  ·  T 10  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|8|command
 Admin|Login|Sign in to administer the server.|e|components/auth/Login.tsx|disabled, empty, error, focus, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
-Admin|MCP Report|Break down requests by connected tool.|t|components/dashboard/McpUsageReport.tsx|disabled, error, hover, loading, pressed, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
-Admin|Modal|Keep a decision above the current dashboard.|p|components/shared/Modal.tsx|rest|C 8.9  ·  T –  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|5|pagepopup
+Admin|MCP Report|Break down requests by connected tool.|t|components/dashboard/McpUsageReport.tsx|disabled, error, loading, pressed, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Admin|Modal|Keep a decision above the current dashboard.|p|components/shared/Modal.tsx|rest|C 8.9  ·  T –  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|8|pagepopup
 Admin|Network Address|Show an address clients can use to connect.|i|components/dashboard/NetworkAddressRow.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.3  ·  T –  ·  M –  ·  S –  ·  L –||3|command
 Admin|Network Check|Test whether the listed addresses are reachable.|p|components/dashboard/NetworkCheckModal.tsx|chosen, disabled, error, focus, hover, loading, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|toplayer
 Admin|Section Title|Label a group and expose its commands.|i|components/shared/SectionHeader.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|read
-Admin|Server Config|Edit the main server settings in a compact form.|e|components/config/CompactConfig.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.1  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+Admin|Server Config|Edit the main server settings in a compact form.|e|components/config/CompactConfig.tsx|chosen, disabled, empty, error, hover, loading, rest|C 9.1  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
 Admin|Server Status|Read service health at a glance.|i|components/dashboard/StatusCard.tsx|chosen, disabled, error, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||6|progress
-Admin|Sidebar|Move between sections while keeping the selected record in context.|t|components/layout/Sidebar.tsx|chosen, empty, error, hover, rest|C 9.4  ·  T 9.8  ·  M –  ·  S –  ·  L –||3|container
-Admin|Spend Chart|Compare spending across time periods.|i|components/dashboard/SpendChart.tsx|chosen, empty, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|update
-Admin|Stats Card|Summarize server, user or token metrics.|i|components/dashboard/StatsCard.tsx|chosen, empty, error, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||9|read
+Admin|Sidebar|Move between sections while keeping the selected record in context.|t|components/layout/Sidebar.tsx|chosen, empty, error, focus, hover, rest|C 9.4  ·  T 9.7  ·  M –  ·  S –  ·  L –||3|container
+Admin|Spend Chart|Compare spending across time periods.|i|components/dashboard/SpendChart.tsx|empty, hover, loading, pressed, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|update
+Admin|Stats Card|Summarize server, user or token metrics.|i|components/dashboard/StatsCard.tsx|chosen, empty, error, loading, pressed, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||9|read
 Admin|Surface|Group related figures on a common ground.|g|components/shared/Card.tsx|chosen, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||9|container
-Admin|Terminal|Display output and accept shell commands.|g|components/terminal/Terminal.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||3|host
+Admin|Terminal|Display output and accept shell commands.|g|components/terminal/Terminal.tsx|chosen, disabled, empty, error, loading, pressed, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||3|host
 Admin|Token Sessions|Inspect connections made with a specific token.|t|components/dashboard/TokenSessionRow.tsx|disabled, error, loading, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
-Admin|Usage Chart|Compare user activity and highlight a series on hover.|g|components/dashboard/UsageChart.tsx|chosen, empty, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||2|drag
+Admin|Usage Chart|Compare user activity and highlight a series on hover.|g|components/dashboard/UsageChart.tsx|chosen, empty, hover, loading, pressed, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||2|drag
 Browser|Action Dialog|Confirm a file transfer or an external action.|p|browser/browser-effects.ts|chosen, disabled, error, focus, hover, rest|C 10  ·  T 9.4  ·  M –  ·  S –  ·  L –||1|pagepopup
 Browser|Agents|Show participants available to the workspace.|t|browser/shell/AgentsPanel.tsx|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2|segment
 Browser|Chat Mark|Show the chat color, pin and pending response.|i|browser/shell/ChatMark.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||3|mark
-Browser|Chat Tabs|Switch between open conversations, including pinned ones.|t|browser/shell/SessionTabs.tsx|chosen, focus, rest|C 6.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|segment
-Browser|Command Palette|Find commands and chats with the keyboard.|p|browser/shell/CommandPalette.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|pagepopup
-Browser|Draft Notice|Point out a saved message that has not been sent.|i|browser/drafts.tsx|chosen, error, loading, rest|C 8.9  ·  T –  ·  M –  ·  S –  ·  L –||3|read
+Browser|Chat Tabs|Switch between open conversations, including pinned ones.|t|browser/shell/SessionTabs.tsx|chosen, focus, rest|C 8.1  ·  T 10  ·  M –  ·  S –  ·  L –||1|segment
+Browser|Command Palette|Find commands and chats with the keyboard.|p|browser/shell/CommandPalette.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|pagepopup
+Browser|Draft Notice|Point out a saved message that has not been sent.|i|browser/drafts.tsx|chosen, error, loading, rest|C 10  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|3|read
 Browser|Login|Connect with a Bridge token and check connection state.|e|webview/browser.html|chosen, disabled, empty, error, loading, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
-Browser|Panel Dock|Arrange the conversation and optional side panels.|g|browser/shell/PanelDock.tsx|chosen, error, focus, hover, loading, pressed, rest|C 6.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|drag
-Browser|Session List|Pick a project or return to an earlier chat.|t|browser/shell/SessionSidebar.tsx|chosen, empty, error, focus, rest|C 8.4  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|segment
-Browser|Settings|Adjust browser workspace preferences.|t|browser/shell/SettingsPanels.tsx|chosen, rest|C 7.5  ·  T –  ·  M –  ·  S –  ·  L –||1|segment
+Browser|Panel Dock|Arrange the conversation and optional side panels.|g|browser/shell/PanelDock.tsx|chosen, error, focus, hover, loading, pressed, rest|C 7.4  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|drag
+Browser|Session List|Pick a project or return to an earlier chat.|t|browser/shell/SessionSidebar.tsx|chosen, empty, error, focus, rest|C 10  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|segment
+Browser|Settings|Adjust browser workspace preferences.|t|browser/shell/SettingsPanels.tsx|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|segment
 Browser|Toast|Stack temporary workspace notices in arrival order.|p|browser/notice-stack.ts|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|notice
-Browser|Workspace|Restore the conversation and arrange the browser panels.|g|browser/WorkspaceShell.tsx|chosen, empty, error, focus, hover, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Browser|Workspace|Restore the conversation and arrange the browser panels.|g|browser/WorkspaceShell.tsx|chosen, empty, error, focus, hover, rest|C 10  ·  T 10  ·  M –  ·  S 3.6  ·  L –|Bridge button colour · Design|2|container
