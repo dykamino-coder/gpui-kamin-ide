@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -32,13 +33,11 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
             <div style="color:var(--text-secondary);line-height:1.55;white-space:pre-wrap">{preview}{text.length > preview.length ? '…' : ''}</div>
           </>
         )}
-        <button
-          type="button"
-          onClick={() => setExpanded(v => !v)}
-          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary);margin-top:8px"
+        <Button aria-expanded={expanded}
+          onClick={() => setExpanded(v => !v)} style="margin-top:var(--space-2)"
         >
           {expanded ? 'Collapse' : 'Show full summary'}
-        </button>
+        </Button>
       </div>
     </div>
   )

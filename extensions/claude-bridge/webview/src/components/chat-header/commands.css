@@ -54,18 +54,6 @@
   border: 0;
   cursor: pointer;
 }
-.commands-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-}
-.commands-icon:hover:not(:disabled),
 .commands-section-toggle:hover,
 .commands-disclosure:hover {
   background: var(--tint-muted-medium);
@@ -161,8 +149,6 @@
 }
 .commands-stop {
   margin-right: var(--space-1);
-  background: var(--tint-muted-medium);
-  font-size: var(--fs-sm);
 }
 .commands-details {
   padding: 0 var(--space-3) var(--space-2) var(--space-6);

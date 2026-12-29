@@ -26,29 +26,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  height: 30px;
-  padding: 0 9px;
-  border: none;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.steer:hover:not(:disabled) {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-
-.steer:disabled {
-  cursor: default;
-  opacity: 0.7;
-}
-
-.steer:focus-visible {
-  outline: 1px solid var(--accent-primary);
+  display: block;
 }
 
 @container composer (max-width: 350px) {

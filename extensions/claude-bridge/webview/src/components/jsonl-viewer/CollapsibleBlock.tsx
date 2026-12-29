@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 
@@ -12,10 +13,10 @@ export function CollapsibleBlock({ label, content, color }: CollapsibleBlockProp
   const [open, setOpen] = useState(false)
   return (
     <div class="context-block">
-      <button class="service-data-toggle" type="button" aria-expanded={open} style={{ color }} onClick={() => setOpen(!open)}>
+      <Button size="compact" variant="ghost" class="service-data-toggle" aria-expanded={open} style={{ color }} onClick={() => setOpen(!open)}>
         <i class={`fas fa-chevron-${open ? 'up' : 'down'}`} aria-hidden="true" />
         {label}
-      </button>
+      </Button>
       {open && <div class="context-block-text" tabIndex={0} role="region" aria-label={label}>{content}</div>}
     </div>
   )

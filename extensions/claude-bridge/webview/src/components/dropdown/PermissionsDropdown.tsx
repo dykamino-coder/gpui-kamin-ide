@@ -6,7 +6,7 @@ import { DropdownTrigger } from "./DropdownTrigger";
 import { DropdownOption } from "./DropdownOption";
 import { MenuKeys } from "./MenuKeys";
 import { submenuInline } from "./SubmenuPanel";
-import { PermissionGroupRow } from "./PermissionGroupRow";
+import { SubmenuRow } from "./SubmenuRow";
 import { useBridge } from "../../hooks/useBridge";
 import { activeTabId, tabs } from "../../signals/tabs";
 import { engineInfo } from "../../signals/agent";
@@ -76,9 +76,9 @@ export function PermissionsDropdown(): JSX.Element {
         onExpand={(key) => setExpanded(key as PermissionGroup | null)}
       >
         <div class={styles.groupLabel}>Permissions</div>
-        <PermissionGroupRow
+        <SubmenuRow
           id="console"
-          icon="fa-terminal"
+          icon={<i class="fas fa-terminal" />}
           name="Console (CLI)"
           current={permissionShortName(consolePolicy)}
           expanded={expanded === "console"}
@@ -157,11 +157,11 @@ export function PermissionsDropdown(): JSX.Element {
               }}
             />
           )}
-        </PermissionGroupRow>
+        </SubmenuRow>
 
-        <PermissionGroupRow
+        <SubmenuRow
           id="bridge-tools"
-          icon="fa-shield-halved"
+          icon={<i class="fas fa-shield-halved" />}
           name="Bridge tools"
           current={permissionShortName(toolsPolicy)}
           expanded={expanded === "bridge-tools"}
@@ -193,7 +193,7 @@ export function PermissionsDropdown(): JSX.Element {
               }}
             />
           ))}
-        </PermissionGroupRow>
+        </SubmenuRow>
       </MenuKeys>
     </Dropdown>
   );

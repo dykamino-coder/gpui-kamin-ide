@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { queueLabels } from './queue-labels'
@@ -56,8 +57,8 @@ export function BoundedUserText({ text, stateKey = '' }: { text: string; stateKe
     <div class="user-text-clip" style={folded ? { maxHeight: `${10 * (measurement?.height ?? 20)}px` } : undefined}>
       <div ref={ref} class="entry-text">{folded ? text.slice(0, USER_TEXT_PREVIEW_CHARS) : text}</div>
     </div>
-    {long && <button class="user-text-toggle" type="button" aria-expanded={!folded} onClick={() => {
+    {long && <Button size="compact" variant="ghost" class="user-text-toggle" aria-expanded={!folded} onClick={() => {
       rememberUserText(key, !expanded); setExpanded(!expanded)
-    }}>{expanded ? labels.collapse : labels.expand(measurement?.lines)}</button>}
+    }}>{expanded ? labels.collapse : labels.expand(measurement?.lines)}</Button>}
   </div>
 }

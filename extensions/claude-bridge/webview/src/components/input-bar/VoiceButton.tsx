@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import type { VoiceInputState } from '../../hooks/useVoiceInput'
 
@@ -32,13 +33,12 @@ export function VoiceButton({ voiceState, onToggle }: VoiceButtonProps): JSX.Ele
   }
 
   return (
-    <button
+    <Button size="icon" variant="ghost"
       class={`attach-btn voice-btn${stateClass ? ` ${stateClass}` : ''}`}
-      data-tooltip={tooltip}
-      type="button"
+      aria-label={tooltip} data-tooltip={tooltip}
       onClick={state !== 'processing' ? onToggle : undefined}
     >
       {content}
-    </button>
+    </Button>
   )
 }

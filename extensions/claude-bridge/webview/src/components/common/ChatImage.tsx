@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { hasImageDataPrefix } from '@kamin/bridge-contracts/workspace-draft'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { createPortal } from 'preact/compat'
@@ -18,13 +19,13 @@ function ImageDialog({ src, alt, close }: Picture & { close: () => void }) {
   return createPortal(
     <dialog class="chat-image-dialog" ref={dialog} aria-label={alt} onCancel={close}
       onClick={e => { if (e.target === e.currentTarget) close() }}>
-      <button type="button" class="chat-image-close" aria-label="Close image" onClick={close}>
+      <Button size="icon" class="chat-image-close" aria-label="Close image" onClick={close}>
         <i class="fas fa-xmark" aria-hidden="true" />
-      </button>
-      <button type="button" class="chat-image-zoom" aria-label={zoom ? 'Fit image' : 'View actual size'}
+      </Button>
+      <Button size="bare" class="chat-image-zoom" aria-label={zoom ? 'Fit image' : 'View actual size'}
         aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
         <img src={src} alt={alt} />
-      </button>
+      </Button>
     </dialog>, document.body)
 }
 
@@ -37,10 +38,9 @@ export function ChatImage({ src, alt, onOpen }: Picture & { onOpen?: (open: bool
   const [broken, setBroken] = useState<string>()
   if (!hasImageDataPrefix(src) || broken === src) return <span>{alt} (unavailable)</span>
   return <>
-    <button class="chat-image-thumb" aria-label={'Open image: ' + alt} aria-haspopup="dialog"
-      type="button" onClick={e => { e.stopPropagation(); toggle(true) }}>
+    <Button size="bare" class="chat-image-thumb" aria-label={'Open image: ' + alt} aria-haspopup="dialog" onClick={e => { e.stopPropagation(); toggle(true) }}>
       <img loading="lazy" decoding="async" src={src} alt={alt} onError={() => setBroken(src)} />
-    </button>
+    </Button>
     {open && <ImageDialog src={src} alt={alt} close={() => toggle(false)} />}
   </>
 }

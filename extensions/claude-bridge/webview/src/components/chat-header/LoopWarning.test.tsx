@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
@@ -80,7 +81,7 @@ function nodes(value: unknown): VNode<Record<string, any>>[] {
   return [node, ...nodes(node.props?.children)]
 }
 function click(label: string) {
-  const button = nodes(render()).find((n) => n.type === 'button' && n.props.children === label)
+  const button = nodes(render()).find((n) => n.type === Button && n.props.children === label)
   expect(button).toBeDefined()
   button!.props.onClick()
 }

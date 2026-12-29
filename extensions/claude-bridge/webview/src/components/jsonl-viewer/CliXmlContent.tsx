@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { extractTag, extractTeammateMessages } from './cli-xml'
@@ -128,10 +129,10 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
         <div style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;overflow-wrap:anywhere">
           {long && !whole ? body.slice(0, PEER_PREVIEW).trimEnd() + '…' : body}
           {long && (
-            <button class="service-data-toggle" type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+            <Button size="compact" variant="ghost" class="service-data-toggle" aria-expanded={whole} onClick={() => setWhole(!whole)}>
               <i class={`fas fa-chevron-${whole ? 'up' : 'down'}`} aria-hidden="true" />
               {whole ? 'Show less' : 'Show the whole message'}
-            </button>
+            </Button>
           )}
         </div>
       )

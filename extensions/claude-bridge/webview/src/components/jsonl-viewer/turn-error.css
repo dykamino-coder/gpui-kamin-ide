@@ -36,19 +36,7 @@
   display: block;
   color: var(--text-muted);
 }
-.turn-error-action {
-  display: block;
-  margin-top: var(--space-2);
-  height: 28px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font: inherit;
-  cursor: pointer;
-}
-.turn-error-action:hover { background: var(--bg-overlay); }
+button.turn-error-action { display: block; margin-top: var(--space-2); }
 .turn-error > :last-child:not(.turn-error-body) {
   flex: none;
   color: var(--text-muted);

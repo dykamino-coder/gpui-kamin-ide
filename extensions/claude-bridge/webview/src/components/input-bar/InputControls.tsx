@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { PermissionsDropdown } from '../dropdown/PermissionsDropdown'
 import { ModelDropdown } from '../dropdown/ModelDropdown'
@@ -18,8 +19,7 @@ export function InputControls({ steer }: { steer?: SteerAction }): JSX.Element {
       <PermissionsDropdown />
       <span class={`input-controls-spacer ${styles.middle}`}>
         {steer && (
-          <button
-            type="button"
+          <Button variant="ghost"
             class={styles.steer}
             disabled={!steer.ready}
             aria-keyshortcuts="Alt+M"
@@ -31,7 +31,7 @@ export function InputControls({ steer }: { steer?: SteerAction }): JSX.Element {
             onClick={steer.run}
           >
             Alt+M: clarify current turn
-          </button>
+          </Button>
         )}
       </span>
       <ModelDropdown />

@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Dropdown } from './Dropdown'
@@ -6,7 +7,7 @@ import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
 import { useEngineCatalogs } from './useEngineCatalogs'
-import { EngineRow } from './EngineRow'
+import { SubmenuRow } from './SubmenuRow'
 import { submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
 import { currentEffort, currentModel, modelMenuRequest, pickedEffortByTab, pickedEffortFor } from '../../signals/ui'
@@ -42,7 +43,6 @@ import {
 } from '@kamin/bridge-client/composer'
 import { entryOf, historyModel } from '@kamin/bridge-client/transcript'
 import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
-
 /** The submenu keys of the settings rows (engine rows use the engine id). */
 const EFFORT_ROW = 'effort-level'
 const MAIN_AGENT = 'main-agent'
@@ -208,7 +208,7 @@ export function ModelDropdown(): JSX.Element {
         {noEngine && (
           <div class={styles.notice} role="status">
             {noEngineNotice(engines.map(info => info.name))}{' '}
-            <button type="button" class={styles.noticeLink} onClick={openDashboard}>Open the Bridge dashboard</button>
+            <Button size="compact" variant="ghost" onClick={openDashboard}>Open the Bridge dashboard</Button>
           </div>
         )}
         {engines.map(info => {
@@ -223,7 +223,7 @@ export function ModelDropdown(): JSX.Element {
               : `No ${info.name} models reported by the server.`)
             : null
           return (
-            <EngineRow
+            <SubmenuRow
               key={info.id}
               id={info.id}
               icon={<EngineIcon info={info} muted={blocked(info.id) !== null} />}
@@ -251,13 +251,13 @@ export function ModelDropdown(): JSX.Element {
                   onClick={() => handleSelect(option.value, info.id)}
                 />
               ))}
-            </EngineRow>
+            </SubmenuRow>
           )
         })}
         {/* A setting, not an engine: set apart under its own heading. */}
         <div class={`${styles.groupLabel} ${styles.settingsLabel}`}>Settings</div>
         {showEffort && (
-          <EngineRow
+          <SubmenuRow
             id={EFFORT_ROW}
             icon={<i class={`fas ${effortCurrent.icon}`} />}
             name="Effort level"
@@ -282,9 +282,9 @@ export function ModelDropdown(): JSX.Element {
                 onClick={() => handleEffortSelect(option.value)}
               />
             ))}
-          </EngineRow>
+          </SubmenuRow>
         )}
-        <EngineRow
+        <SubmenuRow
           id={MAIN_AGENT}
           icon={<EngineIcon engine={defaultEngine.value} />}
           name="Main agent for new chats"
@@ -306,7 +306,7 @@ export function ModelDropdown(): JSX.Element {
               onClick={() => handleMainAgent(info.id)}
             />
           ))}
-        </EngineRow>
+        </SubmenuRow>
       </MenuKeys>
     </Dropdown>
   )

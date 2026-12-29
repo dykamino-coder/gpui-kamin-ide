@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 
 const PREVIEW_CHARS = 80
@@ -18,7 +19,7 @@ export function ReturnedMessage({ message, files, reason, onSettle }: {
   return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
     <span><i class="fas fa-rotate-left" aria-hidden="true" />
       <span>{reason && <>{reason}<br /></>}Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
-    <div><button type="button" onClick={() => onSettle(true)}>Put it back in front</button>
-      <button type="button" onClick={() => onSettle(false)}>Discard it</button></div>
+    <div><Button size="compact" onClick={() => onSettle(true)}>Put it back in front</Button>
+      <Button size="compact" variant="danger" onClick={() => onSettle(false)}>Discard it</Button></div>
   </div>
 }

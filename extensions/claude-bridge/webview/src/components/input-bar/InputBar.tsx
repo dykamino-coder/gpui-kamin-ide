@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { ComponentChildren, JSX } from 'preact'
 import { useRef, useState, useEffect, useMemo } from 'preact/hooks'
 import { hasPendingQuestion } from '../../signals/widgets'
@@ -41,7 +42,6 @@ import { useInputDraft } from './useInputDraft'
 import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, draftSaveFailures, ownsDraft, retryDraftSave } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
-
 export function InputBar({ children }: { children?: ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -309,17 +309,17 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         {saveFailure && tabId && (
           <div role="alert" class="draft-operations">
             <span>{saveFailure.reason}</span>
-            <button type="button" onClick={() => retryDraftSave(tabId)}>
+            <Button size="compact" onClick={() => retryDraftSave(tabId)}>
               {saveFailure.kind === 'save' ? 'Retry' : 'Dismiss'}
-            </button>
+            </Button>
           </div>
         )}
         {held && held.tabId === tabId && (
           <div role="status" class="draft-operations held-send">
             <span>{HELD_SEND_NOTICE}</span>
-            <button type="button" onClick={() => cancel()}>
+            <Button size="compact" onClick={() => cancel()}>
               Cancel
-            </button>
+            </Button>
           </div>
         )}
         {operations.length > 0 && (
@@ -332,13 +332,13 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
                   {op.status === 'failed' ? `: ${op.error}` : ''}
                 </span>
                 {op.status === 'failed' && (
-                  <button type="button" onClick={op.retry}>
+                  <Button size="compact" onClick={op.retry}>
                     Retry
-                  </button>
+                  </Button>
                 )}
-                <button type="button" onClick={op.discard}>
+                <Button size="compact" variant="danger" onClick={op.discard}>
                   Discard
-                </button>
+                </Button>
               </div>
             ))}
           </div>

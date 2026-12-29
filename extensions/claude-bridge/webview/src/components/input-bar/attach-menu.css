@@ -6,24 +6,6 @@
   padding: 4px 4px 4px 9px;
   background: var(--bg-surface);
 }
-.attachment-label + .attachment-remove {
-  position: static;
-  flex: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border: 0;
-  font-size: var(--fs-md);
-}
-.attachment-label + .attachment-remove:hover { color: var(--accent-red); background: var(--bg-overlay); }
+.attachment-item .attachment-label + .attachment-remove { position: static; }
 .composer-actions > .perm-dropdown { flex: 0 0 auto; }
 .composer-actions > .perm-dropdown > .perm-menu { min-width: min(168px, calc(100vw - 8px)); }
-.attach-menu button.perm-option {
-  width: 100%;
-  align-items: center;
-  text-align: left;
-  color: var(--text-primary);
-  font-size: 13.5px;
-  background: transparent;
-  border: none;
-}
-.attach-menu button.perm-option:is(:hover, :focus-visible) { background: var(--menu-row-bg-highlight); }

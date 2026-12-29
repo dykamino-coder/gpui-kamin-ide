@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 
 export type SendMode = 'send' | 'queue' | 'stop'
@@ -30,10 +31,9 @@ const CONFIG: Record<SendMode, { icon: string; tooltip: string; className: strin
 export function SendButton({ mode, queueCount, onClick, disabled, hint }: SendButtonProps): JSX.Element {
   const cfg = CONFIG[mode]
   return (
-    <button
+    <Button size="bare"
       class={cfg.className}
       data-tooltip={mode === 'send' && hint ? hint : cfg.tooltip}
-      type="button"
       aria-label={mode === 'stop' ? 'Stop' : 'Send'}
       disabled={disabled}
       onClick={onClick}
@@ -44,6 +44,6 @@ export function SendButton({ mode, queueCount, onClick, disabled, hint }: SendBu
           {queueCount}
         </span>
       )}
-    </button>
+    </Button>
   )
 }
