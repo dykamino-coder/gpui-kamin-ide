@@ -42,7 +42,7 @@ impl Grades {
         match self.lowest() {
             None => "Review pending",
             Some((3, n)) if n < 8.0 => match sample.split(';').next().unwrap_or_default() {
-                "Tabs to overflow" => "Long gap at the end of the glide",
+                "Tabs to overflow" => "Slow return from the overflow button",
                 "Rows and actions" if sample.contains(';') => "Hover starts late on selection",
                 "Rows and actions" => "Uneven row movement",
                 "Join panels" => "Uneven panel movement",
@@ -53,6 +53,7 @@ impl Grades {
             },
             Some((i, n)) if n < 8.0 => GUIDANCE[i],
             _ if self.0.iter().all(Option::is_some) => "All five checks pass",
+            _ if self.0[3].is_none() && !sample.is_empty() => "Timing under review",
             _ if self.0[3].is_none() => "Timing not measured",
             _ => "Rated checks pass",
         }

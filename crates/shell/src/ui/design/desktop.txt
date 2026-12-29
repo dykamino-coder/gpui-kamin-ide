@@ -1,12 +1,12 @@
 # Surface | name | purpose | behavior | source | states | C T M S L | reference action | use sites
-KaminADE|Activity Rail|Pick a tool or reorder its icon on either rail.|t|ui/activity_bar.rs|chosen, empty, focus, hover, pressed, rest|C 9  ·  T 10  ·  M –  ·  S 2  ·  L –|Tabs to overflow|10
+KaminADE|Activity Rail|Pick a tool or reorder its icon on either rail.|t|ui/activity_bar.rs|chosen, empty, focus, hover, pressed, rest|C 9  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|10
 KaminADE|Background Picker|Tune a photo, gradient, corners or solid background.|g|ui/style/background.rs|chosen, empty, focus, hover, pressed, rest|C 9.4  ·  T 9.8  ·  M –  ·  S 5.6  ·  L 6.3|Rows and actions|38
 KaminADE|Breadcrumb|Navigate from the active file to its folder or symbol.|t|ui/editor/crumb.rs|chosen, empty, focus, hover, pressed, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1
 KaminADE|Browser Pane|Read a site and move through its history.|p|ui/browser_pane.rs|empty, focus, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-KaminADE|Button|Run a primary, quiet, secondary or destructive action.|b|ui/ds/buttons.rs|chosen, empty, error, focus, hover, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||16
+KaminADE|Button|Run a primary, quiet, secondary or destructive action.|b|ui/ds/buttons.rs|chosen, empty, error, focus, hover, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||17
 KaminADE|Chat Mark|Keep the chat color visible through pin and activity changes.|i|ui/sessions/mark.rs|error, loading, rest|C 10  ·  T 6.7  ·  M –  ·  S –  ·  L –||13
 KaminADE|Chat Skeleton|Hold the space for a conversation while switching chats.|l|ui/chat_switch_skeleton.rs|loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||3
-KaminADE|Chat Tabs|Find open chats by color, pin or title, including overflow.|t|ui/session_tabs.rs|chosen, disabled, empty, focus, hover, loading, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S 2  ·  L 3|Tabs to overflow;Return to selection;From overflow|5
+KaminADE|Chat Tabs|Find open chats by color, pin or title, including overflow.|t|ui/session_tabs.rs|chosen, disabled, empty, focus, hover, loading, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S 2.9  ·  L 3|Tabs to overflow;Return to selection;From overflow|5
 KaminADE|Colour Field|Enter and preview an exact color.|e|ui/colour_field.rs|rest|C 9.3  ·  T –  ·  M –  ·  S –  ·  L –||10
 KaminADE|Command Palette|Filter commands by name and run the selected one.|p|ui/command_palette.rs|chosen, empty, rest|C 10  ·  T 10  ·  M –  ·  S 5.6  ·  L 6.3|Rows and actions|1
 KaminADE|Context Menu|List actions available on the object under the pointer.|p|ui/context_menu.rs|chosen, error, focus, hover, pressed, rest|C 9.5  ·  T 5.8  ·  M –  ·  S 5.6  ·  L 6.3|Rows and actions|4
@@ -21,7 +21,7 @@ KaminADE|Extension Tree|Expand the hierarchy and run actions supplied by an exte
 KaminADE|Extensions List|Browse built-in and installed extensions or add another one.|t|ui/extensions_panel.rs|empty, focus, hover, loading, pressed, rest|C 8.3  ·  T 10  ·  M –  ·  S –  ·  L –||3
 KaminADE|File List|Choose a file from a collection of results.|t|ui/file_list.rs|chosen, disabled, empty, pressed, rest|C 8.8  ·  T –  ·  M –  ·  S –  ·  L –||1
 KaminADE|File Menu|Act on a file, folder or Explorer view.|p|ui/file_menu.rs|chosen, empty, error, focus, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S 5.6  ·  L 6.3|Rows and actions|5
-KaminADE|File Tabs|Switch or close documents, including hidden tabs.|t|ui/editor/tab_chrome.rs|chosen, focus, hover, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S 2  ·  L –|Tabs to overflow|26
+KaminADE|File Tabs|Switch or close documents, including hidden tabs.|t|ui/editor/tab_chrome.rs|chosen, focus, hover, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|26
 KaminADE|Find In Files|Search the workspace and refine the results.|e|ui/find_in_files.rs|chosen, empty, loading, rest|C 10  ·  T –  ·  M –  ·  S 5.6  ·  L 6.3|Rows and actions|1
 KaminADE|Focus Ring|Mark a keyboard target without changing its size.|i|ui/focus_ring.rs|chosen, error, focus, pressed, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||59
 KaminADE|Icon|Draw a command symbol in the surrounding text color.|i|ui/icon.rs|empty, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||21
@@ -52,7 +52,7 @@ KaminADE|Shell Menu|Choose a shell for a new terminal.|p|ui/term_shell_menu.rs|e
 KaminADE|Sidebar|Place one tool on the photo between search and Style.|t|ui/sidebar.rs|chosen, focus, hover, pressed, rest|C 8.9  ·  T 10  ·  M 10  ·  S 3.4  ·  L 4.3|Join panels;Float panels|4
 KaminADE|Slider|Adjust a number by dragging or using the keyboard.|g|ui/slider.rs|pressed, rest|C 9  ·  T 6.7  ·  M –  ·  S –  ·  L –||2
 KaminADE|Splitter|Resize adjacent panels by dragging their common edge.|g|ui/splitter.rs|hover, pressed, rest|C 9.2  ·  T –  ·  M –  ·  S 3.4  ·  L 4.3|Join panels;Float panels|2
-KaminADE|Status Bar|Collect workspace state and extension commands.|t|ui/status_bar.rs|chosen, disabled, empty, focus, hover, loading, pressed, rest|C 8.9  ·  T 10  ·  M –  ·  S 2  ·  L –|Tabs to overflow|14
+KaminADE|Status Bar|Collect workspace state and extension commands.|t|ui/status_bar.rs|chosen, disabled, empty, focus, hover, loading, pressed, rest|C 8.9  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|14
 KaminADE|Sticky Scope|Keep the enclosing code scope visible while scrolling.|i|ui/sticky_scroll.rs|empty, focus, hover, pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||4
 KaminADE|Style|Choose a theme, icons and window layout.|p|ui/style/mod.rs|chosen, empty, focus, hover, pressed, rest|C 9.7  ·  T 10  ·  M 10  ·  S 3.4  ·  L 4.3|Join panels;Float panels|37
 KaminADE|Surface|Frame a panel or join it to the surrounding sheet.|g|ui/card.rs|chosen, empty, focus, hover, pressed, rest|C 9.9  ·  T 9.5  ·  M 10  ·  S 3.4  ·  L 4.3|Join panels;Float panels|39
@@ -60,11 +60,11 @@ KaminADE|Switch Row|Change an independent option without closing the menu.|s|ui/
 KaminADE|Terminal|Draw terminal cells, the cursor and selection.|g|ui/term_canvas.rs|chosen, empty, error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
 KaminADE|Terminal Exit|Explain how the process ended and offer a restart.|i|ui/term_exit.rs|pressed, rest|C 6.7  ·  T 10  ·  M –  ·  S –  ·  L –||1
 KaminADE|Terminal Find|Find text in terminal output.|e|ui/term_find.rs|chosen, disabled, empty, focus, rest|C 8.1  ·  T 10  ·  M –  ·  S –  ·  L –||1
-KaminADE|Terminal Tabs|Create, select or close terminal sessions.|t|ui/term_tab.rs|chosen, focus, pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S 2  ·  L –|Tabs to overflow|5
-KaminADE|Titlebar|Arrange window buttons, chat tabs and layout controls.|t|ui/titlebar.rs|chosen, focus, hover, pressed, rest|C 9.5  ·  T 9.3  ·  M –  ·  S 2  ·  L –|Tabs to overflow;From overflow|3
+KaminADE|Terminal Tabs|Create, select or close terminal sessions.|t|ui/term_tab.rs|chosen, focus, pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|5
+KaminADE|Titlebar|Arrange window buttons, chat tabs and layout controls.|t|ui/titlebar.rs|chosen, focus, hover, pressed, rest|C 9.5  ·  T 9.3  ·  M –  ·  S 2.9  ·  L –|Tabs to overflow;From overflow|3
 KaminADE|Toast|Show a temporary notice with an optional action.|p|ui/toast_card.rs|chosen, error, focus, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
 KaminADE|Tool Picker|Choose a tool and see where it is currently docked.|p|ui/tool_picker.rs|pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S 5.6  ·  L 6.3|Rows and actions|5
-KaminADE|Tool Tabs|Choose the visible tool in a panel.|t|ui/pane/tab.rs|chosen, focus, hover, rest|C 9.2  ·  T 10  ·  M –  ·  S 2  ·  L –|Tabs to overflow|19
+KaminADE|Tool Tabs|Choose the visible tool in a panel.|t|ui/pane/tab.rs|chosen, focus, hover, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –|Tabs to overflow|19
 KaminADE|Tooltip|Explain an action after a short pointer pause.|p|ui/tooltip.rs|chosen, empty, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||59
 KaminADE|Tree Node|Align a label and icon at the correct nesting depth.|t|ui/pane/tree.rs|chosen, hover, loading, rest|C 9.2  ·  T 10  ·  M –  ·  S 5.6  ·  L 6.3|Rows and actions|24
 KaminADE|Update Pill|Open an available application update.|b|ui/status_update_pill.rs|hover, loading, pressed, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1

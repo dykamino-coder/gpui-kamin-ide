@@ -12,6 +12,8 @@ pub(crate) const DISCONNECT: &str = "unplug";
 /// The side of the button and the gap before it.
 const SIDE: f32 = 22.0;
 pub(super) const GAP: f32 = 9.0;
+/// Extra width charged to an open tab whose action remains visible.
+pub(crate) const RESERVED: f32 = SIDE + GAP;
 
 /// A button of a tab: it comes with the pointer.
 pub(crate) fn chip_action(
