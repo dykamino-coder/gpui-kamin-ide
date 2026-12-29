@@ -73,7 +73,9 @@ impl Sheet {
             .map(|sheet| match self.width {
                 Width::Of(width) => sheet.w(px(width.min(most))),
                 Width::AtLeast(least) => sheet.min_w(px(least.min(most))).max_w(px(most)),
+                // All of the width `measure` has found.
                 Width::Between(least, largest) => sheet
+                    .w_full()
                     .min_w(px(least.min(most)))
                     .max_w(px(largest.min(most))),
             })
@@ -99,6 +101,23 @@ impl Sheet {
             .child(glass::edge(RADIUS, p))
             .into_any_element()
     }
+}
+
+/// How large the sheet is by itself. Text that wraps is high as its width has
+/// it, so the width comes first.
+fn measure(
+    sheet: &mut AnyElement,
+    width: Width,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::Size<Pixels> {
+    let free = AvailableSpace::MaxContent;
+    let natural = sheet.layout_as_root(size(free, free), window, cx);
+    let Width::Between(..) = width else {
+        return natural;
+    };
+    let across = AvailableSpace::Definite(natural.width.ceil());
+    sheet.layout_as_root(size(across, free), window, cx)
 }
 
 impl ParentElement for Sheet {
@@ -178,8 +197,7 @@ impl gpui::Element for Sheet {
             sheet,
         } = shown;
         let at = bloom.inside(|| {
-            let free = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
-            let natural = sheet.layout_as_root(free, window, cx);
+            let natural = measure(sheet, self.width, window, cx);
             let frame = (self.place).frame(
                 [natural.width.into(), natural.height.into()],
                 [viewport.width.into(), viewport.height.into()],

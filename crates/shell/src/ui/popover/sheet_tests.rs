@@ -81,3 +81,46 @@ fn it_is_as_high_as_its_rows_until_the_window_ends(cx: &mut TestAppContext) {
     visual.run_until_parked();
     assert_eq!(bounds(visual, "shell-popup"), [20.0, 50.0, 200.0, 242.0]);
 }
+
+struct Question {
+    /// How many letters its text has.
+    letters: usize,
+}
+
+impl Render for Question {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = kamin_theme::ThemeKind::Dark.on_glass();
+        let text = "word ".repeat(self.letters / 5);
+        let column = div()
+            .flex()
+            .flex_col()
+            .p(px(20.0))
+            .child(div().debug_selector(|| "text".into()).child(text))
+            .child(div().debug_selector(|| "answers".into()).h(px(30.0)));
+        Sheet::new("test", Place::Centre, Width::Between(340.0, 460.0), p).child(column)
+    }
+}
+
+#[gpui::test]
+fn a_question_ends_right_under_its_answers(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
+    cx.update(crate::startup::configure);
+    let (question, visual) = cx.add_window_view(|_, _| Question { letters: 5 });
+    visual.simulate_resize(size(px(800.0), px(600.0)));
+    // One line, one line wider than the least width, three lines.
+    for (letters, lines) in [(20, 1.0), (45, 1.0), (105, 3.0)] {
+        question.update(visual, |question, cx| {
+            question.letters = letters;
+            cx.notify();
+        });
+        visual.run_until_parked();
+        let [_, _, width, height] = bounds(visual, "shell-popup");
+        assert!((340.0..=460.0).contains(&width), "{letters} letters");
+        assert_eq!(
+            height,
+            20.0 * lines + 30.0 + 2.0 * 20.0,
+            "{letters} letters"
+        );
+        assert_eq!(bounds(visual, "answers")[3], 30.0, "{letters} letters");
+    }
+}

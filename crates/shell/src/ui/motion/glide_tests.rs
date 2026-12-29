@@ -72,11 +72,11 @@ fn the_highlight_goes_with_the_pointer(cx: &mut TestAppContext) {
 }
 
 /// The same buttons in a window that opens: all of it is laid out at once.
-struct Opening;
+struct Opening(gpui::Entity<Rail>);
 
 impl Render for Opening {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rail = cx.new(|_| Rail { shown: 3 });
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let rail = self.0.clone();
         canvas(
             move |bounds, window, cx| {
                 let mut rail = div().size_full().child(rail).into_any_element();
@@ -95,7 +95,7 @@ impl Render for Opening {
 #[gpui::test]
 fn the_chosen_one_has_its_ground_in_the_first_frame_of_a_window(cx: &mut TestAppContext) {
     cx.update(crate::startup::configure);
-    let (_, cx) = cx.add_window_view(|_, _| Opening);
+    let (_, cx) = cx.add_window_view(|_, cx| Opening(cx.new(|_| Rail { shown: 3 })));
     cx.run_until_parked();
     assert_eq!(place(CHOSEN, cx), Some(20.0));
 }
