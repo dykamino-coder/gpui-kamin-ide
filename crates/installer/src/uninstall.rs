@@ -36,7 +36,7 @@ pub fn run(silent: bool) -> Result<()> {
     ] {
         let _ = quiet("reg", &["delete", key, "/f"]);
     }
-    let _ = crate::ui::show_remaining(&dir, &me, silent);
+    let _ = crate::remaining::show_remaining(&dir, &me, silent);
     // Путь передаётся как данные. Сверяем отпечаток после освобождения образа.
     if recorded_stub.as_ref() != Some(&own) {
         return Ok(());

@@ -31,6 +31,7 @@ mod procs;
 mod publish;
 mod recovery;
 mod registration;
+mod remaining;
 mod retired;
 mod shortcuts;
 mod steps;

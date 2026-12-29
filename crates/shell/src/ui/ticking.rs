@@ -191,3 +191,7 @@ impl<V: Render> IntoElement for Alone<V> {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "ticking_tests.rs"]
+mod tests;

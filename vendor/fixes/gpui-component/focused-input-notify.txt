@@ -1,0 +1,1 @@
+Focused input: an input tells the root of its focus only when it changed, so that a frame which redraws an isolated view keeps the root.

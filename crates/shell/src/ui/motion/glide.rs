@@ -8,97 +8,20 @@
 //! counts the springs, and the window asks for the new place after recording
 //! (`Window::paint_moving_quad`).
 
-use super::track::{Span, Track};
-use super::{Clock, next_frame};
+mod cells;
+
+use super::next_frame;
+use super::track::Track;
+pub(crate) use cells::{Axis, Ground};
+use cells::{Cell, State};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, EntityId, Pixels, Point, Rgba, SharedString, Window, canvas,
-    div, point, px, size,
+    AnyElement, App, Bounds, Context, EntityId, Pixels, SharedString, Window, canvas, div, point,
+    px, size,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-/// The highlight waits for the next item as long as the pointer needs to cross
-/// the gap between two, in seconds.
-const PATIENCE: f32 = 0.09;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Axis {
-    Across,
-    Down,
-}
-
-/// What an item asks of the strip.
-#[derive(Clone, Copy)]
-pub(crate) enum Ground {
-    /// This colour under the pointer.
-    Hover(Rgba),
-    /// This colour while it is the chosen one; one item of a strip can be.
-    Chosen(Rgba),
-    /// It has a ground of its own or needs none.
-    Own,
-}
-
-impl Ground {
-    /// Of an item that is chosen or not.
-    pub(crate) fn of(chosen: bool, chosen_color: Rgba, hover: Rgba) -> Self {
-        if chosen {
-            Self::Chosen(chosen_color)
-        } else {
-            Self::Hover(hover)
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Cell {
-    bounds: Bounds<Pixels>,
-    ground: Ground,
-    /// Drawn since the layer was drawn last.
-    seen: bool,
-}
-
-impl Cell {
-    fn hover(&self) -> Option<Rgba> {
-        match self.ground {
-            Ground::Hover(color) => Some(color),
-            _ => None,
-        }
-    }
-
-    fn chosen(&self) -> Option<Rgba> {
-        match self.ground {
-            Ground::Chosen(color) => Some(color),
-            _ => None,
-        }
-    }
-
-    fn span(&self, axis: Axis) -> Span {
-        let (from, to) = (self.bounds.origin, self.bounds.bottom_right());
-        let (way, side) = match axis {
-            Axis::Across => ((from.x, to.x), (from.y, to.y)),
-            Axis::Down => ((from.y, to.y), (from.x, to.x)),
-        };
-        Span {
-            start: way.0.into(),
-            end: way.1.into(),
-            side: side.0.into(),
-            thick: (side.1 - side.0).into(),
-        }
-    }
-}
-
-#[derive(Default)]
-struct State {
-    cells: HashMap<SharedString, Cell>,
-    over: Option<SharedString>,
-    view: Option<EntityId>,
-    hover: Track,
-    chosen: Track,
-    waits: f32,
-    clock: Clock,
-}
 
 thread_local! {
     static STRIPS: RefCell<HashMap<&'static str, Rc<RefCell<State>>>> = RefCell::default();
@@ -301,91 +224,6 @@ impl std::ops::Drop for Motor {
         {
             state.take();
         }
-    }
-}
-
-impl State {
-    /// The items of this frame are known.
-    fn settle(&mut self, mouse: Point<Pixels>) {
-        self.cells.retain(|_, cell| std::mem::take(&mut cell.seen));
-        let Some(over) = &self.over else { return };
-        // The list went on under a resting pointer.
-        let left = (self.cells.get(over)).is_none_or(|cell| !cell.bounds.contains(&mouse));
-        if left {
-            self.over = (self.cells.iter())
-                .find(|(_, cell)| cell.bounds.contains(&mouse))
-                .map(|(key, _)| key.clone());
-        }
-    }
-
-    /// Go on by one frame; whether another one is needed.
-    fn advance(&mut self, axis: Axis) -> bool {
-        let jump = super::at_once();
-        let dt = self.clock.tick();
-        let chosen = (self.cells.iter()).find_map(|(key, cell)| Some((key, cell, cell.chosen()?)));
-        match chosen {
-            Some((key, cell, color)) => {
-                // One that is not seen any more does not send its ground.
-                let known = (self.chosen.of.as_ref()).is_some_and(|of| self.cells.contains_key(of));
-                self.chosen
-                    .go(key, cell.span(axis), color, jump || !known, true);
-            }
-            None => self.chosen.drop_it(),
-        }
-        self.follow_pointer(axis, dt, jump);
-        self.chosen.step(dt, jump);
-        self.hover.step(dt, jump);
-        if let Some(color) = self.color_here(axis) {
-            self.hover.color = color;
-        }
-        let waiting = self.over.is_none() && self.waits > 0.0 && self.hover.is_shown();
-        let moves = self.chosen.moves() | self.hover.moves() | waiting;
-        if !moves {
-            self.clock.stop();
-        }
-        moves
-    }
-
-    fn follow_pointer(&mut self, axis: Axis, dt: f32, jump: bool) {
-        let target = (self.over.as_ref()).and_then(|over| Some((over, self.cells.get(over)?)));
-        if let Some((key, cell)) = target
-            && let Some(color) = cell.hover()
-        {
-            self.waits = PATIENCE;
-            let span = cell.span(axis);
-            // An item with a ground of its own takes no part: the highlight does
-            // not go through it, it comes again behind it.
-            let barred = self.hover.is_shown()
-                && (self.cells.values())
-                    .filter(|cell| cell.hover().is_none())
-                    .any(|cell| cell.span(axis).is_between(self.hover.aim(), span));
-            self.hover.go(key, span, color, jump || barred, jump);
-            return;
-        }
-        self.waits -= dt;
-        if self.over.is_some() {
-            self.hover.drop_it();
-        } else if jump || self.waits <= 0.0 {
-            self.hover.hide();
-        }
-    }
-
-    /// The colours of the items under the highlight, by how much of each it
-    /// covers: the red of the close button comes with the button.
-    fn color_here(&self, axis: Axis) -> Option<Rgba> {
-        let (now, _) = self.hover.now()?;
-        let mut covered = 0.0;
-        let mut color = None;
-        for cell in self.cells.values() {
-            let Some(own) = cell.hover() else { continue };
-            let span = cell.span(axis);
-            let share = span.end.min(now.end) - span.start.max(now.start);
-            if share > 0.0 {
-                covered += share;
-                color = Some(super::blend(color.unwrap_or(own), own, share / covered));
-            }
-        }
-        color
     }
 }
 

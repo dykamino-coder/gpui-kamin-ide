@@ -195,15 +195,7 @@ fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>)
             p.accent_rosewater
         }),
     );
-    // Поверхность нативных меню shell (`ui/context_menu.rs`, оверлей-меню):
-    // bg_surface + рамка text_primary@0.06. Отдельные имена вне `--vscode-*`,
-    // чтобы raw-проброс contributed-темы (`menu.*`) не развёл поповеры вебвью
-    // с нативным меню, и чтобы не менять `--bg-surface` прочих потребителей.
-    vars.push(("--kamin-menu-background".into(), hx(p.bg_surface)));
-    vars.push(("--kamin-menu-border".into(), ra(p.text_primary, 0.06)));
-    // The panel is the ground of our pages (`webview/src/theme/variables.css`).
-    vars.push(("--kamin-page-ground".into(), "transparent".into()));
-    vars.extend(page::page_colours(p));
+    vars.extend(page::vars(p));
     // Токены xterm/Monaco моста — читаются страницами как есть
     vars.push(("--editor-bg".into(), hx(p.editor_bg)));
     vars.push(("--editor-fg".into(), hx(p.editor_fg)));
@@ -245,11 +237,6 @@ fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>)
     s
 }
 
-/// What lies under a page: the panel is seen through it. One level of white
-/// tells a page with nothing in it from a frame that was lost on its way
-/// (`web/blank_probe.rs`).
-const GROUND: &str = "rgb(255 255 255/.004)";
-
 /// Полный тема-блок для вставки ПЕРЕД HTML страницы: переменные, базовые
 /// стили страницы и скрипт (класс vscode-dark/light + приём `__kaminTheme`).
 pub fn theme_block(p: &Palette, light: bool) -> String {
@@ -276,7 +263,7 @@ pub fn theme_block(p: &Palette, light: bool) -> String {
             "if(s)s.textContent=':root{{'+d.css+';color-scheme:'+(d.kind==='vscode-light'?'light':'dark')+';}}';",
             "__k=d.kind;__ab(d.kind);}});</script>"
         ),
-        ground = GROUND,
+        ground = page::GROUND,
         vars = css_vars(p, light),
         scheme = scheme,
         kind = kind,

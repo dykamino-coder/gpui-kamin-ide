@@ -356,11 +356,13 @@ pub(super) fn sync_focused_input_registry(
     let state = state.into();
     let focused = state.focus_handle(cx).is_focused(window);
     WindowState::try_update(window, cx, |root, _, cx| {
-        if focused {
-            root.focused_input = Some(state.clone());
-        } else if root.focused_input.as_ref() == Some(&state) {
-            root.focused_input = None;
+        // KaminIDE patch: this runs in every draw of an input. Without a change
+        // it must not make the root dirty, or the next frame of anything that
+        // moves in the window lays the whole window out.
+        let listed = root.focused_input.as_ref() == Some(&state);
+        if focused != listed {
+            root.focused_input = focused.then(|| state.clone());
+            cx.notify();
         }
-        cx.notify();
     });
 }

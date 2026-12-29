@@ -1,6 +1,6 @@
 //! The card of a theme: a little window in its colours on the picture.
 
-use super::{PAD, Pen, View, background, chosen_line};
+use super::{PAD, Pen, View, chosen_line, tiles};
 use crate::colors::{rgba, tint};
 use crate::events::StyleEvent;
 use crate::theme::catalog::Theme;
@@ -44,7 +44,7 @@ pub(super) fn card(theme: &Theme, view: &View, pen: Pen) -> AnyElement {
                 .rounded(px(RADIUS))
                 .overflow_hidden()
                 .bg(rgba(pen.p.glass.ground))
-                .children(background::shown_photo(view, RADIUS))
+                .children(tiles::shown_photo(view, RADIUS))
                 .child(little_window(theme, view, pen)),
         )
         .child(ring)

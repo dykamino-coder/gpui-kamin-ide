@@ -25,6 +25,7 @@ pub(crate) use {
     diag_sink::emit_line as startup_log, diag_sink::flush as flush_startup_log,
     diag_sink::trace_frames, gpu_mode::software_render,
 };
+mod commands;
 mod context_menu;
 mod copy_frame;
 mod cursors;
@@ -98,6 +99,7 @@ mod visibility;
 
 pub(crate) use availability::recovery;
 pub use availability::{Unavailable, unavailable};
+pub use commands::{execute_script, go_back, go_forward, navigate, open_devtools, reload};
 pub use diag::{ctx_took, draw_took, drawn, rows_built};
 pub use element::{ensure_focus_handles, focus_mounted_view, web_view};
 pub use process::{exit_if_child_process, init, shutdown};
@@ -235,51 +237,6 @@ pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) {
     // успевает приходить, и нумеровать их незачем.
     diag_outbox::marked(id);
     pull::request(id);
-}
-
-/// Шаг назад по истории вью.
-pub fn go_back(view_id: &str) {
-    with_view(view_id, browsers::go_back);
-}
-
-/// Шаг вперёд по истории вью.
-pub fn go_forward(view_id: &str) {
-    with_view(view_id, browsers::go_forward);
-}
-
-/// Перечитать страницу вью.
-pub fn reload(view_id: &str) {
-    with_view(view_id, browsers::reload);
-}
-
-/// Открыть инструменты разработчика для вью.
-pub fn open_devtools(view_id: &str) {
-    with_view(view_id, browsers::open_devtools);
-}
-
-/// Выполнить действие над вью, если он уже поднят.
-fn with_view(view_id: &str, action: fn(&str)) {
-    let id = view_id;
-    if browsers::exists(id) {
-        action(id);
-    }
-}
-
-/// Открыть в существующем вью другой адрес. Пусто, если вью ещё нет.
-pub fn navigate(view_id: &str, url: &str) {
-    let id = view_id;
-    if browsers::exists(id) {
-        browsers::navigate(id, url);
-    }
-}
-
-/// Выполнить JS в странице вью. Пусто, если вью нет — так расширение может
-/// слать сообщения, не зная, поднят ли уже браузер.
-pub fn execute_script(view_id: &str, js: &str) {
-    let id = view_id;
-    if browsers::exists(id) {
-        browsers::execute_script(id, js);
-    }
 }
 
 /// Все живые вью (для рассылок вроде смены темы `webview_theme::push_live`).

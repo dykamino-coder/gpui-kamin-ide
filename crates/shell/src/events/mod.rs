@@ -57,8 +57,7 @@ pub enum ShellEvent {
     /// События домена `editor` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Ed(EdEvent),
-    /// Тултип main-окна → рисуется в overlay-слое (поверх вебвью).
-    /// The place is taken when it is shown, it does not follow the pointer.
+    /// A tooltip over everything; its place does not follow the pointer.
     TooltipShow(String, crate::ui::tooltip::Spot),
     /// События домена `cz` — вложенный enum, чтобы корневой
     /// список оставался читаемым.

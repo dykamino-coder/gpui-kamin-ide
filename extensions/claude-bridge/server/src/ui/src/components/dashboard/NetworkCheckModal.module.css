@@ -138,7 +138,10 @@
 .status[data-network-status='idle'] {
   font-size: 6px;
 }
+/* Details can be long: selectable, scrollable and reachable by keyboard. */
 .tooltip {
+  user-select: text;
+  cursor: text;
   position: fixed;
   z-index: 10;
   box-sizing: border-box;
@@ -252,7 +255,8 @@
   font: inherit;
   font-size: 13px;
 }
-.customField input:focus-visible {
+.customField input:focus-visible,
+.tooltip:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;
 }
@@ -273,15 +277,6 @@
 }
 .customError {
   color: var(--accent-red);
-}
-/* Details can be long: selectable, scrollable and reachable by keyboard. */
-.tooltip {
-  user-select: text;
-  cursor: text;
-}
-.tooltip:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 1px;
 }
 /* The typed-address result sits above the engine columns: separate it below. */
 .supplement.customGroup {

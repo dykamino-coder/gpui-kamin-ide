@@ -1,6 +1,7 @@
 //! The shape of a window while it opens.
 
 use super::*;
+use gpui::LiveEffect;
 
 fn opening(x: f32) -> Opening {
     let bloom = Bloom::new(16.0);
