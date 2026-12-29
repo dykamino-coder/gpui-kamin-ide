@@ -215,7 +215,7 @@ jobs:
             echo "### Release eligible for publication"
             echo
             echo "- commit: \`$release_sha\`"
-            echo "- KaminIDE: \`$app_version\`"
+            echo "- KaminADE: \`$app_version\`"
             echo "- Bridge server: \`$server_version\`"
             echo "- quality run: \`$quality_run_id\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -495,7 +495,7 @@ jobs:
             } > "$notes_file"
             gh release create "$tag" "$installer" "$provenance" "${packages[@]}" \
               --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --latest=false \
-              --title "KaminIDE ${APP_VERSION} / Bridge ${SERVER_VERSION}" \
+              --title "KaminADE ${APP_VERSION} / KBridge ${SERVER_VERSION}" \
               --notes-file "$notes_file"
           fi
 
@@ -563,7 +563,7 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$tag" "$installer" "$provenance" \
               --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --latest=false \
-              --title "KaminIDE latest installer" \
+              --title "KaminADE latest installer" \
               --notes "Rolling compatibility assets; immutable release: kaminide-v${APP_VERSION}."
           else
             release_json="$RUNNER_TEMP/rolling-release.json"
@@ -614,7 +614,7 @@ jobs:
                 gh api --method DELETE "/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
               done
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
-            --title "KaminIDE latest installer" \
+            --title "KaminADE latest installer" \
             --notes "Rolling compatibility assets; immutable release: kaminide-v${APP_VERSION}."
 
       - name: Mark the current immutable GitHub Release as latest

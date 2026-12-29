@@ -16,10 +16,12 @@ $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI'
 $menu = @('Directory\shell','Directory\Background\shell') | ForEach-Object {
     "HKCU:\Software\Classes\$_\OpenWithKaminIDE"
 }
-$links = @('Desktop','Programs') | ForEach-Object {
-    Join-Path ([Environment]::GetFolderPath($_)) 'KaminIDE.lnk'
+# The program was called KaminIDE before: an update renames the shortcuts of that setup.
+$links, $oldLinks = @('KaminADE.lnk','KaminIDE.lnk') | ForEach-Object {
+    $name = $_
+    , @('Desktop','Programs' | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) $name })
 }
-foreach ($item in (@($root,$reg,$arp) + $menu + $links)) {
+foreach ($item in (@($root,$reg,$arp) + $menu + $links + $oldLinks)) {
     if (Test-Path -LiteralPath $item) { throw "Unexpected prior installation: $item" }
 }
 $exe = Join-Path $root 'kaminide-gpui.exe'
@@ -66,7 +68,7 @@ function Invoke-Setup([string]$File, [string[]]$Flags) {
     Write-Output "Setup finished in $($elapsed.ElapsedMilliseconds) ms"
 }
 
-function Test-Installed([string]$Want) {
+function Test-Installed([string]$Want, [string[]]$Named = $links, [string[]]$Gone = $oldLinks) {
     if ((Get-ItemPropertyValue $reg InstallDir) -ne $root) { throw 'InstallDir mismatch' }
     $v = (Get-Item -LiteralPath $exe).VersionInfo
     $actual = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart)"
@@ -75,7 +77,10 @@ function Test-Installed([string]$Want) {
     }
     if ((Get-ItemPropertyValue $arp DisplayVersion) -ne $Want -or
         (Get-ItemPropertyValue $arp UninstallString) -ne ('"' + $stub + '" /uninstall')) { throw 'Uninstall registration' }
-    foreach ($path in $links) {
+    foreach ($path in $Gone) {
+        if (Test-Path -LiteralPath $path) { throw "Unexpected shortcut: $(Split-Path -Leaf $path)" }
+    }
+    foreach ($path in $Named) {
         $folder = Split-Path -Leaf (Split-Path -Parent $path)
         if (!(Test-Path -LiteralPath $path)) { throw "Missing shortcut in $folder" }
         if ($w.CreateShortcut($path).TargetPath -ne $exe) { throw "Wrong shortcut target in $folder" }
@@ -115,7 +120,7 @@ function Test-ForeignFiles {
 function Remove-TestInstall {
     $inventory = Read-Inventory
     Invoke-Setup $stub @('/uninstall','/S')
-    foreach ($item in (@($reg,$arp,$list) + $menu + $links)) {
+    foreach ($item in (@($reg,$arp,$list) + $menu + $links + $oldLinks)) {
         if (Test-Path -LiteralPath $item) { throw "Registration or receipt survived: $item" }
     }
     foreach ($name in $inventory.files.Keys) {
@@ -130,7 +135,7 @@ Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
 $old = Join-Path $run $baseline
 if ((Get-FileHash -LiteralPath $old).Hash -ne $expected) { throw 'Baseline checksum mismatch' }
 Invoke-Setup $old @('/S')
-Test-Installed '1.1.7'
+Test-Installed '1.1.7' $oldLinks $links
 # The inventory itself is a new managed name absent in 1.1.7.
 if (Test-Path -LiteralPath $list) { throw 'Baseline already contains inventory' }
 $foreign = @{ 'my notes.txt' = 'document'; 'other\keep.txt' = 'unrelated'; (Next-Preserved '.kamin-installed.json') = 'prior occupant'  }
