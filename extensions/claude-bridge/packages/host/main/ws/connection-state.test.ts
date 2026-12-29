@@ -99,6 +99,11 @@ describe('INC-2026-0027: код закрытия доходит до диагн�
     expect(classifyThroughMapper({ status: 'disconnected' })).toBe('unknown')
   })
 
+  it('переподключение после обрыва называет его причину, обычное подключение — нет', () => {
+    expect(classifyThroughMapper({ status: 'connecting', nextRetryAt: 1, closeCode: 1006 })).toBe('network')
+    expect(classifyThroughMapper({ status: 'connecting' })).toBe('none')
+  })
+
   it('код не подменяет собой причину живого соединения', () => {
     expect(classifyThroughMapper({ status: 'authenticated', sessionId: 'pty-1', closeCode: 1006 })).toBe('none')
   })
