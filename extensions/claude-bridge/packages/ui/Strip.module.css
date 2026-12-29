@@ -10,7 +10,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  background: var(--strip-tint, var(--bg-raised));
+  background: var(--strip-tint, var(--bg-raised, var(--bg-hover)));
   border-radius: var(--strip-radius, var(--radius-item));
   opacity: 0;
 }
@@ -18,5 +18,17 @@
   transition: transform var(--motion-fold) var(--ease-enter), width var(--motion-fold) var(--ease-enter),
     height var(--motion-fold) var(--ease-enter), opacity var(--transition-normal);
 }
-.layer > i:last-child { background: var(--bg-surface); }
+.layer > i:last-child { background: var(--bg-surface, var(--bg-active)); }
 .layer > i[data-lit] { opacity: 1; }
+
+.group {
+  position: relative;
+  isolation: isolate;
+  --strip-radius: var(--radius-sm);
+  --strip-tint: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+.group .item,
+.group .item:enabled:hover { background: transparent; }
+.group .item:is([aria-pressed="true"], [aria-selected="true"], :enabled:hover) {
+  color: var(--text-primary);
+}
