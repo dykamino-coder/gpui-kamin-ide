@@ -124,9 +124,18 @@ body {
 }
 .chat-header { flex-shrink: 0; width: 100%; }
 .chat-header-row {
-  display: flex; align-items: center; gap: 6px; min-width: 0; box-sizing: border-box;
+  /* The host owns both ends. Only the content box is free for the page. */
+  container: chat-head / inline-size;
+  --start: calc(var(--kamin-head-left, 6px) + var(--space-2));
+  --end: calc(var(--kamin-head-right, 6px) + var(--space-2));
+  padding-inline: var(--start) var(--end);
+}
+.chat-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   height: var(--kamin-head, 48px);
-  padding: 0 calc(var(--kamin-head-right, 6px) + 4px) 0 calc(var(--kamin-head-left, 6px) + 4px);
 }
 .chat-header-plan { display: flex; justify-content: center; min-width: 0; padding: 8px 16px 0; }
 .sidebar-footer {

@@ -1,6 +1,7 @@
 //! Dimensions and timings exported to Bridge by scripts/ci/design-tokens.mjs.
 //! The native springs use physical parameters, not fixed CSS durations.
 
+pub const DISABLED_OPACITY: f32 = 0.5;
 pub const BUTTON_SUBMIT_HEIGHT: f32 = 40.0;
 pub const BUTTON_HEIGHT: f32 = 30.0;
 pub const BUTTON_PADDING: f32 = 13.0;

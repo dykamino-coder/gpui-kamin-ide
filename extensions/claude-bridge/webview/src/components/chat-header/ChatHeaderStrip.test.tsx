@@ -42,6 +42,9 @@ describe('ChatHeaderStrip', () => {
     activeTabId.value = 't1'
     act(() => render(<ChatHeaderStrip />, root))
     const button = () => root.querySelector<HTMLButtonElement>('.header-btn-group button')!
+    const trigger = root.querySelector('.chat-controls .session-title')!
+    expect(trigger.getAttribute('aria-label')).toBe('Cached chat')
+    expect(trigger.getAttribute('data-tooltip')).toBe('Cached chat')
     expect(button().textContent).toContain('Refused')
     expect(button().getAttribute('aria-label')).toContain('Reconnect')
     act(() => button().click())

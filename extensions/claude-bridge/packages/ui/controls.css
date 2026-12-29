@@ -16,7 +16,7 @@
   background: transparent;
   cursor: pointer;
 }
-.ade-switch:disabled { opacity: 0.5; cursor: wait; }
+.ade-switch:disabled { opacity: var(--disabled-opacity); cursor: wait; }
 .ade-track {
   display: block;
   position: relative;
@@ -71,4 +71,4 @@ button.ade-submit {
   cursor: pointer;
 }
 button.ade-submit:enabled:hover { background: var(--pill-hover, var(--text-secondary)); }
-button.ade-submit:disabled { opacity: 0.5; cursor: default; }
+button.ade-submit:disabled { opacity: var(--disabled-opacity); cursor: default; }

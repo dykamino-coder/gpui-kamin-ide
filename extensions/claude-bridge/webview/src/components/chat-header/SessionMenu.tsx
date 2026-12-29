@@ -88,7 +88,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   }
 
   return <>
-    <button class="session-title" type="button" ref={trigger} aria-expanded={open}
+    <button class="session-title" aria-label={title} data-tooltip={title} type="button" ref={trigger} aria-expanded={open}
       onClick={() => open ? close() : setOpen(true)}
       onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}>
       <span>{title}</span><i class="fas fa-chevron-down" aria-hidden="true" />

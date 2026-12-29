@@ -5,8 +5,24 @@
 }
 .retry-reason span { font-size: var(--fs-xs); white-space: nowrap; }
 .header-btn-group .header-btn.retry-reason:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
-@container (max-width: 226px) {
+/* Keep actions reachable and move their words into the existing tooltips.
+   With less than three buttons and the dot, use a line below the native tabs. */
+@container chat-head (max-width: 226px) {
   .retry-reason span { display: none; }
+  .header-btn-group .header-btn.retry-reason {
+    width: var(--button-height); justify-content: center; padding: 0;
+  }
+}
+@container chat-head (min-width: 128px) and (max-width: 174px) {
+  .chat-controls .session-title { flex: none; justify-content: center; width: var(--button-height); }
+  .session-title span { display: none; }
+}
+@container chat-head (width < 128px) {
+  .chat-controls {
+    padding-top: var(--kamin-head, 48px);
+    margin-inline: calc(var(--space-2) - var(--start)) calc(var(--space-2) - var(--end));
+    box-sizing: content-box;
+  }
 }
 .session-title {
   display: flex; align-items: center; min-width: 0; gap: 9px; padding: 5px 9px;
@@ -31,7 +47,7 @@
   color: var(--text-primary); font: inherit; font-size: 13.5px; overflow-wrap: anywhere;
 }
 .session-actions button > i:first-child { width: 16px; flex: none; text-align: center; font-size: 16px; color: var(--text-muted); }
-.session-actions button:disabled { opacity: .5; cursor: default; }
+.session-actions button:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .session-actions button:not(:disabled):hover, .session-actions button:focus-visible { background: var(--bg-surface); }
 /* A switched-on row carries a check at its end, like every menu. */
 .session-actions button[aria-pressed=true]::after { content: '\2713'; margin-left: auto; color: var(--text-primary); }

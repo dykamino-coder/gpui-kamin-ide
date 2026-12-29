@@ -34,23 +34,25 @@ export function ChatHeaderStrip(): JSX.Element | null {
     // the progress of a plan is a row of its own under it.
     <div class="chat-header" id="chat-header">
       <div class="chat-header-row">
-        <ConnectionStatusBadge
-          status={status}
-          error={activeTab?.error}
-          nextRetryAt={activeTab?.nextRetryAt}
-          retryAttempt={activeTab?.retryAttempt}
-          refusal={activeTab?.refusal}
-          transportFailure={activeTab?.transportFailure}
-          syncFailed={activeTab?.workspaceSyncFailed}
-        />
-        <SessionMenu key={tabId} tabId={tabId} title={sessionName || 'Session'} connected={connected}
-          conversationId={activeTab?.conversationId} />
-        <div class="header-btn-group" style="margin-left:auto">
-          {/* Reconnect is always available (re-opens the WS → server --resume's the
-              same conversation). Disconnect only makes sense while connected — it
-              drops the WS, which makes the server kill the Claude CLI process. */}
-          <ReconnectButton reason={retryReason} onClick={() => bridge.reconnectTab(tabId)} />
-          {connected && <DisconnectButton onClick={() => bridge.disconnectTab(tabId)} />}
+        <div class="chat-controls">
+          <ConnectionStatusBadge
+            status={status}
+            error={activeTab?.error}
+            nextRetryAt={activeTab?.nextRetryAt}
+            retryAttempt={activeTab?.retryAttempt}
+            refusal={activeTab?.refusal}
+            transportFailure={activeTab?.transportFailure}
+            syncFailed={activeTab?.workspaceSyncFailed}
+          />
+          <SessionMenu key={tabId} tabId={tabId} title={sessionName || 'Session'} connected={connected}
+            conversationId={activeTab?.conversationId} />
+          <div class="header-btn-group" style="margin-left:auto">
+            {/* Reconnect is always available (re-opens the WS → server --resume's the
+                same conversation). Disconnect only makes sense while connected — it
+                drops the WS, which makes the server kill the Claude CLI process. */}
+            <ReconnectButton reason={retryReason} onClick={() => bridge.reconnectTab(tabId)} />
+            {connected && <DisconnectButton onClick={() => bridge.disconnectTab(tabId)} />}
+          </div>
         </div>
       </div>
       {/* Context, tokens, cost and Compact live in the row under the chat input
