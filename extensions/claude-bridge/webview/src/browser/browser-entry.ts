@@ -6,6 +6,7 @@ import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
 import { hostAddresses } from '@kamin/bridge-browser-client/address'
 import { watchReturn, type ReturnWatch } from '@kamin/bridge-browser-client/return-watch'
 import './browser.css'
+import field from '@kamin/bridge-ui/Field.module.css'
 import { showSavedTheme } from './page-theme'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
@@ -28,6 +29,8 @@ const message = document.getElementById('workspace-status')!
 const form = document.getElementById('workspace-login') as HTMLFormElement
 const token = document.getElementById('workspace-token') as HTMLInputElement
 const submit = form.querySelector('button')!
+token.classList.add(field.input)
+form.querySelector('label')?.classList.add(field.label)
 let transport: ReturnType<typeof createBrowserSocket> | undefined
 let returning: ReturnWatch | undefined
 let mounting = false

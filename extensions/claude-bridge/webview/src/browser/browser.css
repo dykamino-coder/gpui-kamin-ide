@@ -24,11 +24,9 @@ html, body, #root { width: 100%; height: 100%; }
 }
 #workspace-gate {
   position: fixed; inset: 0; z-index: 100000; display: flex;
-  flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-  background: var(--bg-primary); color: var(--text-primary); font: 15px 'Geist', system-ui, sans-serif;
+  flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4);
+  background: var(--bg-primary); color: var(--text-primary); font: var(--fs-md) 'Geist', system-ui, sans-serif;
 }
 #workspace-gate[hidden], #workspace-login[hidden] { display: none; }
-#workspace-status { max-width: 40rem; padding: 16px; text-align: center; }
-#workspace-login { display: flex; flex-direction: column; gap: 12px; width: min(24rem, 90vw); }
-#workspace-login input { height: var(--button-submit-height); padding: 0 var(--button-padding); border: 0; border-radius: var(--button-radius); font: inherit; font-size: var(--fs-sm); }
-#workspace-login input { background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--control-border); color: inherit; }
+#workspace-status { max-width: 40rem; padding: var(--space-4); text-align: center; }
+#workspace-login { display: flex; flex-direction: column; gap: var(--space-3); width: min(24rem, 90vw); }
