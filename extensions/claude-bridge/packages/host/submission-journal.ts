@@ -18,11 +18,11 @@ export interface DeliveryPort {
   draftOwner?(tab: string): string
   target(tab: string): Target | undefined
   wake(tab: string): void
-  notice?(tab: string, text: string, selection?: Partial<Target>): void
+  notice?(tab: string, text: string): void
   send(tab: string, text: string, id: string, source?: SentDraft): boolean
   steer(tab: string, id: string): void
   restore(tab: string, items: SentDraft[], ids: string[]): boolean | Promise<boolean>
-  rescue(pick: Pick<Target, 'cwd' | 'engine' | 'model' | 'effort'>): string
+  rescue(pick: Pick<Target, 'cwd' | 'engine' | 'model' | 'effort'>): string | Promise<string>
 }
 
 export type Publish = (channel: string, ...args: unknown[]) => void

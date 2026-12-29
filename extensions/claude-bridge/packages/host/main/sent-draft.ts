@@ -4,7 +4,8 @@
 // two writes is settled when the chat comes back: the ledger wins, and a
 // draft still holding exactly that revision is cleared then. A newer revision
 // is the user's next text and stays.
-import { sentSource, type NativeDrafts } from './ipc/drafts'
+import type { NativeDrafts } from './ipc/drafts'
+import { sentSource } from './ipc/sent-source'
 import type { Address } from '../submission-address'
 import type { NativeSubmissions } from './native-submissions'
 
@@ -143,7 +144,7 @@ const tabFirst = new Set([
   'session:warm', 'session:choose-new', 'session:retry-stored', 'commands:action', 'tab:close', 'tab:switch',
   'tab:disconnect', 'tab:reconnect', 'chat:bound', 'bridge:open-console', 'bridge:regenerate-title',
   'submission-action', 'submission:claim-restores', 'submission:resolve-kept', 'submission:draft',
-  'workspace:queue-dismiss', 'workspace:draft:get', 'workspace:draft:update', 'open-workspace-location',
+  'workspace:queue-dismiss', 'workspace:draft:get', 'workspace:draft:update', 'workspace:draft:dismiss', 'open-workspace-location',
   'jsonl:download', 'jsonl:request-replay', 'jsonl:load-older', 'jsonl:boundaries', 'jsonl:load-segment',
   'jsonl:subagent-select', 'toolusage:entries', 'skills:list', 'get-tab-model',
   'change-effort', 'change-model', 'change-permission-mode', 'claude:change-permission-mode',

@@ -1,9 +1,12 @@
 // What is written and sent in every chat, filed on this host: the drafts, and
 // the delivery state of each message. The two settle against each other, since a
 // message is a draft that was sent, and one refused becomes a draft again.
+import * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
 import type { QueueEntry } from '@kamin/bridge-submissions'
-import { isAgentEngine } from './shared/types'
+import { CHAT_CLOSED } from './delivery-returns'
+import { recoveryPlace } from './recovery-place'
+import { isAgentEngine, type ConnectionConfig } from './shared/types'
 import { bridgeStatePath } from './main/bridge-state'
 import type { ConfigStore } from './main/config/store'
 import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
@@ -14,6 +17,10 @@ import type { TabManager } from './main/tab-manager'
 import { submissionAddress } from './submission-address'
 import type { SubmissionStorage } from './submission-state'
 
+/** Opens a chat of its own for the draft of a closed one, in the background. The
+ *  draft comes next; what the person has to know of it stays with it. */
+export type RecoverChat = (config: ConnectionConfig, closed: string, id?: string) => Promise<string>
+
 export function messageLedgers({ config, history, tabs, broadcast, root, submissions: storage }: {
   config: () => ReturnType<ConfigStore['get']>
   history?: () => string[]
@@ -21,14 +28,18 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
   broadcast: (channel: string, ...args: unknown[]) => void
   root?: string
   submissions?: SubmissionStorage
-}): { drafts: NativeDrafts; submissions: NativeSubmissions } {
+}): { drafts: NativeDrafts; submissions: NativeSubmissions; recover: RecoverChat } {
   const storageDir = () => bridgeStatePath()
   const wake = (id: string) => {
     const tab = tabs.getTab(id)
     if (tab && !tab.waits && tab.connection.getState().status === 'disconnected') tab.connection.connect()
     else tabs.attachDormant(id)
   }
-  const notice = (tabId: string, text: string, selection?: object) => broadcast('workspace:draft:notice', tabId, text, selection)
+  // A recovered draft names its chat's choice too: the page says when that model is not there.
+  const notice = (tabId: string, text: string, recovered?: boolean) => {
+    const { engine, model } = recovered && tabs.listTabs().find(tab => tab.id === tabId) || {}
+    broadcast('workspace:draft:notice', tabId, text, engine && { engine, model: model ?? '' })
+  }
   const drafts = registerDraftsIPC({
     storageDir, config, root,
     published: (id, state) => broadcast('workspace:draft:state', id, state),
@@ -40,6 +51,12 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     keepRestore: (tabId, id, draft) => tabs.acts.keepRestore(tabId, id, draft),
     keptNotice: (tabId, update) => broadcast('session:submission', tabId, update),
   })
+  const recover: RecoverChat = async (config, closed, id) => {
+    const place = await recoveryPlace(config.cwd ?? '', vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '', closed)
+    const tab = tabs.createTab({ ...config, cwd: place.cwd }, { ...(id && { id }), dormant: true, background: true })
+    drafts.recovering(tab, place.notice)
+    return tab
+  }
   const submissions: NativeSubmissions = new NativeSubmissions({
     storageDir, config, root, storage, history,
     publish: broadcast,
@@ -66,9 +83,9 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
         drafts.forgetSent(tab)
         return drafts.returnQueue(tab, items, ids)
       },
-      rescue: ({ cwd, engine, model, effort }) => tabs.createTab({
+      rescue: ({ cwd, engine, model, effort }) => recover({
         ...config(), cwd, ...(isAgentEngine(engine) ? { engine, model, effort } : {}),
-      }, { dormant: true, background: true }),
+      }, CHAT_CLOSED),
     },
   })
   chatReaders.set(tabs.hooks, id => submissions.record(id))
@@ -93,5 +110,5 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     }
     return submissions.submissionDraft(tabId, id) ?? null
   })
-  return { drafts, submissions }
+  return { drafts, submissions, recover }
 }

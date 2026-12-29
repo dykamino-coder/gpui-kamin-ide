@@ -1,6 +1,7 @@
 // The host owns the drafts: compare-and-set and an atomic write come before the confirmation.
 // Each chat has its own file: an edit writes only that chat, never the others.
-import { ReturnMarker, type DraftReturn } from './draft-recovery.js'
+import { readNotice, ReturnMarker, type DraftNotice, type DraftReturn } from './draft-recovery.js'
+import { object, TOO_LARGE, value } from './draft-value.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -8,33 +9,13 @@ import { retryHeld } from './move-folder.js'
 import { replaceFile, syncParent } from './state-writer.js'
 import { draftTransaction, DraftManifests, encodeDraft } from './draft-files.js'
 import { DraftMoves, DraftSizes, isActive, removeUnusedManifests, setAside } from './draft-files.js'
-import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import { emptyDraft, MAX_DRAFT_BYTES, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { workspaceScope } from './workspace-credentials.js'
 
-const TOO_LARGE = 'This draft exceeds 8 MiB. Shorten the text or send some files separately.'
 const MAX_STORE = 32 * 1024 * 1024
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id)
 
-function value(input: unknown, cold = true): WorkspaceDraft {
-  if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES ||
-      !Array.isArray(input.attachments) ||
-      Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
-  if (input.attachments.length > 32) throw new Error('A message can include up to 32 files. Remove some files and send them separately.')
-  const attachments = input.attachments.map(item => {
-    // The library's attachment contract, plus what the store bounds.
-    if (!object(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every(field => field.length <= 4096) ||
-        Object.keys(item).some(key => !['path', 'name', 'ext', 'dataUri'].includes(key))) throw new Error('Invalid draft attachment')
-    return { path: item.path, name: item.name, ext: item.ext, ...(item.dataUri === undefined ? {} : { dataUri: item.dataUri }) }
-  }) as WorkspaceDraft['attachments']
-  const draft: WorkspaceDraft = { text: input.text, attachments }
-  for (const item of attachments) Object.freeze(item)
-  Object.freeze(attachments)
-  if (cold && Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
-  return draft
-}
-
-type StoredDraft = WorkspaceDraftState & { returned?: ReturnMarker }
+type StoredDraft = WorkspaceDraftState & { returned?: ReturnMarker; notice?: DraftNotice }
 
 export class WorkspaceDrafts {
   private readonly legacy: string
@@ -48,6 +29,8 @@ export class WorkspaceDrafts {
   private sizes = new DraftSizes()
   private moves: DraftMoves
   private pending = new Map<string, string>()
+  /** Notices of drafts on their way here: each is stored with its draft, in one write. */
+  private readonly arriving = new Map<string, DraftNotice>()
   constructor(storage: string, root: string, server: string, token: string) {
     this.legacy = path.join(storage, 'workspace-drafts.json')
     this.scope = workspaceScope(root, server, token)
@@ -84,7 +67,7 @@ export class WorkspaceDrafts {
       }
       const size = this.bytes(draft)
       if (size > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
-      this.states[id] = { revision: state.revision as number, value: draft, returned: ReturnMarker.read(state.returned) }
+      this.states[id] = { revision: state.revision as number, value: draft, returned: ReturnMarker.read(state.returned), notice: readNotice(state.notice) }
       this.sizes.set(id, { bytes: isActive(draft) ? size + 128 : 0, physical })
     }
     if (this.legacyPresent) {
@@ -135,6 +118,17 @@ export class WorkspaceDrafts {
       : { revision: 0, value: emptyDraft(), manifest: this.files.get([]).hash }
   }
   returned(id: string) { return this.states[this.pending.get(id) ?? id]?.returned }
+  notice(id: string) { return this.states[this.pending.get(id) ?? id]?.notice }
+  /** The draft that comes next to `id` is a recovered one. */
+  expect(id: string, notice: DraftNotice) { this.arriving.set(id, notice) }
+  /** The person has read the notice. */
+  async dismiss(id: string) {
+    await this.edit(id, async key => {
+      const state = this.states[key]
+      if (state?.notice) await this.save(key, { ...state, notice: undefined })
+      return {}
+    })
+  }
   async update(id: string, revision: unknown, input: unknown, batch?: DraftReturn) {
     if (!idValid(id)) throw new Error('Invalid draft session')
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
@@ -151,8 +145,10 @@ export class WorkspaceDrafts {
       if (Math.max(Buffer.byteLength(text), items ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
       if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
       if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
-      const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned }
+      const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned,
+        notice: isActive(next) ? this.arriving.get(key) ?? before.notice : undefined }
       await this.save(key, state)
+      this.arriving.delete(key)
       return { accepted: true, state: this.wire(state, items !== undefined) }
     })
   }
@@ -199,6 +195,8 @@ export class WorkspaceDrafts {
    * typed text wins and the new revision supersedes both drafts. */
   async move(from: string, to: string) {
     if (!idValid(from) || !idValid(to)) throw new Error('Invalid draft session')
+    const arriving = this.arriving.get(from)
+    if (arriving && this.arriving.delete(from)) this.arriving.set(to, arriving)
     if (from === to || (!this.states[from] && !this.busy(from))) return
     this.pending.set(to, from)
     return this.run([from, to], () => this.transfer(from, to))
@@ -210,7 +208,7 @@ export class WorkspaceDrafts {
     const typed = isActive(source.value)
     const state = target
       ? { revision: Math.max(source.revision, target.revision) + 1, value: typed ? source.value : target.value,
-        returned: source.returned ?? target.returned }
+        returned: source.returned ?? target.returned, notice: (typed ? source : target).notice }
       : source
     if (!Number.isSafeInteger(state.revision)) throw new Error('Draft revision exhausted')
     await this.moves.begin(from, to, state.revision)
@@ -230,7 +228,7 @@ export class WorkspaceDrafts {
   private async save(id: string, state: StoredDraft, from?: string) {
     const { revision, value: draft } = state
     const manifest = this.files.get(draft.attachments).hash
-    const data = await encodeDraft({ version: 3, id, returned: state.returned?.toJSON(), revision, text: draft.text, manifest })
+    const data = await encodeDraft({ version: 3, id, returned: state.returned?.toJSON(), notice: state.notice, revision, text: draft.text, manifest })
     const finish = this.sizes.reserve(id, { bytes: isActive(draft) ? this.bytes(draft) + 128 : 0, physical: data.bytes }, from)
     try {
       await this.files.write(draft.attachments)

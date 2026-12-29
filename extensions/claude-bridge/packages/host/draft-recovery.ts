@@ -5,6 +5,16 @@ import type { ReturnKind } from '@kamin/bridge-submissions'
  * the same atomic record as its text, never in a renderer-supplied field. */
 export interface DraftReturn { kind: ReturnKind; ids: readonly string[] }
 export type Returned = (tabId: string) => ReturnMarker | undefined
+
+/** What the person is told beside a recovered draft until it is sent, emptied or
+ *  dismissed. `away`: its folder could not be reached when it was recovered. */
+export interface DraftNotice { text: string; away?: string }
+
+export function readNotice(value: unknown): DraftNotice | undefined {
+  const { text, away } = (value ?? {}) as Partial<Record<keyof DraftNotice, unknown>>
+  return typeof text === 'string' && text ? { text, ...(typeof away === 'string' && { away }) } : undefined
+}
+
 const digest = (id: string) => createHash('sha256').update(id).digest('base64url')
 
 export class ReturnMarker {

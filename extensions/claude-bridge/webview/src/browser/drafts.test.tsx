@@ -11,6 +11,7 @@ vi.mock('./shell/session-actions', () => ({ activateSession: vi.fn() }))
 import { bindOwnedDraft, draftOwner, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
 import { useInputDraft } from '../components/input-bar/useInputDraft'
 import { activeTabId, tabs } from '../signals/tabs'
+import { engineCatalogs } from '../signals/agent'
 
 function RetainOwners() { useInputDraft({ tabId: undefined, textareaRef: { current: null }, setHasText() {} }); return null }
 const root = document.createElement('div')
@@ -20,24 +21,49 @@ function list(ids: string[]) {
   f.listeners.get('tab:list-changed')!(ids.map(id => ({ id })))
 }
 
-it.each([true, false])('recovers into the original folder if it still exists (%s)', async exists => {
+it('leaves the folder of a recovered draft and its notice to the host', async () => {
   const createTab = vi.fn(async () => 'rescue')
   const prior = window.kaminBridge
-  window.kaminBridge = { createTab, getConfig: async () => ({ engine: 'codex', model: 'default', effort: 'high' }), pathExists: async () => exists } as unknown as typeof prior
+  window.kaminBridge = { createTab, getConfig: async () => ({ engine: 'codex', model: 'default', effort: 'high' }) } as unknown as typeof prior
   f.invoke.mockImplementation(async (channel, _id, _base, value) => channel === 'workspace:draft:update'
     ? { accepted: true, state: { revision: 1, value } }
     : { revision: 0, value: { text: '', attachments: [] } })
   try {
     connectDrafts()
-    const selection = { engine: 'claude', model: exists ? 'claude-haiku-5-5' : 'removed-model', effort: 'low' }
+    const selection = { engine: 'claude', model: 'claude-haiku-5-5', effort: 'low' }
     await returnSubmission(['closed', 'pending', 'id'], true, '/work/sub', 1, selection)
-    expect(createTab).toHaveBeenCalledWith({ cwd: exists ? '/work/sub' : '', backgroundDraft: true, ...selection })
+    expect(createTab).toHaveBeenCalledWith({ cwd: '/work/sub', backgroundDraft: true, ...selection })
     expect(activateSession).not.toHaveBeenCalled()
-    act(() => { activeTabId.value = 'rescue'; render(<DraftNotice />, root) })
-    const notice = root.textContent
-    if (!exists) expect(notice).toMatch(/removed-model.*unavailable/i)
-    else expect(notice).not.toMatch(/unavailable/i)
   } finally { window.kaminBridge = prior }
+})
+
+it('names a missing model of a recovered draft until another is picked, and tells the host when dismissed', () => {
+  f.invoke.mockResolvedValue({ revision: 1, value: { text: 'waits', attachments: [] } })
+  const chat = (model: string, goesTo?: { engine: string; model: string }) => act(() => {
+    tabs.value = [{ id: 'recovered', engine: 'claude', model, goesTo, status: 'connected' } as typeof tabs.value[number]] })
+  const told = () => act(() => f.listeners.get('workspace:draft:notice')!('recovered', 'The original chat closed.', { engine: 'claude', model: 'gone-model' }))
+  connectDrafts()
+  engineCatalogs.value = { claude: { engine: 'claude', models: [{ id: 'here', model: 'here' }] } } as unknown as typeof engineCatalogs.value
+  chat('gone-model')
+  activeTabId.value = 'recovered'
+  act(() => render(<DraftNotice problemsOnly />, root))
+  told()
+  expect(root.textContent).toContain('The model gone-model is unavailable. Choose another before sending. The original chat closed.')
+  chat('here')
+  expect(root.textContent).toContain('The original chat closed.')
+  expect(root.textContent).not.toContain('unavailable')
+  chat('here', { engine: 'claude', model: 'gone-too' })
+  expect(root.textContent).toContain('The model gone-too is unavailable.')
+  act(() => { engineCatalogs.value = {} })
+  expect(root.textContent).toContain('Could not verify the model gone-too.')
+  act(() => root.querySelector('button')!.click())
+  expect(root.textContent).toBe('')
+  expect(f.invoke).toHaveBeenCalledWith('workspace:draft:dismiss', 'recovered')
+  // A notice that is not of a recovered draft is this page's own.
+  f.invoke.mockClear()
+  act(() => f.listeners.get('workspace:draft:notice')!('recovered', 'Not sent.'))
+  act(() => root.querySelector('button')!.click())
+  expect(f.invoke).not.toHaveBeenCalledWith('workspace:draft:dismiss', 'recovered')
 })
 
 it('A4 releases the closed owner and its host watch before reconnect', async () => {
