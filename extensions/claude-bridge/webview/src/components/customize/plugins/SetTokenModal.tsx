@@ -1,4 +1,5 @@
 import { Field, TextInput } from '../../ui/Field'
+import { Modal } from '../../ui/Modal'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
@@ -22,10 +23,11 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
   const [saving, setSaving] = useState(false)
 
   async function handleSave(next: 'set' | 'clear'): Promise<void> {
+    // An empty submission would clear the saved value. Only Clear may do that.
+    if (saving || (next === 'set' && !token.trim())) return
     setSaving(true)
     try {
       const auth = next === 'clear' ? null : { username: username.trim() || 'oauth2', token: token.trim() }
-      // Empty token on 'set' is treated the same as 'clear' by the backend.
       const result = await ownErrors(bridge).setMarketplaceAuth(marketplaceName, auth)
       if (!result.ok) {
         showToast({ type: 'error', title: marketplaceName, message: result.error || 'Could not save auth' })
@@ -46,47 +48,41 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
   }
 
   return (
-    <div class={styles.backdrop} onClick={onClose}>
-      <div class={styles.dialog} onClick={(e) => e.stopPropagation()}>
-        <div class={styles.header}>
-          <h3>{marketplaceName} — access token</h3>
-          <Button variant="ghost" aria-label="Close" onClick={onClose}><i class="fas fa-times" /></Button>
-        </div>
-        <div class={styles.body}>
-          <Field label="Username">
-            <TextInput
-              type="text"
-              value={username}
-              disabled={saving}
-              onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
-              placeholder="oauth2"
-            />
-          </Field>
-          <Field label="Personal access token">
-            <TextInput
-              type="password"
-              value={token}
-              disabled={saving}
-              onInput={(e) => setToken((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleSave('set') }}
-              placeholder="glpat-… / ghp_…"
-            />
-          </Field>
-          <div class={styles.hint}>
-            Rewrites <code>source.url</code> in <code>~/.kbridge/plugins/known_marketplaces.json</code> and updates the local clone's <code>origin</code> remote. For GitLab use <code>oauth2</code> as username with a PAT (scope: <code>read_repository</code>).
-          </div>
-        </div>
-        <div class={styles.footer}>
-          <Button variant="danger" onClick={() => handleSave('clear')} disabled={saving} title="Remove any embedded credentials from this marketplace's URL">
-            Clear credentials
-          </Button>
-          <div class={styles.spacer} />
-          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button variant="primary" onClick={() => handleSave('set')} disabled={saving || !token.trim()}>
-            {saving ? 'Saving…' : 'Save token'}
-          </Button>
+    <Modal title={`${marketplaceName} — access token`} onClose={onClose}
+      footer={<>
+        <Button variant="danger" onClick={() => handleSave('clear')} disabled={saving} title="Remove any embedded credentials from this marketplace's URL">
+          Clear credentials
+        </Button>
+        <div class={styles.spacer} />
+        <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="primary" onClick={() => handleSave('set')} disabled={saving || !token.trim()}>
+          {saving ? 'Saving…' : 'Save token'}
+        </Button>
+      </>}>
+      <div class={styles.body}>
+        <Field label="Username">
+          <TextInput
+            type="text"
+            value={username}
+            disabled={saving}
+            onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
+            placeholder="oauth2"
+          />
+        </Field>
+        <Field label="Personal access token">
+          <TextInput
+            type="password"
+            value={token}
+            disabled={saving}
+            onInput={(e) => setToken((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') handleSave('set') }}
+            placeholder="glpat-… / ghp_…"
+          />
+        </Field>
+        <div class={styles.hint}>
+          Rewrites <code>source.url</code> in <code>~/.kbridge/plugins/known_marketplaces.json</code> and updates the local clone's <code>origin</code> remote. For GitLab use <code>oauth2</code> as username with a PAT (scope: <code>read_repository</code>).
         </div>
       </div>
-    </div>
+    </Modal>
   )
 }
