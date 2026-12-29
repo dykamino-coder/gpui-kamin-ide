@@ -6,7 +6,7 @@ use crate::ui::activate::Activate;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use crate::ui::sessions::actions::menu_data;
 use crate::ui::sessions::mark::mark;
-use crate::ui::sessions::pill::{anchor_probe, pin_btn};
+use crate::ui::sessions::pill::pin_btn;
 use crate::ui::sessions::status_dot::{elapsed, waits_for_person, working};
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, FontWeight, SharedString, div, px};
@@ -24,7 +24,6 @@ pub(crate) fn session_row(
     s: &Session,
     is_active: bool,
     rename: Option<&Entity<InputState>>,
-    hovered: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -59,14 +58,21 @@ pub(crate) fn session_row(
         .hover(move |st| st.text_color(bright).opacity(1.0));
     let sign = mark(s, if is_active { ink } else { quiet }, p);
 
+    let ground = Ground::of(is_active, rgba(p.bg_surface), rgba(p.raise));
+    let tail = trailing(s, quiet, p);
+    let pin = pin_btn(s, hover_group, quiet, ink);
     if let Some(input) = rename {
-        return crate::ui::sessions::rename_row::rename_row(input, row, sign, tx, p);
+        let row = CHATS.cell(row, s.id.clone(), ground);
+        // Keep the trailing slots in layout so the name clips at the same edge.
+        return super::rename_row::rename_row(input, row, sign, tx, waits)
+            .child(div().flex_shrink_0().invisible().child(tail))
+            .child(div().flex_shrink_0().invisible().child(pin))
+            .into_any_element();
     }
 
     let id = s.id.clone();
     // The release opens the chat: a press that is moved away does nothing. A
     // double click renames it.
-    let ground = Ground::of(is_active, rgba(p.bg_surface), rgba(p.raise));
     let row = CHATS
         .cell_with(row, s.id.clone(), ground, {
             let (tx, id) = (tx.clone(), id.clone());
@@ -108,19 +114,14 @@ pub(crate) fn session_row(
         })
         .child(sign)
         .child(
-            div()
+            crate::ui::inline_name::slot(m::SIDEBAR_FONT_SIZE)
                 .debug_selector(|| format!("session-label:{}", s.id))
-                .flex_1()
-                .min_w(px(0.))
-                .overflow_hidden()
                 .when(waits, |el| el.font_weight(FontWeight::SEMIBOLD))
                 // The ellipsis needs a text of a definite width
                 .child(div().w_full().truncate().child(s.name.clone())),
         )
-        .child(trailing(s, quiet, p))
-        .child(pin_btn(s, hover_group, quiet, ink))
-        // The actions fly out in the overlay window; here is only their anchor
-        .when(hovered, |r| r.child(anchor_probe(s.id.clone())));
+        .child(tail)
+        .child(pin);
     crate::ui::focus_ring::focusable(
         row,
         &format!("srow:{}", s.id),

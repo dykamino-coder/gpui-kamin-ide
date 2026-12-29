@@ -6,7 +6,7 @@ use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-const RADIUS: f32 = 9.0;
+use m::controls::{BUTTON_HEIGHT, BUTTON_PADDING, BUTTON_RADIUS as RADIUS};
 
 /// How a button with words stands on a panel. On glass: `popover::button`.
 #[derive(Clone, Copy, PartialEq)]
@@ -23,7 +23,7 @@ pub fn ds_btn(
     label: &'static str,
     p: &Palette,
 ) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
-    let clear = rgba(kamin_theme::Color::hex_a(0x000000, 0.0));
+    let clear = tint(rgba(p.pill), 0.0);
     let [fill, over, ink] = match kind {
         DsBtn::Primary => [rgba(p.pill), tint(rgba(p.pill), 0.86), rgba(p.pill_ink)],
         DsBtn::Secondary => [rgba(p.raise), rgba(p.bg_surface), rgba(p.text_primary)],
@@ -36,8 +36,8 @@ pub fn ds_btn(
     let b = div()
         .id(id)
         .flex_shrink_0()
-        .h(px(30.0))
-        .px(px(13.0))
+        .h(px(BUTTON_HEIGHT))
+        .px(px(BUTTON_PADDING))
         .flex()
         .items_center()
         .rounded(px(RADIUS))
@@ -47,6 +47,7 @@ pub fn ds_btn(
         .text_color(ink)
         .cursor_pointer()
         .hover(move |s| s.bg(over))
+        .active(move |s| s.opacity(0.82))
         // An empty word would still take a gap of the row.
         .when(!label.is_empty(), |b| b.child(label));
     crate::ui::focus_ring::focusable(b, id, RADIUS, rgba(p.accent_primary))

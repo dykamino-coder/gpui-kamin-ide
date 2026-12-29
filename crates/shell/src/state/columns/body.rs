@@ -52,20 +52,14 @@ impl RootView {
         } else if self.sidebar_activity == "projects" {
             self.sessions_body(window, glass)
         } else {
-            let body = self.headed_tool(PanelSlot::Sidebar, p, window, cx);
-            let body = body.unwrap_or_else(|| {
+            let body = self.headed_tool(PanelSlot::Sidebar, glass, window, cx);
+            body.unwrap_or_else(|| {
                 crate::ui::panel_placeholder::activity_placeholder(
                     "circle-large",
                     "No tool selected",
-                    p,
+                    glass,
                 )
-            });
-            // Files, pages and terminals are read: they stand on a panel.
-            div()
-                .size_full()
-                .p(px(m::gap()))
-                .child(crate::ui::card::side_card(p, body))
-                .into_any_element()
+            })
         };
         side.child(
             div()

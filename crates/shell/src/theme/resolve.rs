@@ -137,21 +137,25 @@ pub(crate) fn resolve_palette(
         .max_by(|a, b| saturation(*a).total_cmp(&saturation(*b)));
     if let Some(c) = accent {
         p.accent_primary = c;
-        p.accent_action = c;
+    }
+    let action = get(&["button.background"]).or(accent);
+    let hover = get(&["button.hoverBackground"]);
+    let ink = get(&["button.foreground"]);
+    if action.or(hover).or(ink).is_some() {
+        let fill = action.unwrap_or(p.accent_action);
+        super::action::apply(&mut p, fill, hover, ink);
     }
 
-    // ── Производные ТОЛЬКО при отсутствии: muted/disabled к фону
-    let fg = get(&["foreground", "editor.foreground"]);
-    let bg = get(&["editor.background", "sideBar.background"]);
-    let muted =
-        get(&["descriptionForeground"]).or_else(|| fg.zip(bg).map(|(f, b)| mixc(f, b, MUTED_T)));
-    if let Some(c) = muted {
-        p.text_muted = c;
-        p.text_subtext = c;
+    // Even a foreground-only theme has a resolved background and vice versa.
+    if editor_fg.is_some() || bg_fallback.is_some() || get(&["descriptionForeground"]).is_some() {
+        let blend = |t| mixc(p.text_primary, p.bg_base, t);
+        p.text_muted = get(&["descriptionForeground"]).unwrap_or_else(|| blend(MUTED_T));
+        p.text_muted_2 = p.text_muted;
+        p.text_muted_light = p.text_secondary;
+        p.text_subtext = p.text_muted;
+        p.text_disabled = blend(DISABLED_T);
     }
-    let disabled =
-        get(&["disabledForeground"]).or_else(|| fg.zip(bg).map(|(f, b)| mixc(f, b, DISABLED_T)));
-    if let Some(c) = disabled {
+    if let Some(c) = get(&["disabledForeground"]) {
         p.text_disabled = c;
     }
     p

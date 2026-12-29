@@ -87,8 +87,14 @@ pub fn overflow_button(
     p: &Palette,
 ) -> AnyElement {
     let hover_bg = rgba(p.raise);
-    let mut btn = div()
-        .id("tabs-overflow")
+    use crate::ui::motion::glide::Ground;
+    let ground = if open {
+        Ground::Own
+    } else {
+        Ground::Hover(hover_bg)
+    };
+    let mut btn = super::chip_style::TABS
+        .cell(div().id("tabs-overflow"), "tabs-overflow", ground)
         .occlude()
         .relative()
         .flex_shrink_0()
@@ -103,7 +109,7 @@ pub fn overflow_button(
         .text_size(px(m::FS_SECONDARY))
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
+        .hover(move |s| s.text_color(rgba(p.text_primary)))
         .on_press(move |_, _| {
             let (x, y) = centre("tabs-overflow");
             on_toggle(x, y)

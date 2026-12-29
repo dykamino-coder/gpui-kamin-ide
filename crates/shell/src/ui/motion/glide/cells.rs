@@ -81,6 +81,7 @@ impl Cell {
 pub(super) struct State {
     pub(super) cells: HashMap<SharedString, Cell>,
     pub(super) over: Option<SharedString>,
+    pub(super) companion: Option<SharedString>,
     pub(super) view: Option<EntityId>,
     pub(super) hover: Track,
     pub(super) chosen: Track,
@@ -94,6 +95,13 @@ impl State {
     /// The items of this frame are known.
     pub(super) fn settle(&mut self, mouse: Point<Pixels>) {
         self.cells.retain(|_, cell| std::mem::take(&mut cell.seen));
+        if self
+            .companion
+            .as_ref()
+            .is_some_and(|key| !self.cells.contains_key(key))
+        {
+            self.companion = None;
+        }
         let Some(over) = &self.over else { return };
         // The list went on under a resting pointer. The border of an item is no
         // part of `bounds`: over it the item is still what its listener named.
@@ -129,7 +137,10 @@ impl State {
         if let Some(color) = self.color_here(axis) {
             self.hover.color = color;
         }
-        let waiting = self.over.is_none() && self.waits > 0.0 && self.hover.is_shown();
+        let waiting = self.over.is_none()
+            && self.companion.is_none()
+            && self.waits > 0.0
+            && self.hover.is_shown();
         let moves = self.chosen.moves() | self.hover.moves() | waiting;
         if !moves {
             self.clock.stop();
@@ -138,19 +149,17 @@ impl State {
     }
 
     fn follow_pointer(&mut self, axis: Axis, dt: f32, jump: bool) {
-        let target = (self.over.as_ref()).and_then(|over| Some((over, self.cells.get(over)?)));
-        if let Some((key, cell)) = target
-            && let Some(color) = cell.hover()
-        {
+        let target = self
+            .over
+            .as_ref()
+            .or(self.companion.as_ref())
+            .and_then(|over| Some((over, self.cells.get(over)?)));
+        if let Some((key, cell)) = target {
             self.waits = PATIENCE;
-            let span = cell.span(axis);
-            // An item with a ground of its own takes no part: the highlight does
-            // not go through it, it comes again behind it.
-            let barred = self.hover.is_shown()
-                && (self.cells.values())
-                    .filter(|cell| cell.hover().is_none())
-                    .any(|cell| cell.span(axis).is_between(self.hover.aim(), span));
-            self.hover.go(key, span, color, jump || barred, jump);
+            // Chosen and opaque items have a position too. The pointer ground
+            // travels through them, losing ink in proportion to overlap.
+            let color = cell.hover().unwrap_or_default();
+            self.hover.go(key, cell.span(axis), color, jump, jump);
             return;
         }
         self.waits -= dt;
@@ -166,12 +175,16 @@ impl State {
     fn color_here(&self, axis: Axis) -> Option<Rgba> {
         let (now, _) = self.hover.now()?;
         let mut covered = 0.0;
+        let mut masked = 0.0;
         let mut color = None;
         for cell in self.cells.values() {
-            let Some(own) = cell.hover() else { continue };
             let span = cell.span(axis);
             let share = span.end.min(now.end) - span.start.max(now.start);
             if share > 0.0 {
+                let Some(own) = cell.hover() else {
+                    masked += share;
+                    continue;
+                };
                 covered += share;
                 color = Some(crate::ui::motion::blend(
                     color.unwrap_or(own),
@@ -180,6 +193,29 @@ impl State {
                 ));
             }
         }
-        color
+        let mut color = color.unwrap_or_else(|| {
+            self.cells
+                .values()
+                .find_map(Cell::hover)
+                .unwrap_or_default()
+        });
+        color.a *= (1.0 - masked / (now.end - now.start).max(1.0)).clamp(0.0, 1.0);
+        Some(color)
+    }
+
+    pub(super) fn coverage(&self, key: &str, axis: Axis) -> f32 {
+        let Some(cell) = self.cells.get(key) else {
+            return 0.0;
+        };
+        let at = cell.span(axis);
+        let share = |track: &Track| {
+            let Some((now, _)) = track.now() else {
+                return 0.0;
+            };
+            ((now.end.min(at.end) - now.start.max(at.start)) / (at.end - at.start).max(1.0))
+                .clamp(0.0, 1.0)
+                * track.opacity()
+        };
+        share(&self.hover).max(share(&self.chosen))
     }
 }

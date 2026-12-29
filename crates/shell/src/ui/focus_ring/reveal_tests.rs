@@ -68,7 +68,6 @@ impl Render for Sidebar {
                 Some(&self.snap),
                 &HashSet::new(),
                 None,
-                None,
                 crate::ui::sessions_list::ListView {
                     message: None,
                     scroll: &self.scroll,

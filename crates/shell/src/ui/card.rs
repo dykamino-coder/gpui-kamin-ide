@@ -11,7 +11,7 @@ use gpui::{AnyElement, Corners, Edges, Pixels, canvas, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-const LINE: Pixels = px(1.0);
+const LINE: Pixels = px(m::PANEL_EDGE);
 
 fn no_lines() -> Edges<Pixels> {
     Edges::all(px(0.0))
@@ -75,19 +75,6 @@ pub(crate) fn card(p: &'static Palette, content: AnyElement) -> AnyElement {
         return framed(backing(p, corners, all), all, content);
     }
     framed(lines(p, joined_lines()), joined_lines(), content)
-}
-
-/// A panel in the sidebar: there is no sheet under it.
-pub(crate) fn side_card(p: &'static Palette, content: AnyElement) -> AnyElement {
-    if m::islands() {
-        return card(p, content);
-    }
-    div()
-        .size_full()
-        .relative()
-        .child(backing(p, Corners::default(), no_lines()))
-        .child(card(p, content))
-        .into_any_element()
 }
 
 /// `content` inside the lines of its ground.

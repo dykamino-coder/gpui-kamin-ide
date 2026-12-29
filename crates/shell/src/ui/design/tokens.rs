@@ -21,20 +21,20 @@ pub(crate) fn token_name(name: String, w: Option<f32>, p: &Palette) -> AnyElemen
     d.into_any_element()
 }
 /// .tokenValue: mono fs-xs text-disabled (фикс-колонка 60).
-pub(crate) fn token_value(v: &'static str, p: &Palette) -> AnyElement {
+pub(crate) fn token_value(v: impl Into<SharedString>, p: &Palette) -> AnyElement {
     token_value_w(v, Some(60.0), p)
 }
 /// То же, но с явной шириной колонки: в сетке радиусов у оригинала это
 /// обычный `<span>` по контенту, и жёсткие 60 сдвигали «4px» влево от центра
 /// ячейки.
-pub(crate) fn token_value_w(v: &'static str, w: Option<f32>, p: &Palette) -> AnyElement {
+pub(crate) fn token_value_w(v: impl Into<SharedString>, w: Option<f32>, p: &Palette) -> AnyElement {
     div()
         .when_some(w, |d, w| d.w(px(w)))
         .flex_shrink_0()
         .font_family(MONO)
         .text_size(px(m::FS_XS))
         .text_color(rgba(p.text_disabled))
-        .child(v)
+        .child(v.into())
         .into_any_element()
 }
 /// A colour and its name.

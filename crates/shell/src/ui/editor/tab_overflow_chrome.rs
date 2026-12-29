@@ -9,7 +9,19 @@ use kamin_theme::Palette;
 
 pub(crate) fn button(id: SharedString, p: &Palette) -> gpui::Stateful<gpui::Div> {
     let probe = crate::probe::registry::probe_area(id.to_string());
-    pane::face(id, "chevron-down", pane::BUTTON, pane::Face::Plain, p)
+    let face = pane::face(
+        id.clone(),
+        "chevron-down",
+        pane::BUTTON,
+        pane::Face::InStrip,
+        p,
+    );
+    pane::tab_strip("file-tabs")
+        .cell(
+            face,
+            id,
+            crate::ui::motion::glide::Ground::Hover(crate::colors::rgba(p.raise)),
+        )
         .relative()
         .child(probe)
 }

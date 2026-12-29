@@ -42,7 +42,6 @@ pub fn sessions_sidebar(
     snap: Option<&SessionsSnapshot>,
     expanded: &HashSet<String>,
     renaming: Option<(&str, &Entity<InputState>)>,
-    hover_pill: Option<&str>,
     view: ListView,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -162,7 +161,6 @@ pub fn sessions_sidebar(
                 *collapsed,
                 project.id.clone(),
                 project.folder_path.as_deref(),
-                hover_pill.and_then(|id| id.strip_prefix("grp:")) == Some(project.id.as_str()),
                 tx,
                 p,
             ),
@@ -179,7 +177,6 @@ pub fn sessions_sidebar(
                 renaming
                     .filter(|(id, _)| *id == s.id)
                     .map(|(_, input)| input),
-                hover_pill == Some(s.id.as_str()),
                 tx,
                 p,
             ),

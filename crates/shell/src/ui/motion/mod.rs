@@ -14,10 +14,15 @@ mod way;
 use gpui::{Context, Rgba, Window};
 use std::time::{Duration, Instant};
 
-/// How long a frame lasts where the processor draws the window.
-const SLOW_FRAME_MS: u64 = 33;
-/// The shortest frame elsewhere: a screen of 144 Hz shows every second one.
-const FAST_FRAME_MS: u64 = 10;
+use kamin_metrics::controls::{FAST_FRAME_MS, SLOW_FRAME_MS};
+
+fn interval() -> Duration {
+    Duration::from_millis(if crate::web::software_render() {
+        SLOW_FRAME_MS
+    } else {
+        FAST_FRAME_MS
+    })
+}
 
 /// The time between the frames of one movement.
 #[derive(Default)]
@@ -66,13 +71,8 @@ fn blend(from: Rgba, to: Rgba, share: f32) -> Rgba {
 fn go(window: &Window, step: impl FnMut(&mut Window) -> bool + 'static) {
     fn next(window: &Window, last: Instant, mut step: Box<dyn FnMut(&mut Window) -> bool>) {
         window.on_next_frame(move |window, _| {
-            let shortest = if crate::web::software_render() {
-                SLOW_FRAME_MS
-            } else {
-                FAST_FRAME_MS
-            };
             let now = Instant::now();
-            if now - last < Duration::from_millis(shortest) {
+            if now - last < interval() {
                 return next(window, last, step);
             }
             let more = step(window);
@@ -92,7 +92,17 @@ fn next_frame<V: 'static>(window: &Window, cx: &Context<V>) {
         crate::ui::anim_tick::step_for_view(cx.entity_id(), SLOW_FRAME_MS);
     } else {
         crate::web::diag_why::tick("frame-request/motion");
-        let view = cx.entity_id();
-        window.on_next_frame(move |_, cx| cx.notify(view));
+        // The isolated knob is a view, so a live-quad refresh cannot advance
+        // it. Skip early callbacks without invalidating the view.
+        fn wake(window: &Window, view: gpui::EntityId, start: Instant) {
+            window.on_next_frame(move |window, cx| {
+                if start.elapsed() >= interval() {
+                    cx.notify(view);
+                } else {
+                    wake(window, view, start);
+                }
+            });
+        }
+        wake(window, cx.entity_id(), Instant::now());
     }
 }

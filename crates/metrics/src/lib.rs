@@ -2,6 +2,7 @@
 //! Значения ДОСЛОВНО из kamin-ide 0.2.87: layout-tokens.css + constants.ts (plan/20 §6, plan/30).
 //! Ни одного магического числа в компонентах — только ссылки сюда.
 
+pub mod controls;
 mod islands;
 pub mod layout_math;
 
@@ -19,16 +20,21 @@ pub const TITLEBAR_HEIGHT: f32 = 66.0;
 pub const LEFT_RAIL_WIDTH: f32 = 66.0;
 pub const RIGHT_RAIL_WIDTH: f32 = 58.0;
 pub const PRIMARY_SIDEBAR_WIDTH: f32 = 290.0;
-pub const STATUS_BAR_HEIGHT: f32 = 36.0;
+/// Both rails and the sidebar footer use this baseline.
+pub fn status_height() -> f32 {
+    if islands() { 36.0 } else { 34.0 }
+}
 /// The head of a panel, and the row of a tool under it.
 pub const PANEL_HEAD: f32 = 56.0;
+/// A tool on the wallpaper reserves the same inset as a framed tool.
+pub const PANEL_EDGE: f32 = 1.0;
 pub const PANEL_ROW: f32 = 40.0;
 /// The width of the zone in which the pointer takes a handle between panels.
 pub const HANDLE: f32 = 8.0;
 
 /// The height of the panels in a window of the height `window`.
 pub fn body_height(window: f32) -> f32 {
-    (window - TITLEBAR_HEIGHT - STATUS_BAR_HEIGHT - 2.0 * gap()).max(0.0)
+    (window - TITLEBAR_HEIGHT - status_height() - 2.0 * gap()).max(0.0)
 }
 
 /// Пол вьюпорта адаптера (`layout-autosave.ts:170-171`): свёрнутое окно
@@ -60,7 +66,7 @@ pub const FS_LABEL: f32 = 14.0;
 pub const FS_SECONDARY: f32 = 12.0;
 pub const FS_XS: f32 = FS_SECONDARY;
 pub const FS_SM: f32 = FS_LABEL;
-pub const FS_MD: f32 = FS_LABEL;
+pub const FS_MD: f32 = FS_TITLE;
 pub const FS_LG: f32 = 16.0;
 pub const FS_XL: f32 = 20.0;
 /// The name of a panel, its tabs and its lines.
@@ -120,7 +126,11 @@ mod tests {
         assert_eq!(FS_SECONDARY, 12.0);
         assert_eq!(FS_XS, FS_SECONDARY);
         assert_eq!(FS_SM, FS_LABEL);
-        assert_eq!(FS_MD, 14.0);
+        assert!(
+            [FS_XS, FS_SM, FS_MD, FS_LG, FS_XL]
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+        );
         assert_eq!(FS_LG, 16.0);
         assert_eq!(FS_XL, 20.0);
         assert_eq!(SIDEBAR_ROW_HEIGHT, 40.0);

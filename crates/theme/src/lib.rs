@@ -140,3 +140,16 @@ pub fn set_contributed(p: Option<Palette>) {
     };
     CONTRIBUTED.store(ptr, Ordering::Release);
 }
+
+impl Palette {
+    /// The light end of the theme, including coloured paper and ink.
+    pub fn switch_thumb(&self) -> Color {
+        if palette::contrast(self.pill, Color::hex(0))
+            > palette::contrast(self.pill_ink, Color::hex(0))
+        {
+            self.pill
+        } else {
+            self.pill_ink
+        }
+    }
+}

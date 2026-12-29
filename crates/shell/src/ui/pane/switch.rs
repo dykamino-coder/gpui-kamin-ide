@@ -1,7 +1,6 @@
 //! The switch between two or more views of a panel.
 
 use crate::colors::rgba;
-use crate::ui::follow::Follow;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
 use gpui::{Div, SharedString, Stateful, div, px};
@@ -38,7 +37,7 @@ pub(crate) fn switch_item(
     let ground = if on {
         Ground::Chosen(rgba(p.bg_surface))
     } else {
-        Ground::Own
+        Ground::Hover(crate::colors::tint(bright, 0.07))
     };
     let item = div().id(id.clone()).group(id.clone());
     strip
@@ -52,6 +51,6 @@ pub(crate) fn switch_item(
         .text_size(px(12.8))
         .whitespace_nowrap()
         .cursor_pointer()
-        .text_color(if on { bright } else { rgba(p.text_muted) })
-        .child(div().follow("name", id, bright).child(text.into()))
+        .text_color(rgba(p.text_muted))
+        .child(strip.label(id, text.into(), bright))
 }

@@ -12,6 +12,13 @@ fn every_theme_has_its_colours_and_readable_text() {
             kamin_theme::LIGHT
         };
         let p = palette(&document, skin.dark, base).unwrap();
+        for fill in [p.accent_action, p.accent_action_hover] {
+            assert!(
+                kamin_theme::palette::contrast(p.accent_action_fg, fill) >= 4.5,
+                "{}",
+                skin.name
+            );
+        }
         for ink in [p.text_primary, p.text_secondary, p.text_muted] {
             let ratio = kamin_theme::palette::contrast(ink, p.bg_base);
             assert!(ratio >= 4.5, "{} {ink:?} {ratio}", skin.name);

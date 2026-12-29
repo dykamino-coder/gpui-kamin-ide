@@ -21,6 +21,12 @@ pub(crate) enum Sign {
 
 /// `run` makes a button of it. One that only tells something is not in the order
 /// of Tab.
+pub(crate) const STATUS: crate::ui::motion::glide::Strip = crate::ui::motion::glide::Strip::new(
+    "status-items",
+    crate::ui::motion::glide::Axis::Across,
+    m::RADIUS_XS,
+);
+
 pub(crate) fn item(
     sign: Sign,
     label: impl Into<SharedString>,
@@ -53,6 +59,11 @@ pub(crate) fn item(
                 .group_hover(id.clone(), move |s| s.text_color(bright)),
         ),
     };
+    let el = STATUS.cell(
+        el,
+        id.clone(),
+        crate::ui::motion::glide::Ground::Hover(rgba(p.raise)),
+    );
     let el = el.child(div().child(label.into()).follow("name", id, bright));
     let Some(run) = run else {
         return el.into_any_element();

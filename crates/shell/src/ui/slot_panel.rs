@@ -116,17 +116,36 @@ pub fn slot_panel(
     // The head stays without tabs too: its menu adds a tool.
     let tabs = fitting(slot, state, drag_over, dragging, tx, p);
     let unused = tabs.unused();
-    let tabs = pane::tabs(strip(slot), tabs);
+    let tabs = div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w(px(0.))
+        .child(tabs);
+    let head = pane::tab_head(p).relative().child(strip(slot).ground());
     let dots = dots(slot, picker_up, tx, p);
     let page = state.active.as_deref().and_then(crate::activity::page_head);
     let body = match (page, body) {
         (Some(page), Some(body)) => {
             let tabs = tabs.into_any_element();
-            return pane::over_page(page, pane::tab_head(p), tabs, unused, Some(dots), body);
+            return pane::over_page(
+                page,
+                head,
+                tabs,
+                unused,
+                Some(
+                    div()
+                        .relative()
+                        .child(dots)
+                        .child(strip(slot).layer())
+                        .into_any_element(),
+                ),
+                body,
+            );
         }
         (_, body) => body,
     };
-    col = col.child(pane::tab_head(p).child(tabs).child(dots));
+    col = col.child(head.child(tabs).child(dots).child(strip(slot).layer()));
 
     let content: AnyElement = match body {
         Some(el) => el,

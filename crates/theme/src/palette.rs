@@ -1,22 +1,17 @@
-//! The two built-in palettes. A theme of an extension replaces the colours of
-//! the panels over one of them (`theme::resolve` of the shell).
-
+//! Built-in palettes and the colours of panels on the wallpaper.
 use crate::color::Color;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
-    // Фоны (elevation ramp)
     pub bg_primary: Color,
     pub bg_base: Color,
     pub bg_mantle: Color,
     pub bg_sidebar: Color,
     pub bg_surface: Color,
     pub bg_overlay: Color,
-    // Редактор
     pub editor_bg: Color,
     pub editor_fg: Color,
     pub editor_cursor: Color,
-    // Текст
     pub text_primary: Color,
     pub text_subtext: Color,
     pub text_secondary: Color,
@@ -24,7 +19,6 @@ pub struct Palette {
     pub text_disabled: Color,
     pub text_muted_2: Color,
     pub text_muted_light: Color,
-    // Акценты
     pub accent_blue: Color,
     pub accent_sapphire: Color,
     pub accent_red: Color,
@@ -36,7 +30,6 @@ pub struct Palette {
     pub accent_orange: Color,
     pub accent_teal: Color,
     pub accent_rosewater: Color,
-    // Семантика действия (dark=синий, light=ОРАНЖЕВЫЙ — plan/20)
     pub accent_action: Color,
     pub accent_action_hover: Color,
     pub accent_action_fg: Color,
@@ -55,6 +48,8 @@ pub struct Palette {
     pub pill_ink: Color,
     pub pill_ink_2: Color,
     pub glass: Glass,
+    /// Text and controls stand directly over the wallpaper.
+    pub on_picture: bool,
 }
 
 /// Colours of what lies on the picture behind the window.
@@ -98,6 +93,7 @@ impl Palette {
     pub fn on_glass(&self) -> Self {
         let g = self.glass;
         Self {
+            on_picture: true,
             text_primary: g.ink,
             text_subtext: g.ink_2,
             text_secondary: g.ink_2,
@@ -154,6 +150,7 @@ pub const DARK: Palette = Palette {
     pill: Color::hex(0xf4f3f0),
     pill_ink: Color::hex(0x131315),
     pill_ink_2: Color::hex(0x5c5c61),
+    on_picture: false,
     glass: Glass {
         ground: Color::hex(0x2c3038),
         ink: Color::hex(0xffffff),
@@ -210,6 +207,7 @@ pub const LIGHT: Palette = Palette {
     pill: Color::hex(0x19191c),
     pill_ink: Color::hex(0xffffff),
     pill_ink_2: Color::hex(0xb9b9bf),
+    on_picture: false,
     glass: Glass {
         ground: Color::hex(0xdde2ea),
         ink: Color::hex(0x141417),

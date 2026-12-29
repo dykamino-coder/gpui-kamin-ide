@@ -16,7 +16,7 @@ pub(super) const GROUND: &str = "rgb(255 255 255/.004)";
 /// raised in it is a veil, as in the panels; `pop` is for what lies over others.
 fn page_colours(p: &Palette) -> Vec<(String, String)> {
     let veils = p.on_panel();
-    let named: [(&str, Color); 27] = [
+    let named: [(&str, Color); 32] = [
         ("sheet", p.bg_primary),
         ("sheet-2", p.bg_sidebar),
         ("raise", veils.raise),
@@ -32,7 +32,12 @@ fn page_colours(p: &Palette) -> Vec<(String, String)> {
         ("pill", p.pill),
         ("pill-ink", p.pill_ink),
         ("pill-ink-2", p.pill_ink_2),
+        ("switch-thumb", p.switch_thumb()),
+        ("switch-off", p.glass.off),
         ("accent", p.accent_primary),
+        ("accent-action", p.accent_action),
+        ("accent-action-hover", p.accent_action_hover),
+        ("accent-action-fg", p.accent_action_fg),
         ("blue", p.accent_blue),
         ("sapphire", p.accent_sapphire),
         ("red", p.accent_red),

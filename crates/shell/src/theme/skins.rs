@@ -182,8 +182,7 @@ pub(crate) fn palette(document: &Value, dark: bool, base: Palette) -> Option<Pal
     else {
         return None;
     };
-    let on_accent = if dark { sheet } else { Color::hex(0xff_ffff) };
-    Some(Palette {
+    let mut palette = Palette {
         bg_primary: sheet,
         bg_base: sheet,
         bg_mantle: sheet,
@@ -207,9 +206,6 @@ pub(crate) fn palette(document: &Value, dark: bool, base: Palette) -> Option<Pal
         accent_orange: number,
         accent_teal: string,
         accent_sapphire: kind,
-        accent_action: accent,
-        accent_action_hover: mixc(accent, ink, 0.18),
-        accent_action_fg: on_accent,
         accent_primary: accent,
         raise: raised,
         line: more,
@@ -218,7 +214,9 @@ pub(crate) fn palette(document: &Value, dark: bool, base: Palette) -> Option<Pal
         pill_ink_2: mixc(sheet, ink, 0.35),
         glass: over_glass(sheet, dark, base.glass),
         ..base
-    })
+    };
+    super::action::apply(&mut palette, accent, None, None);
+    Some(palette)
 }
 
 /// Popovers take on a little of the colour of the panels.

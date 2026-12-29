@@ -110,7 +110,12 @@ pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palet
     let id = SharedString::from(format!("dots-{}", slot.as_str()));
     let (tip, radius) = ("Add or remove items", m::RADIUS_ITEM);
     let (button, radius) = if slot.has_tabs() {
-        let face = pane::face(id, "ellipsis", pane::BUTTON, pane::Face::Plain, p);
+        let face = pane::face(id.clone(), "ellipsis", pane::BUTTON, pane::Face::InStrip, p);
+        let face = strip(slot).cell(
+            face,
+            id,
+            crate::ui::motion::glide::Ground::Hover(rgba(p.raise)),
+        );
         (face.tooltip(crate::ui::tooltip::tooltip(tip)), m::RADIUS_SM)
     } else {
         let side = tile::step(slot).0;

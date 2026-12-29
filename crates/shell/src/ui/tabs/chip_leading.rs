@@ -75,7 +75,7 @@ pub(crate) fn leading(
                         None,
                     ));
                 })
-                .child(crate::ui::icon::ui_icon("pin", 14.0).text_color(ink)),
+                .child(crate::ui::sessions::mark::pin(s, ink, p)),
         )
         .into_any_element()
 }

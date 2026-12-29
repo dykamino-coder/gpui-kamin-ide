@@ -14,7 +14,6 @@ use serde_json::json;
 use smol::channel::Sender;
 
 // Якорь пилюли вынесен в `anchor.rs`; пути через `pill::` сохранены.
-pub(crate) use super::anchor::anchor_probe;
 pub use super::anchor::{anchor_for, clear_pill_anchor};
 
 /// Инлайн-пин строки (fa-thumbtack 10px): по ховеру или всегда если pinned.
@@ -148,19 +147,21 @@ pub fn overlay_pill(
     } else {
         panel_left
     };
+    let inner = super::anchor::follow(hover_id, pill_w, on_right, inner);
     let tx = tx.clone();
     let hover_id = hover_id.to_string();
     let wrapper = div()
         .id(SharedString::from(format!("pill-hover-{hover_id}")))
         .absolute()
         .left(px(hover_left.round()))
-        .top(px(top.round()))
+        .top(px(top))
         .w(px(pill_w + HOVER_BRIDGE))
         .h(px(PILL_H))
         .flex()
         .items_center()
         .occlude()
-        .on_hover(move |h: &bool, _, _| {
+        .on_hover(move |h: &bool, _, cx| {
+            super::row::CHATS.accompany(&hover_id, *h, cx);
             let _ = tx.try_send(ShellEvent::HoverPill {
                 id: hover_id.clone(),
                 source: HoverPillSource::Panel,

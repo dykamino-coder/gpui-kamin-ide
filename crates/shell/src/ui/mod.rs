@@ -67,6 +67,7 @@ pub mod focus_ring;
 pub(crate) mod follow;
 pub mod icon;
 pub mod icons;
+pub(crate) mod inline_name;
 pub mod layout_popover;
 pub mod logs_panel;
 pub mod modal;

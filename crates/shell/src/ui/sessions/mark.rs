@@ -23,6 +23,14 @@ pub(crate) fn own_color(s: &Session, p: &Palette) -> Option<Rgba> {
 
 /// `ink` is the colour of the glyph of a chat without a colour.
 pub(crate) fn mark(s: &Session, ink: Rgba, p: &Palette) -> AnyElement {
+    sign(s, ink, p, false)
+}
+
+pub(crate) fn pin(s: &Session, ink: Rgba, p: &Palette) -> AnyElement {
+    sign(s, ink, p, true)
+}
+
+fn sign(s: &Session, ink: Rgba, p: &Palette, pin: bool) -> AnyElement {
     let own = own_color(s, p);
     let light = kamin_theme::current_is_light();
     let (ink, ground) = match own {
@@ -33,7 +41,14 @@ pub(crate) fn mark(s: &Session, ink: Rgba, p: &Palette) -> AnyElement {
         }
     };
     let side = if own.is_some() { 13.0 } else { SLOT };
-    let (glyph, tip): (AnyElement, _) = if waits_for_person(s) {
+    let (glyph, tip): (AnyElement, _) = if pin {
+        (
+            ui_icon("pin", if own.is_some() { side } else { 14.0 })
+                .text_color(ink)
+                .into_any_element(),
+            None,
+        )
+    } else if waits_for_person(s) {
         let full = ui_icon("message-square-full", side).text_color(ink);
         (full.into_any_element(), Some(WAITING_TIP))
     } else if working(s) {
@@ -63,7 +78,7 @@ pub(crate) fn mark(s: &Session, ink: Rgba, p: &Palette) -> AnyElement {
         (icon.into_any_element(), tip)
     };
     div()
-        .id(SharedString::from(format!("smark-{}", s.id)))
+        .id(SharedString::from(format!("smark-{pin}-{}", s.id)))
         .flex_shrink_0()
         .size(px(TILE))
         .mx(px((SLOT - TILE) / 2.0))
@@ -128,5 +143,37 @@ mod tests {
                 assert!(contrast >= 3.0, "{hex} light={light}: {contrast}");
             }
         }
+    }
+
+    struct Pinned;
+    impl gpui::Render for Pinned {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let chat = serde_json::from_value(serde_json::json!({
+                "id":"p","projectId":"test","name":"Pinned","open":true,"pinned":true,
+                "color":"#567abc","lastOpened":0,"createdAt":0
+            }))
+            .unwrap();
+            super::pin(&chat, gpui::rgb(0), kamin_theme::current_palette())
+        }
+    }
+    #[gpui::test]
+    fn a_coloured_pin_paints_the_chat_tile(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::startup::configure);
+        let (_, cx) = cx.add_window_view(|_, _| Pinned);
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let ground = tile_colors(gpui::rgb(0x56_7a_bc), kamin_theme::current_is_light()).1;
+            assert!(
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|q| q.background.as_solid() == Some(ground.into())
+                        && q.bounds.size.width.0 == super::TILE * window.scale_factor())
+            );
+        });
     }
 }

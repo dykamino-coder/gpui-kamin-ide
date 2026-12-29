@@ -71,6 +71,12 @@ fn fallback_icon(p: &Palette) -> AnyElement {
         .child(crate::ui::icon::codicon("\u{eae6}", 16.0))
         .into_any_element()
 }
+pub(crate) const ROWS: crate::ui::motion::glide::Strip = crate::ui::motion::glide::Strip::new(
+    "extensions-list",
+    crate::ui::motion::glide::Axis::Down,
+    m::SIDEBAR_ROW_RADIUS,
+);
+
 pub(crate) fn ext_row(
     e: &ExtDesc,
     icon: Option<&Option<String>>,
@@ -102,9 +108,10 @@ pub(crate) fn ext_row(
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
-        .p(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_SM))
-        .hover(move |s| s.bg(hover_bg))
+        .px(px(m::SIDEBAR_ROW_PAD_X))
+        .py(px(m::SPACE_2))
+        .mx(px(m::SPACE_2))
+        .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .child(
             // `.icon` 26×26 r-xs object-fit contain — data-URL из
             // `kamin:extensions:icon`; нет иконки → `.iconFallback`
@@ -190,7 +197,13 @@ pub(crate) fn ext_row(
     if !e.enabled {
         row = row.opacity(0.55);
     }
-    row.into_any_element()
+    let key = SharedString::from(format!("extension:{}", e.id));
+    ROWS.cell(
+        row.id(key.clone()),
+        key,
+        crate::ui::motion::glide::Ground::Hover(hover_bg),
+    )
+    .into_any_element()
 }
 
 fn uninstall_question(id: &str, name: &str) -> crate::ui::modal::Modal {
@@ -208,7 +221,7 @@ fn uninstall_question(id: &str, name: &str) -> crate::ui::modal::Modal {
 /// The name of a group and how many it has.
 pub(crate) fn group_header(title: &str, n: usize, p: &Palette) -> AnyElement {
     div()
-        .px(px(m::SPACE_2))
+        .px(px(m::SPACE_2 + m::SIDEBAR_ROW_PAD_X))
         .pt(px(m::SPACE_2))
         .pb(px(4.0))
         .text_size(px(m::FS_XS))

@@ -3,7 +3,11 @@
 use super::*;
 
 fn view(on: bool) -> View {
-    let colors = (gpui::rgb(0x11_1111), gpui::rgb(0x22_2222));
+    let colors = (
+        gpui::rgb(0x11_1111),
+        gpui::rgb(0x22_2222),
+        gpui::rgb(0xff_ffff),
+    );
     View::new("switch".into(), on, colors)
 }
 

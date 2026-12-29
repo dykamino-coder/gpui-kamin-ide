@@ -9,7 +9,7 @@ use crate::ui::focus_ring::FocusRing;
 
 use crate::events::CzEvent;
 use crate::ui::activate::Activate;
-use crate::ui::ext_row::{ext_row, group_header};
+use crate::ui::ext_row::{ROWS, ext_row, group_header};
 use crate::ui::icon::ui_icon;
 use crate::ui::pane;
 use gpui::prelude::*;
@@ -102,7 +102,8 @@ pub fn extensions_panel(
         .flex_col()
         .flex_1()
         .min_h(px(0.))
-        .overflow_y_scrollbar();
+        .overflow_y_scrollbar()
+        .child(ROWS.ground());
     if sorted.is_empty() {
         list = list.child(
             div()
@@ -142,6 +143,6 @@ pub fn extensions_panel(
         .size_full()
         .min_h(px(0.))
         .children(header)
-        .child(list)
+        .child(list.child(ROWS.layer()))
         .into_any_element()
 }

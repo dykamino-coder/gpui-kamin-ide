@@ -40,7 +40,7 @@ pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
             false,
             send(ShellEvent::ToggleSidebar),
             (ui_icon("panel-left", 16.0), None),
-            None,
+            Some(crate::ui::tabs::chip_style::TABS),
         ))
         .when(!state.sidebar_shown, |el| {
             el.child(action_button(
@@ -50,7 +50,7 @@ pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
                 false,
                 send(ShellEvent::TogglePalette),
                 (ui_icon("search", 16.0), None),
-                None,
+                Some(crate::ui::tabs::chip_style::TABS),
             ))
         })
         .into_any_element()
@@ -90,7 +90,7 @@ pub(crate) fn tabs_slot(
                         }
                     },
                     (ui_icon("plus", 16.0), None),
-                    None,
+                    Some(crate::ui::tabs::chip_style::TABS),
                 ))
                 .child(div().flex_1().min_w(px(24.0)).h_full())
         }))

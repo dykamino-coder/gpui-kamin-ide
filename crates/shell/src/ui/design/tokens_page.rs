@@ -106,12 +106,12 @@ pub(crate) fn token_sections(
         .pt(px(m::SPACE_3))
         .border_t_1()
         .border_color(rgba(p.line));
-    for (name, value, size) in [
-        ("fs-xs", "12px", m::FS_XS),
-        ("fs-sm", "14px", m::FS_SM),
-        ("fs-md", "14px", m::FS_MD),
-        ("fs-lg", "16px", m::FS_LG),
-        ("fs-xl", "20px", m::FS_XL),
+    for (name, size) in [
+        ("fs-xs", m::FS_XS),
+        ("fs-sm", m::FS_SM),
+        ("fs-md", m::FS_MD),
+        ("fs-lg", m::FS_LG),
+        ("fs-xl", m::FS_XL),
     ] {
         typo_scale = typo_scale.child(
             // .typoRow: grid 90px 60px 1fr, baseline
@@ -120,7 +120,7 @@ pub(crate) fn token_sections(
                 .items_baseline()
                 .gap(px(m::SPACE_3))
                 .child(token_name(format!("--{name}"), Some(90.0), p))
-                .child(token_value(value, p))
+                .child(token_value(format!("{size}px"), p))
                 .child(
                     div()
                         .text_size(px(size))
@@ -157,10 +157,7 @@ pub(crate) fn token_sections(
                 .items_center()
                 .gap(px(m::SPACE_3))
                 .child(token_name(format!("--space-{}", i + 1), Some(90.0), p))
-                .child(token_value(
-                    ["4px", "8px", "12px", "16px", "20px", "24px", "28px"][i],
-                    p,
-                ))
+                .child(token_value(format!("{s}px"), p))
                 .child(
                     div()
                         .w(px(*s))
@@ -173,11 +170,12 @@ pub(crate) fn token_sections(
 
     // ── Radius: боксы 80×80 bg-surface + accent 50%-рамка (.radiusItem)
     let mut radius = div().grid().grid_cols_min(px(120.0)).gap(px(m::SPACE_3));
-    for (name, value, r) in [
-        ("radius-xs", "4px", m::RADIUS_XS),
-        ("radius-sm", "8px", m::RADIUS_SM),
-        ("radius-md", "12px", m::RADIUS_MD),
-        ("radius-lg", "16px", m::RADIUS_LG),
+    for (name, r) in [
+        ("radius-xs", m::RADIUS_XS),
+        ("radius-sm", m::RADIUS_SM),
+        ("radius-item", m::RADIUS_ITEM),
+        ("radius-md", m::RADIUS_MD),
+        ("radius-lg", m::RADIUS_LG),
     ] {
         radius = radius.child(
             div()
@@ -195,7 +193,7 @@ pub(crate) fn token_sections(
                         .bg(rgba(p.bg_surface)),
                 )
                 .child(token_name(format!("--{name}"), None, p))
-                .child(token_value_w(value, None, p)),
+                .child(token_value_w(format!("{r}px"), None, p)),
         );
     }
 

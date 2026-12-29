@@ -20,7 +20,6 @@ impl Render for Projects {
             Some(&self.snapshot),
             &std::collections::HashSet::from(["fixture".into()]),
             None,
-            None,
             crate::ui::sessions_list::ListView {
                 message: None,
                 scroll: &self.scroll,

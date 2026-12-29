@@ -118,7 +118,7 @@ pub fn status_bar(
         .id("status-bar")
         .relative()
         .flex_shrink_0()
-        .h(px(m::STATUS_BAR_HEIGHT))
+        .h(px(m::status_height()))
         .ml(px(m::gap()))
         .flex()
         .items_center()
@@ -128,6 +128,7 @@ pub fn status_bar(
         .text_color(rgba(p.text_muted))
         .child(crate::ui::card::bar(p, crate::ui::card::Bar::Status))
         .child(probe_area("status-bar"))
+        .child(crate::ui::status::item::STATUS.ground())
         .child(left)
         .child(
             div()
@@ -171,5 +172,6 @@ pub fn status_bar(
                 })
                 .when(!has_update, |row| row.child(brand)),
         )
+        .child(crate::ui::status::item::STATUS.layer())
         .into_any_element()
 }

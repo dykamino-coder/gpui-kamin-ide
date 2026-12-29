@@ -5,6 +5,7 @@ use gpui::{
     App, Bounds, LiveEffect, LiveSample, Pixels, Point, ScaledPixels, TransformationMatrix, point,
     px, radians, size,
 };
+use kamin_metrics::controls as motion;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -35,9 +36,9 @@ pub(super) struct Step {
 impl Way {
     pub(super) fn seconds(self) -> f32 {
         match self {
-            Self::Page { .. } => 0.19,
-            Self::Fold => 0.21,
-            Self::Swap => 0.34,
+            Self::Page { .. } => motion::MOTION_PAGE as f32 / 1000.0,
+            Self::Fold => motion::MOTION_FOLD as f32 / 1000.0,
+            Self::Swap => motion::MOTION_SWAP as f32 / 1000.0,
         }
     }
 }
@@ -70,11 +71,11 @@ impl Step {
                 (1.0 - left, transform)
             }
             Way::Fold => {
-                let left = 1.0 - bezier([0.22, 0.9, 0.3, 1.0], self.done);
+                let left = 1.0 - bezier(motion::EASE_ENTER, self.done);
                 (1.0, self.around_middle(-90.0 * self.side * left, 1.0))
             }
             Way::Swap => {
-                let come = bezier([0.34, 1.32, 0.64, 1.0], self.done);
+                let come = bezier(motion::EASE_PRESS, self.done);
                 let turned = self.around_middle(-70.0 * (1.0 - come), 0.5 + 0.5 * come);
                 ((self.done * 3.0).min(1.0), turned)
             }
@@ -169,7 +170,7 @@ mod tests {
     #[test]
     fn a_swap_goes_past_its_place_and_comes_back() {
         let most = (0..=100)
-            .map(|i| bezier([0.34, 1.32, 0.64, 1.0], i as f32 / 100.0))
+            .map(|i| bezier(motion::EASE_PRESS, i as f32 / 100.0))
             .fold(0.0, f32::max);
         assert!(most > 1.01 && most < 1.2, "{most}");
     }

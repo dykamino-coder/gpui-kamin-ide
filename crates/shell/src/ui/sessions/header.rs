@@ -5,7 +5,6 @@ use crate::host_link::{HoverPillSource, ShellEvent};
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::Ground;
 use crate::ui::motion::turn::folding;
-use crate::ui::sessions::pill::anchor_probe;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -23,7 +22,6 @@ pub(crate) fn project_header(
     // Путь папки проекта: он идёт в тултип (`data-tooltip={folderPath}`),
     // а `pid` — это UUID из хоста
     folder_path: Option<&str>,
-    hovered: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -37,12 +35,6 @@ pub(crate) fn project_header(
         Some(fp) if !fp.is_empty() => fp.to_string().into(),
         _ => "Sessions without a folder".into(),
     };
-    // Hover-пилюля группы: add-session + delete-project (вылетает вправо);
-    // рендерится только при hovered (см. pill_wrap).
-    // Якорь hover-пилюли: абсолютный ребёнок БЕЗ `deferred` — обёртка
-    // участвовала в раскладке строки и уводила бейдж-счётчик от правого
-    // края при сужении сайдбара (баг, пойман юзером)
-    let actions_pill = hovered.then(|| anchor_probe(hover_key.clone()));
     let row = div()
         .id(SharedString::from(format!("grp-{pid}")))
         .debug_selector(|| format!("project-row:{pid}"));
@@ -141,6 +133,5 @@ pub(crate) fn project_header(
                 .text_color(rgba(p.text_muted))
                 .child(format!("{count}")),
         )
-        .when_some(actions_pill, |row, pill| row.child(pill))
         .into_any_element()
 }

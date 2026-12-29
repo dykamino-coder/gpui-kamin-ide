@@ -22,16 +22,41 @@ pub(crate) fn sidebar(
     p: &'static Palette,
 ) -> AnyElement {
     div()
+        .relative()
         .w(px(width))
         .h_full()
         .flex()
         .flex_col()
         .text_color(rgba(p.text_secondary))
-        .child(crate::ui::titlebar::moves_window(div().id("side-top")).h(px(14.0)))
-        .child(command_field(tx, p))
-        .child(hair(p, 20.0).mt(px(10.0)))
-        .child(div().flex_1().min_h(px(0.)).w_full().child(body))
-        .child(hair(p, 12.0).my(px(m::SPACE_2)))
+        .child(
+            crate::ui::titlebar::moves_window(div().id("side-top"))
+                .h(px(m::TITLEBAR_HEIGHT))
+                .flex_shrink_0()
+                .relative()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .child(command_field(tx, p))
+                .child(hair(p, 20.).absolute().bottom_0().left_0().right_0()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .my(px(m::gap()))
+                .debug_selector(|| "side-body".into())
+                .pt(px(m::PANEL_EDGE))
+                .overflow_hidden()
+                .child(body),
+        )
+        .child(
+            hair(p, 12.0)
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(m::status_height())),
+        )
         .child(style_button(tx, p))
         .into_any_element()
 }
@@ -67,7 +92,8 @@ fn command_field(tx: &Sender<ShellEvent>, p: &Palette) -> impl IntoElement {
         .cursor_pointer()
         .hover(move |s| s.text_color(bright))
         .tooltip(crate::ui::tooltip::tooltip("Open command palette"))
-        .on_press(move |_, _| {
+        .on_press(move |_, cx| {
+            cx.stop_propagation();
             let _ = tx.try_send(ShellEvent::TogglePalette);
         })
         .child(ui_icon("search", 16.0).text_color(rgba(p.text_muted)))
@@ -100,9 +126,9 @@ fn style_button(tx: &Sender<ShellEvent>, p: &'static Palette) -> impl IntoElemen
         .focus_ring("side:style", m::RADIUS_ITEM, rgba(p.accent_primary))
         .child(probe_area("style"))
         .flex_shrink_0()
-        .h(px(m::SIDEBAR_ACTION_HEIGHT))
+        .debug_selector(|| "side-style".into())
+        .h(px(m::status_height()))
         .mx(px(m::SPACE_2))
-        .mb(px(10.0))
         .pl(px(m::SPACE_3))
         .pr(px(m::SIDEBAR_ROW_PAD_X))
         .flex()
@@ -155,3 +181,6 @@ fn swatch(p: &'static Palette) -> impl IntoElement {
         .size_full(),
     )
 }
+
+#[cfg(test)]
+mod tests;

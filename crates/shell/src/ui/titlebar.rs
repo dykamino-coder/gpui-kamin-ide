@@ -77,7 +77,9 @@ pub fn titlebar(
         .text_color(rgba(p.text_muted))
         .child(bar(p, Bar::Top))
         .child(probe_area("titlebar"))
+        .child(crate::ui::tabs::chip_style::TABS.ground())
         .child(crate::ui::titlebar_content::left_cluster(p, &state))
         .child(crate::ui::titlebar_content::tabs_slot(p, &state, tabs))
+        .child(crate::ui::tabs::chip_style::TABS.layer())
         .child(crate::ui::titlebar_right::right_cluster(p, &state, window))
 }

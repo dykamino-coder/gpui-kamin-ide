@@ -24,9 +24,16 @@ pub(crate) fn overflow(
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
 ) -> AnyElement {
-    let mut bar = bar;
+    let grounds = crate::ui::pane::tab_strip("file-tabs");
+    let mut bar = bar.relative().child(grounds.ground());
     // «N ▾» + deferred-поповер скрытых табов (паттерн overflow чипов)
-    let strip = crate::ui::pane::tabs(crate::ui::pane::tab_strip("file-tabs"), strip);
+    let strip = gpui::div()
+        .relative()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w(gpui::px(0.))
+        .child(strip);
     bar = bar.child(strip.children(super::tab_chrome::fades(scroll, p)));
     if !fit_all {
         let mut btn = super::tab_overflow_chrome::button("ftabs-overflow".into(), p)
@@ -65,5 +72,5 @@ pub(crate) fn overflow(
         }
         bar = bar.child(btn);
     }
-    bar.into_any_element()
+    bar.child(grounds.layer()).into_any_element()
 }

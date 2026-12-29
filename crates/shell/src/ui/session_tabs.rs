@@ -4,7 +4,6 @@ use crate::ui::tabs::chip::CHIP_GAP;
 use crate::ui::tabs::chip::CHIP_MIN_W;
 use crate::ui::tabs::chip::CHIP_W;
 use crate::ui::tabs::chip::chip;
-use crate::ui::tabs::chip_style::TABS;
 use crate::ui::tabs::overflow::overflow_button;
 pub use crate::ui::tabs::overflow::{overflow_hidden_ids, tabs_overflow_menu};
 use gpui::prelude::*;
@@ -94,7 +93,6 @@ pub fn session_tabs(
         // Досье 18 — сам СТРИП; `tabs-slot` это слот титлбара,
         // и общий регион давал им один кроп
         .child(crate::probe::registry::probe_area("session-strip"))
-        .child(TABS.ground())
         .flex()
         .items_center()
         .min_w(px(0.))
@@ -146,9 +144,8 @@ pub fn session_tabs(
             p,
         ));
     }
-    row.child(TABS.layer())
-        .when(disabled, |el| {
-            el.opacity(0.55).child(div().absolute().inset_0().occlude())
-        })
-        .into_any_element()
+    row.when(disabled, |el| {
+        el.opacity(0.55).child(div().absolute().inset_0().occlude())
+    })
+    .into_any_element()
 }

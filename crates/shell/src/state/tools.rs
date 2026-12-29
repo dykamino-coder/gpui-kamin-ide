@@ -69,7 +69,6 @@ impl RootView {
             self.renaming_session
                 .as_deref()
                 .zip(self.rename_input.as_ref()),
-            self.hover_pill.as_deref(),
             crate::ui::sessions_list::ListView {
                 message: self.list_message(),
                 scroll: &self.sessions_scroll,

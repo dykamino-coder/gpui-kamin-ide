@@ -1,13 +1,10 @@
-//! The grounds of a list, a row of tabs or a column of buttons: one that goes
-//! with the pointer and one under what is chosen. They travel from item to item
-//! instead of blinking.
-//!
+//! One track follows the pointer and another follows the selection.
 //! The items say where they stand, which of them is under the pointer and which
 //! is chosen. The grounds are painted before the items (`ground`), so they lie
-//! under the text. The view of `layer` sets them out; while one moves nothing is
-//! drawn anew, the window only asks for its new place
-//! (`Window::paint_moving_quad`).
+//! under the text. The moving parts sample the same track.
 
+mod attached;
+pub(crate) use attached::Sample;
 mod cells;
 
 use super::go;
@@ -176,6 +173,9 @@ impl Strip {
 
     fn quad(self, track: &Track) -> Option<(Bounds<Pixels>, Pixels, gpui::Hsla)> {
         let (span, color) = track.now()?;
+        if color.a <= 0.001 {
+            return None;
+        }
         let (way, length) = (px(span.start), px((span.end - span.start).max(8.0)));
         let (side, thick) = (px(span.side), px(span.thick));
         let bounds = match self.axis {
@@ -197,9 +197,7 @@ struct Layer {
 impl RenderOnce for Layer {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let (strip, face) = (self.strip, self.face);
-        // The items before it have been laid out: forget those that are gone. In a
-        // window that opens the view below is laid out before them, and nothing
-        // draws it again.
+        // Forget cells that disappeared since the last layout.
         let settle = canvas(
             move |_, window, _| {
                 let mouse = window.mouse_position();

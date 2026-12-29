@@ -13,10 +13,8 @@ use kamin_theme::Palette;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-pub(crate) const WIDTH: f32 = 42.0;
-pub(crate) const HEIGHT: f32 = 20.0;
-const EDGE: f32 = 2.0;
-const DROP_W: f32 = 25.0;
+use kamin_metrics::controls::{SWITCH_EDGE as EDGE, SWITCH_THUMB as DROP_W};
+pub(crate) use kamin_metrics::controls::{SWITCH_HEIGHT as HEIGHT, SWITCH_WIDTH as WIDTH};
 const DROP_H: f32 = HEIGHT - 2.0 * EDGE;
 /// How much the drop grows while it is pressed.
 const SWELL: (f32, f32) = (9.0, 6.0);
@@ -50,7 +48,7 @@ pub(crate) fn knob(id: impl Into<SharedString>, on: bool, faded: bool, p: &Palet
         id: id.into(),
         on,
         faded,
-        track: (off, rgba(p.accent_primary)),
+        track: (off, rgba(p.accent_primary), rgba(p.switch_thumb())),
     }
     .into_any_element()
 }
@@ -60,7 +58,7 @@ struct Knob {
     id: SharedString,
     on: bool,
     faded: bool,
-    track: (Rgba, Rgba),
+    track: (Rgba, Rgba, Rgba),
 }
 
 impl RenderOnce for Knob {
@@ -110,7 +108,7 @@ struct View {
     id: SharedString,
     on: bool,
     faded: bool,
-    track: (Rgba, Rgba),
+    track: (Rgba, Rgba, Rgba),
     drop: Drop,
     /// 0 for off, 1 for on.
     fill: Spring,
@@ -124,7 +122,7 @@ fn place(on: bool) -> (f32, f32) {
 }
 
 impl View {
-    fn new(id: SharedString, on: bool, track: (Rgba, Rgba)) -> Self {
+    fn new(id: SharedString, on: bool, track: (Rgba, Rgba, Rgba)) -> Self {
         let mut drop = Drop::default();
         let (start, end) = place(on);
         drop.aim(start, end, true);
@@ -190,7 +188,7 @@ impl Render for View {
         }
         let track = super::blend(self.track.0, self.track.1, self.fill.at.clamp(0.0, 1.0));
         let (middle, width, height) = self.shape();
-        let mut white = gpui::rgb(0xf7_f7fa);
+        let mut white = self.track.2;
         if self.faded {
             white.a = 0.4;
         }

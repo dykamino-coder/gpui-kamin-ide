@@ -12,14 +12,6 @@ pub(super) struct Span {
     pub(super) thick: f32,
 }
 
-impl Span {
-    /// It lies between `a` and `b`.
-    pub(super) fn is_between(self, a: Self, b: Self) -> bool {
-        let (first, last) = if a.start <= b.start { (a, b) } else { (b, a) };
-        self.start >= first.end - 1.0 && self.end <= last.start + 1.0
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Track {
     drop: Drop,
@@ -30,8 +22,12 @@ pub(super) struct Track {
 }
 
 impl Track {
-    pub(super) fn aim(&self) -> Span {
-        self.aim
+    pub(super) fn opacity(&self) -> f32 {
+        self.drop.shown.at.clamp(0.0, 1.0)
+    }
+
+    pub(super) fn offset(&self) -> f32 {
+        (self.drop.start.at + self.drop.end.at - self.aim.start - self.aim.end) * 0.5
     }
 
     /// It is seen, or will be.
@@ -154,10 +150,27 @@ mod tests {
     }
 
     #[test]
-    fn between_two_places_is_what_the_way_goes_through() {
-        assert!(span(50.0).is_between(span(0.0), span(100.0)));
-        assert!(span(50.0).is_between(span(100.0), span(0.0)));
-        assert!(!span(150.0).is_between(span(0.0), span(100.0)));
-        assert!(!span(0.0).is_between(span(0.0), span(100.0)));
+    fn invisible_destination_keeps_the_pointer_spring() {
+        let mut track = Track::default();
+        let clear = Rgba::default();
+        track.go(&"selected".into(), span(0.0), clear, true, true);
+        track.go(
+            &"plain".into(),
+            span(50.0),
+            gpui::rgb(0xffffff),
+            false,
+            false,
+        );
+        assert_eq!(track.offset(), -50.0);
+        track.step(0.05, false);
+        let middle = place(&track).unwrap();
+        assert!(middle > 0.0 && middle < 50.0);
+        track.go(&"selected".into(), span(0.0), clear, false, false);
+        assert!((track.offset() - middle).abs() < 0.001);
+        for _ in 0..90 {
+            track.step(0.016, false);
+        }
+        assert!(!track.moves());
+        assert!(track.offset().abs() < 0.01);
     }
 }

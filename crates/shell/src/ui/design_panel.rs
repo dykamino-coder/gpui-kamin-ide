@@ -64,7 +64,7 @@ pub fn design_panel(
         ))
         .child(section(
             "Radius",
-            "4-step concentric scale anchored at 16px outer.",
+            "Corners for badges, controls, cards and panels.",
             radius.into_any_element(),
             p,
         ))

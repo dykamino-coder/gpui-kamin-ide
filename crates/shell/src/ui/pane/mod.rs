@@ -37,8 +37,10 @@ pub(crate) fn head(p: &Palette) -> Div {
         .h(px(m::PANEL_HEAD))
         .pl(px(m::SPACE_4))
         .pr(px(10.0))
-        .border_b_1()
-        .border_color(rgba(p.line))
+        .when(!p.on_picture, |head| {
+            head.border_b_1().border_color(rgba(p.line))
+        })
+        .when(p.on_picture, |head| head.pb(px(m::PANEL_EDGE)))
 }
 
 /// A head that begins with tabs: the ground of a tab stands nearer to the edge
@@ -87,6 +89,7 @@ pub(crate) fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Face {
     Plain,
+    InStrip,
     /// What it opened is on the screen.
     On,
     Off,
@@ -121,11 +124,14 @@ pub(crate) fn face(
         .justify_center()
         .rounded(px(m::RADIUS_SM));
     match look {
-        Face::Plain => button.cursor_pointer().hover(move |s| s.bg(raise)).child(
-            glyph
-                .text_color(ink)
-                .group_hover(id, move |s| s.text_color(bright)),
-        ),
+        Face::Plain | Face::InStrip => button
+            .cursor_pointer()
+            .when(look == Face::Plain, |b| b.hover(move |s| s.bg(raise)))
+            .child(
+                glyph
+                    .text_color(ink)
+                    .group_hover(id, move |s| s.text_color(bright)),
+            ),
         Face::On => button
             .cursor_pointer()
             .bg(on)
