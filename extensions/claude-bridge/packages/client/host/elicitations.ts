@@ -58,6 +58,8 @@ export class TabElicitations {
 
   constructor(private readonly port: ElicitationPort) {}
 
+  get busy(): boolean { return !!(this.pending.size || this.answers.size || this.saving.size) }
+
   has(requestId: string): boolean {
     return this.pending.has(requestId)
   }

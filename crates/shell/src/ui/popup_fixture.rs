@@ -56,6 +56,7 @@ impl Render for Fixture {
                     x,
                     y,
                 },
+                true,
                 tx,
             ),
             4 => web_menu::web_menu(

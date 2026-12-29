@@ -162,10 +162,7 @@ export class SessionsBridge {
     )
     // Free the Bridge tab when its owning KaminIDE session is deactivated
     // ("Disconnect — free from memory") or deleted. Without this the tab's
-    // WebSocket to the server + the server-side CLI stay fully alive until the
-    // reaper's idle timeout, so "free from memory" wouldn't actually free
-    // anything. onDidChangeActiveSession never reports this — the deactivated
-    // session simply stops being active — so we watch the full list.
+    // connection stays alive. A closed chat may be outside the selection.
     this.subs.push(kaminide.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)))
   }
 
@@ -245,11 +242,7 @@ export class SessionsBridge {
     return deleteNativeSession(this.host, id, this.pairs.tabs.get(id), (tabId) => this.forgetTab(tabId))
   }
 
-  /** React to session list changes: a session turning `open:false` = the user
-   *  disconnected it → free its Bridge tab (server PTY + WS); a removed session
-   *  = deleted → close its tab entirely. `changed` also fires for our own
-   *  metadata writes (status/working/title), which keep `open` truthy, so those
-   *  are ignored — we act only on an explicit `open === false`. */
+  /** A disconnect may end the CLI. Closing the strip parks busy tabs instead. */
   private onSessionsChanged(e: kaminide.SessionsChangeEvent): void {
     const tm = this.host.getTabManager()
     for (const s of e.removed) {
@@ -261,18 +254,22 @@ export class SessionsBridge {
       this.closedSessions.delete(s.id)
     }
     if (e.removed.length) this.drafts()?.prune()
+    const active = tm.getActiveTabId()
+    if (active && e.changed.some(s => s.open === false && s.metadata?.closeWhenIdle && this.pairs.tabs.get(s.id) === active)) {
+      tm.clearSelection()
+    }
     for (const s of e.changed) {
-      if (s.open !== false) continue // only the deactivate transition frees the tab
+      if (s.open !== false) continue
       const tabId = this.pairs.tabs.get(s.id)
-      // closeTab, not disconnectTab: forgetTab drops the mapping, so a mere
-      // disconnect left a zombie tab (with its full jsonl cache in memory)
-      // that nothing could ever reach again — and reactivation spawned a
-      // SECOND tab for the same session (audit #70 C6). closeTab persists
-      // the session to "inactive" first (onTabClosing), so nothing is lost.
-      if (tabId && tm.getTab(tabId)) {
-        tm.closeTab(tabId)
-        this.forgetTab(tabId)
-      }
+      const tab = tabId && tm.getTab(tabId)
+      if (!tabId || !tab) continue
+      // The binding stays live for the outbox, replies and the next selection.
+      if (s.metadata?.closeWhenIdle && (s.metadata.bridgeWorking || s.metadata.bridgeAsks ||
+        tab.asks || tab.waits === 'syncing' || this.drafts()?.busy?.(tabId) || !tab.connection.canSleep())) continue
+      // Never send session:end from a batch, even if the last activity frame is late.
+      if (s.metadata?.closeWhenIdle) tm.closeTab(tabId, 'detach')
+      else tm.closeTab(tabId)
+      this.forgetTab(tabId)
     }
   }
 

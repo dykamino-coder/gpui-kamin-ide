@@ -213,22 +213,37 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
   const session = id === null ? null : state().sessions.find((s) => s.id === id)
   if (session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
-    if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
+    if (session) {
+      const metadata = { ...session.metadata }
+      delete metadata.closeWhenIdle
+      patchSession(session.id, { lastOpened: Date.now(), open: true, metadata })
+    }
     emit(true)
   }
   return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
 }
 
-/** Deactivate a session: free it from memory (no longer a tab) but keep it
- *  saved. A pinned session stays a "sleeping" tab. If it was the selected one,
- *  selection falls back to another open session (or null). */
-export function deactivateSession(id: string): SessionsSnapshot {
-  patchSession(id, { open: false })
-  const wasActive = state().activeSessionId === id
-  if (wasActive) {
-    const next = state().sessions.find((s) => s.id !== id && s.open)
-    state().activeSessionId = next?.id ?? null
-  }
-  emit(wasActive)
+/** One snapshot for a strip change. Only an explicit disconnect may end busy work.
+ *  The extension checks the live connection, which can be ahead of session metadata. */
+function closeTabs(match: (row: KaminSession) => boolean, batch: boolean): SessionsSnapshot {
+  const current = state()
+  let changed = false
+  const rows = current.sessions.map(row => {
+    if (!match(row)) return row
+    changed = true
+    const metadata = { ...row.metadata }
+    if (batch) metadata.closeWhenIdle = true
+    else delete metadata.closeWhenIdle
+    return { ...row, open: false, metadata }
+  })
+  if (!changed) return snapshot()
+  current.sessions = rows
+  const active = current.activeSessionId
+  const switchTab = active !== null && !rows.some(row => row.id === active && row.open)
+  if (switchTab) current.activeSessionId = rows.find(row => row.open)?.id ?? null
+  emit(switchTab)
   return snapshot()
 }
+
+export const deactivateSession = (id: string): SessionsSnapshot => closeTabs(row => row.id === id, false)
+export const closeUnpinned = (): SessionsSnapshot => closeTabs(row => !!row.open && !row.pinned, true)

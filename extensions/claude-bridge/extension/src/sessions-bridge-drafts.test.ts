@@ -165,3 +165,28 @@ it('closing a tab keeps the draft of a chat still in the strip; deleting the cha
   k.active = k.sessions[0]
   expect(draft(start().getActiveTabId()!)).toBe('')
 })
+
+it.each(['agent', 'question', 'outbox', 'idle'])('closing the strip parks %s and retains its draft', async kind => {
+  const tm = start()
+  const id = tm.getActiveTabId()!
+  await type(id, 'unsent')
+  await settle()
+  const connection = tm.getTab(id)!.connection
+  connection.canSleep = () => kind !== 'outbox'
+  const s = k.active
+  s.open = false
+  s.metadata = { closeWhenIdle: true, bridgeWorking: kind === 'agent', bridgeAsks: kind === 'question' }
+  k.active = undefined
+  k.sessionsListener?.({ added: [], removed: [], changed: [s] })
+  expect(tm.getActiveTabId()).toBeNull()
+  expect(!!tm.getTab(id)).toBe(kind !== 'idle')
+  if (kind !== 'idle') expect(connection.dispose).not.toHaveBeenCalled()
+  else expect(connection.dispose).toHaveBeenCalledWith({ endSession: false })
+  await settle()
+  s.open = true
+  k.active = s
+  k.activeListener?.(s)
+  const next = tm.getActiveTabId()!
+  expect(next === id).toBe(kind !== 'idle')
+  expect(draft(next)).toBe('unsent')
+})

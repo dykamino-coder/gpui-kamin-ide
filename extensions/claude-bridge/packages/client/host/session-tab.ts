@@ -61,13 +61,11 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   /** True while the server runs a fresh conversation the tab has not adopted. */
   isIdentityHeld(): boolean { return this.session.identity.hold !== null }
 
-  // ── Connection ──────────────────────────────────────────
 
   /** Uploads this machine's hooks for a session start; unset: nothing to upload. */
   get prepareHookSnapshot(): (() => Promise<boolean>) | undefined { return this.session.start.upload }
   set prepareHookSnapshot(upload: (() => Promise<boolean>) | undefined) { this.session.start.upload = upload }
 
-  /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   get openToRead(): boolean { return this.session.start.toRead }
   set openToRead(value: boolean) { this.session.start.toRead = value }
 
@@ -85,6 +83,13 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   disconnect(opts: DisconnectOptions = {}): void { this.session.disconnect(opts) }
 
+  /** A batch must never act on stale activity in the shell snapshot. */
+  canSleep(): boolean {
+    const t = this.session
+    return t.start.nothingWaits() && !t.core.handoffWait && t.restores.empty
+      && !t.elicitations.busy && !t.tools.mcp.permissions.size && !this.isIdentityHeld()
+  }
+
   /** Final teardown. Only an explicit tab close ends the server CLI. */
   dispose(opts: { endSession?: boolean } = {}): void {
     const { session } = this
@@ -99,16 +104,12 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     session.history.clearJsonlCache()
   }
 
-  /** The connection state as the views get it. */
   getState(): ConnectionState { return this.session.connection.shown() }
 
-  /** The tab's own state (includes 'authenticated'). */
   getExtendedState(): ExtendedConnectionState { return { ...this.session.connection.state } }
 
-  /** Explicit user choice: bind this tab to a new conversation. */
   chooseNewConversation(): void { this.session.core.chooseNewConversation() }
 
-  /** Explicit user choice: resume the stored conversation again. */
   retryStoredConversation(): void { this.session.core.retryStoredConversation() }
 
   /** Resume a previous session by conversationId. */
@@ -216,7 +217,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   getPermissionSelection(): PermissionSelection | undefined { return this.session.permissions.getPermissionSelection() }
   finishPlanMode(nativeExit = false): void { this.session.permissions.finishPlanMode(nativeExit) }
 
-  // ── Engine and model ────────────────────────────────────
 
   get lastEffort(): TabEngine['lastEffort'] { return this.session.engine.lastEffort }
   set lastEffort(value: TabEngine['lastEffort']) { this.session.engine.lastEffort = value }

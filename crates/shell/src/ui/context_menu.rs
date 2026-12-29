@@ -30,7 +30,7 @@ pub struct SessionMenu {
     pub y: f32,
 }
 
-pub fn session_menu(menu: &SessionMenu, tx: &Sender<ShellEvent>) -> AnyElement {
+pub fn session_menu(menu: &SessionMenu, has_unpinned: bool, tx: &Sender<ShellEvent>) -> AnyElement {
     let s = &menu.data;
     let list = Menu::new("session-menu");
     let call = |method: &'static str, args: Vec<serde_json::Value>| {
@@ -65,6 +65,13 @@ pub fn session_menu(menu: &SessionMenu, tx: &Sender<ShellEvent>) -> AnyElement {
         let row = list.item("mi-deact", "Deactivate (free memory)");
         let act = call("kamin:sessions:deactivate", vec![json!(s.id)]);
         rows.push(row.icon("power").press(act));
+    }
+    if s.open || s.pinned {
+        let row = list
+            .item("mi-close-unpinned", "Close all unpinned")
+            .icon("x")
+            .off(!has_unpinned);
+        rows.push(row.press(call("kamin:sessions:closeUnpinned", vec![])));
     }
     rows.push(list.rule());
     let row = list.item("mi-del", "Delete").red().icon("trash-2");

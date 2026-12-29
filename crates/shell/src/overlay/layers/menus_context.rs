@@ -17,7 +17,15 @@ pub(crate) fn add_menus_context(
 
     if let Some(menu) = r.session_menu.clone() {
         // Скрим-закрытие делает main, ховеры соседних элементов живут.
-        layer = layer.child(crate::ui::context_menu::session_menu(&menu, tx));
+        let has_unpinned = r
+            .sessions
+            .as_ref()
+            .is_some_and(|snap| snap.sessions.iter().any(|s| s.open && !s.pinned));
+        layer = layer.child(crate::ui::context_menu::session_menu(
+            &menu,
+            has_unpinned,
+            tx,
+        ));
     }
 
     if let Some(menu) = r.file_menu.clone() {
