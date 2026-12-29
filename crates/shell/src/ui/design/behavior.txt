@@ -28,3 +28,9 @@ update|direct|Follows incoming data|Render new content when available. There is 
 scroll|direct|Follows the viewport|Scrolling follows actual input. No second animation is added to wheel or trackpad movement.
 container|shared|Uses child controls|The container has no independent timer. Inspect the buttons, lists and fields inside it. A shared measurement covers just the named action.
 toplayer|motion|Native page dialog|The browser owns cancellation and focus return so address popups stay in the dialog’s top layer. Closing is immediate.
+results|static|Current values|Show the latest count and status together. Intermediate values could suggest work that did not happen.
+lifetime|static|Reading time|Show the notice immediately. Its timeout gives people time to read and does not schedule an animation.
+prompt|static|Immediate prompt|New actions and information appear immediately so a keyboard user can act on the current request. Controls inside have their own feedback.
+substrip|shared|Selection inside the view|The strip moves its highlight and selection. The rest of the view has no transition of its own. The measurement applies only to the strip.
+subpopup|shared|Uses the shared overlay|The menu or dialog handles the entrance and focus. The content adds no second transition. Closing restores focus immediately.
+quantity|shared|Change in usage|The shared bar follows changes in the fraction used. The value itself updates without interpolation.

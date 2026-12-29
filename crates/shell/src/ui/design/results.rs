@@ -61,10 +61,13 @@ pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement
         .flex_col()
         .gap(px(m::SPACE_3))
         .child(note().child(
-            "29–30 Dec 2026 · Core i9-13900H · 2560 × 1380 · 125% · Windows · Iris Xe or WARP. Each row shows the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
+            "29–30 Dec 2026 · Core i9-13900H · 2560 × 1380 · 125% · Windows · Iris Xe or WARP. Native runs identify the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
         ))
         .child(note().child(
-            "Absolute medians require AC power and a clock of at least 90%. First frame measures event to render planning. Tab timing ends before the delayed tooltip. Cost includes it. Host CPU and GPU time exclude browser subprocesses. Rest is the largest frame count in the next 550 ms.",
+            "Absolute medians require AC power and a clock of at least 90%. First frame measures event to render planning. Tab timing ends before the delayed tooltip. Cost includes it. Native host cost excludes browser subprocesses. Rest is the largest frame count in the next 550 ms.",
+        ))
+        .child(note().child(
+            "Page runs identify the page build and CEF host or Chromium. Style samples track CSS changes before presentation. Process costs come from separate runs. Fewer than three accepted samples are indicative only. A child control never represents the cost of the entire page.",
         ))
         .child(note().child(
             "Speed starts at 10. The largest penalty wins. First frame and gap each allow two frame intervals. Duration allows one interval plus 10% of the target. Exceeding a limit by a factor of two halves the score.",
@@ -146,7 +149,16 @@ mod tests {
                     .any(|word| word.len() == 12 && word.bytes().all(|b| b.is_ascii_hexdigit()))
             );
             assert!(frames.contains("frames") && cost.contains("CPU"));
-            if name.starts_with("Release · ") {
+            if name.starts_with("Page · ") {
+                assert!(source.contains("CEF host") || source.contains("Chromium"));
+                assert!(cost.contains("GPU"));
+                if name.contains(" · Style") {
+                    assert!(frames.contains("ms") && cost.contains("Computed style only"));
+                } else {
+                    assert!(cost.contains("ms") && cost.contains("at rest"));
+                    assert!(frames.contains("ms") || frames.contains("No GPU frames recorded"));
+                }
+            } else if name.starts_with("Release · ") {
                 assert!(frames.contains("pairs") && frames.contains("at rest"));
                 assert!(cost.contains('×') && cost.contains("Load"));
                 assert!(source.contains("1.1.10") || source.contains("1.1.11"));
