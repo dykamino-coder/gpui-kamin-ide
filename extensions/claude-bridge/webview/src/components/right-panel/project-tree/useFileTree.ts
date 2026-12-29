@@ -6,6 +6,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import { askHost } from '../../../lib/page-shown'
 import { vscodeApi } from '../../../lib/webview-api'
 
 export interface TreeEntry {
@@ -56,7 +57,7 @@ export function useFileTree(root: string | null): UseFileTreeHandle {
     setChildren(new Map())
     setFocused(null)
     fetchDir(root)
-    bridge.fileTreeWatch(root)
+    askHost(() => bridge.fileTreeWatch(root))
     const offSnapshot = vscodeApi.onHostMessage?.((frame: unknown) => {
       const f = frame as { kind?: string; channel?: string }
       if (f.kind !== 'event' || f.channel !== 'workspace:files-state') return
@@ -89,7 +90,7 @@ export function useFileTree(root: string | null): UseFileTreeHandle {
     return () => {
       off()
       offSnapshot?.()
-      bridge.fileTreeUnwatch(root)
+      askHost(() => bridge.fileTreeUnwatch(root))
     }
   }, [root, bridge, fetchDir])
 

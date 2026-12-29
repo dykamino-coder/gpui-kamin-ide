@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks'
+import { askHost } from '../../lib/page-shown'
 import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
 
 /** Tells the host whether the person can see the chat in this window: the dock
@@ -7,10 +8,8 @@ import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
  *  it is told again (the snapshot opens every connection). */
 export function useChatInView(panelShown: boolean): void {
   useEffect(() => {
-    const tell = () => {
-      try { sendToWorkspaceHost(vscodeApi, 'workspace:chat-visible', panelShown && document.visibilityState !== 'hidden') }
-      catch { /* No connection: the next one is told. */ }
-    }
+    const tell = () => askHost(() =>
+      sendToWorkspaceHost(vscodeApi, 'workspace:chat-visible', panelShown && document.visibilityState !== 'hidden'))
     tell()
     document.addEventListener('visibilitychange', tell)
     const off = vscodeApi.onHostMessage?.((frame) => {

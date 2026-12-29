@@ -2,6 +2,7 @@
 // shared with @kaminide/bridge-browser-client (browser-client/src/transport.ts).
 // The port reads `vscodeApi` live: the browser entry installs its socket before
 // importing the renderer, and tests replace the module.
+import './page-ending' // its listener comes before the one that ends the transport
 import { vscodeApi } from './webview-api.js'
 import type { HostPort } from '@kamin/bridge-browser-client/socket'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'

@@ -1,4 +1,6 @@
 import { effect } from '@preact/signals'
+import { onPageEnding } from '../lib/page-ending'
+import { askHost } from '../lib/page-shown'
 import type { KaminBridgeApi, LayoutState } from '@kamin/bridge-contracts/types'
 import { readingKey, type Owners } from './reading-key'
 import { receivedPlaces } from './restored-places'
@@ -77,13 +79,12 @@ export function watchReading(bridge: Pick<KaminBridgeApi, 'getLayout'>, initial:
 }
 
 export function bindReading(bridge: Pick<KaminBridgeApi, 'setLayout'>): () => void {
-  const write = (change: LayoutState) => bridge.setLayout?.(change)
+  const write = (change: LayoutState) => askHost(() => bridge.setLayout?.(change))
   bindPlaces(write)
   bindStepChoices(write)
-  // Flush before the browser entry closes its socket in the bubble phase.
-  window.addEventListener('pagehide', save, true)
+  const stop = onPageEnding(save)
   return () => {
-    window.removeEventListener('pagehide', save, true)
+    stop()
     save()
     bindPlaces()
     bindStepChoices()
