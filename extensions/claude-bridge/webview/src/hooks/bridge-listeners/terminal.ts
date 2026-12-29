@@ -1,4 +1,5 @@
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
+import { askHost } from '../../lib/page-shown'
 import {
   terminalRegistry,
   resetConsoleForReconnect,
@@ -29,7 +30,7 @@ const RESET = '\x1bc'
 export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage, { cancelPrompt, forgetActivitySource }: Activity): () => void {
   // The server holds a chat's CLI until its console output is drawn: this
   // view reports what its consoles parsed, and stops counting while hidden.
-  setTerminalDrawnReporter((tabId, mark) => bridge.reportTerminalDrawn?.(tabId, mark))
+  setTerminalDrawnReporter((tabId, mark) => askHost(() => bridge.reportTerminalDrawn?.(tabId, mark)))
 
   const page = typeof document === 'undefined' ? undefined : document
 
@@ -41,7 +42,7 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
 
   // A console mounted here asks for what its chat printed before: this page may
   // have started after it, or missed some of it.
-  setConsoleAsker(tabId => bridge.attachConsole?.(tabId))
+  setConsoleAsker(tabId => askHost(() => bridge.attachConsole?.(tabId)))
   const unsubMissed = bridge.onOutputMissed?.(consolesMissed)
 
   // Batch PTY writes while ensuring hidden documents also advance the parser.

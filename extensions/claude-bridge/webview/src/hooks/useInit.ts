@@ -4,7 +4,7 @@ import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '@k
 
 import { subagentTileState, tabJsonlLive } from '../signals/agents'
 import { jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
-import { isClosedTab } from '../signals/tab-connection-reconcile'
+import { isClosedTab, mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
   hasToken,
@@ -21,7 +21,7 @@ import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
-import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
+import { askHost } from '../lib/page-shown'
 import { snd } from '../lib/bridge-transport'
 import { SEND } from '@kamin/bridge-contracts/page-channels'
 import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
@@ -54,7 +54,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
 
   useEffect(() => {
     const report = (): void => {
-      snd(
+      askHost(() => snd(
         SEND.reportRendererSample,
         buildRendererIncidentSample(
           role,
@@ -63,7 +63,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
           undefined,
           countAgentRetention(subagentTileState.value, new Set(tabs.value.map((t) => t.id))),
         ),
-      )
+      ))
     }
     report()
     const timer = window.setInterval(report, INCIDENT_SAMPLE_INTERVAL_MS)
@@ -83,7 +83,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       hydrateTurnSteps(l?.turnSteps, ask.since)
       hydrateAttachActiveFile(l?.attachActiveFile)
       if (role === 'chat') takeReading(ask, l?.reading, owners)
-      keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
+      keepModelNames(l?.engineModelNames, (names) => askHost(() => bridge.setLayout({ engineModelNames: names })))
     }
 
     // What start-up already read survives a retry; `stage` names the step that

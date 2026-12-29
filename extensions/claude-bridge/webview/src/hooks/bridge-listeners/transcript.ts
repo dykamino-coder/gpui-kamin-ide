@@ -1,4 +1,5 @@
 import { noteSubmissionRows } from '../../signals/submissions'
+import { askHost } from '../../lib/page-shown'
 import { noteCompactionRows } from '../../signals/compaction'
 import { activeTabId } from '../../signals/tabs'
 import { reconnectNonce } from '../../signals/connection'
@@ -128,7 +129,7 @@ export function listenToTranscript(
         }
         setReplayProgress(tabId, null)
         if (role === 'tools') clearRefillDebt(tabId)
-        if (agentData || lists || tools) bridge.requestBoundaries?.(tabId)
+        if (agentData || lists || tools) askHost(() => bridge.requestBoundaries?.(tabId))
         tabJsonlLive.value = new Set([...tabJsonlLive.value, tabId])
         markAllAgentsExited(tabId)
       }

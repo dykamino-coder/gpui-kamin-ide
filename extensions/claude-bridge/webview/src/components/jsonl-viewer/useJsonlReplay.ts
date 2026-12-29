@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect } from 'preact/hooks'
+import { askHost } from '../../lib/page-shown'
 import type { useBridge } from '../../hooks/useBridge'
 import { activeTabId } from '../../signals/tabs'
 import { boundTabId } from '../../signals/session-binding'
@@ -91,7 +92,7 @@ export function useJsonlReplay(
   useEffect(() => {
     if (!currentTabId || (getJsonlEntries(currentTabId).length && !tabNeedsRefill(currentTabId))) return
     // The host already sends it, right behind the page's start reply.
-    if (!takeStartReplay(currentTabId)) bridge.requestJsonlReplay(currentTabId)
+    if (!takeStartReplay(currentTabId)) askHost(() => bridge.requestJsonlReplay(currentTabId))
   }, [currentTabId])
   return completedReplays
 }

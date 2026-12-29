@@ -34,7 +34,7 @@ export function useBridgeListeners(
     }
     bridge.isVscodeAvailable().then(available => {
       vscodeAvailable.value = available
-    })
+    }, () => { /* The transport has shown the failure; the page has no host editor until it is read again. */ })
     // Seed the composer's "attach file" context with the host editor's CURRENT
     // selection (live updates arrive via onEditorSelection; this covers the
     // window before the first change fires + after a reconnect-reload).

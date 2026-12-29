@@ -9,6 +9,7 @@ import '@kamin/bridge-ui/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { consoleClipboard } from '../lib/clipboard'
+import { askHost } from '../lib/page-shown'
 import { useBridge } from './useBridge'
 import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
 import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/terminal-cold'
@@ -117,15 +118,12 @@ export function useTerminal(tabId: string): TerminalRefs {
 
     const disposeRenderer = enableTerminalRenderer(terminal)
 
-    // Forward terminal input to server
-    terminal.onData((data: string) => {
-      bridge.sendInput(tabId, data)
-    })
+    // Forward terminal input to server. The terminal also answers the CLI by itself.
+    terminal.onData((data: string) => askHost(() => bridge.sendInput(tabId, data)))
 
     // Forward terminal resize to server
-    terminal.onResize(({ cols, rows }) => {
-      bridge.resize(tabId, cols, rows)
-    })
+    const tellSize = (cols: number, rows: number): void => askHost(() => bridge.resize(tabId, cols, rows))
+    terminal.onResize(({ cols, rows }) => tellSize(cols, rows))
 
     // Track scroll position for the "Scroll down" pill above the input bar.
     // Only meaningful for the active tab — inactive tabs stay true.
@@ -160,15 +158,15 @@ export function useTerminal(tabId: string): TerminalRefs {
     }
 
     // Send initial size
-    bridge.resize(tabId, terminal.cols, terminal.rows)
+    tellSize(terminal.cols, terminal.rows)
     let redrawTimer: ReturnType<typeof setTimeout> | null = null
     if (held?.lost) {
       terminal.write('\x1b[90m[Console output while this console was not shown is too large to keep; the CLI redraws its screen]\x1b[0m\r\n')
       // A size change makes a terminal CLI repaint its whole screen.
       const { cols, rows } = terminal
       if (cols > 2) {
-        bridge.resize(tabId, cols - 1, rows)
-        redrawTimer = setTimeout(() => { redrawTimer = null; bridge.resize(tabId, terminal.cols, terminal.rows) }, 150)
+        tellSize(cols - 1, rows)
+        redrawTimer = setTimeout(() => { redrawTimer = null; tellSize(terminal.cols, terminal.rows) }, 150)
       }
     }
 

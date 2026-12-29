@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
-import { onPageShown } from '../../lib/page-shown'
+import { askHost, canRead, onPageShown } from '../../lib/page-shown'
 import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
@@ -48,8 +48,8 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
     // A fresh mount has none yet, and the host drops sends to a hidden view:
     // ask for the current one on mount and whenever the view shows again.
     const refresh = () => {
-      if (document.hidden) return
-      bridge.commandAction(tabId, 'list', 'refresh')
+      if (!canRead()) return
+      askHost(() => bridge.commandAction(tabId, 'list', 'refresh'))
       setNow(Date.now())
     }
     refresh()

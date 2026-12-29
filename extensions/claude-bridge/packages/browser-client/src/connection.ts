@@ -1,6 +1,7 @@
 // One connection to the workspace host at a time, and the subscriptions that
 // outlive it: they are attached again to the socket of the next one.
 import { deferred } from './deferred'
+import { NotSentError } from './not-sent'
 import { watchReturn, type ReturnWatch } from './return-watch'
 import { createBrowserSocket, type BridgeSocket, type BridgeSocketOptions, type ConnectionState } from './socket'
 import { createBridgeTransport, type BridgeTransport, type Dispose } from './transport'
@@ -67,7 +68,7 @@ export function hostConnection({ port, lost, over, answers, ...socketOptions }: 
   }
 
   function live(): BridgeTransport {
-    if (!transport || state !== 'connected') throw new Error('KBridge is disconnected; the request was not sent')
+    if (!transport || state !== 'connected') throw new NotSentError('disconnected')
     return transport
   }
 
