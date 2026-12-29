@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/headless'
 import type { Terminal as BrowserTerminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
 
 const effects = vi.hoisted(() => [] as Array<() => void>)
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => effects.push(fn()) }))
@@ -146,7 +147,7 @@ it('a page that has ended hides without an error: its consoles cannot be reporte
   const bridge = new Proxy({}, { get: (_, name: string) => name.startsWith('on')
     ? (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
     : (...args: unknown[]) => {
-      if (ended) throw new Error('The page was closed; the request was not sent')
+      if (ended) throw new NotSentError('page-closed')
       calls.push([name, args])
       return Promise.resolve(name === 'listTabs' ? [] : null)
     } }) as KaminBridgeApi

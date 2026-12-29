@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 import { EVENT } from '@kamin/bridge-contracts/page-events'
 
@@ -225,7 +226,7 @@ it('a page whose link is lost as it starts to listen keeps one set of listeners 
   } }) as KaminBridgeApi
   const listen = () => useBridgeListeners(bridge, { current: new Map() }, { value: false })
   const asked = () => state.postMessage.mock.calls.filter(([frame]) => frame.channel === 'workspace:sync').length
-  state.postMessage.mockImplementationOnce(() => { throw new Error('KBridge is disconnected; the request was not sent') })
+  state.postMessage.mockImplementationOnce(() => { throw new NotSentError('disconnected') })
   expect(listen).not.toThrow()
   const held = state.receivers.size
   // The link is back: the effect runs again (reconnectNonce).

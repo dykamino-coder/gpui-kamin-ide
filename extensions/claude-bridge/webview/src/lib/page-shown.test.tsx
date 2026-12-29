@@ -3,7 +3,10 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { expect, it, vi } from 'vitest'
 import { workspaceOnline } from '../signals/connection'
-import { useShownRead } from './page-shown'
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
+import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
+import { createBrowserSocket } from '@kamin/bridge-browser-client/socket'
+import { askHost, useShownRead } from './page-shown'
 
 function View({ read, of }: { read: () => void; of: string }) {
   useShownRead(read, [of])
@@ -40,4 +43,18 @@ it('reads nothing without a connection and once when it is back', async () => {
   workspaceOnline.value = false
   workspaceOnline.value = true
   expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('takes a request that could not leave for no error, and passes on any other failure', () => {
+  const page = new EventTarget()
+  const ended = createBridgeTransport({ postMessage() {}, onHostMessage: () => () => {} } as never, page as never)
+  page.dispatchEvent(new Event('pagehide'))
+  expect(() => ended.snd('pty-drawn')).toThrow(NotSentError)
+  const socket = createBrowserSocket({ url: 'ws://127.0.0.1/bridge' } as never) // never connected
+  const offline = createBridgeTransport(socket as never)
+  expect(() => offline.snd('jsonl:request-replay')).toThrow(NotSentError)
+  expect(() => askHost(() => ended.snd('pty-drawn'))).not.toThrow()
+  expect(() => askHost(() => offline.snd('jsonl:request-replay'))).not.toThrow()
+  const broken = createBridgeTransport({ postMessage() { throw new TypeError('not a frame') }, onHostMessage: () => () => {} } as never)
+  expect(() => askHost(() => broken.snd('pty-drawn'))).toThrow(TypeError)
 })
