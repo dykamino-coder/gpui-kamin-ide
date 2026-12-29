@@ -4,7 +4,10 @@
 /* Tokens the themes share, and everything that follows from a theme's colours
    (dark-theme.css, light-theme.css): only the colours themselves are there. */
 
-:root {
+/* A gate can follow the OS before the renderer sets the document theme.
+   Recompute the derived colours where the palette changes. */
+:root,
+:root:not([data-theme]) [data-system-light] {
   /* Surfaces. The page is one sheet with its panel; what stands out of it is a
      little lighter (raised), and lighter again under the pointer or inside a
      raised thing (surface). */

@@ -65,3 +65,16 @@ test('a dialog separates fields from the sheet and focuses their existing border
     assert.notEqual(fallback('--bg-sidebar'), fallback('--bg-raised'))
   }
 })
+
+test('system light computes the gate border locally before the renderer starts', () => {
+  const theme = name => readFileSync(new URL(
+    '../../extensions/claude-bridge/webview/src/theme/' + name + '.css', import.meta.url), 'utf8')
+  const gate = ':root:not([data-theme]) [data-system-light]'
+  const rule = (file, property) => {
+    const css = theme(file).replace(/@import[^;]+;/g, '').replace(/\/\*[^]*?\*\//g, '')
+    return css.split('}').find(block => block.includes(property + ':')).split('{')[0]
+      .split(',').map(selector => selector.trim())
+  }
+  assert.ok(rule('light-theme', '--text-primary').includes(gate))
+  assert.deepEqual(rule('variables', '--control-border'), [':root', gate])
+})
