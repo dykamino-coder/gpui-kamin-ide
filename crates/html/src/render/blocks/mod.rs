@@ -28,6 +28,7 @@ pub(crate) use context::{blocks, blocks_stack, blocks_stack_with_dimensions};
 use gpui::AnyElement;
 pub(super) mod canvas;
 pub(super) mod flow;
+mod line_runs;
 mod plan;
 pub(super) mod positioned;
 mod text_only;
