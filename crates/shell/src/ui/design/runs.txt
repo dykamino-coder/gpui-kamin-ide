@@ -1,5 +1,7 @@
 # Reference measurements. Title / device and build / frame results / costs
 Bridge switch|GPU · CEF · 10cb5ceb8b9d · n = 3|First 58 ms · 326 ms total · 340 ms target · 11 frames · 48 ms largest gap|CPU 93.8 ms · GPU 18.4 ms · 0 at rest · Speed 3.4 · Load —
+Return to selection|GPU · 24520e5da3a3 · n = 3|First 37 ms · 179 ms total · 230 ms target · 11 frames · 45 ms largest gap|CPU 140.6 ms · GPU 13.5 ms · 0 at rest · Speed 4.4 · Load 3
+From overflow|GPU · 24520e5da3a3 · n = 5|First 31 ms · 320 ms total · 240 ms target · 20 frames · 70 ms largest gap|CPU 203.1 ms · GPU 25.4 ms · 0 at rest · Speed 2.9 · Load —
 From selection|GPU · 24520e5da3a3 · n = 5|First 41 ms · 214 ms total · 230 ms target · 16 frames · 27 ms largest gap|CPU 187.5 ms · GPU 25.1 ms · 0 at rest · Speed 4.9 · Load 7.9
 Rows and actions|GPU · 3bc8a9e422d0 · n = 8|First 31 ms · 214 ms total · 230 ms target · 15 frames · 36 ms largest gap|CPU 164.1 ms · GPU 34 ms · 0 at rest · Speed 5.6 · Load 6.3
 Tabs to overflow|GPU · 3bc8a9e422d0 · n = 5|First 19 ms · 365 ms total · 350 ms target · 19 frames · 98 ms largest gap|CPU 218.8 ms · GPU 29.7 ms · 0 at rest · Speed 2 · Load —
@@ -14,11 +16,12 @@ Bridge tab selection · Design|GPU · CEF · ccb83601f6d3 · n = 5|First 39 ms �
 Bridge switch off · Design|GPU · CEF · ccb83601f6d3 · n = 6|First 48 ms · 333.5 ms total · 340 ms target · 10.5 frames · 49 ms largest gap|CPU 132.8 ms · GPU 16.9 ms · 0 at rest · Speed 4.1 · Load —
 Bridge switch · Design|GPU · CEF · ccb83601f6d3 · n = 4|First 40 ms · 325.5 ms total · 340 ms target · 11 frames · 45 ms largest gap|CPU 93.8 ms · GPU 18.7 ms · 0 at rest · Speed 4.4 · Load 9.9
 Bridge button colour · Design|GPU · CEF · ccb83601f6d3 · n = 3|First 55 ms · 124 ms total · 140 ms target · 5 frames · 35 ms largest gap|CPU 62.5 ms · GPU 8.1 ms · 0 at rest · Speed 3.6 · Load —
-Command palette|GPU · 3bc8a9e422d0 · n = 3|First 29 ms · 18 frames · 70 ms worst frame|CPU 500 ms · GPU 215.8 ms · 1 at rest
+Tool picker|GPU · 3bc8a9e422d0 · n = 7|First 27 ms · 26 frames · 40 ms worst frame|CPU 328.1 ms · GPU 129.2 ms · 0 at rest
+Command palette|GPU · 3bc8a9e422d0 · n = 9|First 29 ms · 18 frames · 70 ms worst frame|CPU 484.4 ms · GPU 229.1 ms · 1 at rest
 Tab to tab|GPU · 3bc8a9e422d0 · n = 3|First 16 ms · 25 frames · 27 ms worst frame|CPU 406.2 ms · GPU 44.9 ms · 0 at rest
 Overflow menu|GPU · 3bc8a9e422d0 · n = 3|First 49 ms · 21 frames · 193 ms worst frame|CPU 328.1 ms · GPU 72.8 ms · 0 at rest
 Overflow menu|Software · 3bc8a9e422d0 · n = 3|First 29 ms · 2 frames · 47 ms worst frame|CPU 343.8 ms · GPU — · 0 at rest
-Appearance window|GPU · 3bc8a9e422d0 · n = 3|First 53 ms · 24 frames · 71 ms worst frame|CPU 390.6 ms · GPU 176.2 ms · 0 at rest
+Appearance window|GPU · 3bc8a9e422d0 · n = 7|First 49 ms · 27 frames · 71 ms worst frame|CPU 390.6 ms · GPU 149.3 ms · 0 at rest
 Appearance window|Software · 3bc8a9e422d0 · n = 3|First 36 ms · 2 frames · 144 ms worst frame|CPU 515.6 ms · GPU — · 0 at rest
 Bridge scroll · fixture|GPU · 3bc8a9e422d0 · n = 3|First 51 ms · 10 frames · 6 ms worst frame|CPU 125 ms · GPU 31.1 ms · 0 at rest
 Bridge scroll · fixture|Software · 3bc8a9e422d0 · n = 3|First 51 ms · 3 frames · 37 ms worst frame|CPU 859.4 ms · GPU — · 0 at rest

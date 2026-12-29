@@ -112,7 +112,7 @@ Bridge|Stats|Compare model use with the overall activity summary.|t|components/c
 Bridge|Status Row|Pair a status label with its current value.|i|components/right-panel/StatusRow.tsx|disabled, empty, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4
 Bridge|Streaming Options|Adjust how partial responses arrive.|e|components/customize/settings/StreamingSettings.tsx|disabled, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
 Bridge|Strip|Switch between neighboring sections with a moving highlight.|t|components/ui/Strip.tsx|chosen, disabled, empty, focus, hover, pressed, rest|C 9.4  ·  T 10  ·  M 10  ·  S 4.2  ·  L –|Bridge tab selection · Design|21
-Bridge|Switch|Toggle an independent setting such as active file context.|s|components/ui/Switch.tsx|chosen, disabled, rest|C 9  ·  T 10  ·  M 10  ·  S 4.1  ·  L 9.9|Bridge switch · Design|11
+Bridge|Switch|Toggle an independent setting such as active file context.|s|components/ui/Switch.tsx|chosen, disabled, rest|C 9  ·  T 10  ·  M 10  ·  S 4.1  ·  L 9.9|Bridge switch · Design;Bridge switch off · Design|11
 Bridge|Sync Options|Select the home data to synchronize.|e|components/customize/sync/HomeSyncSettings.tsx|disabled, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
 Bridge|Sync Tree|Browse synchronized paths and read a file.|t|components/customize/sync/SyncTree.tsx|chosen, disabled, empty, error, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1
 Bridge|Terminal|Host a terminal and resize it with a handle.|g|components/terminal/TerminalContainer.tsx|chosen, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 4.4  ·  M –  ·  S –  ·  L –||2

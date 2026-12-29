@@ -11,7 +11,11 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-const PAGE: usize = 12;
+const DETAIL_IDS: [&str; 12] = [
+    "index-a", "index-b", "index-c", "index-d", "index-e", "index-f", "index-g", "index-h",
+    "index-i", "index-j", "index-k", "index-l",
+];
+const PAGE: usize = DETAIL_IDS.len();
 type Entry = [&'static str; 9];
 
 fn sources() -> impl Iterator<Item = &'static str> {
@@ -50,7 +54,13 @@ fn interaction(kind: &str) -> &'static str {
     }
 }
 
-fn item(entry: Entry, p: &Palette) -> AnyElement {
+fn item(
+    entry: Entry,
+    index: usize,
+    open: bool,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> AnyElement {
     let [
         surface,
         title,
@@ -62,6 +72,14 @@ fn item(entry: Entry, p: &Palette) -> AnyElement {
         sample,
         count,
     ] = entry;
+    let tx = tx.clone();
+    let action = if open { "Close" } else { "Details" };
+    let button = ds_btn(DsBtn::Ghost, DETAIL_IDS[index % PAGE], action, p).on_press(move |_, _| {
+        let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(
+            DesignAction::IndexDetail(index),
+        )));
+    });
+    let grades = super::rating::Grades::parse(scores);
     let small = || div().text_size(px(m::FS_XS)).text_color(rgba(p.text_muted));
     div()
         .flex()
@@ -69,7 +87,7 @@ fn item(entry: Entry, p: &Palette) -> AnyElement {
         .flex_grow(1.0)
         .flex_basis(px(350.0))
         .min_w(px(0.0))
-        .gap(px(m::SPACE_1))
+        .gap(px(m::SPACE_2))
         .border_t_1()
         .border_color(rgba(p.line))
         .pt(px(m::SPACE_3))
@@ -87,13 +105,28 @@ fn item(entry: Entry, p: &Palette) -> AnyElement {
                 .text_color(rgba(p.text_secondary))
                 .child(description),
         )
-        .child(small().child(format!("Seen in source · {states}")))
-        .child(small().truncate().child(format!("{count} sites · {path}")))
-        .child(small().text_color(rgba(p.text_secondary)).child(scores))
-        .when_some(
-            super::results::example(surface, title, sample),
-            |row, measured| row.child(small().text_color(rgba(p.text_secondary)).child(measured)),
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .justify_between()
+                .gap(px(m::SPACE_1))
+                .child(grades.summary(sample, p))
+                .child(button),
         )
+        .when(open, |card| {
+            let sites = if count == "1" { "site" } else { "sites" };
+            card.child(grades.details(p))
+                .child(small().child(format!("In source · {states}")))
+                .child(small().child(format!("{count} matching {sites} · {path}")))
+                .when_some(
+                    super::results::example(surface, title, sample),
+                    |row, measured| {
+                        row.child(small().text_color(rgba(p.text_secondary)).child(measured))
+                    },
+                )
+        })
         .into_any_element()
 }
 
@@ -140,11 +173,9 @@ pub(super) fn directory(
         )
         .when(page > 0, |el| el.child(link("Previous", page - 1)))
         .when(page < last, |el| el.child(link("Next", page + 1)));
-    let grid = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(m::SPACE_5))
-        .children(entries[offset..end].iter().map(|&entry| item(entry, p)));
+    let grid = div().flex().flex_wrap().gap(px(m::SPACE_5)).children(
+        (offset..end).map(|i| item(entries[i], i, design.index_detail == Some(i), tx, p)),
+    );
     Some(
         div()
             .flex()
@@ -152,8 +183,8 @@ pub(super) fn directory(
             .gap(px(m::SPACE_4))
             .child(header)
             .child(div().text_size(px(m::FS_SM)).text_color(rgba(p.text_secondary)).child(
-                "Out of 10 · C consistency · T theme · M motion · S speed · L load. A dash means no score. \
-                 Sites and states are source matches. Times and motion scores describe the named reference action only."
+                "Each component shows its lowest available score out of 10. Aim for 8 or better. \
+                 Motion scores refer to a shared action. Open Details for the test and any missing scores."
             ))
             .child(grid)
             .into_any_element(),
@@ -171,6 +202,7 @@ mod tests {
             let parts = row.split('|').collect::<Vec<_>>();
             assert_eq!(parts.len(), 9);
             assert_eq!(parts[6].split('·').count(), 5);
+            assert!(super::super::rating::Grades::parse(parts[6]).has_score());
             assert!(parts[8].parse::<usize>().is_ok_and(|count| count > 0));
             if !parts[7].is_empty() {
                 assert!(super::super::results::example(parts[0], parts[1], parts[7]).is_some());

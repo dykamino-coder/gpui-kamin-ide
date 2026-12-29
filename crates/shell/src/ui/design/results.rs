@@ -35,9 +35,12 @@ pub(super) fn example(surface: &str, title: &str, sample: &str) -> Option<String
         (_, _, "") => return None,
         _ => sample,
     };
-    let [_, source, timing, cost] = runs().find(|row| row[0] == key)?;
-    let values = cost.split(" · Speed").next()?;
-    Some(format!("Reference · {key}\n{source}\n{timing}\n{values}"))
+    let mut samples = Vec::new();
+    for name in key.split(';') {
+        let [_, source, timing, cost] = runs().find(|row| row[0] == name)?;
+        samples.push(format!("Reference · {name}\n{source}\n{timing}\n{cost}"));
+    }
+    Some(samples.join("\n\n"))
 }
 
 pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement> {
@@ -115,6 +118,14 @@ mod tests {
         assert_eq!(found, 2);
         assert!(super::example("KaminADE", "Session Actions", "Rows and actions").is_some());
         assert!(super::example("Admin", "Sidebar", "").is_none());
+        let detail = super::example(
+            "KaminADE",
+            "Session List",
+            "Rows and actions;From selection",
+        )
+        .unwrap();
+        assert_eq!(detail.lines().count(), 9);
+        assert!(!detail.contains(r"\n"));
     }
 
     #[test]
