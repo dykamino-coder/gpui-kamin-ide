@@ -53,7 +53,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .track { animation: compaction-sweep 1.8s ease-in-out infinite; }
+  .track { animation: compaction-sweep var(--motion-sweep) ease-in-out infinite; }
 }
 
 @keyframes compaction-sweep {

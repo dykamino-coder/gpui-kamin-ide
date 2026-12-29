@@ -1,15 +1,19 @@
+/* Share the palette and controls before the renderer loads. */
+@import '../theme/variables.css';
+@import '../theme/dark-theme.css';
+@import '../theme/light-theme.css';
 html, body, #root { width: 100%; height: 100%; }
 .workspace-layout { display: flex; width: 100%; height: 100%; overflow: hidden; }
 .workspace-layout > #root { flex: 1; min-width: 1100px; width: 0; }
 /* Reserve space for chat AND the shell's session/agents columns. */
-.workspace-preview { width: 40vw; max-width: calc(100% - 1106px); min-width: 240px; flex-shrink: 0; display: flex; flex-direction: column; background: #fff; color: #17191e; overflow: auto; }
+.workspace-preview { width: 40vw; max-width: calc(100% - 1106px); min-width: 240px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--bg-primary); color: var(--text-primary); overflow: auto; }
 .workspace-preview[hidden], .preview-resize[hidden] { display: none; }
-.workspace-preview > header { display: flex; align-items: center; gap: 8px; padding: 8px; font: 14px system-ui; background: #252932; color: #eee; }
+.workspace-preview > header { display: flex; align-items: center; gap: 8px; padding: 8px; font: 14px system-ui; background: var(--bg-raised); color: var(--text-primary); }
 .workspace-preview > header strong { flex: 1; }
 .workspace-preview > [role=status] { font: 14px system-ui; padding: 8px; }
 .workspace-preview > [role=status]:empty { display: none; }
 .preview-content { flex: 1; min-height: 0; overflow: auto; }
-.preview-resize { width: 6px; flex-shrink: 0; cursor: col-resize; background: #454953; touch-action: none; }
+.preview-resize { width: 6px; flex-shrink: 0; cursor: col-resize; background: var(--control-border); touch-action: none; }
 /* At laptop widths a second column starves chat. Keep both panels usable by
    placing Preview below the complete workspace instead of narrowing chat. */
 @media (max-width: 1439px) {
@@ -18,21 +22,13 @@ html, body, #root { width: 100%; height: 100%; }
   .workspace-preview { width: 100% !important; max-width: none; min-width: 0; height: 40%; }
   .preview-resize { display: none; }
 }
-/* The colours of the page (dark-theme.css, light-theme.css) before its styles are here. */
-#workspace-gate { color-scheme: dark; --gate-back: #0c0c0e; --gate-text: #f3f3f2; --gate-field: #17171a; --gate-ring: rgba(255, 255, 255, .13); --gate-pill: #f4f3f0; --gate-pill-ink: #131315; }
-@media (prefers-color-scheme: light) {
-  #workspace-gate { color-scheme: light; --gate-back: #fcfcfb; --gate-text: #18181b; --gate-field: #f2f2f0; --gate-ring: rgba(20, 20, 24, .15); --gate-pill: #19191c; --gate-pill-ink: #fff; }
-}
-[data-theme="dark"] #workspace-gate { color-scheme: dark; --gate-back: #0c0c0e; --gate-text: #f3f3f2; --gate-field: #17171a; --gate-ring: rgba(255, 255, 255, .13); --gate-pill: #f4f3f0; --gate-pill-ink: #131315; }
-[data-theme="light"] #workspace-gate { color-scheme: light; --gate-back: #fcfcfb; --gate-text: #18181b; --gate-field: #f2f2f0; --gate-ring: rgba(20, 20, 24, .15); --gate-pill: #19191c; --gate-pill-ink: #fff; }
 #workspace-gate {
   position: fixed; inset: 0; z-index: 100000; display: flex;
   flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-  background: var(--gate-back); color: var(--gate-text); font: 15px 'Geist', system-ui, sans-serif;
+  background: var(--bg-primary); color: var(--text-primary); font: 15px 'Geist', system-ui, sans-serif;
 }
 #workspace-gate[hidden], #workspace-login[hidden] { display: none; }
 #workspace-status { max-width: 40rem; padding: 16px; text-align: center; }
 #workspace-login { display: flex; flex-direction: column; gap: 12px; width: min(24rem, 90vw); }
-#workspace-login input, #workspace-login button { height: 38px; padding: 0 13px; border: 0; border-radius: 10px; font: inherit; font-size: 14px; }
-#workspace-login input { background: var(--gate-field); box-shadow: inset 0 0 0 1px var(--gate-ring); color: inherit; }
-#workspace-login button { background: var(--gate-pill); color: var(--gate-pill-ink); cursor: pointer; font-weight: 500; }
+#workspace-login input { height: var(--button-submit-height); padding: 0 var(--button-padding); border: 0; border-radius: var(--button-radius); font: inherit; font-size: var(--fs-sm); }
+#workspace-login input { background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--control-border); color: inherit; }

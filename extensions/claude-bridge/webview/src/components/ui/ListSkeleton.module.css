@@ -37,7 +37,7 @@
     color-mix(in srgb, var(--text-primary, #cdd6f4) 9%, transparent),
     transparent
   );
-  animation: kaminListShimmer 1.25s ease-in-out infinite;
+  animation: kaminListShimmer var(--motion-shimmer) ease-in-out infinite;
 }
 
 @keyframes kaminListShimmer {

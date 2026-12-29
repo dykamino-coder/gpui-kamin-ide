@@ -1,3 +1,5 @@
+import { Button } from '../../components/ui/Button'
+import { Strip } from '../../components/ui/Strip'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SavedSession } from '@kamin/bridge-contracts/types'
@@ -7,7 +9,7 @@ import { EngineIcon } from '../../components/common/EngineIcon'
 import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
 import { shellState, updateShell } from './state'
-import { WaitingMark } from './WaitingMark'
+import { ChatMark } from './ChatMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
 
 function SessionAge({ createdAt }: { createdAt: string }) {
@@ -53,11 +55,13 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
     .sort((a, b) => !a ? -1 : !b ? 1 : Number(live.some(t => t.cwd === b)) - Number(live.some(t => t.cwd === a)) || a.localeCompare(b))
   return <aside class="ws-sidebar" aria-label="Sessions and projects">
     <div class="ws-session-actions">
+      <Strip items=".ws-session-actions > button" />
       <button onClick={() => void newSession(true)}><i class="fas fa-folder-plus" />New session (folder…)</button>
       <button onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</button>
     </div>
     <div class="ws-section-label">Projects</div>
     <div class="ws-projects">
+      <Strip items=".ws-session-row,.ws-project-header" />
       {!projects.length && <p class="ws-empty">No projects yet. Open a folder or start a session.</p>}
       {projects.map(cwd => {
         const sessions = live.filter(t => (t.cwd || '') === cwd)
@@ -72,8 +76,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
           </button>
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
             <button class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
-              {tab.asks ? <WaitingMark tab={tab} /> : <i class={'ws-status ' + (tab.status === 'connected' ? 'connected' : '')} />}
-              <EngineIcon engine={tab.engine} muted={tab.status !== 'connected'} />
+              <ChatMark chat={tab} sidebar />
               <span>{tab.sessionTitle || tab.label || 'Session'}</span><SessionAge createdAt={tab.createdAt} />
             </button>
             <button class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
@@ -101,13 +104,13 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeDeleteDialog() } }}>
         <p>Delete saved conversation <strong>{pendingDelete.label || pendingDelete.conversationId}</strong>? This removes its history on the server and cannot be undone.</p>
         <div class="ws-delete-confirm-actions">
-          <button ref={cancelBtnRef} type="button" onClick={closeDeleteDialog}>Cancel</button>
-          <button type="button" class="danger" onClick={() => {
+          <Button buttonRef={cancelBtnRef} onClick={closeDeleteDialog}>Cancel</Button>
+          <Button variant="danger" onClick={() => {
             const target = pendingDelete
             setPendingDelete(null)
             returnFocusRef.current = null
             removeSaved(target.conversationId)
-          }}>Delete</button>
+          }}>Delete</Button>
         </div>
       </div>
     )}

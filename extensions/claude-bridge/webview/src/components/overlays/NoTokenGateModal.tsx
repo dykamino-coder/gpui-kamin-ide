@@ -5,11 +5,10 @@ import { hasToken, sidebarMode, activeCustomizePanel } from '../../signals/ui'
 import { ownErrors } from '../../lib/own-errors'
 import { Button } from '../ui/Button'
 
-/**
- * First-run gate. Default UX: the token name is auto-filled from the current
- * machine's `<domain>/<user>` and the user just hits "Create token". Pasting
- * an existing token is available as a small secondary link.
- */
+import { Field } from '../ui/Field'
+import { PanelTabs } from '../ui/PanelTabs'
+import styles from './NoTokenGateModal.module.css'
+
 /**
  * Accept free-form server URLs and return a canonical `ws(s)://host[:port]`
  * WITHOUT the `/ws/session` suffix. ConnectionManager tacks that on when it
@@ -115,79 +114,43 @@ export function NoTokenGateModal(): JSX.Element | null {
     } finally { setBusy(false) }
   }
 
-  const overlayStyle = 'position:fixed;inset:0;background:var(--page-ground);z-index:9999;display:flex;align-items:center;justify-content:center;'
-  const cardStyle = 'padding:min(32px,6vw);width:440px;max-width:100vw;box-sizing:border-box;overflow-wrap:anywhere;'
-  const labelStyle = 'font-size:13px;font-weight:500;color:var(--text-secondary);display:block;margin-bottom:6px;'
-  const inputStyle = 'width:100%;height:38px;padding:0 12px;background:var(--bg-raised);border:1px solid var(--control-border);border-radius:10px;color:var(--text-primary);font-size:13.5px;outline:none;box-sizing:border-box;'
-  const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:13px;'
-
+  const blocked = busy || !canonicalUrl || (!pasteMode && !machineId)
+  const action = pasteMode ? (busy ? 'Connecting...' : 'Connect') : (busy ? 'Creating...' : 'Create token')
   return (
-    <div class="token-gate" style={overlayStyle}>
-      <div style={cardStyle}>
-        <h1 style="margin:0 0 6px;font-size:26px;font-weight:600;letter-spacing:-.024em;color:var(--text-primary)">Set up your bridge token</h1>
-        <div style="color:var(--text-secondary);font-size:14.5px;margin-bottom:22px;line-height:1.5">
-          A token will be created on the server with your machine name. No manual input needed.
-        </div>
-
-        <div style="margin-bottom:14px">
-          <label style={labelStyle}>Server URL</label>
-          <input
-            type="text"
-            value={serverUrl}
-            onInput={(e) => setServerUrl((e.target as HTMLInputElement).value)}
-            placeholder="localhost:3456 · http://host · wss://host/ws/session"
-            style={inputStyle}
-          />
-          {canonicalUrl && canonicalUrl !== serverUrl && (
-            <div style="font-size:var(--fs-code);color:var(--text-muted);margin-top:4px;font-family:var(--font-mono)">
-              → {canonicalUrl}
-            </div>
+    <div class={styles.page}>
+      <form class={styles.form} aria-labelledby="gate-title" onSubmit={event => {
+        event.preventDefault()
+        if (!blocked) void (pasteMode ? handleSavePaste() : handleCreate())
+      }}>
+        <header>
+          <h1 id="gate-title">Set up your bridge token</h1>
+          <p>{pasteMode ? 'Use a token you already have on this server.'
+            : 'Create a token for this computer on your server.'}</p>
+        </header>
+        <Field label="Server URL" htmlFor="gate-url" hint={canonicalUrl && canonicalUrl !== serverUrl && <code>{canonicalUrl}</code>}>
+          <input id="gate-url" type="text" value={serverUrl} disabled={busy} spellcheck={false}
+            onInput={e => setServerUrl(e.currentTarget.value)} placeholder="localhost:3456" />
+        </Field>
+        <PanelTabs label="Token setup" disabled={busy}
+          tabs={[{ key: 'new', label: 'New token' }, { key: 'paste', label: 'I have a token' }]}
+          active={pasteMode ? 'paste' : 'new'}
+          onChange={key => { setPasteMode(key === 'paste'); setError(null) }} />
+        <div class={styles.slot}>
+          {pasteMode ? (
+            <Field label="Token" htmlFor="gate-token">
+              <input id="gate-token" type="password" value={token} disabled={busy}
+                autoComplete="off" onInput={e => setToken(e.currentTarget.value)} />
+            </Field>
+          ) : (
+            <p>Named after this computer: <code title={machineId}>{machineId || '…'}</code></p>
           )}
         </div>
-
-        {!pasteMode && (
-          <>
-            <div style="margin-bottom:18px">
-              <label style={labelStyle}>Token name (auto from this machine)</label>
-              <div style={`${inputStyle}display:flex;align-items:center;font-family:var(--font-mono);font-size:12.8px`}>
-                {machineId || '…'}
-              </div>
-            </div>
-            <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center">
-              <Button class="fits" variant="primary" onClick={() => void handleCreate()} disabled={busy || !machineId}>
-                {busy ? 'Creating…' : 'Create token & continue'}
-              </Button>
-            </div>
-            <div style="margin-top:14px;text-align:right">
-              <button style={linkStyle} onClick={() => { setPasteMode(true); setError(null) }}>
-                I already have a token — paste it instead
-              </button>
-            </div>
-          </>
-        )}
-
-        {pasteMode && (
-          <div>
-            <label style={labelStyle}>Token</label>
-            <input type="password" value={token} onInput={(e) => setToken((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleSavePaste() }}
-              placeholder="ocb_..." autoFocus style={inputStyle} />
-            <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">
-              <Button variant="secondary" onClick={() => { setPasteMode(false); setError(null) }} disabled={busy}>Back</Button>
-              <Button class="fits" variant="primary" onClick={() => void handleSavePaste()} disabled={busy || !token.trim()}>
-                {busy ? 'Saving…' : 'Save & Continue'}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div style="margin-top:14px;padding:10px 12px;border-radius:var(--radius-md);background:var(--tint-red-soft-2);color:var(--accent-red);font-size:var(--fs-sm);display:flex;align-items:center;gap:8px">
-            <i class="fas fa-circle-xmark" />
-            <span>{error}</span>
-          </div>
-        )}
-      </div>
+        <div class={styles.footer}>
+          <div role="alert" class={styles.error}>{error}</div>
+          <Button class="ade-submit" type="submit" variant="primary" disabled={blocked}
+            icon={busy ? 'fa-spinner fa-spin' : undefined}>{action}</Button>
+        </div>
+      </form>
     </div>
   )
 }

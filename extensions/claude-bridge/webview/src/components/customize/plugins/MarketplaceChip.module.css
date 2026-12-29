@@ -6,7 +6,7 @@
   color: var(--text-secondary);
   background: transparent;
   border: 1px solid var(--control-border);
-  transition: all 0.15s;
+  transition: all var(--motion-fast);
   white-space: nowrap;
 }
 

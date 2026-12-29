@@ -58,7 +58,7 @@
   margin-top: 5px;
   color: var(--text-muted);
   font-size: 13px;
-  transition: transform 0.15s;
+  transition: transform var(--motion-fast);
 }
 
 .head[aria-expanded='true'] .arrow {

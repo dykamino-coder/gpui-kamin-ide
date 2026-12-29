@@ -53,10 +53,12 @@ export interface TabInfo extends PermissionState {
   continuedFrom?: string[]
   sessionId?: string // server-side PTY session ID
   settingsDir?: string // server-side settings directory path
+  color?: string
   pinned?: boolean // user-pinned tab (persisted per-token)
 }
 
 export interface PersistedTabState {
+  color?: string
   engine?: AgentEngine
   id: string
   title: string

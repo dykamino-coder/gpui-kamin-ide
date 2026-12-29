@@ -22,7 +22,7 @@
   max-width: 720px;
   width: 90vw;
   min-height: 380px;
-  animation: slideUp 0.3s ease;
+  animation: slideUp var(--motion-slow) ease;
 }
 
 @keyframes slideUp {
@@ -134,27 +134,11 @@
   border-color: var(--border-focus);
 }
 
-.submitBtn {
-  padding: 10px 20px;
-  font-size: 14px;
-  font-weight: 560;
-  color: var(--pill-ink);
-  background: var(--pill);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-fast);
-  margin-top: 4px;
-}
 
-.submitBtn:hover {
-  background: var(--pill-hover);
-}
 
-.submitBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+
+
+
 
 .error {
   font-size: 13px;

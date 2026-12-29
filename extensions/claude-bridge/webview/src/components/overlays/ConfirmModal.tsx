@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useRef } from 'preact/hooks'
 import styles from './ConfirmModal.module.css'
@@ -28,16 +29,16 @@ export function ConfirmModal({ title, text, confirmLabel = 'Delete', onConfirm, 
         <h3 class={styles.title}>{title}</h3>
         <p class={styles.body}>{text}</p>
         <div class={styles.actions}>
-          <button class={styles.cancelBtn} onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel}>
             Cancel
-          </button>
-          <button
-            ref={confirmBtnRef}
-            class={styles.confirmBtn}
+          </Button>
+          <Button
+            buttonRef={confirmBtnRef}
+            variant="danger"
             onClick={onConfirm}
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

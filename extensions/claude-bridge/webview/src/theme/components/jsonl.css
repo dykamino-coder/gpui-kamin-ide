@@ -67,7 +67,7 @@
 .hook-summary-line:hover .hook-summary-title { color: var(--text-primary); }
 .hook-summary-line:focus-visible { outline: 1px solid var(--bg-overlay); outline-offset: 1px; }
 .hook-summary-title { color: var(--text-secondary); }
-.hook-summary-chevron { font-size: 12px; color: var(--text-disabled); transition: transform 0.12s; }
+.hook-summary-chevron { font-size: 12px; color: var(--text-disabled); transition: transform var(--motion-fast); }
 .hook-summary[open] .hook-summary-chevron { transform: rotate(90deg); }
 .hook-summary-time { font-size: var(--fs-xs); color: var(--text-disabled); }
 .hook-summary-list {
@@ -181,7 +181,7 @@
   margin-left: 1px;
   background: currentColor;
   vertical-align: text-bottom;
-  animation: ocb-streaming-blink 1s steps(2, start) infinite;
+  animation: ocb-streaming-blink var(--motion-pulse) steps(2, start) infinite;
   border-radius: 1px;
   font-style: normal;
   user-select: none;
@@ -199,7 +199,7 @@
 .stream-token {
   opacity: 0;
   filter: blur(8px);
-  animation: ocb-token-focus 280ms ease-out forwards;
+  animation: ocb-token-focus var(--motion-slow) ease-out forwards;
 }
 @keyframes ocb-token-focus {
   to { opacity: 1; filter: blur(0); }
@@ -243,7 +243,7 @@
 .block-thinking .thinking-summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 .block-thinking .thinking-chevron {
   font-size: 13px; color: var(--text-muted);
-  transition: transform 0.12s ease;
+  transition: transform var(--motion-fast) ease;
 }
 .block-thinking[open] .thinking-chevron { transform: rotate(90deg); }
 .block-thinking .block-text {
@@ -280,7 +280,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 }
 .turn-steps-time, .turn-steps-count { font-variant-numeric: tabular-nums; }
 .turn-steps-failed { color: var(--accent-red); }
-.turn-steps-chevron { flex: none; font-size: 13px; color: var(--text-muted); transition: transform 0.12s ease; }
+.turn-steps-chevron { flex: none; font-size: 13px; color: var(--text-muted); transition: transform var(--motion-fast) ease; }
 .turn-steps-open .turn-steps-chevron { transform: rotate(90deg); }
 /* The steps hang on a line under the mark of their row. */
 .turn-steps-body.asst-merge-container {
@@ -311,7 +311,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 .block-tool-use .tool-header {
   min-height: 29px; padding: 0 10px; background: transparent; display: flex;
   align-items: center; gap: 9px; cursor: pointer;
-  font-size: 13px; transition: background 0.14s;
+  font-size: 13px; transition: background var(--motion-fast);
 }
 .block-tool-use.expanded > .tool-header { min-height: 38px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .block-tool-use .tool-header:hover { background: var(--bg-raised); }
@@ -324,7 +324,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
   text-overflow: ellipsis; white-space: nowrap; flex: 1;
   font-family: var(--font-mono);
 }
-.tool-arrow { transition: transform 0.18s; font-size: 13px; color: var(--text-muted); flex-shrink: 0; }
+.tool-arrow { transition: transform var(--motion-normal); font-size: 13px; color: var(--text-muted); flex-shrink: 0; }
 .block-tool-use.expanded .tool-arrow { transform: rotate(90deg); }
 .block-tool-use .tool-body {
   display: none; padding: 10px 14px; font-size: 12.4px; line-height: 1.6;
@@ -348,7 +348,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
   flex-wrap: wrap;
   min-height: 32px; margin-left: -10px; padding: 0 10px; display: flex; align-items: center; gap: 9px;
   border-radius: 9px;
-  cursor: pointer; font-size: 13px; transition: background 0.14s;
+  cursor: pointer; font-size: 13px; transition: background var(--motion-fast);
 }
 .tool-group-header:hover { background: var(--bg-raised); }
 .tool-group-icon { color: var(--text-muted); font-size: 15px; flex-shrink: 0; }
@@ -397,11 +397,11 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
   min-height: 34px; padding: 0 12px; font-size: 13px;
   cursor: pointer; color: var(--text-muted); display: flex;
   align-items: center; gap: 9px;
-  transition: background 0.14s;
+  transition: background var(--motion-fast);
 }
 .block-tool-result .result-header:hover,
 .tool-result-inline .result-header:hover { background: var(--bg-raised); }
-.result-arrow { transition: transform 0.18s; font-size: 13px; flex-shrink: 0; }
+.result-arrow { transition: transform var(--motion-normal); font-size: 13px; flex-shrink: 0; }
 .block-tool-result.expanded .result-arrow { transform: rotate(90deg); }
 .block-tool-result .result-body,
 .tool-result-inline .result-body {

@@ -55,7 +55,7 @@
 }
 
 :global(.jsonl-entry-user) :global(.entry-text) {
-  transition: opacity 0.15s ease-out;
+  transition: opacity var(--motion-fast) ease-out;
 }
 
 /* Read by a screen reader only. */

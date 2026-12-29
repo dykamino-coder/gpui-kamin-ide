@@ -17,7 +17,7 @@
   text-rendering: auto;
   -webkit-font-smoothing: antialiased;
 }
-.fa-spin { animation: fa-spin 1s var(--fa-animation-timing, linear) infinite; }
+.fa-spin { animation: fa-spin var(--motion-pulse) var(--fa-animation-timing, linear) infinite; }
 @keyframes fa-spin { to { transform: rotate(360deg); } }
 .fa-anchor::before { content: "\e000"; content: "\e000" / ""; }
 .fa-angles-down::before { content: "\e017"; content: "\e017" / ""; }

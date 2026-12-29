@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   z-index: var(--z-modal-backdrop);
-  animation: fadeIn 0.2s ease;
+  animation: fadeIn var(--motion-normal) ease;
 }
 @keyframes fadeIn {
   from {
@@ -26,7 +26,7 @@
   flex-direction: column;
   max-height: 90vh;
   z-index: var(--z-modal);
-  animation: slideUp 0.25s ease;
+  animation: slideUp var(--motion-slow) ease;
 }
 @keyframes slideUp {
   from {

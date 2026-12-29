@@ -1,3 +1,6 @@
+@import '@kamin/bridge-ui/design.css';
+@import '@kamin/bridge-ui/controls.css';
+
 /* The dashboard wears the colours of the chat pages (webview/src/theme): one
    sheet, quiet raised grounds, thin lines, one filled main action. */
 
@@ -58,19 +61,9 @@
   --status-pending: var(--accent-yellow);
   --status-processing: var(--accent-blue);
 
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
   --space-12: 48px;
-  --radius-xs: 4px;
-  --radius-sm: 7px;
-  --radius-md: 9px;
-  --radius-lg: 12px;
   --radius-xl: 14px;
   --radius-2xl: 16px;
   --radius-full: 9999px;
@@ -81,12 +74,12 @@
   --shadow-xl: var(--shadow-pop);
   --font-sans: 'Geist', system-ui, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', Consolas, monospace;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 17px;
-  --text-xl: 20px;
+  --text-xs: var(--fs-xs);
+  --text-sm: var(--fs-tab);
+  --text-base: var(--fs-sm);
+  --text-md: var(--fs-md);
+  --text-lg: var(--fs-lg);
+  --text-xl: var(--fs-xl);
   --text-2xl: 24px;
   --text-3xl: 30px;
   --leading-tight: 1.2;
@@ -108,9 +101,6 @@
   --z-modal-backdrop: 300;
   --z-modal: 400;
   --z-notification: 700;
-  --transition-fast: 140ms ease;
-  --transition-normal: 180ms ease;
-  --transition-slow: 280ms ease;
   --scrollbar-width: 6px;
   --scrollbar-track: transparent;
 }

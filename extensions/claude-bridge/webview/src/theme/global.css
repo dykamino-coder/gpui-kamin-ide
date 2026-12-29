@@ -51,7 +51,7 @@ a:focus-visible {
    already makes this same exception (src/renderer/theme/global.css). */
 @media (prefers-reduced-motion: reduce) {
   .fa-spin {
-    animation: fa-spin 1.1s steps(11) infinite !important;
+    animation: fa-spin var(--motion-spin) steps(11) infinite !important;
   }
 }
 

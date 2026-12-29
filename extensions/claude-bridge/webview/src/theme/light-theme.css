@@ -4,6 +4,7 @@
    theme (crates/theme/src/palette.rs) and show in the browser. What follows from
    these colours is in variables.css. */
 
+:root:not([data-theme]) [data-system-light],
 [data-theme="light"] {
   /* The shield: rim, face, letter. */
   --mark-edge-left: #1f1f40;

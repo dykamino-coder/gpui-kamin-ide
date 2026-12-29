@@ -6,7 +6,7 @@
   gap: 10px;
   padding: 8px 16px;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background var(--motion-fast);
 }
 
 .builtinItem:hover {

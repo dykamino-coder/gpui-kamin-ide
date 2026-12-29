@@ -177,8 +177,8 @@
 
 .send-btn {
   position: relative;
-  background: var(--accent-action);
-  color: var(--accent-action-fg);
+  background: var(--pill);
+  color: var(--pill-ink);
   border: none;
   width: 32px;
   height: 32px;
@@ -193,7 +193,7 @@
 /* The fade is for the pointer only. Send <-> Stop changes twice a turn, and a
    fade there drew every frame of it: in KaminIDE each page frame redraws the
    host window (~56 extra frames per turn, measured). */
-.send-btn:hover { background: var(--accent-action-hover); transition: background 0.15s; }
+.send-btn:hover { background: var(--pill-hover); transition: background var(--motion-fast); }
 .send-btn:disabled { opacity: 0.32; cursor: not-allowed; }
 
 /* ─── Slash Command Autocomplete ──────────────── */
@@ -285,11 +285,11 @@
   font-weight: 600;
   font-size: var(--fs-xl);
   pointer-events: none;
-  animation: voice-countdown-pulse 0.8s ease-in-out infinite;
+  animation: voice-countdown-pulse var(--motion-urgent) ease-in-out infinite;
 }
 .voice-btn.recording {
   color: var(--accent-red);
-  animation: voice-pulse 1.2s ease-in-out infinite;
+  animation: voice-pulse var(--motion-pulse) ease-in-out infinite;
 }
 .voice-btn.recording:hover { color: var(--accent-red); }
 .voice-btn.processing { color: var(--accent-yellow); opacity: 0.7; pointer-events: none; }
@@ -302,7 +302,7 @@
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-lg);
   overflow: hidden;
-  animation: widget-slide-in 0.2s ease-out;
+  animation: widget-slide-in var(--motion-normal) ease-out;
   display: flex;
   flex-direction: column;
 }
@@ -392,8 +392,8 @@
 }
 .widget-btn:hover { background: var(--bg-overlay); }
 .widget-btn:active { transform: scale(0.985); }
-.widget-btn.accept { background: var(--accent-action); color: var(--accent-action-fg); }
-.widget-btn.accept:hover { background: var(--accent-action-hover); }
+.widget-btn.accept { background: var(--pill); color: var(--pill-ink); }
+.widget-btn.accept:hover { background: var(--pill-hover); }
 .widget-btn.deny { background: color-mix(in srgb, var(--accent-red) 14%, transparent); color: var(--accent-red); }
 .widget-btn.deny:hover { background: color-mix(in srgb, var(--accent-red) 22%, transparent); }
 
@@ -480,7 +480,7 @@
 .msg-actions {
   display: inline-flex; align-items: center; gap: 4px;
   margin-left: auto; padding-left: 8px;
-  opacity: 0; transition: opacity 0.12s;
+  opacity: 0; transition: opacity var(--motion-fast);
 }
 .jsonl-entry:hover .msg-actions,
 .msg-actions:focus-within { opacity: 1; }
@@ -604,7 +604,7 @@ pre.hljs-block::-webkit-scrollbar-corner,
 /* Code block copy button — fades in on hover, success-checkmark on click.
    Inline style on the button must NOT set opacity (would beat these by
    specificity); render-markdown.ts only sets layout / colour. */
-.hljs-copy-btn { opacity: 0; transition: opacity 120ms }
+.hljs-copy-btn { opacity: 0; transition: opacity var(--motion-fast) }
 .hljs-block:hover .hljs-copy-btn,
 .hljs-copy-btn:focus,
 .hljs-copy-btn.copied { opacity: 1 }
@@ -650,7 +650,7 @@ pre.hljs-block::-webkit-scrollbar-corner,
     var(--bg-surface) 100%
   );
   background-size: 200% 100%;
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  animation: skeleton-shimmer var(--motion-shimmer) ease-in-out infinite;
 }
 .block-text-skeleton .skeleton-line:nth-child(1) { width: 65% }
 .block-text-skeleton .skeleton-line:nth-child(2) { width: 90% }
@@ -663,21 +663,21 @@ pre.hljs-block::-webkit-scrollbar-corner,
 /* Accessibility — honor the OS "reduce motion" setting (a11y + premium polish).
    Collapses the webview's transitions/keyframes to ~instant for users who opt
    out of motion, while keeping loading spinners (fa-spin, ActivityIndicator,
-   connector dots) alive so "working" never looks like "frozen". 0.01ms (not 0)
+   connector dots) alive so "working" never looks like "frozen". var(--motion-reduced) (not 0)
    keeps transitionend/animationend firing so awaiting JS can't hang. Vite CSS-
    module hashes preserve the source name, so [class*=…] matches scoped classes. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: var(--motion-reduced) !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: var(--motion-reduced) !important;
     scroll-behavior: auto !important;
   }
   .fa-spin, .fa-pulse,
   [class*="spin"], [class*="Spin"],
   [class*="pulse"], [class*="Pulse"],
   [class*="ndicator"], [class*="loading"], [class*="Loading"] {
-    animation-duration: 1.1s !important;
+    animation-duration: var(--motion-spin) !important;
     animation-iteration-count: infinite !important;
   }
 }

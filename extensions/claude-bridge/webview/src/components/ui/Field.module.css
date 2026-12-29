@@ -3,11 +3,11 @@
 .field { display: flex; flex-direction: column; gap: 5px; }
 
 .label {
-  font-size: 13px;
+  font-size: var(--fs-tab);
   font-weight: 500;
   color: var(--text-secondary);
 }
-.required { color: var(--accent-red, #f85149); margin-left: 3px; }
+.required { color: var(--accent-red); margin-left: 3px; }
 
-.hint { font-size: var(--fs-xs, 11px); color: var(--text-muted); line-height: 1.45; }
-.error { font-size: var(--fs-xs, 11px); color: var(--accent-red, #f85149); line-height: 1.45; }
+.hint { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
+.error { font-size: var(--fs-xs); color: var(--accent-red); line-height: 1.45; }

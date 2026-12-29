@@ -1,4 +1,4 @@
-import type { JSX, ComponentChildren } from 'preact'
+import type { JSX, Ref, ComponentChildren } from 'preact'
 import styles from './Button.module.css'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
@@ -12,15 +12,17 @@ interface Props {
   /** FontAwesome class WITHOUT the `fa-` prefix, e.g. 'fa-plus'. */
   icon?: string
   title?: string
+  buttonRef?: Ref<HTMLButtonElement>
   class?: string
 }
 
 /** The one button hierarchy: primary (affirmative) / secondary (neutral) /
  *  danger (subtle destructive) / ghost (tertiary). Replaces the per-form
  *  hand-rolled button chrome that drifted across the app. */
-export function Button({ children, variant = 'secondary', type = 'button', disabled, onClick, icon, title, class: extra }: Props): JSX.Element {
+export function Button({ children, variant = 'secondary', type = 'button', disabled, onClick, icon, title, buttonRef, class: extra }: Props): JSX.Element {
   return (
     <button
+      ref={buttonRef}
       type={type}
       disabled={disabled}
       onClick={onClick}

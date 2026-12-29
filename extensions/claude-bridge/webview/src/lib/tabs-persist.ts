@@ -93,6 +93,7 @@ export function buildPersistedSnapshot(tabList: TabInfo[], pinned: Set<string>, 
   const liveEntries: PersistedTabState[] = ordered.map((t, i) => ({
     id: t.id,
     engine: t.engine,
+    ...(t.color && { color: t.color }),
     title: t.sessionTitle || t.label || '',
     cwd: t.cwd || '',
     conversationId: t.conversationId,
@@ -132,6 +133,7 @@ export function scheduleSaveTabsState(): void {
  *  it. Tabs the host restored meanwhile keep their row and get their pin. */
 export function applyRestoredState(persisted: PersistedTabState[]): void {
   const tabList = tabs.peek()
+  const colors = new Map<string, string>()
   const pinned = new Set<string>()
   const byConv = new Map<string, TabInfo>()
   const byFallback = new Map<string, TabInfo>()
@@ -146,6 +148,7 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
     if (p.conversationId) match = byConv.get(p.conversationId)
     if (!match) match = byFallback.get(matchKey({ conversationId: p.conversationId, cwd: p.cwd, sessionTitle: p.title }))
     if (!match) continue
+    if (p.color && !match.color) colors.set(match.id, p.color)
     if (p.pinned) pinned.add(match.id)
     const folderKey = normalizeCwdKey(match.cwd)
     if (!orderByFolder.has(folderKey)) orderByFolder.set(folderKey, [])
@@ -158,7 +161,6 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   }
   pinnedTabs.value = pinned
   tabOrder.value = orderMap
-  // Restore top-strip linear order.
   const topEntries: Array<{ id: string; topOrder: number }> = []
   for (const p of persisted) {
     const topOrder = p.topOrder
@@ -171,9 +173,7 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   }
   topEntries.sort((a, b) => a.topOrder - b.topOrder)
   topTabsOrder.value = topEntries.map(e => e.id)
-  // Ghost pinned entries — pinned persisted entries we couldn't match to a
-  // live tab. These render as sleeping chips in the top TabsBar; clicking
-  // one triggers resumeSession.
+  // Unmatched pins sleep in the top strip until resumed.
   const ghosts: PersistedTabState[] = []
   for (const p of persisted) {
     if (!p.pinned) continue
@@ -185,7 +185,7 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   }
   ghostPinnedTabs.value = ghosts
   // Sync the `pinned` flag onto the tabs signal so SessionItem can read it.
-  tabs.value = tabList.map(t => ({ ...t, pinned: pinned.has(t.id) }))
+  tabs.value = tabList.map(t => ({ ...t, color: t.color ?? colors.get(t.id), pinned: pinned.has(t.id) }))
 }
 
 /** When a pinned tab's session is closed server-side, snapshot it into the
@@ -195,6 +195,7 @@ export function ghostifyClosedPinned(tab: TabInfo): void {
   const snap: PersistedTabState = {
     id: tab.id,
     engine: tab.engine,
+    ...(tab.color && { color: tab.color }),
     title: tab.sessionTitle || tab.label || '',
     cwd: tab.cwd || '',
     conversationId: tab.conversationId,
@@ -218,11 +219,10 @@ export function reclaimGhostIfMatch(tab: TabInfo): void {
   const match = ghosts.find(g => g.conversationId === tab.conversationId)
   if (!match) return
   ghostPinnedTabs.value = ghosts.filter(g => g !== match)
-  // Carry pin over.
   const nextPinned = new Set(pinnedTabs.value)
   nextPinned.add(tab.id)
   pinnedTabs.value = nextPinned
-  tabs.value = tabs.value.map(t => t.id === tab.id ? { ...t, pinned: true } : t)
+  tabs.value = tabs.value.map(t => t.id === tab.id ? { ...t, color: t.color ?? match.color, pinned: true } : t)
   // Carry the top-strip slot over if it was placed.
   if (typeof match.topOrder === 'number' && match.topOrder >= 0) {
     const order = [...topTabsOrder.value.filter(id => id !== tab.id)]

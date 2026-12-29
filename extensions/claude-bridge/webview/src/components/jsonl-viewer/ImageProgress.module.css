@@ -23,7 +23,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .glint {
-    animation: glimmer 2.6s ease-in-out infinite;
+    animation: glimmer var(--motion-glimmer) ease-in-out infinite;
   }
 }
 

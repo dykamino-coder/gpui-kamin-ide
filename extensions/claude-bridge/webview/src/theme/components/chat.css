@@ -54,7 +54,7 @@ body {
   font-size: var(--fs-base);
   padding: 2px 8px;
   border-radius: var(--radius-xs);
-  transition: background 0.2s, color 0.2s;
+  transition: background var(--motion-normal), color var(--motion-normal);
 }
 .status.connected { background: var(--accent-green); color: var(--bg-primary); }
 .status.disconnected { background: var(--accent-red); color: var(--bg-primary); }

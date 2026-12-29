@@ -1,40 +1,60 @@
 /* Two or three parts of one panel: one plate, the shown part raised on it. */
 .strip {
   display: flex;
+  position: relative;
   flex-shrink: 0;
-  margin: 0 2px 8px;
+  margin: var(--panel-tab-margin, 0 2px 8px);
   padding: 2px;
   background: var(--bg-raised);
   border-radius: 9px;
 }
 
 .tab {
+  position: relative;
   display: inline-flex;
   flex: 1;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  height: 26px;
-  padding: 0 var(--panel-tab-padding, 11px);
+  height: var(--panel-tab-height, 26px);
+  padding: 0 min(4%, var(--panel-tab-padding, 11px));
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 12.8px;
+  font-size: var(--fs-tab);
   font-weight: 500;
 }
 
-.tab:hover { color: var(--text-primary); }
+.tab:enabled:hover { color: var(--text-primary); }
 
 .tab[aria-selected="true"] {
   color: var(--text-primary);
+}
+
+.pointer, .ground {
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc((100% - 4px) / var(--count));
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
+  transform: translateX(calc(var(--index) * 100%));
+  transition: transform var(--motion-fold) var(--ease-enter);
 }
 
 .count {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
+
+.pointer {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  transform: translateX(calc(var(--pointer) * 100%));
+  opacity: 0;
+  transition: transform var(--motion-fold) var(--ease-enter), opacity var(--transition-normal);
+}
+.pointer[data-lit="true"] { opacity: 1; }
+.tab:disabled { cursor: wait; }

@@ -1,3 +1,4 @@
+import { Strip } from '../../components/ui/Strip'
 import type { ComponentChildren } from 'preact'
 import { useRef, useState } from 'preact/hooks'
 import type { Panel, ShellState, Slot } from '@kamin/bridge-contracts/workspace-shell'
@@ -41,6 +42,7 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
   return <div class={'ws-dock' + (hasRight ? ' has-right' : '') + (hasBottom ? ' has-bottom' : '') + (dragging ? ' docking' : '')} ref={ref}
     style={{ '--ws-main-ratio': `${state.mainRatio}fr`, '--ws-bottom-ratio': `${1 - state.mainRatio}fr`, '--ws-right-width': `${state.rightWidth}px` }}>
     {slots.map(slot => <div class={'ws-slot-header ws-slot-' + slot} key={slot}>
+      <Strip items=".ws-panel-tab,.ws-slot-header > .ws-icon" />
       <div class="ws-panel-tabs" role="tablist" aria-label={slot + ' panels'}>{state.panels[slot].map(panel =>
         <button class={'ws-panel-tab' + (state.active[slot] === panel ? ' selected' : '')} role="tab" aria-selected={state.active[slot] === panel}
           draggable onDragStart={e => { setDragging(panel); e.dataTransfer?.setData('application/x-workspace-panel', panel) }} onDragEnd={() => setDragging(null)}

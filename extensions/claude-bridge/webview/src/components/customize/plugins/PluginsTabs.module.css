@@ -37,7 +37,7 @@
   width: 200px;
   max-width: 100%;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color var(--motion-fast);
 }
 
 .search:focus {

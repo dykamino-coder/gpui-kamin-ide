@@ -45,13 +45,13 @@ export function Login() {
 
         {/* Right form panel */}
         <form class={styles.formSide} onSubmit={handleSubmit}>
-          <h3 class={styles.formTitle}>Sign In</h3>
+          <h3 class={styles.formTitle}>Sign in</h3>
 
           <div class={styles.formGroup}>
-            <label class={styles.label}>Username</label>
+            <label class={styles.label} htmlFor="admin-user">Username</label>
             <input
               class={styles.input}
-              type="text"
+              id="admin-user" type="text" autoComplete="username"
               placeholder="admin"
               value={username}
               onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
@@ -60,10 +60,10 @@ export function Login() {
           </div>
 
           <div class={styles.formGroup}>
-            <label class={styles.label}>Password</label>
+            <label class={styles.label} htmlFor="admin-password">Password</label>
             <input
               class={styles.input}
-              type="password"
+              id="admin-password" type="password" autoComplete="current-password"
               placeholder="Enter password"
               value={password}
               onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
@@ -78,11 +78,11 @@ export function Login() {
           )}
 
           <button
-            class={styles.submitBtn}
+            class="ade-submit"
             type="submit"
             disabled={loginLoading.value || !username.trim() || !password.trim()}
           >
-            {loginLoading.value ? 'Signing in...' : 'Sign In'}
+            {loginLoading.value ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
       </div>

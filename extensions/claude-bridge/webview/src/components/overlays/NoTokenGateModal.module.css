@@ -1,0 +1,53 @@
+/* First-run form. The token hint and the editable field share one line of layout. */
+.page {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  container-type: inline-size;
+  overflow: auto;
+  background: var(--page-ground);
+  color: var(--text-primary);
+}
+.form {
+  box-sizing: border-box;
+  width: min(100%, 424px);
+  padding: var(--space-5);
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  --panel-tab-margin: 0;
+  --panel-tab-height: 36px;
+}
+.form h1 { font-size: var(--fs-xl); line-height: 1.25; margin: 0 0 var(--space-2); }
+.form p { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--text-secondary); }
+@container (max-width: 370px) { .form header p { min-height: 2.9em; } }
+.form code { border: none; background: transparent; padding: 0; font-family: var(--font-mono); overflow-wrap: anywhere; font-size: var(--fs-tab); }
+.form input {
+  box-sizing: border-box;
+  height: var(--button-submit-height);
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--control-border);
+  border-radius: var(--button-radius);
+  padding: 0 var(--space-3);
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+}
+.form input:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+.slot { grid-template-columns: minmax(0, 1fr); height: calc(var(--button-submit-height) + var(--space-7)); display: grid; align-items: center; }
+.slot code { display: block; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.footer { display: grid; grid-template-columns: minmax(0, 1fr); }
+.error {
+  color: var(--accent-red);
+  font-size: var(--fs-tab);
+  max-height: 4.2em;
+  transition: max-height var(--transition-normal), margin-bottom var(--transition-normal);
+  margin-bottom: var(--space-2);
+  line-height: 1.4;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.error:empty { max-height: 0; margin-bottom: 0; }

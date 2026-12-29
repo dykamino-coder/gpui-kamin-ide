@@ -1,3 +1,4 @@
+import { Strip } from '../components/ui/Strip'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import { Mark } from '../components/common/Mark'
@@ -106,6 +107,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     <CommandPalette commands={commands} />
     <div class="ws-body">
       <nav class="ws-rail" aria-label="Workspace navigation">
+        <Strip items=".ws-rail > button" />
         <button class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-gear" /></button>
         <button class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></button>
         <button class="ws-icon" aria-label="More workspace actions" onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></button>
@@ -124,6 +126,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>
       <nav class="ws-right-rail" aria-label="Panels">
+        <Strip items=".ws-right-rail > button" fixed />
         <button class={panelClass('chat')} title="KBridge Chat" aria-label="Show KBridge Chat" onClick={() => showPanel('chat')}><i class="far fa-comment" /></button>
         <button class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></button>
         <button class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></button>

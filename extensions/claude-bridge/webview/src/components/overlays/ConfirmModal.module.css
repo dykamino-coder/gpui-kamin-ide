@@ -37,35 +37,3 @@
   gap: 8px;
   justify-content: flex-end;
 }
-
-.cancelBtn {
-  height: 30px;
-  padding: 0 13px;
-  border-radius: 9px;
-  border: 0;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.cancelBtn:hover {
-  background: var(--bg-overlay);
-}
-
-.confirmBtn {
-  height: 30px;
-  padding: 0 13px;
-  border-radius: 9px;
-  border: none;
-  background: color-mix(in srgb, var(--accent-red) 14%, transparent);
-  color: var(--accent-red);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.confirmBtn:hover {
-  background: color-mix(in srgb, var(--accent-red) 22%, transparent);
-}

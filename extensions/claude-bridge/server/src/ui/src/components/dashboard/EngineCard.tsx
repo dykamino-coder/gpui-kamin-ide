@@ -114,11 +114,11 @@ export function EngineCard({
             aria-checked={engine.enabled}
             aria-label={`Enable ${engine.displayName}`}
             title={engine.enabled ? 'Enabled' : 'Disabled'}
-            class={styles.switch}
+            class="ade-switch"
             disabled={saving}
             onClick={() => void toggle()}
           >
-            <span />
+            <span class="ade-track" />
           </button>
         }
         action={{

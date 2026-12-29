@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { usePluginFeedback } from './PluginFeedback'
@@ -212,10 +213,10 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
           </div>
         )}
         <div class={styles.footer}>
-          <button class={styles.cancelBtn} onClick={onClose} disabled={saving}>Cancel</button>
-          <button class={styles.saveBtn} onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button variant="primary" onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
             {saving ? 'Saving…' : 'Save'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -1,9 +1,9 @@
+import { Strip } from '../../components/ui/Strip'
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
-import { EngineIcon } from '../../components/common/EngineIcon'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
-import { WaitingMark } from './WaitingMark'
+import { ChatMark } from './ChatMark'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 
 export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
@@ -23,10 +23,11 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   })
   return <div ref={strip} class="ws-session-tabs" role="tablist" aria-label="Open sessions"
     onWheel={e => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
+    <Strip items=".ws-session-tab,.ws-new-tab" />
     {ghostPinnedTabs.value.map(g => <button class="ws-session-tab sleeping" role="tab" aria-selected="false" key={'ghost-' + g.id}
       title={g.cwd} onClick={() => void wakeSession(g)}
       onContextMenu={e => { e.preventDefault(); ghostPinnedTabs.value = ghostPinnedTabs.value.filter(p => p.id !== g.id); scheduleSaveTabsState() }}>
-      <i class="fas fa-thumbtack" /><EngineIcon engine={g.engine} /><span>{g.title || g.cwd.split('/').pop() || 'Session'}</span>
+      <ChatMark chat={g} pinned /><span>{g.title || g.cwd.split('/').pop() || 'Session'}</span>
     </button>)}
     {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (active === tab.id ? ' selected' : '')}
       role="tab" aria-selected={active === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
@@ -37,8 +38,10 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
       onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id); onOpen?.() } }}>
       <button class={'ws-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
-        onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}><i class="fas fa-thumbtack" /></button>
-      <WaitingMark tab={tab} /><EngineIcon engine={tab.engine} /><span>{tab.sessionTitle || tab.label || tab.folderName || 'Session'}</span>
+        onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}>
+        <ChatMark chat={tab} pinned={pinnedTabs.value.has(tab.id)} />
+      </button>
+      <span>{tab.sessionTitle || tab.label || tab.folderName || 'Session'}</span>
       <button aria-label="Close tab" onClick={e => { e.stopPropagation(); closeSession(tab.id) }}><i class="fas fa-xmark" /></button>
     </div>)}
     <button class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></button>

@@ -24,9 +24,7 @@ export function Switch({ checked, onChange, label, description, disabled }: Prop
       onClick={() => { if (!disabled) onChange(!checked) }}
       class={`${styles.row}${disabled ? ` ${styles.disabled}` : ''}`}
     >
-      <span class={`${styles.track}${checked ? ` ${styles.on}` : ''}`}>
-        <span class={styles.thumb} />
-      </span>
+      <span class="ade-track" />
       <span class={styles.body}>
         <span class={styles.label}>{label}</span>
         {description ? <span class={styles.desc}>{description}</span> : null}

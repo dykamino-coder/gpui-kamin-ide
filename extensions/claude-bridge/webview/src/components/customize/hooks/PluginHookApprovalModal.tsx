@@ -181,7 +181,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                     checked={selected.has(h.hash)}
                     disabled={saving || !reviewable}
                     onChange={(e) => { toggle(h.hash, e.currentTarget.checked) }}
-                    style="grid-column:1;grid-row:1;margin:3px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--accent-action)"
+                    style="grid-column:1;grid-row:1;margin:3px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--pill)"
                   />
                   <label
                     for={checkboxId}
@@ -252,7 +252,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
               hashes: allSelected ? new Set() : new Set(reviewableHashes),
             })}
             disabled={saving || reviewableHashes.length === 0}
-            style="margin-right:auto;padding:6px 4px;background:transparent;border:none;color:var(--accent-action);cursor:pointer;font-size:var(--fs-sm);white-space:nowrap"
+            style="margin-right:auto;padding:6px 4px;background:transparent;border:none;color:var(--pill);cursor:pointer;font-size:var(--fs-sm);white-space:nowrap"
           >
             {allSelected ? 'Clear selection' : 'Select all'}
           </button>
@@ -270,7 +270,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
             style={`padding:6px 14px;border:none;border-radius:var(--radius-md);font-size:var(--fs-sm);font-weight:600;white-space:nowrap;${
               selected.size === 0
                 ? 'background:var(--bg-surface);color:var(--text-disabled);cursor:default'
-                : 'background:var(--accent-action);color:var(--accent-action-fg);cursor:pointer'
+                : 'background:var(--pill);color:var(--pill-ink);cursor:pointer'
             }`}
           >
             {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}

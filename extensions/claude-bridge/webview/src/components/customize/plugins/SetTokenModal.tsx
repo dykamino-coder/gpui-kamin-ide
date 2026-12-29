@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { usePluginFeedback } from './PluginFeedback'
@@ -79,14 +80,14 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
           </div>
         </div>
         <div class={styles.footer}>
-          <button class={styles.dangerBtn} onClick={() => handleSave('clear')} disabled={saving} title="Remove any embedded credentials from this marketplace's URL">
+          <Button variant="danger" onClick={() => handleSave('clear')} disabled={saving} title="Remove any embedded credentials from this marketplace's URL">
             Clear credentials
-          </button>
+          </Button>
           <div class={styles.spacer} />
-          <button class={styles.cancelBtn} onClick={onClose} disabled={saving}>Cancel</button>
-          <button class={styles.saveBtn} onClick={() => handleSave('set')} disabled={saving || !token.trim()}>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button variant="primary" onClick={() => handleSave('set')} disabled={saving || !token.trim()}>
             {saving ? 'Saving…' : 'Save token'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

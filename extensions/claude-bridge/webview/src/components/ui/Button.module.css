@@ -5,32 +5,34 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 30px;
-  padding: 0 13px;
-  border-radius: 9px;
+  height: var(--button-height);
+  padding: 0 var(--button-padding);
+  border-radius: var(--button-radius);
   border: 0;
-  font-size: 13px;
+  font-size: var(--fs-line);
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast),
+    transform var(--motion-normal) var(--ease-press);
 }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn:not(:disabled):active { transform: scale(0.985); }
 .btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
-.icon { font-size: 14px; }
+.icon { font-size: var(--fs-sm); }
 
 /* Primary — the affirmative action. */
-.primary { background: var(--accent-action); color: var(--accent-action-fg); }
-.primary:not(:disabled):hover { background: var(--accent-action-hover); }
+.primary { background: var(--pill); color: var(--pill-ink); }
+.primary:not(:disabled):hover { background: var(--pill-hover); }
 
 /* Secondary — a neutral surface for the non-committal action. */
 .secondary { background: var(--bg-surface); color: var(--text-primary); }
 .secondary:not(:disabled):hover { background: var(--bg-overlay); }
 
 /* Danger — destructive, but subtle (tinted, not a shouty solid red). */
-.danger { background: color-mix(in srgb, var(--accent-red) 14%, transparent); color: var(--accent-red); }
-.danger:not(:disabled):hover { background: color-mix(in srgb, var(--accent-red) 22%, transparent); }
+.danger { background: color-mix(in srgb, var(--accent-red) 16%, transparent); color: var(--accent-red); }
+.danger:not(:disabled):hover { background: color-mix(in srgb, var(--accent-red) 26%, transparent); }
 
 /* Ghost — text-only, for tertiary actions. */
 .ghost { background: transparent; color: var(--text-secondary); }

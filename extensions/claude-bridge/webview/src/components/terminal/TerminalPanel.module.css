@@ -52,7 +52,7 @@
   background: var(--bg-surface);
   cursor: col-resize;
   flex-shrink: 0;
-  transition: background 0.15s;
+  transition: background var(--motion-fast);
   align-self: stretch;
   position: relative;
   /* Above the right-panel column's left-edge invisible drag handle so a

@@ -1,0 +1,22 @@
+/* Empty plates have no transform until the first event. No frame callback at rest. */
+.layer {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: visible;
+}
+.layer > i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--bg-raised);
+  border-radius: var(--radius-item);
+  opacity: 0;
+}
+.layer > i[data-ready] {
+  transition: transform var(--motion-fold) var(--ease-enter), width var(--motion-fold) var(--ease-enter),
+    height var(--motion-fold) var(--ease-enter), opacity var(--transition-normal);
+}
+.layer > i:last-child { background: var(--bg-surface); }
+.layer > i[data-lit] { opacity: 1; }

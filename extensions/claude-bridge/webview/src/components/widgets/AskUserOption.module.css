@@ -14,7 +14,7 @@
   cursor: pointer;
 }
 .option:hover { background: var(--bg-surface); }
-.option:has(input:checked) { background: var(--accent-action); color: var(--accent-action-fg); }
+.option:has(input:checked) { background: var(--pill); color: var(--pill-ink); }
 .option:has(input:focus-visible) { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 .option input {
   position: absolute;

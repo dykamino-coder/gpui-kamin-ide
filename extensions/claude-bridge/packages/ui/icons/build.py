@@ -105,7 +105,7 @@ HEAD = """/* Written by build.py from sources.json. */
   text-rendering: auto;
   -webkit-font-smoothing: antialiased;
 }
-.fa-spin { animation: fa-spin 1s var(--fa-animation-timing, linear) infinite; }
+.fa-spin { animation: fa-spin var(--motion-pulse) var(--fa-animation-timing, linear) infinite; }
 @keyframes fa-spin { to { transform: rotate(360deg); } }"""
 
 if __name__ == "__main__":
