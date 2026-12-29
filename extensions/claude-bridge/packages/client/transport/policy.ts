@@ -56,6 +56,8 @@ export function reconnectDelay(attempt: number, random: () => number = () => Mat
 export const INVALID_TOKEN_CLOSE_CODE = 4001
 /** The token already has the maximum number of sessions (SessionAdmissionError `token`). */
 export const SESSION_LIMIT_CLOSE_CODE = 4002
+/** The client closes its sockets because its app restarts for an update: the server waits longer for it. */
+export const UPDATE_CLOSE_CODE = 4010
 /** The server gave this chat's session to a connection that resumed it later. */
 export const SESSION_TAKEN_CLOSE_CODE = 4003
 export const SESSION_TAKEN_NOTICE =

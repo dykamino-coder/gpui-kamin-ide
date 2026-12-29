@@ -21,6 +21,14 @@ export class RecalledMessages {
     return lost
   }
 
+  /** The chat's last turn was cut while this host was away. What it has not got goes back to the person: sent, it
+   *  would start the work again by itself. One that arrived after all goes on (HostDelivery.arrived). */
+  hold(tab: string): void {
+    for (const { delivery, receipt } of this.journal.submissions.of(tab))
+      if (delivery && receipt.state === 'queued' && !receipt.committed && !delivery.attempt?.answered) delivery.returning = true
+    this.journal.persist()
+  }
+
   private mark(h: Held): void {
     h.delivery!.returning = true
     this.recalled.add(h.delivery!)

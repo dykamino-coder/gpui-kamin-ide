@@ -3,9 +3,11 @@
 // ============================================================================
 import type { Server as HttpServer } from 'http'
 import { WebSocketServer, type WebSocket as WS } from 'ws'
+import { UPDATE_CLOSE_CODE } from '@kamin/bridge-client/protocol'
 import { warnLog } from '../logging'
 import { registerWsRoute } from '../server/ws'
 import { onCommandsChanged } from './commands-change'
+import { UPDATE_MS } from './session-absence'
 import { sendToClient } from './session-io'
 import { ChatSocket } from './session-ws-chat'
 import { socketHeartbeat } from './session-ws-heartbeat'
@@ -40,9 +42,9 @@ function serveClient(ws: WS): void {
     if (sessionId === socket.authenticatedSessionId && socket.bound) sendToClient(ws, { type: 'commands:request' })
   })
   ws.once('close', offCommands)
-  const gone = () => {
+  const gone = (code?: number) => {
     heartbeat.clear()
-    socket.gone()
+    socket.gone(code === UPDATE_CLOSE_CODE ? UPDATE_MS : undefined)
   }
   ws.on('message', (raw: Buffer | string) => receiveSocketMessage(socket, raw))
   ws.on('close', gone)

@@ -131,6 +131,7 @@ export class HostDelivery {
       return this.closed(tab)
     }
     if (channel === 'session:submission') {
+      if (item?.turnInterrupted) this.recalled.hold(tab)
       if (Array.isArray(item?.known)) {
         // A server snapshot must not mark messages this host still answers for as lost:
         // the ones that wait here, and one that went out while the list was on its way.

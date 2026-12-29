@@ -237,6 +237,7 @@ const PROTOCOL = [
   'ReconnectSchedule',
   'RECONNECT_BASE_MS',
   'SOCKET_OPEN_TIMEOUT_MS',
+  'UPDATE_CLOSE_CODE',
   'AGENT_ENGINES',
   'AgentEngine',
   'AgentEngineInfo',

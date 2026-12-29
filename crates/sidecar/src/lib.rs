@@ -13,6 +13,7 @@ mod stop;
 
 pub use ready::HostEndpoint;
 pub use spawn::{HostConfig, HostMode};
+pub use stop::Leaving;
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;

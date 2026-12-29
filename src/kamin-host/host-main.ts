@@ -7,7 +7,7 @@ import { join } from "node:path"
 import type { HostFs } from "../exthost/host-services.js"
 import { exthostMethods } from "./exthost-bridge/parent-methods.js"
 import { forkExtHost } from "./exthost-bridge/parent.js"
-import { EVT_FATAL, EVT_READY } from "./protocol.js"
+import { EVT_FATAL, EVT_LEAVING, EVT_READY } from "./protocol.js"
 import type { RpcEndpoint } from "./rpc.js"
 import * as fsIo from "./services/file-io.js"
 import { buildServiceMethods, disposeServices } from "./services/index.js"
@@ -56,6 +56,9 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   }
   process.on("uncaughtException", (err) => { onFatal(err, "uncaughtException") })
   process.on("unhandledRejection", (reason) => { onFatal(reason, "unhandledRejection") })
+
+  let leaving: unknown
+  endpoint.onEvent((channel, payload) => { if (channel === EVT_LEAVING) leaving = payload })
 
   const builtinDir = argValue("builtin-dir")
   if (!builtinDir) throw new Error("kamin-host: missing --builtin-dir argument")
@@ -141,7 +144,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const stop = (): void => {
     if (stopping) return
     stopping = true
-    void exthost.dispose().then(() => {
+    void exthost.dispose(leaving).then(() => {
       disposeServices()
       ws.close()
       process.exit(0)

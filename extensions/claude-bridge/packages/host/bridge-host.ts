@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
-import type { LeftQuestions } from '@kamin/bridge-client/host'
+import type { Leaving, LeftQuestions } from '@kamin/bridge-client/host'
 import { chatNotices } from './chat-notices'
 import { keepChatQuestions, questionChats, submitCard } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
@@ -243,10 +243,10 @@ export class BridgeHost extends PageHost {
     if (typeof name === 'string' && name.trim()) this.broadcast('toolusage-open', name)
   }
 
-  protected override stopServices(): void {
+  protected override stopServices(leaving?: Leaving): void {
     for (const release of this.releases) release()
     this.plugins.dispose()
-    this.tabManager.dispose()
+    this.tabManager.dispose(leaving)
     this.connectors.dispose()
     unregisterShimWindow(this.sink)
   }

@@ -226,6 +226,9 @@ impl RootView {
             return;
         }
         crate::web::startup_log("[exit] requested window removal".into());
+        if self.ed.owners.launching {
+            crate::shutdown::for_update();
+        }
         self.pending_quit = true;
         cx.spawn(async move |this, cx| {
             if this

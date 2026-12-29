@@ -5,10 +5,11 @@
 // `window` is per extension, because the toasts it owns belong to that
 // extension alone (one extension cannot close another's notices).
 import type { SessionsApi } from "./api/sessions.js"
+import { exitReason, type ExitReason } from "./exit-reason.js"
 
 /** `kaminide.version` — the API contract version, bumped when the surface in
  *  kaminide.d.ts changes (minor = additive; extensions feature-detect on it). */
-const KAMINIDE_API_VERSION = "2.3.0"
+const KAMINIDE_API_VERSION = "2.4.0"
 
 /** Lifetime of a `shell.showMessage` toast. VS Code keeps every notification
  *  with buttons until the user decides, and `vscode.window.show*Message` keeps
@@ -60,6 +61,7 @@ export interface KaminideApi {
   readonly version: string
   readonly sessions: SessionsApi
   readonly window: KaminideWindowApi
+  exitReason(): ExitReason | undefined
 }
 
 /** Default countdown of a transient notice; equals the shell's TOAST_MS. */
@@ -106,5 +108,5 @@ export function createKaminideApi(
     },
     readClipboardFiles,
   }
-  return { version: KAMINIDE_API_VERSION, sessions, window }
+  return { version: KAMINIDE_API_VERSION, sessions, window, exitReason }
 }

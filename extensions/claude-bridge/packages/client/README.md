@@ -374,6 +374,9 @@ chat client can leave negotiation and delivery to `BridgeSession`.
 
 For a workspace adapter, use `ReconnectSchedule`, `RECONNECT_BASE_MS` and
 `SOCKET_OPEN_TIMEOUT_MS` from `/protocol` with the socket port from the root.
+A client that restarts for an update closes its sockets with `UPDATE_CLOSE_CODE`: the server
+then waits five minutes for it. After any other close it interrupts a chat that still works
+75 seconds later, unless the client declared no tools.
 The `/http` entry exports `HttpClient` and `WORKSPACE_ROUTES` for the workspace's
 cookie session and preview. The browser client uses these public entries.
 

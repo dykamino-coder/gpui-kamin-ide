@@ -2849,163 +2849,6 @@ var init_shell_prewarm = __esm({
   }
 });
 
-// ../packages/host/main/bridge-state.ts
-function initBridgeState(storageDir, options = {}) {
-  stateRoot = storageDir;
-  if (!options.isDefaultProfile) return;
-  const marker = import_node_path14.default.join(storageDir, migrationMarker);
-  try {
-    if (import_node_fs13.default.existsSync(marker)) return;
-    const legacyDir = options.legacyDir ?? import_node_path14.default.join(claudeHome().root, "open-claude-bridge");
-    import_node_fs13.default.mkdirSync(storageDir, { recursive: true });
-    for (const name of migratedFiles) {
-      const source = import_node_path14.default.join(legacyDir, name);
-      const target = import_node_path14.default.join(storageDir, name);
-      if (import_node_fs13.default.existsSync(target) || !import_node_fs13.default.existsSync(source)) continue;
-      try {
-        import_node_fs13.default.copyFileSync(source, target, import_node_fs13.default.constants.COPYFILE_EXCL);
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-      }
-    }
-    import_node_fs13.default.writeFileSync(marker, "1\n", "utf8");
-  } catch (error) {
-    console.warn("[bridge] Home-state migration deferred:", error);
-  }
-}
-function bridgeStatePath(...parts) {
-  if (!stateRoot) throw new Error("Bridge state directory has not been initialized by the host");
-  return import_node_path14.default.join(stateRoot, ...parts);
-}
-var import_node_fs13, import_node_path14, stateRoot, migratedFiles, migrationMarker;
-var init_bridge_state = __esm({
-  "../packages/host/main/bridge-state.ts"() {
-    "use strict";
-    import_node_fs13 = __toESM(require("node:fs"), 1);
-    import_node_path14 = __toESM(require("node:path"), 1);
-    init_bridge_home();
-    migratedFiles = ["tabs-state.json", "plugin-hook-approvals.json", "mcp-servers.json", "mcp-tool-schemas.json"];
-    migrationMarker = ".home-state-migrated-v1";
-  }
-});
-
-// ../packages/host/shim/host-compat.ts
-var host_compat_exports = {};
-__export(host_compat_exports, {
-  BrowserWindow: () => BrowserWindow,
-  app: () => app,
-  dialog: () => dialog,
-  ipcMain: () => ipcMain,
-  registerShimWindow: () => registerShimWindow,
-  safeStorage: () => safeStorage,
-  shell: () => shell,
-  unregisterShimWindow: () => unregisterShimWindow
-});
-function registerShimWindow(win) {
-  if (!_windows.includes(win)) _windows.push(win);
-}
-function unregisterShimWindow(win) {
-  const index = _windows.indexOf(win);
-  if (index >= 0) _windows.splice(index, 1);
-}
-var import_node_events, os4, vscode2, _windows, BrowserWindow, IpcMainShim, ipcMain, shell, app, safeStorage, dialog;
-var init_host_compat = __esm({
-  "../packages/host/shim/host-compat.ts"() {
-    "use strict";
-    import_node_events = require("node:events");
-    os4 = __toESM(require("node:os"), 1);
-    vscode2 = __toESM(require("vscode"), 1);
-    init_human_window();
-    init_bridge_state();
-    _windows = [];
-    BrowserWindow = {
-      getAllWindows() {
-        return _windows;
-      }
-    };
-    IpcMainShim = class extends import_node_events.EventEmitter {
-      handlers = /* @__PURE__ */ new Map();
-      handle(channel, fn) {
-        this.handlers.set(channel, fn);
-      }
-      handleOnce(channel, fn) {
-        this.handlers.set(channel, (e, ...a) => {
-          this.handlers.delete(channel);
-          return fn(e, ...a);
-        });
-      }
-      removeHandler(channel) {
-        this.handlers.delete(channel);
-      }
-      hasHandler(channel) {
-        return this.handlers.has(channel);
-      }
-      /** Invoke a registered `handle()` channel — used by the bridge router for
-       *  webview `invoke()` calls. */
-      async invokeHandler(channel, event, ...args) {
-        const fn = this.handlers.get(channel);
-        if (!fn) throw new Error(`No ipc handler registered for "${channel}"`);
-        return await fn(event, ...args);
-      }
-    };
-    ipcMain = new IpcMainShim();
-    ipcMain.setMaxListeners(0);
-    shell = {
-      async openPath(p) {
-        try {
-          await vscode2.window.showTextDocument(vscode2.Uri.file(p));
-        } catch (error) {
-          if (await vscode2.env.openExternal(vscode2.Uri.file(p)) === false) throw error;
-        }
-      },
-      async showItemInFolder(p) {
-        await vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p));
-      }
-    };
-    app = {
-      getPath(name) {
-        if (name === "userData") return bridgeStatePath();
-        if (name === "home") return os4.homedir();
-        if (name === "temp") return os4.tmpdir();
-        return os4.homedir();
-      }
-    };
-    safeStorage = {
-      isEncryptionAvailable() {
-        return false;
-      },
-      encryptString(s) {
-        return Buffer.from(s, "utf8");
-      },
-      decryptString(b) {
-        return b.toString("utf8");
-      }
-    };
-    dialog = {
-      async showSaveDialog(_win, opts) {
-        const uri = await humanWindow.showSaveDialog({
-          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0,
-          filters: opts.filters ? Object.fromEntries(opts.filters.map((f) => [f.name, f.extensions])) : void 0
-        });
-        return { canceled: !uri, filePath: uri?.fsPath };
-      },
-      // Open dialog used by `plugins:install-local` (folder picker). Maps to the
-      // host's native open dialog; canFolders/canFiles derived from `properties`.
-      async showOpenDialog(opts) {
-        const props = opts.properties ?? [];
-        const uris = await humanWindow.showOpenDialog({
-          canSelectFolders: props.includes("openDirectory"),
-          canSelectFiles: props.includes("openFile") || !props.includes("openDirectory"),
-          canSelectMany: props.includes("multiSelections"),
-          title: opts.title,
-          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0
-        });
-        return { canceled: !uris || uris.length === 0, filePaths: (uris ?? []).map((u) => u.fsPath) };
-      }
-    };
-  }
-});
-
 // ../packages/submission-contract/bridge-context.ts
 function withoutBridgeContext(text8) {
   const start = text8.indexOf(OPEN);
@@ -3859,6 +3702,7 @@ var init_submission_validation = __esm({
       createdAt: optional(timestamp),
       known: optional(strings),
       receiptWindow: optional(string),
+      turnInterrupted: optional(boolean),
       navigation: optional(navigation),
       actionRejected: optional(boolean),
       localResponse: optional(string),
@@ -3893,116 +3737,6 @@ var init_submission_contract = __esm({
     init_submission_validation();
     init_submission_validation();
     init_wire_version();
-  }
-});
-
-// ../packages/client/session/streaming-delta.ts
-function appendStreamingText(frame, delta) {
-  const entry = frame;
-  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
-  const content = entry.message?.content;
-  if (typeof content === "string") {
-    if (delta.blockIdx !== 0 || delta.kind !== "text") return false;
-    if (delta.offset !== void 0 && delta.offset !== content.length) return false;
-    entry.message = { ...entry.message, content: content + delta.appendText };
-    return true;
-  }
-  if (!Array.isArray(content)) return false;
-  const block = content[delta.blockIdx];
-  if (delta.kind !== "text" && delta.kind !== "thinking") return false;
-  if (delta.offset !== void 0 && delta.offset !== (block?.[delta.kind] ?? "").length) return false;
-  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
-  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
-  else return false;
-  return true;
-}
-var STREAM_STUB_TTL_MS;
-var init_streaming_delta = __esm({
-  "../packages/client/session/streaming-delta.ts"() {
-    "use strict";
-    STREAM_STUB_TTL_MS = 2e4;
-  }
-});
-
-// ../packages/client/session/agent-retention.ts
-function compareAgentRows(a, b) {
-  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
-  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
-  return 0;
-}
-function agentReplayFloor(rows3, limit) {
-  return rows3.length >= limit ? rows3[0]?._pos ?? -Infinity : -Infinity;
-}
-var AGENT_RETENTION;
-var init_agent_retention = __esm({
-  "../packages/client/session/agent-retention.ts"() {
-    "use strict";
-    AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
-  }
-});
-
-// ../packages/client/session/mcp-tool-name.ts
-function stripMcpPrefix(raw) {
-  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
-  return m ? m[1] : raw;
-}
-var init_mcp_tool_name = __esm({
-  "../packages/client/session/mcp-tool-name.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/client/session/model-label.ts
-function historyModel(entries3, engine, position3) {
-  if (!entries3) return void 0;
-  let newest = -Infinity;
-  let result;
-  for (let i = entries3.length - 1; i >= 0; i--) {
-    const entry = entries3[i];
-    if (!entry) continue;
-    const switched = entry.type === "system" && entry.subtype === "engine_switch";
-    if (!switched && entry.type !== "assistant") continue;
-    const rank = position3?.(entry);
-    if (rank !== void 0 && rank <= newest) continue;
-    const foreign = entry.engine && entry.engine !== engine;
-    const model = switched ? entry.model : entry.message?.model ?? entry.model;
-    const valid = typeof model === "string" && model && model !== "<synthetic>";
-    if (!foreign && !switched && !valid) continue;
-    result = !foreign && valid ? model : void 0;
-    if (rank === void 0) break;
-    newest = rank;
-  }
-  return result;
-}
-var init_model_label = __esm({
-  "../packages/client/session/model-label.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/client/session/compaction-progress.ts
-function endsCompaction(row2) {
-  return row2.type === "system" && row2.subtype === "compact_boundary" || row2.isCompactSummary === true;
-}
-var init_compaction_progress = __esm({
-  "../packages/client/session/compaction-progress.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/client/session/transcript-noise.ts
-var SYNTHETIC_USER_TEXTS;
-var init_transcript_noise = __esm({
-  "../packages/client/session/transcript-noise.ts"() {
-    "use strict";
-    SYNTHETIC_USER_TEXTS = /* @__PURE__ */ new Set([
-      "[Request interrupted by user]",
-      "[Request interrupted by user for tool use]",
-      "[Skipped by user]",
-      "No response requested.",
-      "(no content)",
-      "[Tool result missing due to internal error]"
-    ]);
   }
 });
 
@@ -4086,6 +3820,323 @@ var init_transcript_roles = __esm({
     PEER_TAGS = ["<teammate-message", "<cross-session-message", "<agent-message"];
     SERVICE = /^(?:\[[^\]\n]{1,80}\][ \t]*)?<(wake|relay|system-note|channel|thread|tick|mcp-resource-update|mcp-polling-update)(?=[\s>])[^>]*>[\s\S]*<\/\1>$/;
     MONITOR = /^(?:<pasted_content id="[^"]*">\s*)?<plugin-monitor-notification>/;
+  }
+});
+
+// ../packages/client/session/streaming-delta.ts
+function appendStreamingText(frame, delta) {
+  const entry = frame;
+  if (entry?.__streaming !== true || entry.message?.id !== delta.msgId || !Number.isSafeInteger(delta.blockIdx) || delta.blockIdx < 0 || typeof delta.appendText !== "string") return false;
+  const content = entry.message?.content;
+  if (typeof content === "string") {
+    if (delta.blockIdx !== 0 || delta.kind !== "text") return false;
+    if (delta.offset !== void 0 && delta.offset !== content.length) return false;
+    entry.message = { ...entry.message, content: content + delta.appendText };
+    return true;
+  }
+  if (!Array.isArray(content)) return false;
+  const block = content[delta.blockIdx];
+  if (delta.kind !== "text" && delta.kind !== "thinking") return false;
+  if (delta.offset !== void 0 && delta.offset !== (block?.[delta.kind] ?? "").length) return false;
+  if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
+  else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
+  else return false;
+  return true;
+}
+var STREAM_STUB_TTL_MS;
+var init_streaming_delta = __esm({
+  "../packages/client/session/streaming-delta.ts"() {
+    "use strict";
+    STREAM_STUB_TTL_MS = 2e4;
+  }
+});
+
+// ../packages/client/transport/wire-versions.ts
+function peerWire(value2) {
+  if (value2 === void 0 || value2 === null) return 1;
+  if (typeof value2 === "string" && /^[1-9][0-9]{0,8}$/.test(value2)) return Number(value2);
+  return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 1 ? value2 : null;
+}
+function wireRefusalPrefix(channel) {
+  return `Bridge ${channel} wire `;
+}
+function refused(channel, theirs, reason2) {
+  const oldest = WIRE_OLDEST[channel], newest = WIRE[channel];
+  const speaks = oldest === newest ? `${newest}` : `${oldest}-${newest}`;
+  return {
+    ok: false,
+    refusal: { kind: "wire-refused", channel, oldest, newest, theirs, message: `${wireRefusalPrefix(channel)}${speaks} cannot talk to a peer that ${reason2}. Update the older side.` }
+  };
+}
+function readWireAnswer(channel, answered) {
+  const theirs = peerWire(answered);
+  if (theirs === null) return refused(channel, answered, `answered wire ${JSON.stringify(answered)}`);
+  if (theirs < WIRE_OLDEST[channel] || theirs > WIRE[channel]) return refused(channel, answered, `answered wire ${theirs}`);
+  return { ok: true, version: theirs };
+}
+function readWireRefusal(value2) {
+  const r = value2;
+  return r && r.kind === "wire-refused" && typeof r.channel === "string" && r.channel in WIRE && typeof r.message === "string" && typeof r.oldest === "number" && typeof r.newest === "number" ? r : null;
+}
+var WIRE, WIRE_OLDEST, WIRE_HEADER;
+var init_wire_versions = __esm({
+  "../packages/client/transport/wire-versions.ts"() {
+    "use strict";
+    WIRE = {
+      /** The session socket (client library <-> server). */
+      session: 1,
+      /** The browser workspace socket (page <-> workspace host). */
+      workspace: 1,
+      /** The dashboard feed socket. */
+      dashboard: 1,
+      /** A dashboard console socket. */
+      console: 1,
+      /** The Bridge HTTP API (`X-Bridge-Wire` on a request and its answer). */
+      http: 1,
+      /** KaminIDE host <-> page IPC: one bundle, so the number is only reported. */
+      page: 1
+    };
+    WIRE_OLDEST = {
+      session: 1,
+      workspace: 1,
+      dashboard: 1,
+      console: 1,
+      http: 1,
+      page: 1
+    };
+    WIRE_HEADER = "X-Bridge-Wire";
+  }
+});
+
+// ../packages/client/session/agent-retention.ts
+function compareAgentRows(a, b) {
+  if (typeof a?._pos === "number" && typeof b?._pos === "number") return a._pos - b._pos;
+  if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
+  return 0;
+}
+function agentReplayFloor(rows3, limit) {
+  return rows3.length >= limit ? rows3[0]?._pos ?? -Infinity : -Infinity;
+}
+var AGENT_RETENTION;
+var init_agent_retention = __esm({
+  "../packages/client/session/agent-retention.ts"() {
+    "use strict";
+    AGENT_RETENTION = { entries: 600, slots: 64, slotBytes: 4 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
+  }
+});
+
+// ../packages/client/session/chat-stored-entries.ts
+function isChatStoredEntry(entry) {
+  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
+}
+var CHAT_STORED_ENTRY_TYPES;
+var init_chat_stored_entries = __esm({
+  "../packages/client/session/chat-stored-entries.ts"() {
+    "use strict";
+    CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
+      "user",
+      "assistant",
+      "system",
+      "attachment",
+      "mode",
+      "permission-mode",
+      "queue-operation"
+    ]);
+  }
+});
+
+// ../packages/client/session/jsonl-cache-order.ts
+function cachePosition(e) {
+  if (typeof e._pos === "number") return e._pos;
+  if (typeof e._ord === "number") return e._ord;
+  return void 0;
+}
+function cacheFileOrderRanks(entries3) {
+  const ranks = new Float64Array(entries3.length);
+  let maxTagged = -1;
+  for (const e of entries3) {
+    const t = cachePosition(e);
+    if (t !== void 0 && t > maxTagged) maxTagged = t;
+  }
+  for (let i = 0; i < entries3.length; i++) {
+    const t = cachePosition(entries3[i]);
+    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
+  }
+  return ranks;
+}
+function cacheFileOrder(entries3) {
+  const ranks = cacheFileOrderRanks(entries3);
+  const idx = Array.from({ length: entries3.length }, (_, i) => i);
+  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
+  return idx;
+}
+function cacheReorderIfNeeded(entries3) {
+  return inCacheFileOrder(entries3) ? void 0 : cacheFileOrder(entries3);
+}
+function inCacheFileOrder(entries3) {
+  let prior = -Infinity;
+  for (const row2 of entries3) {
+    const rank = cachePosition(row2) ?? Infinity;
+    if (rank < prior) return false;
+    prior = rank;
+  }
+  return true;
+}
+var init_jsonl_cache_order = __esm({
+  "../packages/client/session/jsonl-cache-order.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/contracts/call-end.ts
+var CALL_SESSION_ENDED;
+var init_call_end = __esm({
+  "../packages/contracts/call-end.ts"() {
+    "use strict";
+    CALL_SESSION_ENDED = Object.freeze({ reason: "session-ended" });
+  }
+});
+
+// ../packages/contracts/shell-limits.ts
+function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
+  const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
+  if (deadline2 === void 0) return requested;
+  if (!Number.isFinite(deadline2) || deadline2 <= now) return 0;
+  return Math.min(requested, deadline2 - now);
+}
+var SHELL_DEFAULT_MS, SHELL_MAX_MS;
+var init_shell_limits = __esm({
+  "../packages/contracts/shell-limits.ts"() {
+    "use strict";
+    SHELL_DEFAULT_MS = 25 * 6e4;
+    SHELL_MAX_MS = 30 * 6e4;
+  }
+});
+
+// ../packages/contracts/client-tools.ts
+function tool(category, route, timeoutMs, requires = "always") {
+  return { category, route, timeoutMs, requires };
+}
+function clientTool(name) {
+  return Object.hasOwn(CLIENT_TOOLS, name) ? CLIENT_TOOLS[name] : void 0;
+}
+function unavailableClientTool(name, available2) {
+  if (!available2 || available2.includes(name)) return;
+  const route = clientTool(name)?.route;
+  if (route === "replacement" || route === "bridge") return "Tool " + name + " is not available in this session";
+}
+function isCatalogRelay(name) {
+  return name === "__bridge_mcp_resource_read" || name === "__bridge_mcp_prompt_get";
+}
+function toolsForRoute(route) {
+  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route);
+}
+var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS;
+var init_client_tools = __esm({
+  "../packages/contracts/client-tools.ts"() {
+    "use strict";
+    init_shell_limits();
+    DEFAULT_CALL_MS = 12e4;
+    LONG_CALL_MS = 30 * 6e4;
+    EXTERNAL_CALL_MAX_MS = 30 * 6e4;
+    CLIENT_TOOLS = {
+      Read: tool("read-only", "replacement", LONG_CALL_MS),
+      ListWorkspaceSkills: tool("read-only", "skills", DEFAULT_CALL_MS),
+      Write: tool("write", "replacement", LONG_CALL_MS),
+      Edit: tool("write", "replacement", LONG_CALL_MS),
+      Glob: tool("read-only", "replacement", LONG_CALL_MS),
+      Grep: tool("read-only", "replacement", LONG_CALL_MS),
+      Bash: tool("shell", "replacement", SHELL_MAX_MS, "bash"),
+      PowerShell: tool("shell", "replacement", SHELL_MAX_MS, "powershell"),
+      BashOutput: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
+      KillShell: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
+      NotebookEdit: tool("write", "replacement", LONG_CALL_MS),
+      WebFetch: tool("network", "replacement", LONG_CALL_MS),
+      EnterWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
+      ExitWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
+      AskUserQuestion: tool("ui", "replacement", null),
+      ExitPlanMode: tool("ui", "plan", null),
+      EnterPlanMode: tool("ui", "plan", null),
+      PushNotification: tool("notification", "replacement", DEFAULT_CALL_MS),
+      ShowWidget: tool("ui", "bridge", DEFAULT_CALL_MS),
+      preview_mount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      preview_update: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      preview_unmount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
+      TodoWrite: tool("todo", "replacement", DEFAULT_CALL_MS),
+      TodoList: tool("todo", "bridge", DEFAULT_CALL_MS),
+      ToolSearch: tool("read-only", "native-search", DEFAULT_CALL_MS),
+      LspDiagnostics: tool("lsp", "bridge", LONG_CALL_MS),
+      LspHover: tool("lsp", "bridge", LONG_CALL_MS),
+      LspDefinition: tool("lsp", "bridge", LONG_CALL_MS),
+      LspReferences: tool("lsp", "bridge", LONG_CALL_MS),
+      BridgeExtensions: tool("read-only", "bridge", LONG_CALL_MS),
+      ManageBridgeExtension: tool("extension", "bridge", LONG_CALL_MS)
+    };
+  }
+});
+
+// ../packages/client/session/mcp-tool-name.ts
+function stripMcpPrefix(raw) {
+  const m = raw.match(/^mcp__[^_]+(?:_[^_]+)*__(.+)$/);
+  return m ? m[1] : raw;
+}
+var init_mcp_tool_name = __esm({
+  "../packages/client/session/mcp-tool-name.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/model-label.ts
+function historyModel(entries3, engine, position3) {
+  if (!entries3) return void 0;
+  let newest = -Infinity;
+  let result;
+  for (let i = entries3.length - 1; i >= 0; i--) {
+    const entry = entries3[i];
+    if (!entry) continue;
+    const switched = entry.type === "system" && entry.subtype === "engine_switch";
+    if (!switched && entry.type !== "assistant") continue;
+    const rank = position3?.(entry);
+    if (rank !== void 0 && rank <= newest) continue;
+    const foreign = entry.engine && entry.engine !== engine;
+    const model = switched ? entry.model : entry.message?.model ?? entry.model;
+    const valid = typeof model === "string" && model && model !== "<synthetic>";
+    if (!foreign && !switched && !valid) continue;
+    result = !foreign && valid ? model : void 0;
+    if (rank === void 0) break;
+    newest = rank;
+  }
+  return result;
+}
+var init_model_label = __esm({
+  "../packages/client/session/model-label.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/compaction-progress.ts
+function endsCompaction(row2) {
+  return row2.type === "system" && row2.subtype === "compact_boundary" || row2.isCompactSummary === true;
+}
+var init_compaction_progress = __esm({
+  "../packages/client/session/compaction-progress.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/client/session/transcript-noise.ts
+var SYNTHETIC_USER_TEXTS;
+var init_transcript_noise = __esm({
+  "../packages/client/session/transcript-noise.ts"() {
+    "use strict";
+    SYNTHETIC_USER_TEXTS = /* @__PURE__ */ new Set([
+      "[Request interrupted by user]",
+      "[Request interrupted by user for tool use]",
+      "[Skipped by user]",
+      "No response requested.",
+      "(no content)",
+      "[Tool result missing due to internal error]"
+    ]);
   }
 });
 
@@ -4386,26 +4437,6 @@ var init_transcript_claims = __esm({
   }
 });
 
-// ../packages/client/session/chat-stored-entries.ts
-function isChatStoredEntry(entry) {
-  return typeof entry?.type === "string" && CHAT_STORED_ENTRY_TYPES.has(entry.type);
-}
-var CHAT_STORED_ENTRY_TYPES;
-var init_chat_stored_entries = __esm({
-  "../packages/client/session/chat-stored-entries.ts"() {
-    "use strict";
-    CHAT_STORED_ENTRY_TYPES = /* @__PURE__ */ new Set([
-      "user",
-      "assistant",
-      "system",
-      "attachment",
-      "mode",
-      "permission-mode",
-      "queue-operation"
-    ]);
-  }
-});
-
 // ../packages/client/session/tools-projection.ts
 function hasMarker(content) {
   if (typeof content === "string") return MARKERS.test(content);
@@ -4481,49 +4512,6 @@ var init_resume_not_found = __esm({
   "../packages/client/session/resume-not-found.ts"() {
     "use strict";
     RESUME_NOT_FOUND = "This conversation was not found on the Bridge server. Choose Retry or Start new conversation to continue.";
-  }
-});
-
-// ../packages/client/session/jsonl-cache-order.ts
-function cachePosition(e) {
-  if (typeof e._pos === "number") return e._pos;
-  if (typeof e._ord === "number") return e._ord;
-  return void 0;
-}
-function cacheFileOrderRanks(entries3) {
-  const ranks = new Float64Array(entries3.length);
-  let maxTagged = -1;
-  for (const e of entries3) {
-    const t = cachePosition(e);
-    if (t !== void 0 && t > maxTagged) maxTagged = t;
-  }
-  for (let i = 0; i < entries3.length; i++) {
-    const t = cachePosition(entries3[i]);
-    ranks[i] = t !== void 0 ? t : maxTagged + 1 + i;
-  }
-  return ranks;
-}
-function cacheFileOrder(entries3) {
-  const ranks = cacheFileOrderRanks(entries3);
-  const idx = Array.from({ length: entries3.length }, (_, i) => i);
-  idx.sort((a, b) => ranks[a] - ranks[b] || a - b);
-  return idx;
-}
-function cacheReorderIfNeeded(entries3) {
-  return inCacheFileOrder(entries3) ? void 0 : cacheFileOrder(entries3);
-}
-function inCacheFileOrder(entries3) {
-  let prior = -Infinity;
-  for (const row2 of entries3) {
-    const rank = cachePosition(row2) ?? Infinity;
-    if (rank < prior) return false;
-    prior = rank;
-  }
-  return true;
-}
-var init_jsonl_cache_order = __esm({
-  "../packages/client/session/jsonl-cache-order.ts"() {
-    "use strict";
   }
 });
 
@@ -4622,298 +4610,6 @@ var init_plan_approval = __esm({
     PLAN_TOOL = "ExitPlanMode";
     rejectedPlanMessage = (plan) => planAnswerMessage(plan, "I do not approve the plan. Do not carry it out. Ask me what to change, or propose another one.");
     approvedPlanMessage = (plan, ready) => planAnswerMessage(plan, `I approve the plan. ${ready ? "Carry it out." : "Request the approval again."}`);
-  }
-});
-
-// ../packages/host/session-activation.ts
-function setSessionActivateHandler(fn) {
-  handler = fn;
-  return { dispose: () => {
-    if (handler === fn) handler = null;
-  } };
-}
-function activateSessionForTab(tabId) {
-  if (!handler) return false;
-  handler(tabId);
-  return true;
-}
-var handler;
-var init_session_activation = __esm({
-  "../packages/host/session-activation.ts"() {
-    "use strict";
-    handler = null;
-  }
-});
-
-// ../packages/host/main/notifications/owned-notices.ts
-function configureOwnedNotices(host) {
-  ownedHost = host;
-}
-function getOwnedNoticeHost() {
-  return ownedHost;
-}
-function tabNoticeOwner(tabId) {
-  return `tab/${segment(tabId)}`;
-}
-function tabConditionOwner(tabId, ...kind) {
-  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
-}
-function closeOwnedNotices(owner3) {
-  ownedHost?.close(owner3);
-}
-var ownedHost, segment;
-var init_owned_notices = __esm({
-  "../packages/host/main/notifications/owned-notices.ts"() {
-    "use strict";
-    ownedHost = null;
-    segment = (value2) => encodeURIComponent(value2) || "_";
-  }
-});
-
-// ../packages/contracts/attention.ts
-function attentionFor(occurrence) {
-  switch (occurrence.kind) {
-    case "question":
-    case "approval":
-      return "decision";
-    // The person stopped it: nothing to tell them.
-    case "turn-end":
-      return occurrence.status === "interrupted" ? null : "turn-ended";
-    case "session-lost":
-    case "connection-lost":
-      return "connection-lost";
-    case "background-task":
-      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
-    case "tool-call":
-      return null;
-  }
-}
-var init_attention = __esm({
-  "../packages/contracts/attention.ts"() {
-    "use strict";
-  }
-});
-
-// ../packages/host/main/notifications/toast-window.ts
-function setToastRouteHandler(handler2) {
-  routeHandler = handler2;
-}
-function configureTransientNotice(fn) {
-  transientNotice = fn;
-}
-function showPlain(severity, text8, ...items2) {
-  if (severity === "error") return humanWindow.showErrorMessage(text8, ...items2);
-  if (severity === "warning") return humanWindow.showWarningMessage(text8, ...items2);
-  return humanWindow.showInformationMessage(text8, ...items2);
-}
-function showTimedNotice(severity, text8, durationMs) {
-  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
-    void transientNotice(text8, { severity, durationMs });
-    return;
-  }
-  void showPlain(severity, text8);
-}
-function showOwnedNotice(owner3, severity, text8, items2 = [], durationMs) {
-  const host = getOwnedNoticeHost();
-  if (!host) return Promise.resolve(showPlain(severity, text8, ...items2));
-  const waits2 = items2.length > 0 && !durationMs;
-  const notify = waits2 ? invokeHumanWait() : null;
-  notify?.(true);
-  const options = durationMs ? { severity, owner: owner3, durationMs } : { severity, owner: owner3 };
-  return host.show(text8, options, ...items2).finally(() => notify?.(false));
-}
-function toastOwner(opts) {
-  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
-}
-function spawnToast(opts, forceOpts) {
-  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
-  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
-  const text8 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  const owner3 = toastOwner(opts);
-  let shown2;
-  if (opts.kind === "question") {
-    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner3, "info", text8, ["Open"]) : humanWindow.showInformationMessage(text8, "Open");
-  } else {
-    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner3, "info", text8, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text8, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text8, "Open");
-  }
-  liveToasts.set(owner3, opts);
-  const settled2 = () => {
-    if (liveToasts.get(owner3) === opts) liveToasts.delete(owner3);
-  };
-  void Promise.resolve(shown2).then((picked) => {
-    settled2();
-    if (picked !== "Open") return;
-    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
-    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-  }, settled2);
-  return true;
-}
-function closeToastsMatching(predicate) {
-  for (const [owner3, opts] of [...liveToasts]) {
-    if (!predicate(opts)) continue;
-    liveToasts.delete(owner3);
-    closeOwnedNotices(owner3);
-  }
-}
-var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
-var init_toast_window = __esm({
-  "../packages/host/main/notifications/toast-window.ts"() {
-    "use strict";
-    init_human_interaction();
-    init_human_window();
-    init_session_activation();
-    init_owned_notices();
-    init_attention();
-    init_owned_notices();
-    routeHandler = null;
-    notificationsEnabled = () => true;
-    transientNotice = null;
-    FINISHED_TOAST_MS = 8e3;
-    liveToasts = /* @__PURE__ */ new Map();
-  }
-});
-
-// ../packages/client/transport/wire-versions.ts
-function peerWire(value2) {
-  if (value2 === void 0 || value2 === null) return 1;
-  if (typeof value2 === "string" && /^[1-9][0-9]{0,8}$/.test(value2)) return Number(value2);
-  return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 1 ? value2 : null;
-}
-function wireRefusalPrefix(channel) {
-  return `Bridge ${channel} wire `;
-}
-function refused(channel, theirs, reason2) {
-  const oldest = WIRE_OLDEST[channel], newest = WIRE[channel];
-  const speaks = oldest === newest ? `${newest}` : `${oldest}-${newest}`;
-  return {
-    ok: false,
-    refusal: { kind: "wire-refused", channel, oldest, newest, theirs, message: `${wireRefusalPrefix(channel)}${speaks} cannot talk to a peer that ${reason2}. Update the older side.` }
-  };
-}
-function readWireAnswer(channel, answered) {
-  const theirs = peerWire(answered);
-  if (theirs === null) return refused(channel, answered, `answered wire ${JSON.stringify(answered)}`);
-  if (theirs < WIRE_OLDEST[channel] || theirs > WIRE[channel]) return refused(channel, answered, `answered wire ${theirs}`);
-  return { ok: true, version: theirs };
-}
-function readWireRefusal(value2) {
-  const r = value2;
-  return r && r.kind === "wire-refused" && typeof r.channel === "string" && r.channel in WIRE && typeof r.message === "string" && typeof r.oldest === "number" && typeof r.newest === "number" ? r : null;
-}
-var WIRE, WIRE_OLDEST, WIRE_HEADER;
-var init_wire_versions = __esm({
-  "../packages/client/transport/wire-versions.ts"() {
-    "use strict";
-    WIRE = {
-      /** The session socket (client library <-> server). */
-      session: 1,
-      /** The browser workspace socket (page <-> workspace host). */
-      workspace: 1,
-      /** The dashboard feed socket. */
-      dashboard: 1,
-      /** A dashboard console socket. */
-      console: 1,
-      /** The Bridge HTTP API (`X-Bridge-Wire` on a request and its answer). */
-      http: 1,
-      /** KaminIDE host <-> page IPC: one bundle, so the number is only reported. */
-      page: 1
-    };
-    WIRE_OLDEST = {
-      session: 1,
-      workspace: 1,
-      dashboard: 1,
-      console: 1,
-      http: 1,
-      page: 1
-    };
-    WIRE_HEADER = "X-Bridge-Wire";
-  }
-});
-
-// ../packages/contracts/call-end.ts
-var CALL_SESSION_ENDED;
-var init_call_end = __esm({
-  "../packages/contracts/call-end.ts"() {
-    "use strict";
-    CALL_SESSION_ENDED = Object.freeze({ reason: "session-ended" });
-  }
-});
-
-// ../packages/contracts/shell-limits.ts
-function shellTimeoutMs(timeout, deadline2, now = Date.now()) {
-  const requested = typeof timeout === "number" && Number.isFinite(timeout) ? Math.max(1, Math.min(timeout, SHELL_MAX_MS)) : SHELL_DEFAULT_MS;
-  if (deadline2 === void 0) return requested;
-  if (!Number.isFinite(deadline2) || deadline2 <= now) return 0;
-  return Math.min(requested, deadline2 - now);
-}
-var SHELL_DEFAULT_MS, SHELL_MAX_MS;
-var init_shell_limits = __esm({
-  "../packages/contracts/shell-limits.ts"() {
-    "use strict";
-    SHELL_DEFAULT_MS = 25 * 6e4;
-    SHELL_MAX_MS = 30 * 6e4;
-  }
-});
-
-// ../packages/contracts/client-tools.ts
-function tool(category, route, timeoutMs, requires = "always") {
-  return { category, route, timeoutMs, requires };
-}
-function clientTool(name) {
-  return Object.hasOwn(CLIENT_TOOLS, name) ? CLIENT_TOOLS[name] : void 0;
-}
-function unavailableClientTool(name, available2) {
-  if (!available2 || available2.includes(name)) return;
-  const route = clientTool(name)?.route;
-  if (route === "replacement" || route === "bridge") return "Tool " + name + " is not available in this session";
-}
-function isCatalogRelay(name) {
-  return name === "__bridge_mcp_resource_read" || name === "__bridge_mcp_prompt_get";
-}
-function toolsForRoute(route) {
-  return Object.keys(CLIENT_TOOLS).filter((name) => clientTool(name)?.route === route);
-}
-var DEFAULT_CALL_MS, LONG_CALL_MS, EXTERNAL_CALL_MAX_MS, CLIENT_TOOLS;
-var init_client_tools = __esm({
-  "../packages/contracts/client-tools.ts"() {
-    "use strict";
-    init_shell_limits();
-    DEFAULT_CALL_MS = 12e4;
-    LONG_CALL_MS = 30 * 6e4;
-    EXTERNAL_CALL_MAX_MS = 30 * 6e4;
-    CLIENT_TOOLS = {
-      Read: tool("read-only", "replacement", LONG_CALL_MS),
-      ListWorkspaceSkills: tool("read-only", "skills", DEFAULT_CALL_MS),
-      Write: tool("write", "replacement", LONG_CALL_MS),
-      Edit: tool("write", "replacement", LONG_CALL_MS),
-      Glob: tool("read-only", "replacement", LONG_CALL_MS),
-      Grep: tool("read-only", "replacement", LONG_CALL_MS),
-      Bash: tool("shell", "replacement", SHELL_MAX_MS, "bash"),
-      PowerShell: tool("shell", "replacement", SHELL_MAX_MS, "powershell"),
-      BashOutput: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
-      KillShell: tool("shell", "replacement", DEFAULT_CALL_MS, "shell"),
-      NotebookEdit: tool("write", "replacement", LONG_CALL_MS),
-      WebFetch: tool("network", "replacement", LONG_CALL_MS),
-      EnterWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
-      ExitWorktree: tool("git", "replacement", LONG_CALL_MS, "git"),
-      AskUserQuestion: tool("ui", "replacement", null),
-      ExitPlanMode: tool("ui", "plan", null),
-      EnterPlanMode: tool("ui", "plan", null),
-      PushNotification: tool("notification", "replacement", DEFAULT_CALL_MS),
-      ShowWidget: tool("ui", "bridge", DEFAULT_CALL_MS),
-      preview_mount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      preview_update: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      preview_unmount: tool("preview", "bridge", DEFAULT_CALL_MS, "preview"),
-      TodoWrite: tool("todo", "replacement", DEFAULT_CALL_MS),
-      TodoList: tool("todo", "bridge", DEFAULT_CALL_MS),
-      ToolSearch: tool("read-only", "native-search", DEFAULT_CALL_MS),
-      LspDiagnostics: tool("lsp", "bridge", LONG_CALL_MS),
-      LspHover: tool("lsp", "bridge", LONG_CALL_MS),
-      LspDefinition: tool("lsp", "bridge", LONG_CALL_MS),
-      LspReferences: tool("lsp", "bridge", LONG_CALL_MS),
-      BridgeExtensions: tool("read-only", "bridge", LONG_CALL_MS),
-      ManageBridgeExtension: tool("extension", "bridge", LONG_CALL_MS)
-    };
   }
 });
 
@@ -5515,6 +5211,30 @@ var init_transcript_export = __esm({
   }
 });
 
+// ../packages/contracts/attention.ts
+function attentionFor(occurrence) {
+  switch (occurrence.kind) {
+    case "question":
+    case "approval":
+      return "decision";
+    // The person stopped it: nothing to tell them.
+    case "turn-end":
+      return occurrence.status === "interrupted" ? null : "turn-ended";
+    case "session-lost":
+    case "connection-lost":
+      return "connection-lost";
+    case "background-task":
+      return occurrence.startedByPerson && occurrence.finished ? "task-finished" : null;
+    case "tool-call":
+      return null;
+  }
+}
+var init_attention = __esm({
+  "../packages/contracts/attention.ts"() {
+    "use strict";
+  }
+});
+
 // ../packages/contracts/engine-capabilities.ts
 function capabilitiesOf(engine) {
   if (engine === void 0 || engine === null) return CLAUDE2;
@@ -5618,6 +5338,287 @@ var init_engine_capabilities = __esm({
       codex: CODEX,
       antigravity: ANTIGRAVITY
     };
+  }
+});
+
+// ../packages/host/main/bridge-state.ts
+function initBridgeState(storageDir, options = {}) {
+  stateRoot = storageDir;
+  if (!options.isDefaultProfile) return;
+  const marker = import_node_path14.default.join(storageDir, migrationMarker);
+  try {
+    if (import_node_fs13.default.existsSync(marker)) return;
+    const legacyDir = options.legacyDir ?? import_node_path14.default.join(claudeHome().root, "open-claude-bridge");
+    import_node_fs13.default.mkdirSync(storageDir, { recursive: true });
+    for (const name of migratedFiles) {
+      const source = import_node_path14.default.join(legacyDir, name);
+      const target = import_node_path14.default.join(storageDir, name);
+      if (import_node_fs13.default.existsSync(target) || !import_node_fs13.default.existsSync(source)) continue;
+      try {
+        import_node_fs13.default.copyFileSync(source, target, import_node_fs13.default.constants.COPYFILE_EXCL);
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+    import_node_fs13.default.writeFileSync(marker, "1\n", "utf8");
+  } catch (error) {
+    console.warn("[bridge] Home-state migration deferred:", error);
+  }
+}
+function bridgeStatePath(...parts) {
+  if (!stateRoot) throw new Error("Bridge state directory has not been initialized by the host");
+  return import_node_path14.default.join(stateRoot, ...parts);
+}
+var import_node_fs13, import_node_path14, stateRoot, migratedFiles, migrationMarker;
+var init_bridge_state = __esm({
+  "../packages/host/main/bridge-state.ts"() {
+    "use strict";
+    import_node_fs13 = __toESM(require("node:fs"), 1);
+    import_node_path14 = __toESM(require("node:path"), 1);
+    init_bridge_home();
+    migratedFiles = ["tabs-state.json", "plugin-hook-approvals.json", "mcp-servers.json", "mcp-tool-schemas.json"];
+    migrationMarker = ".home-state-migrated-v1";
+  }
+});
+
+// ../packages/host/shim/host-compat.ts
+var host_compat_exports = {};
+__export(host_compat_exports, {
+  BrowserWindow: () => BrowserWindow,
+  app: () => app,
+  dialog: () => dialog,
+  ipcMain: () => ipcMain,
+  registerShimWindow: () => registerShimWindow,
+  safeStorage: () => safeStorage,
+  shell: () => shell,
+  unregisterShimWindow: () => unregisterShimWindow
+});
+function registerShimWindow(win) {
+  if (!_windows.includes(win)) _windows.push(win);
+}
+function unregisterShimWindow(win) {
+  const index = _windows.indexOf(win);
+  if (index >= 0) _windows.splice(index, 1);
+}
+var import_node_events, os4, vscode2, _windows, BrowserWindow, IpcMainShim, ipcMain, shell, app, safeStorage, dialog;
+var init_host_compat = __esm({
+  "../packages/host/shim/host-compat.ts"() {
+    "use strict";
+    import_node_events = require("node:events");
+    os4 = __toESM(require("node:os"), 1);
+    vscode2 = __toESM(require("vscode"), 1);
+    init_human_window();
+    init_bridge_state();
+    _windows = [];
+    BrowserWindow = {
+      getAllWindows() {
+        return _windows;
+      }
+    };
+    IpcMainShim = class extends import_node_events.EventEmitter {
+      handlers = /* @__PURE__ */ new Map();
+      handle(channel, fn) {
+        this.handlers.set(channel, fn);
+      }
+      handleOnce(channel, fn) {
+        this.handlers.set(channel, (e, ...a) => {
+          this.handlers.delete(channel);
+          return fn(e, ...a);
+        });
+      }
+      removeHandler(channel) {
+        this.handlers.delete(channel);
+      }
+      hasHandler(channel) {
+        return this.handlers.has(channel);
+      }
+      /** Invoke a registered `handle()` channel — used by the bridge router for
+       *  webview `invoke()` calls. */
+      async invokeHandler(channel, event, ...args) {
+        const fn = this.handlers.get(channel);
+        if (!fn) throw new Error(`No ipc handler registered for "${channel}"`);
+        return await fn(event, ...args);
+      }
+    };
+    ipcMain = new IpcMainShim();
+    ipcMain.setMaxListeners(0);
+    shell = {
+      async openPath(p) {
+        try {
+          await vscode2.window.showTextDocument(vscode2.Uri.file(p));
+        } catch (error) {
+          if (await vscode2.env.openExternal(vscode2.Uri.file(p)) === false) throw error;
+        }
+      },
+      async showItemInFolder(p) {
+        await vscode2.commands.executeCommand("revealFileInOS", vscode2.Uri.file(p));
+      }
+    };
+    app = {
+      getPath(name) {
+        if (name === "userData") return bridgeStatePath();
+        if (name === "home") return os4.homedir();
+        if (name === "temp") return os4.tmpdir();
+        return os4.homedir();
+      }
+    };
+    safeStorage = {
+      isEncryptionAvailable() {
+        return false;
+      },
+      encryptString(s) {
+        return Buffer.from(s, "utf8");
+      },
+      decryptString(b) {
+        return b.toString("utf8");
+      }
+    };
+    dialog = {
+      async showSaveDialog(_win, opts) {
+        const uri = await humanWindow.showSaveDialog({
+          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0,
+          filters: opts.filters ? Object.fromEntries(opts.filters.map((f) => [f.name, f.extensions])) : void 0
+        });
+        return { canceled: !uri, filePath: uri?.fsPath };
+      },
+      // Open dialog used by `plugins:install-local` (folder picker). Maps to the
+      // host's native open dialog; canFolders/canFiles derived from `properties`.
+      async showOpenDialog(opts) {
+        const props = opts.properties ?? [];
+        const uris = await humanWindow.showOpenDialog({
+          canSelectFolders: props.includes("openDirectory"),
+          canSelectFiles: props.includes("openFile") || !props.includes("openDirectory"),
+          canSelectMany: props.includes("multiSelections"),
+          title: opts.title,
+          defaultUri: opts.defaultPath ? vscode2.Uri.file(opts.defaultPath) : void 0
+        });
+        return { canceled: !uris || uris.length === 0, filePaths: (uris ?? []).map((u) => u.fsPath) };
+      }
+    };
+  }
+});
+
+// ../packages/host/session-activation.ts
+function setSessionActivateHandler(fn) {
+  handler = fn;
+  return { dispose: () => {
+    if (handler === fn) handler = null;
+  } };
+}
+function activateSessionForTab(tabId) {
+  if (!handler) return false;
+  handler(tabId);
+  return true;
+}
+var handler;
+var init_session_activation = __esm({
+  "../packages/host/session-activation.ts"() {
+    "use strict";
+    handler = null;
+  }
+});
+
+// ../packages/host/main/notifications/owned-notices.ts
+function configureOwnedNotices(host) {
+  ownedHost = host;
+}
+function getOwnedNoticeHost() {
+  return ownedHost;
+}
+function tabNoticeOwner(tabId) {
+  return `tab/${segment(tabId)}`;
+}
+function tabConditionOwner(tabId, ...kind) {
+  return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
+}
+function closeOwnedNotices(owner3) {
+  ownedHost?.close(owner3);
+}
+var ownedHost, segment;
+var init_owned_notices = __esm({
+  "../packages/host/main/notifications/owned-notices.ts"() {
+    "use strict";
+    ownedHost = null;
+    segment = (value2) => encodeURIComponent(value2) || "_";
+  }
+});
+
+// ../packages/host/main/notifications/toast-window.ts
+function setToastRouteHandler(handler2) {
+  routeHandler = handler2;
+}
+function configureTransientNotice(fn) {
+  transientNotice = fn;
+}
+function showPlain(severity, text8, ...items2) {
+  if (severity === "error") return humanWindow.showErrorMessage(text8, ...items2);
+  if (severity === "warning") return humanWindow.showWarningMessage(text8, ...items2);
+  return humanWindow.showInformationMessage(text8, ...items2);
+}
+function showTimedNotice(severity, text8, durationMs) {
+  if (transientNotice && typeof durationMs === "number" && durationMs > 0) {
+    void transientNotice(text8, { severity, durationMs });
+    return;
+  }
+  void showPlain(severity, text8);
+}
+function showOwnedNotice(owner3, severity, text8, items2 = [], durationMs) {
+  const host = getOwnedNoticeHost();
+  if (!host) return Promise.resolve(showPlain(severity, text8, ...items2));
+  const waits2 = items2.length > 0 && !durationMs;
+  const notify = waits2 ? invokeHumanWait() : null;
+  notify?.(true);
+  const options = durationMs ? { severity, owner: owner3, durationMs } : { severity, owner: owner3 };
+  return host.show(text8, options, ...items2).finally(() => notify?.(false));
+}
+function toastOwner(opts) {
+  return opts.kind === "question" ? tabConditionOwner(opts.tabId, "question", opts.requestId ?? "") : tabConditionOwner(opts.tabId, "finished");
+}
+function spawnToast(opts, forceOpts) {
+  if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
+  if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
+  const text8 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
+  const owner3 = toastOwner(opts);
+  let shown2;
+  if (opts.kind === "question") {
+    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner3, "info", text8, ["Open"]) : humanWindow.showInformationMessage(text8, "Open");
+  } else {
+    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner3, "info", text8, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text8, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text8, "Open");
+  }
+  liveToasts.set(owner3, opts);
+  const settled3 = () => {
+    if (liveToasts.get(owner3) === opts) liveToasts.delete(owner3);
+  };
+  void Promise.resolve(shown2).then((picked) => {
+    settled3();
+    if (picked !== "Open") return;
+    if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
+    else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
+  }, settled3);
+  return true;
+}
+function closeToastsMatching(predicate) {
+  for (const [owner3, opts] of [...liveToasts]) {
+    if (!predicate(opts)) continue;
+    liveToasts.delete(owner3);
+    closeOwnedNotices(owner3);
+  }
+}
+var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
+var init_toast_window = __esm({
+  "../packages/host/main/notifications/toast-window.ts"() {
+    "use strict";
+    init_human_interaction();
+    init_human_window();
+    init_session_activation();
+    init_owned_notices();
+    init_attention();
+    init_owned_notices();
+    routeHandler = null;
+    notificationsEnabled = () => true;
+    transientNotice = null;
+    FINISHED_TOAST_MS = 8e3;
+    liveToasts = /* @__PURE__ */ new Map();
   }
 });
 
@@ -14948,10 +14949,10 @@ function boundedText() {
 }
 function collectHookResult(proc, payload, start, timeoutMs) {
   return new Promise((resolve3) => {
-    let settled2 = false;
+    let settled3 = false;
     const finish = (result) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       proc.stdout?.off("data", stdoutCap.add);
       proc.stderr?.off("data", stderrCap.add);
       stdoutCap.text = stderrCap.text = "";
@@ -14984,7 +14985,7 @@ function collectHookResult(proc, payload, start, timeoutMs) {
     }, timeoutMs);
     let drain3;
     const report2 = (code, signal) => {
-      if (settled2) return;
+      if (settled3) return;
       clearTimeout3(killer);
       clearTimeout3(drain3);
       const { stdout, stderr } = streams();
@@ -15008,14 +15009,14 @@ function collectHookResult(proc, payload, start, timeoutMs) {
     };
     let exitCode = null;
     proc.once("exit", (code, signal) => {
-      if (settled2) return;
+      if (settled3) return;
       clearTimeout3(killer);
       exitCode = code;
       drain3 = setTimeout3(() => report2(code, signal), HOOK_OUTPUT_DRAIN_MS);
     });
     proc.once("close", (code, signal) => report2(code ?? exitCode, signal));
     proc.once("error", (err) => {
-      if (settled2) return;
+      if (settled3) return;
       clearTimeout3(killer);
       clearTimeout3(drain3);
       const { stdout, stderr } = streams();
@@ -30232,16 +30233,16 @@ async function spawnRipgrep(args, timeoutMs, { signal, onProgress } = {}, single
       stderr += decoder2.write(chunk.length > room ? chunk.subarray(0, room) : chunk);
       diagnosticBytes += chunk.length;
     });
-    let settled2 = false;
+    let settled3 = false;
     child.on("error", (err) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       reject(err);
     });
     child.on("close", (code) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       resolve3({
         stdout: (stdoutChunks.length === 1 ? stdoutChunks[0] : Buffer.concat(stdoutChunks)).toString("utf8"),
@@ -31816,13 +31817,13 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const stderrCapture = new StreamCapture("stderr");
     let timedOut = false;
     let cancelled = false;
-    let settled2 = false;
+    let settled3 = false;
     let drainTimer;
     let forceTimer;
     let treeKilling = false;
     const finish = async (code, failure3, pipesOpen = false) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timer);
       clearTimeout(drainTimer);
       drainTimer = void 0;
@@ -31918,7 +31919,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const capture3 = (pipe, output) => {
       const live = new import_node_string_decoder4.StringDecoder("utf8");
       pipe?.on("data", (chunk) => {
-        if (settled2) return;
+        if (settled3) return;
         if (onOutput) {
           const text8 = live.write(chunk);
           if (text8) onOutput(text8);
@@ -31931,7 +31932,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
         void pending6.then(() => {
           writes--;
           drainTimer?.refresh();
-          if (!settled2) pipe.resume();
+          if (!settled3) pipe.resume();
         });
       });
     };
@@ -31939,7 +31940,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     capture3(child.stderr, stderrCapture);
     child.on("error", (err) => finish(null, `Failed to execute command: ${err.message}`));
     child.once("exit", (code) => {
-      if (settled2 || forceTimer) return;
+      if (settled3 || forceTimer) return;
       drainTimer = setTimeout(() => {
         if (writes) drainTimer?.refresh();
         else void finish(code, void 0, true);
@@ -54842,95 +54843,6 @@ var PermissionConsoleFocus = class {
 // src/index.ts
 var kaminide10 = __toESM(require("kaminide"), 1);
 
-// src/webview-html.ts
-var import_node_fs12 = __toESM(require("node:fs"), 1);
-var import_node_path13 = __toESM(require("node:path"), 1);
-var PAGES_DIR = "pages";
-var ASSET_BASE = "%BRIDGE_ASSET_BASE%";
-function loadWebviewHtml(extensionPath, file, assetBase) {
-  try {
-    return import_node_fs12.default.readFileSync(import_node_path13.default.join(extensionPath, file), "utf8").split(ASSET_BASE).join(assetBase);
-  } catch {
-    return `<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'><h2>KBridge</h2><p>${file} missing \u2014 run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`;
-  }
-}
-
-// src/bridge-host.ts
-var import_node_crypto48 = require("node:crypto");
-init_host_compat();
-
-// ../packages/host/bridge-host.ts
-var import_node_crypto47 = require("node:crypto");
-var vscode7 = __toESM(require("vscode"), 1);
-init_host_compat();
-
-// ../packages/host/chat-notices.ts
-init_plan_approval();
-init_toast_window();
-var PLAN2 = "A plan is waiting for your decision";
-var QUESTION = "A chat is waiting for your answer";
-var CONNECTOR = "A connector is waiting for your answer";
-var WORDS = {
-  "permission-request": (_card, chat) => ["A chat is waiting for your permission", chat],
-  "elicitation-request": ({ toolName, message, connector }, chat) => toolName === PLAN_TOOL ? [PLAN2, chat] : [connector ? CONNECTOR : QUESTION, message || chat],
-  "ask-user-question": ({ isPlanApproval, questions, question }, chat) => isPlanApproval ? [PLAN2, chat] : [QUESTION, questions?.[0]?.question || question || chat],
-  "mcp-elicitation-request": ({ serverName, message }, chat) => [CONNECTOR, [serverName, message].filter(Boolean).join(": ") || chat]
-};
-function chatNotices(tabs2, pageVisible, open) {
-  const onScreen = (tabId) => tabs2.getActiveTabId() === tabId && pageVisible();
-  const nameOf = (tabId, otherwise = "Session") => {
-    const tab = tabs2.getTab(tabId);
-    return tab?.sessionTitle || tab?.label || otherwise;
-  };
-  const known2 = /* @__PURE__ */ new Map();
-  let marked = /* @__PURE__ */ new Set();
-  const asked3 = ({ channel, args }) => {
-    const words = WORDS[channel];
-    const form = channel === "mcp-elicitation-request";
-    const card = args[form ? 0 : 1];
-    const chat = form ? card.tabId : args[0];
-    const tabId = form ? chat ?? tabs2.getActiveTabId() ?? "" : chat;
-    return words && typeof tabId === "string" ? { key: JSON.stringify([channel, chat ?? null, card.requestId]), tabId, card, words: (name) => words(card, name) } : void 0;
-  };
-  const closeNotice = (tabId, requestId) => closeToastsMatching((shown2) => shown2.kind === "question" && shown2.requestId === requestId && shown2.tabId === tabId);
-  tabs2.hooks.onSessionIdle = (tabId, rawTitle) => {
-    if (onScreen(tabId)) return;
-    spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab \xAB${nameOf(tabId, rawTitle)}\xBB is ready.` });
-  };
-  return {
-    /** A card came or went, or the person may see another chat now. A card is
-     *  announced once: when it comes and nobody sees it. */
-    update() {
-      const cards2 = open().map(asked3).filter((card) => card !== void 0);
-      const keys = new Set(cards2.map(({ key: key2 }) => key2));
-      for (const [key2, { tabId, requestId }] of known2) if (!keys.has(key2)) {
-        known2.delete(key2);
-        closeNotice(tabId, requestId);
-      }
-      const unseen = cards2.filter(({ tabId }) => !onScreen(tabId));
-      for (const { key: key2, tabId, card: { requestId }, words } of cards2) {
-        const before = known2.get(key2);
-        if (onScreen(tabId)) closeNotice(before?.tabId ?? tabId, requestId);
-        if (before) continue;
-        known2.set(key2, { tabId, requestId });
-        if (onScreen(tabId)) continue;
-        const [title, text8] = words(`Tab \xAB${nameOf(tabId)}\xBB`);
-        spawnToast({ kind: "question", tabId, requestId, title, message: text8.slice(0, 240), sticky: true });
-      }
-      const asking2 = new Set(unseen.map(({ tabId }) => tabId));
-      const changed2 = [...marked, ...asking2].filter((tabId) => marked.has(tabId) !== asking2.has(tabId));
-      marked = asking2;
-      for (const tabId of changed2) {
-        tabs2.acts.markAsking(tabId, asking2.has(tabId));
-        tabs2.hooks.onAsking?.(tabId, asking2.has(tabId));
-      }
-    }
-  };
-}
-
-// ../packages/host/chat-questions.ts
-var import_node_crypto3 = require("node:crypto");
-
 // ../packages/client/transport/endpoint.ts
 function sessionEndpoint(serverUrl) {
   const base = serverUrl.replace(/^http/, "ws").replace(/\/+$/, "").replace(/\/ws\/session$/, "").replace(/\/\/localhost(?=[:/]|$)/i, "//127.0.0.1");
@@ -54959,6 +54871,7 @@ function reconnectDelay(attempt, random = () => Math.random()) {
 }
 var INVALID_TOKEN_CLOSE_CODE = 4001;
 var SESSION_LIMIT_CLOSE_CODE = 4002;
+var UPDATE_CLOSE_CODE = 4010;
 var SESSION_TAKEN_CLOSE_CODE = 4003;
 var SESSION_TAKEN_NOTICE = "This chat was opened in another window, which now holds it. Choose Retry to continue it here.";
 function stickyRefusal(previous, next, intentional) {
@@ -55317,10 +55230,10 @@ var SessionLink = class {
     this.retry.clearStability();
   }
   /** Release the socket and close it if it is still open or opening. */
-  teardown() {
+  teardown(code) {
     const socket = this.release();
     socket?.release?.();
-    if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close();
+    if (socket && (socket.readyState === SOCKET_OPEN || socket.readyState === SOCKET_CONNECTING)) socket.close(code);
   }
   /** Drop the socket at once; its close event drives the reconnect. */
   terminate() {
@@ -59761,8 +59674,19 @@ function handleServerMessage(msg, ctx) {
 
 // ../packages/client/host/session-close.ts
 var closing = /* @__PURE__ */ new Set();
+var settled;
 function closeSessionEndTransports() {
   for (const close of [...closing]) close();
+}
+async function sessionEnds(limitMs) {
+  let timer;
+  if (closing.size) await new Promise((resolve3) => {
+    settled = resolve3;
+    timer = setTimeout(resolve3, limitMs);
+  });
+  clearTimeout(timer);
+  settled = void 0;
+  closeSessionEndTransports();
 }
 function waitForSessionClosed(sock, runHook2, onMessage = () => {
 }, onClosed = () => {
@@ -59775,6 +59699,7 @@ function waitForSessionClosed(sock, runHook2, onMessage = () => {
     closed = true;
     clearTimeout(afterClosed);
     closing.delete(finish);
+    if (!closing.size) settled?.();
     onClosed();
     if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
     recover?.(transferred);
@@ -60171,7 +60096,7 @@ var CODEX_CHAT_COMMANDS = withBridgePrompts([
 ]);
 
 // ../packages/contracts/antigravity-chat-commands.ts
-var commands2 = [
+var commands = [
   ["add-dir", "Add a directory to the workspace"],
   ["agents", "List available custom agents"],
   ["artifact", "View and review artifacts"],
@@ -60235,7 +60160,7 @@ var aliases = {
   usage: ["quota"]
 };
 var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
-var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
+var ANTIGRAVITY_COMMAND_OPERATIONS = commands.map(([name, description]) => ({
   name,
   description,
   spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
@@ -60704,8 +60629,10 @@ function tabCoreHost(tab) {
 }
 
 // ../packages/client/host/tab-end.ts
-function disconnectTab(tab, opts) {
+function disconnectTab(tab, asked3) {
   const { link, history, core } = tab;
+  const closed = asked3.leaving === "closed";
+  const opts = closed ? { ...asked3, endSession: true } : asked3;
   history.download.dispose();
   const terminal = opts.endSession || tab.disposed;
   let waitingForClose = false;
@@ -60713,10 +60640,10 @@ function disconnectTab(tab, opts) {
   tab.hibernating = false;
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
     const session = core.handoffWait?.sessionId ?? tab.connection.state.sessionId;
-    const recover = tab.disposed && session && tab.endsWithReceipt && opts.linger !== false ? tab.tabHooks.closingQueue?.(tab.tabId, session) : void 0;
+    const recover = !closed && tab.disposed && session && tab.endsWithReceipt && opts.linger !== false ? tab.tabHooks.closingQueue?.(tab.tabId, session) : void 0;
     let sent = true;
     try {
-      if (!core.handoffWait) writeFrame(tab.ws, { type: "session:end", ...recover && { handoff: true } });
+      if (!core.handoffWait) writeFrame(tab.ws, { type: "session:end", ...recover && { handoff: true }, ...closed && { leaving: true } });
     } catch {
       sent = false;
       recover?.([]);
@@ -60738,7 +60665,7 @@ function disconnectTab(tab, opts) {
       );
     }
   }
-  link.teardown();
+  link.teardown(opts.leaving === "update" ? UPDATE_CLOSE_CODE : void 0);
   if (tab.disposed && opts.endSession) history.batcher.clear();
   else {
     history.batcher.flushMain();
@@ -63172,7 +63099,7 @@ var SessionTab = class {
   disconnect(opts = {}) {
     this.session.disconnect(opts);
   }
-  /** Final teardown. Only an explicit tab close ends the server CLI. */
+  /** Final teardown. Only a tab the person closes, alone or with the app, ends the server CLI. */
   dispose(opts = {}) {
     const { session } = this;
     const { core } = session;
@@ -63473,7 +63400,94 @@ function openSessionRecord(tabs2, base, record7, creation = {}) {
 // ../packages/client/host.ts
 init_mcp_tool_name();
 
+// src/webview-html.ts
+var import_node_fs12 = __toESM(require("node:fs"), 1);
+var import_node_path13 = __toESM(require("node:path"), 1);
+var PAGES_DIR = "pages";
+var ASSET_BASE = "%BRIDGE_ASSET_BASE%";
+function loadWebviewHtml(extensionPath, file, assetBase) {
+  try {
+    return import_node_fs12.default.readFileSync(import_node_path13.default.join(extensionPath, file), "utf8").split(ASSET_BASE).join(assetBase);
+  } catch {
+    return `<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'><h2>KBridge</h2><p>${file} missing \u2014 run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`;
+  }
+}
+
+// src/bridge-host.ts
+var import_node_crypto48 = require("node:crypto");
+init_host_compat();
+
+// ../packages/host/bridge-host.ts
+var import_node_crypto47 = require("node:crypto");
+var vscode7 = __toESM(require("vscode"), 1);
+init_host_compat();
+
+// ../packages/host/chat-notices.ts
+init_plan_approval();
+init_toast_window();
+var PLAN2 = "A plan is waiting for your decision";
+var QUESTION = "A chat is waiting for your answer";
+var CONNECTOR = "A connector is waiting for your answer";
+var WORDS = {
+  "permission-request": (_card, chat) => ["A chat is waiting for your permission", chat],
+  "elicitation-request": ({ toolName, message, connector }, chat) => toolName === PLAN_TOOL ? [PLAN2, chat] : [connector ? CONNECTOR : QUESTION, message || chat],
+  "ask-user-question": ({ isPlanApproval, questions, question }, chat) => isPlanApproval ? [PLAN2, chat] : [QUESTION, questions?.[0]?.question || question || chat],
+  "mcp-elicitation-request": ({ serverName, message }, chat) => [CONNECTOR, [serverName, message].filter(Boolean).join(": ") || chat]
+};
+function chatNotices(tabs2, pageVisible, open) {
+  const onScreen = (tabId) => tabs2.getActiveTabId() === tabId && pageVisible();
+  const nameOf = (tabId, otherwise = "Session") => {
+    const tab = tabs2.getTab(tabId);
+    return tab?.sessionTitle || tab?.label || otherwise;
+  };
+  const known2 = /* @__PURE__ */ new Map();
+  let marked = /* @__PURE__ */ new Set();
+  const asked3 = ({ channel, args }) => {
+    const words = WORDS[channel];
+    const form = channel === "mcp-elicitation-request";
+    const card = args[form ? 0 : 1];
+    const chat = form ? card.tabId : args[0];
+    const tabId = form ? chat ?? tabs2.getActiveTabId() ?? "" : chat;
+    return words && typeof tabId === "string" ? { key: JSON.stringify([channel, chat ?? null, card.requestId]), tabId, card, words: (name) => words(card, name) } : void 0;
+  };
+  const closeNotice = (tabId, requestId) => closeToastsMatching((shown2) => shown2.kind === "question" && shown2.requestId === requestId && shown2.tabId === tabId);
+  tabs2.hooks.onSessionIdle = (tabId, rawTitle) => {
+    if (onScreen(tabId)) return;
+    spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab \xAB${nameOf(tabId, rawTitle)}\xBB is ready.` });
+  };
+  return {
+    /** A card came or went, or the person may see another chat now. A card is
+     *  announced once: when it comes and nobody sees it. */
+    update() {
+      const cards2 = open().map(asked3).filter((card) => card !== void 0);
+      const keys = new Set(cards2.map(({ key: key2 }) => key2));
+      for (const [key2, { tabId, requestId }] of known2) if (!keys.has(key2)) {
+        known2.delete(key2);
+        closeNotice(tabId, requestId);
+      }
+      const unseen = cards2.filter(({ tabId }) => !onScreen(tabId));
+      for (const { key: key2, tabId, card: { requestId }, words } of cards2) {
+        const before = known2.get(key2);
+        if (onScreen(tabId)) closeNotice(before?.tabId ?? tabId, requestId);
+        if (before) continue;
+        known2.set(key2, { tabId, requestId });
+        if (onScreen(tabId)) continue;
+        const [title, text8] = words(`Tab \xAB${nameOf(tabId)}\xBB`);
+        spawnToast({ kind: "question", tabId, requestId, title, message: text8.slice(0, 240), sticky: true });
+      }
+      const asking2 = new Set(unseen.map(({ tabId }) => tabId));
+      const changed2 = [...marked, ...asking2].filter((tabId) => marked.has(tabId) !== asking2.has(tabId));
+      marked = asking2;
+      for (const tabId of changed2) {
+        tabs2.acts.markAsking(tabId, asking2.has(tabId));
+        tabs2.hooks.onAsking?.(tabId, asking2.has(tabId));
+      }
+    }
+  };
+}
+
 // ../packages/host/chat-questions.ts
+var import_node_crypto3 = require("node:crypto");
 init_state_writer();
 init_bridge_state();
 init_question_cards();
@@ -72974,13 +72988,13 @@ var WorkspaceSubmissionState = class {
       return [item2[0], [...item2[1]]];
     });
     if (state.settled !== void 0 && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error("Invalid settled identities");
-    const settled2 = (state.settled ?? []).map((item2) => {
+    const settled3 = (state.settled ?? []).map((item2) => {
       if (!Array.isArray(item2) || item2.length !== 3 && (item2.length !== 4 || !["committed", "cancelled", "uncertain"].includes(item2[3])) || !text6(item2[0], 128) || !text6(item2[1], 1024) || typeof item2[2] !== "string" || !/^[a-f0-9]{64}$/.test(item2[2]) || ids.has(identity2(item2[0], item2[1]))) throw new Error("Invalid settled identity");
       ids.add(identity2(item2[0], item2[1]));
       return [...item2];
     });
     const chats3 = readRecords(state.chats);
-    return { submissions, consumedRows, ...chats3.length ? { chats: chats3 } : {}, ...settled2.length ? { settled: settled2 } : {} };
+    return { submissions, consumedRows, ...chats3.length ? { chats: chats3 } : {}, ...settled3.length ? { settled: settled3 } : {} };
   }
 };
 
@@ -74759,17 +74773,17 @@ var TabManager = class {
     this.dispose();
     this.open.tellListChanged();
   }
-  /** Terminal client disposal, without ending the server's CLI sessions. */
-  dispose() {
+  /** Terminal client disposal. The server's CLI sessions end only when the person closed the app (`sessionEnds`). */
+  dispose(leaving) {
     const { byId } = this.open;
     for (const [id, tab] of byId) {
       tab.waits = void 0;
       closeOwnedNotices(tabNoticeOwner(id));
-      tab.connection.dispose();
+      tab.connection.dispose({ leaving });
     }
     byId.clear();
     this.open.activeId = null;
-    closeSessionEndTransports();
+    if (leaving !== "closed") closeSessionEndTransports();
   }
   get size() {
     return this.open.byId.size;
@@ -76390,18 +76404,18 @@ var SubmissionJournal = class {
       return digest2;
     }
     const old = address2;
-    const settled2 = this.submissions.settled(key2 ?? tab, id) ?? (old?.conversation ? this.submissions.settled(deliveryKey({ ...old, chatKey: void 0 }), id) : void 0);
-    if (settled2 && settled2[2] === digest2 && key2 === this.delivery?.key(tab)) {
-      const outcome = settled2[3] ?? (key2 ? "committed" : "uncertain");
+    const settled3 = this.submissions.settled(key2 ?? tab, id) ?? (old?.conversation ? this.submissions.settled(deliveryKey({ ...old, chatKey: void 0 }), id) : void 0);
+    if (settled3 && settled3[2] === digest2 && key2 === this.delivery?.key(tab)) {
+      const outcome = settled3[3] ?? (key2 ? "committed" : "uncertain");
       this.announce(tab, outcome === "committed" ? { id, state: "read", committed: true } : { id, state: outcome });
     }
-    if (key2 && !settled2) {
+    if (key2 && !settled3) {
       for (const item2 of this.parked) if (owner(item2) === key2 && item2.receipt.id === id) {
         if (digest2 === item2.digest && key2 === this.delivery?.key(tab)) this.announce(tab, item2.receipt);
         return item2.digest;
       }
     }
-    return settled2?.[2] ?? this.submissions.identity(tab, id);
+    return settled3?.[2] ?? this.submissions.identity(tab, id);
   }
   disconnect() {
     this.reservations.leave();
@@ -76554,10 +76568,10 @@ var SubmissionJournal = class {
     try {
       const submissions = [...this.submissions.all()].filter((h) => h.digest !== void 0).map(durable2);
       submissions.push(...this.parked, ...this.reservations.items());
-      const settled2 = this.submissions.droppedIdentities();
-      const refs = /* @__PURE__ */ new Set([...settled2.map((s) => s[0]), ...submissions.map(owner)]);
+      const settled3 = this.submissions.droppedIdentities();
+      const refs = /* @__PURE__ */ new Set([...settled3.map((s) => s[0]), ...submissions.map(owner)]);
       const catalog = this.chats.snapshot(refs, this.history?.());
-      const commit = this.storage.save({ chats: catalog.rows, submissions, consumedRows: this.rows.snapshot(), settled: settled2 });
+      const commit = this.storage.save({ chats: catalog.rows, submissions, consumedRows: this.rows.snapshot(), settled: settled3 });
       const done = () => {
         catalog.saved();
         return saved();
@@ -76873,7 +76887,7 @@ var waiting4 = /* @__PURE__ */ new WeakSet();
 function canReturn(delivery) {
   return !waiting4.has(delivery);
 }
-function settled(receipt) {
+function settled2(receipt) {
   return isFinal(receipt) || receipt.fallbackQueue?.consumed || receipt.fallbackQueue?.dismissed;
 }
 function inFlight2({ receipt, delivery }) {
@@ -76899,7 +76913,7 @@ function closingQueue(journal, tab, session) {
   const pending6 = /* @__PURE__ */ new Map();
   const local = /* @__PURE__ */ new Set();
   for (const { receipt, delivery } of journal.submissions.of(tab)) {
-    if (!(delivery?.chatKey || delivery?.conversation) || settled(receipt)) continue;
+    if (!(delivery?.chatKey || delivery?.conversation) || settled2(receipt)) continue;
     const attempt = delivery.attempt;
     if (receipt.state === "queued" && !attempt?.sent && !attempt?.answered) {
       delivery.returning = true;
@@ -76918,7 +76932,7 @@ function closingQueue(journal, tab, session) {
   return (ids) => {
     const safe = new Set(ids);
     const withdraw = ({ receipt, delivery }) => {
-      if (!delivery || settled(receipt)) return false;
+      if (!delivery || settled2(receipt)) return false;
       if (local.has(delivery)) return waiting4.delete(delivery);
       if (!delivery.attempt || pending6.get(receipt.id) !== delivery.attempt || !safe.has(receipt.id)) return false;
       delivery.returning = true;
@@ -76955,6 +76969,13 @@ var RecalledMessages = class {
     for (const h of own) if (!lost.includes(h)) this.mark(h);
     if (own.length > lost.length) this.journal.persist();
     return lost;
+  }
+  /** The chat's last turn was cut while this host was away. What it has not got goes back to the person: sent, it
+   *  would start the work again by itself. One that arrived after all goes on (HostDelivery.arrived). */
+  hold(tab) {
+    for (const { delivery, receipt } of this.journal.submissions.of(tab))
+      if (delivery && receipt.state === "queued" && !receipt.committed && !delivery.attempt?.answered) delivery.returning = true;
+    this.journal.persist();
   }
   mark(h) {
     h.delivery.returning = true;
@@ -77116,6 +77137,7 @@ var HostDelivery = class {
       return this.closed(tab);
     }
     if (channel === "session:submission") {
+      if (item2?.turnInterrupted) this.recalled.hold(tab);
       if (Array.isArray(item2?.known)) {
         const ours = this.journal.submissions.of(tab).filter((h) => h.delivery && !h.delivery.attempt?.answered && !h.receipt.committed && h.receipt.state === "queued");
         if (ours.length) item2.known = [.../* @__PURE__ */ new Set([...item2.known, ...ours.map((h) => h.id)])];
@@ -77266,7 +77288,7 @@ var ChatFiledStorage = class {
   waiting() {
     const chats3 = /* @__PURE__ */ new Map();
     for (const { delivery, receipt } of this.stored().submissions) {
-      if (!delivery?.chatKey || settled(receipt)) continue;
+      if (!delivery?.chatKey || settled2(receipt)) continue;
       const { chatKey, conversation, engine, model, effort, cwd, attempt } = delivery;
       const chat = chats3.get(chatKey) ?? { chatKey, conversation, engine, model, effort, cwd, queued: false, closed: true };
       chat.queued ||= receipt.state === "queued" && !attempt;
@@ -77307,13 +77329,13 @@ var ChatFiledStorage = class {
     };
     const submissions = state.submissions.map((item2) => ({ ...item2, tabId: item2.delivery?.chatKey ?? chat(item2.tabId) }));
     const consumedRows = state.consumedRows.map(([tabId, rows3]) => [chat(tabId), rows3]);
-    const settled2 = (state.settled ?? []).map(([tabId, ...entry]) => [chat(tabId), ...entry]);
+    const settled3 = (state.settled ?? []).map(([tabId, ...entry]) => [chat(tabId), ...entry]);
     const held2 = new Set(keys.values());
     return this.store.save({
       chats: [...dormant.chats ?? [], ...state.chats ?? []],
       submissions: [...submissions, ...dormant.submissions],
       consumedRows: boundClaims([...dormant.consumedRows.filter(([key2]) => !held2.has(key2)), ...consumedRows]),
-      settled: [...settled2, ...dormant.settled ?? []]
+      settled: [...settled3, ...dormant.settled ?? []]
     });
   }
 };
@@ -79107,10 +79129,10 @@ var ViewTransport = class {
     return accepted;
   }
   /** A frame of a catch-up, paced by what the page takes. */
-  stream(view, frame, settled2, current3) {
+  stream(view, frame, settled3, current3) {
     this.queue(view).box.stream((function* () {
       yield frameForView(frame);
-    })(), settled2, current3);
+    })(), settled3, current3);
   }
   close(view) {
     this.queues.get(view)?.box.close();
@@ -79460,17 +79482,17 @@ var PageHost = class {
       }
     };
   }
-  dispose() {
+  dispose(leaving) {
     if (this.disposed) return;
     this.disposed = true;
-    this.stopServices();
+    this.stopServices(leaving);
     for (const view of this.views.all()) this.invokes.detach(view);
     this.transport.dispose();
     this.views.clear();
     this.submissions?.flush();
   }
   /** What the embedder's host runs behind the pages; they are still attached. */
-  stopServices() {
+  stopServices(_leaving) {
   }
   /** A tracked page's visibility changed: what it missed follows a reveal. */
   setWebviewVisible(webview, visible) {
@@ -81391,17 +81413,17 @@ async function connectStdio(ctx, id) {
       windowsHide: true,
       cwd
     });
-    let settled2 = false;
+    let settled3 = false;
     const timeout = setTimeout(() => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       ctx.appendLog(id, "error", `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1e3}s \u2014 no initialize response; killing child`);
       stopPeer(proc);
       reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1e3}s)`));
     }, CONNECT_TIMEOUT_MS);
     const finish = (ok, err) => {
-      if (settled2) return;
-      settled2 = true;
+      if (settled3) return;
+      settled3 = true;
       clearTimeout(timeout);
       if (ok) resolve3();
       else reject(err ?? new Error("Unknown error"));
@@ -83346,10 +83368,10 @@ var BridgeHost = class extends PageHost {
   openToolUsage = (name) => {
     if (typeof name === "string" && name.trim()) this.broadcast("toolusage-open", name);
   };
-  stopServices() {
+  stopServices(leaving) {
     for (const release of this.releases) release();
     this.plugins.dispose();
-    this.tabManager.dispose();
+    this.tabManager.dispose(leaving);
     this.connectors.dispose();
     unregisterShimWindow(this.sink);
   }
@@ -84686,14 +84708,14 @@ function activate(context3) {
   const clipboardChannel = "read-clipboard-files";
   ipcMain.handle(clipboardChannel, async () => await kWindow?.readClipboardFiles?.() ?? []);
   let disposed = false;
-  const dispose = () => {
+  const dispose = (leaving) => {
     if (disposed) return;
     disposed = true;
     sessionsBridge.dispose();
-    host.dispose();
+    host.dispose(leaving);
   };
   stopHost = dispose;
-  context3.subscriptions.push({ dispose });
+  context3.subscriptions.push({ dispose: () => dispose() });
   context3.subscriptions.push(installEditorContext(host));
   context3.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
@@ -84781,11 +84803,14 @@ function activate(context3) {
   );
 }
 var stopHost;
+var END_MS = 2e3;
 async function deactivate() {
-  stopHost?.();
+  stopHost?.(kaminide10.exitReason?.());
   stopHost = void 0;
   disposeShellTools();
-  await flushStateWrites(5e3);
+  const deadline2 = Date.now() + 5e3;
+  await sessionEnds(END_MS);
+  await flushStateWrites(deadline2 - Date.now());
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

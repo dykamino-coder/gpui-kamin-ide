@@ -6,6 +6,7 @@ import { createInterface } from "node:readline"
 import { setTimeout as wait } from "node:timers/promises"
 import { expect, it } from "vitest"
 import { WebSocket } from "ws"
+import { EVT_LEAVING } from "../protocol.js"
 import { testDirectories } from "../test-directories.js"
 
 const tmp = testDirectories()
@@ -21,7 +22,7 @@ async function until(file: string): Promise<void> {
   }
 }
 
-async function exercise(mode: string): Promise<number> {
+async function exercise(mode: string, leaving?: string): Promise<number> {
   const root = tmp()
   const fixture = join(root, "builtin", "writer")
   mkdirSync(fixture, { recursive: true })
@@ -57,6 +58,7 @@ async function exercise(mode: string): Promise<number> {
     if (mode !== "panel") exports.deactivate = async () => {
       if (mode === "idle" || fs.existsSync(done)) return
       fs.writeFileSync(done, "begin")
+      if (mode === "reason") return fs.writeFileSync(done, String(require("kaminide").exitReason()))
       if (mode === "hung") await new Promise(() => {})
       if (mode === "blocked") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)
       await new Promise(resolve => setTimeout(resolve, 1000))
@@ -91,12 +93,14 @@ async function exercise(mode: string): Promise<number> {
       } finally { socket.terminate() }
     }
     const start = performance.now()
+    if (leaving) host.stdin.write(`${JSON.stringify({ kind: "evt", channel: EVT_LEAVING, payload: leaving })}\n`)
     host.stdin.end()
     const [code] = await Promise.race([exited, wait(SHELL_MS, null, { ref: false }).then(() => [null])])
     const duration = performance.now() - start
     console.info("Host exit", mode, duration, "ms")
     expect(code).toBe(0)
-    if (mode !== "idle") expect(readFileSync(done, "utf8")).toBe(
+    if (mode === "reason") expect(readFileSync(done, "utf8")).toBe(String(leaving))
+    else if (mode !== "idle") expect(readFileSync(done, "utf8")).toBe(
       mode === "hung" || mode === "blocked" ? "begin" : "begin-end",
     )
     return duration
@@ -107,4 +111,8 @@ async function exercise(mode: string): Promise<number> {
 
 it.each(["idle", "save", "restart", "panel", "hung", "blocked"])("shuts down real processes (%s)", async mode => {
   expect(await exercise(mode)).toBeLessThan(SHELL_MS)
+}, BOOT_MS + SHELL_MS)
+
+it.each(["closed", "update", undefined])("tells an extension why the program ends (%s)", async leaving => {
+  await exercise("reason", leaving)
 }, BOOT_MS + SHELL_MS)

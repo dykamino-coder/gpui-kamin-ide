@@ -28,7 +28,7 @@ describe("kaminide.window.showTransientMessage", () => {
   })
 
   it("advertises the additive API version", () => {
-    expect(api().k.version).toBe("2.3.0")
+    expect(api().k.version).toBe("2.4.0")
   })
 
   it("reads the files on the clipboard", async () => {
