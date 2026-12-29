@@ -1,5 +1,14 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.11 / Bridge 6.3.288 delivery — 2026-12-29
+
+Release commit `cced23e02`, published in [kaminide-v1.1.11](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.11). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: [0365](runtime-issues/INC-2026-0365.md), [0366](runtime-issues/INC-2026-0366.md), [0367](runtime-issues/INC-2026-0367.md), [0368](runtime-issues/INC-2026-0368.md), [0369](runtime-issues/INC-2026-0369.md), [0370](runtime-issues/INC-2026-0370.md), [0371](runtime-issues/INC-2026-0371.md), [0372](runtime-issues/INC-2026-0372.md), [0373](runtime-issues/INC-2026-0373.md), [0374](runtime-issues/INC-2026-0374.md), [0375](runtime-issues/INC-2026-0375.md), [0376](runtime-issues/INC-2026-0376.md), [0377](runtime-issues/INC-2026-0377.md), [0378](runtime-issues/INC-2026-0378.md), [0379](runtime-issues/INC-2026-0379.md), [0380](runtime-issues/INC-2026-0380.md), [0381](runtime-issues/INC-2026-0381.md).
+- Published, but a check is missing, named in the card: [0281](runtime-issues/INC-2026-0281.md).
+- Found by the live pass and not fixed yet: a message sent into a sleeping chat while the server stops answering can stay on "Sending…"; a chat whose first turn was stopped forgets the picked model after both sides restart. Owner: maintainer, next: their cards together with the fixes.
+- Not checked live: Antigravity, which has no sign-in on the test server, a network disk and AMD graphics.
+
 ## KaminIDE 1.1.10 / Bridge 6.3.287 delivery — 2026-12-28
 
 Release commit `0a744c8c7`, published in [kaminide-v1.1.10](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.10). The candidate started eight times of eight with its chat loaded. The published 1.1.9 updated itself to it on a hosted Windows machine with two unsaved files.
