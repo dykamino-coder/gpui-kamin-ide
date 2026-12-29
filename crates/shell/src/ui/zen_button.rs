@@ -6,7 +6,9 @@ use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::ui::activate::Activate;
+use crate::ui::follow::Follow;
 use crate::ui::icon::ui_icon;
+use crate::ui::motion::glide::{Ground, Strip};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Bounds, Context, PathBuilder, Pixels, Point, Rgba, SharedString, Window, canvas,
@@ -17,32 +19,44 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 use std::time::Instant;
 
-const ICON: f32 = 20.0;
+const ICON: f32 = 18.0;
 const DRAWN_IN: f32 = 0.46;
 
-pub(crate) fn zen_button(on: bool, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
-    let (ground, over, ink) = if on {
-        (rgba(p.pill), rgba(p.pill), rgba(p.pill_ink))
+/// One of the row at the right of the strip; `strip` is their common highlight.
+/// The mode is on: the button is filled.
+pub(crate) fn zen_button(
+    on: bool,
+    tx: &Sender<ShellEvent>,
+    strip: Strip,
+    p: &Palette,
+) -> AnyElement {
+    const ID: &str = "zen-toggle";
+    let (ink, bright) = if on {
+        (rgba(p.pill_ink), rgba(p.pill_ink))
     } else {
-        (rgba(p.raise), rgba(p.bg_surface), rgba(p.text_primary))
+        (rgba(p.text_secondary), rgba(p.text_primary))
+    };
+    let ground = if on {
+        Ground::Own
+    } else {
+        Ground::Hover(rgba(p.raise))
     };
     let tx = tx.clone();
     let button = div()
-        .id("zen-toggle")
+        .id(ID)
+        .group(ID)
         .occlude() // the strip under it moves the window
         .relative()
-        .child(probe_area("zen-toggle"))
+        .child(probe_area(ID))
         .flex_shrink_0()
-        .h(px(36.0))
-        .pl(px(12.0))
-        .pr(px(15.0))
-        .gap(px(8.0))
+        .h(px(m::ICON_BUTTON_TITLEBAR))
+        .px(px(11.0))
+        .gap(px(7.0))
         .flex()
         .items_center()
-        .rounded_full()
+        .rounded(px(m::RADIUS_ITEM))
         .cursor_pointer()
-        .bg(ground)
-        .hover(move |s| s.bg(over))
+        .when(on, |button| button.bg(rgba(p.pill)))
         .tooltip(crate::ui::tooltip::tooltip(if on {
             "Back to the panels"
         } else {
@@ -50,30 +64,36 @@ pub(crate) fn zen_button(on: bool, tx: &Sender<ShellEvent>, p: &Palette) -> AnyE
         }))
         .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
+        });
+    let button = strip
+        .cell(button, ID, ground)
+        .child(if on {
+            // Drawn stroke by stroke when the mode begins.
+            let begin = move || Enso {
+                ink,
+                since: (!crate::ui::motion::at_once()).then(Instant::now),
+            };
+            let same = move |enso: &mut Enso| enso.ink = ink;
+            crate::ui::ticking::alone("zen-enso", begin, same)
+                .size(px(ICON))
+                .flex_shrink_0()
+                .into_any_element()
+        } else {
+            ui_icon("enso", ICON)
+                .text_color(ink)
+                .group_hover(ID, move |s| s.text_color(bright))
+                .into_any_element()
         })
         .child(
-            crate::ui::ticking::alone(
-                "zen-enso",
-                move || Enso {
-                    on,
-                    ink,
-                    since: None,
-                },
-                move |enso: &mut Enso| {
-                    if on && !enso.on && !crate::ui::motion::at_once() {
-                        enso.since = Some(Instant::now());
-                    }
-                    (enso.on, enso.ink) = (on, ink);
-                },
-            )
-            .size(px(ICON))
-            .flex_shrink_0(),
-        )
-        .child(div().text_size(px(m::FS_LINE)).text_color(ink).child("Zen"));
-    crate::ui::focus_ring::focusable(button, "tb:zen", 18.0, rgba(p.accent_primary))
+            div()
+                .text_size(px(m::FS_LINE))
+                .text_color(ink)
+                .follow("name", SharedString::from(ID), bright)
+                .child("Zen"),
+        );
+    crate::ui::focus_ring::focusable(button, "tb:zen", m::RADIUS_ITEM, rgba(p.accent_primary))
         .into_any_element()
 }
-
 /// A button of the program in the head of a chat.
 pub(crate) fn head_button(
     id: String,
@@ -107,7 +127,6 @@ pub(crate) fn head_button(
 }
 
 struct Enso {
-    on: bool,
     ink: Rgba,
     /// Being drawn since then.
     since: Option<Instant>,

@@ -49,6 +49,10 @@ pub enum ZenEvent {
     Toggle,
     /// The person works in this chat now.
     Pick(String),
+    /// Points down for the canvas, from a chat with nothing to scroll.
+    Wheel(f32),
+    /// The chat of this page is there: nothing on it is loading.
+    Stands(String),
     /// Only this chat, in the usual layout.
     Alone(String),
 }

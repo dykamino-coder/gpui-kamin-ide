@@ -131,6 +131,18 @@
       s=v;stateJson=j;if(retry){clearTimeout(retry);retry=null}S();return v;
     }};
   window.acquireVsCodeApi=function(){return api};
+  // Many chats stand on one canvas: they open together, and one with nothing to
+  // scroll gives the wheel back.
+  if(V.indexOf('claudeBridgeChat.')===0)window.__kaminStands=function(){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminStands:true,__view:V,document:d})}).catch(function(){});
+  };
+  if(V.indexOf('claudeBridgeChat.')===0)window.addEventListener('wheel',function(e){
+    if(e.defaultPrevented||e.ctrlKey||!e.deltaY)return;
+    for(var t=e.target;t&&t.nodeType===1;t=t.parentElement){
+      if(t.scrollHeight>t.clientHeight&&/auto|scroll/.test(getComputedStyle(t).overflowY))return;
+    }
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminWheel:e.deltaY,__view:V,document:d})}).catch(function(){});
+  },{passive:true});
   var q=[],qBytes=0,ready=document.readyState!=='loading';
   // ACKs have their own lane: they never wait behind this page's frames, and one
   // request carries every ACK gathered while the previous one was in flight.

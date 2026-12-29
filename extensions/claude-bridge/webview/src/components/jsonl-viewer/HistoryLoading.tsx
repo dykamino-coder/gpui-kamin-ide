@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { mcpLoading } from '../../signals/connection'
 import { formatOpenTimeline, lastOpenPhase, stalledForMs, openTimelineTick } from '../../signals/open-timeline'
+import { useLoading } from '../../lib/chat-stands'
 import { LoadingCue } from '../common/LoadingCue'
 import styles from './JsonlViewer.module.css'
 
@@ -11,6 +12,7 @@ const NAMED_AFTER_MS = 400
 // Mounted only while the conversation is empty. A phase mark or clock tick
 // should never rebuild the transcript or its folded tool rows.
 export function HistoryLoading({ tabId, pct, calm = false }: { tabId: string | null; pct?: number; calm?: boolean }): JSX.Element {
+  useLoading()
   const [coverSecs, setCoverSecs] = useState(0)
   const [named, setNamed] = useState(!calm)
   useEffect(() => {

@@ -26,6 +26,7 @@ impl Render for Fixture {
             1 => layout_popover::layout_popover(&Default::default(), tx),
             2 => style::style_window(
                 &style::View {
+                    from_strip: false,
                     themes: &crate::theme::skins::all(),
                     recent: &crate::theme::catalog::Wardrobe::default().recent,
                     worn: "kamin.dark",

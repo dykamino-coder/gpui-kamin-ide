@@ -1,10 +1,12 @@
 //! The end of a chat's head that belongs to the program.
 
+use crate::colors::{rgba, tint};
 use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
+use crate::ui::sessions::mark::own_color;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, canvas, div, px};
+use gpui::{AnyElement, Rgba, SharedString, canvas, div, px};
 use kamin_model::Session;
 use kamin_theme::Palette;
 
@@ -72,5 +74,16 @@ impl RootView {
             .child(place.absolute().inset_0())
             .child(buttons)
             .into_any_element()
+    }
+}
+
+/// The outline of a chat and its width: the colour says which chat it is, the
+/// strength that it is the one in use. Without a colour it is a quiet line.
+pub(super) fn ring(session: &Session, active: bool, p: &Palette) -> (Rgba, f32) {
+    match (own_color(session, p), active) {
+        (Some(color), true) => (color, 2.0),
+        (Some(color), false) => (tint(color, 0.8), 1.0),
+        (None, true) => (rgba(p.accent_primary), 2.0),
+        (None, false) => (rgba(p.ring), 1.0),
     }
 }

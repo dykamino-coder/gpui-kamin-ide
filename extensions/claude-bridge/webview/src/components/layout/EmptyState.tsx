@@ -4,6 +4,7 @@
 // restoring cue while init is in flight and a plain quiet surface otherwise.
 
 import type { JSX } from 'preact'
+import { useLoading } from '../../lib/chat-stands'
 import { LoadingCue } from '../common/LoadingCue'
 import { Button } from '../ui/Button'
 
@@ -25,6 +26,7 @@ export function StartupFailure({ stage, reason, onRetry }: { stage: string; reas
  *  a returning user whose session is still loading sees "Restoring…" instead of
  *  an empty pane, so they don't think the chat is gone. */
 export function RestoringContent(): JSX.Element {
+  useLoading()
   return (
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--text-disabled);">
       <LoadingCue title="Restoring your session…" />

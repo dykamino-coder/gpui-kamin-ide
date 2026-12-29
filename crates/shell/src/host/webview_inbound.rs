@@ -180,6 +180,9 @@ pub(crate) fn submit(body: String) -> &'static str {
         replay(&super::webview_owner::key(id));
         return "ok";
     }
+    if let Some(event) = super::webview_acks::canvas(&value) {
+        return super::webview_acks::tell(event);
+    }
     if value["__kaminTransportFailed"] == true {
         return lifecycle::notice(&value);
     }

@@ -24,9 +24,7 @@ use crate::host_link::ShellEvent;
 const EXPLAIN_AFTER_S: u64 = 3;
 
 fn card(p: &'static Palette) -> gpui::Div {
-    super::webview_body::panel_overlay()
-        .overflow_hidden()
-        .child(crate::backdrop::panel_ground(p))
+    super::webview_body::panel_overlay().child(crate::backdrop::panel_ground(p))
 }
 
 /// Скелет загрузки панели: брендовый лоадер + подпись ожидания.

@@ -75,23 +75,28 @@ pub(crate) fn card(p: &'static Palette, content: AnyElement) -> AnyElement {
 }
 
 /// A panel that stands alone on the picture, whatever the panels do.
-/// `ring`: its outline when it is the chosen one.
+/// `ring`: its outline and how wide it is.
 pub(crate) fn standing(
     p: &'static Palette,
-    ring: Option<gpui::Rgba>,
+    (ring, wide): (gpui::Rgba, f32),
     content: AnyElement,
 ) -> AnyElement {
     let (corners, all) = (Corners::all(px(m::card_radius())), Edges::all(LINE));
     let ground = div()
         .absolute()
         .inset_0()
-        .children(backdrop::surface(corners, p))
+        .children(backdrop::surface(corners, p));
+    div()
+        .size_full()
+        .relative()
+        .child(framed(ground.into_any_element(), all, content))
+        // Over the content: a wide outline goes into it.
         .child(
-            outline(corners, all, ring.unwrap_or_else(|| rgba(p.ring)))
+            outline(corners, Edges::all(px(wide)), ring)
                 .absolute()
                 .inset_0(),
-        );
-    framed(ground.into_any_element(), all, content)
+        )
+        .into_any_element()
 }
 
 /// `content` inside the lines of its ground.
@@ -117,6 +122,8 @@ fn framed(ground: AnyElement, inside: Edges<Pixels>, content: AnyElement) -> Any
 #[derive(Clone, Copy)]
 pub(crate) enum Bar {
     Top,
+    /// The same from one side of the window to the other.
+    Across,
     Right,
     Status,
 }
@@ -126,7 +133,7 @@ pub(crate) enum Bar {
 pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
     if m::separation() == 0.0 {
         let top = match which {
-            Bar::Top => px(0.0),
+            Bar::Top | Bar::Across => px(0.0),
             Bar::Right | Bar::Status => LINE,
         };
         return lines(
@@ -152,6 +159,13 @@ pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
             Edges {
                 bottom: LINE * m::separation(),
                 ..sides
+            },
+        ),
+        Bar::Across => (
+            corners,
+            Edges {
+                bottom: LINE * m::separation(),
+                ..no_lines()
             },
         ),
         Bar::Right => (

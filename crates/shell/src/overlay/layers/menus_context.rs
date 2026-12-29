@@ -45,6 +45,7 @@ pub(crate) fn add_menus_context(
     if r.style_window {
         let style = &r.style;
         let view = crate::ui::style::View {
+            from_strip: r.zen_shown(),
             themes: &style.themes,
             recent: &style.wardrobe.recent,
             worn: style.worn(),

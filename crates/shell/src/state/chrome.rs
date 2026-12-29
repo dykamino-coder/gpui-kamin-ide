@@ -23,6 +23,7 @@ impl RootView {
                 sidebar_shown: !zen && (self.layout.sidebar_visible || self.cz.customize_open),
                 zen,
                 layout_popover_open: self.layout_popover,
+                style_open: self.style_window,
                 tx: self.tx.clone(),
             },
             match &self

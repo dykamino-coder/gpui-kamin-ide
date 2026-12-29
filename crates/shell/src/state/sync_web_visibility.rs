@@ -74,13 +74,9 @@ impl RootView {
                     .column,
             );
         }
-        if self.zen.on {
-            let (seen, all) = self.zen.views();
-            if zen {
-                visible.extend(seen);
-            }
-            retained.extend(all);
-        }
+        let (seen, kept) = self.zen_pages(zen);
+        visible.extend(seen);
+        retained.extend(kept);
         crate::web::mark_visible(visible, retained);
     }
 }

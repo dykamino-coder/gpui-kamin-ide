@@ -105,7 +105,14 @@ impl RootView {
         if visible && pending {
             self.schedule_loader_tick(cx);
         }
+        let covered = !alive || pending || panel == CoverFrame::Failed;
         div()
+            // Such a page reaches the top corners of its panel as well.
+            .when(d.own_head && covered, |section| {
+                section
+                    .overflow_hidden()
+                    .rounded(px(kamin_metrics::panel_body_radius()))
+            })
             .flex()
             .flex_col()
             .size_full()

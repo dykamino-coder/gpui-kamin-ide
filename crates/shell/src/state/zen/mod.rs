@@ -9,6 +9,8 @@ mod hold;
 mod lane;
 mod order;
 mod places;
+mod stay;
+mod wheel;
 
 use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
@@ -16,6 +18,10 @@ use crate::root::RootView;
 use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;
+use stay::Arrival;
+use std::collections::HashSet;
+use std::time::Instant;
+use wheel::Turn;
 
 #[derive(Default)]
 pub(crate) struct Zen {
@@ -31,11 +37,21 @@ pub(crate) struct Zen {
     slides: Slides,
     /// The head of a chat or the lane under the pressed button.
     held: Option<Held>,
-    /// The active chat of the last frame: another one is brought on the screen.
-    front: Option<String>,
-    /// The next frame brings this chat on the screen; it gets the keyboard
-    /// when the person chose it.
-    reveal: Option<(String, bool)>,
+    /// The person has just come: the canvas stays as it was left.
+    comes: bool,
+    /// The next frame brings this chat on the screen.
+    reveal: Option<String>,
+    /// The chat that gets the keyboard.
+    typing: Option<String>,
+    arrival: Arrival,
+    /// All pages that were missing have drawn something since.
+    loaded: Option<Instant>,
+    /// The chats that were missing when the person came: they come together.
+    late: Vec<String>,
+    /// The pages whose chats are there.
+    there: HashSet<String>,
+    left: Option<Instant>,
+    turn: Turn,
     /// The size the canvas was laid out for.
     size: (f32, f32),
 }
@@ -43,16 +59,18 @@ pub(crate) struct Zen {
 impl Zen {
     /// The mode as it was when the program was closed.
     pub(crate) fn saved() -> Self {
+        let on = crate::layout_store::load_raw_key("zen") == Some(serde_json::Value::Bool(true));
         Self {
-            on: crate::layout_store::load_raw_key("zen") == Some(serde_json::Value::Bool(true)),
+            on,
+            comes: on,
+            arrival: if on {
+                Arrival::Began(Instant::now())
+            } else {
+                Arrival::Over
+            },
             order: crate::layout_store::load_string_list("zenOrder"),
             ..Default::default()
         }
-    }
-
-    /// (on the screen, kept): what the pages are told of it.
-    pub(crate) fn views(&self) -> (Vec<String>, Vec<String>) {
-        (self.seen.clone(), self.all.clone())
     }
 
     fn scrolled(&self) -> f32 {
@@ -74,7 +92,11 @@ impl RootView {
                 }
                 // It is under the pointer: the canvas stays where it is.
                 self.zen.reveal = None;
-                self.zen.front = Some(id);
+                self.zen.typing = None;
+            }
+            ZenEvent::Wheel(down) => self.zen_wheel(down),
+            ZenEvent::Stands(view) => {
+                self.zen.there.insert(view);
             }
             ZenEvent::Alone(id) => {
                 self.set_zen(false, cx);
@@ -91,7 +113,8 @@ impl RootView {
 
     /// This chat was chosen in the strip or elsewhere outside of the canvas.
     pub(crate) fn zen_front(&mut self, id: &str) {
-        self.zen.reveal = Some((id.to_owned(), true));
+        self.zen.reveal = Some(id.to_owned());
+        self.zen.typing = Some(id.to_owned());
     }
 
     /// Whether the page of the usual layout shows the active chat.
@@ -118,8 +141,11 @@ impl RootView {
         }
         self.zen.on = on;
         self.zen.held = None;
+        self.zen.left = (!on).then(Instant::now);
         if on {
-            self.zen.front = None;
+            self.zen.comes = true;
+            self.zen.reveal = None;
+            self.zen.arrival = Arrival::Began(Instant::now());
             self.chat_cover = None;
         } else if active.is_some() && !self.usual_page_follows() {
             // It is told already, and shows another chat until it has this one.
