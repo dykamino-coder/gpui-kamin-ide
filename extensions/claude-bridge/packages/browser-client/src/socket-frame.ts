@@ -2,6 +2,7 @@ import { joinParts } from '@kamin/bridge-contracts/message-parts'
 import type { SessionSocket } from '@kamin/bridge-client'
 import { WIRE } from '@kamin/bridge-client/protocol'
 import { MAX_BUFFER, MAX_FRAME } from '@kamin/bridge-contracts/socket-limits'
+import { NotSentError } from './not-sent.js'
 import type { WaitingReceipts } from './waiting-receipts.js'
 
 // One UTF-16 code unit costs 1..3 UTF-8 bytes (a surrogate pair costs 4).
@@ -27,7 +28,7 @@ export function encodeFrame(socket: SessionSocket | undefined, frame: unknown, w
     const diagnostic = frame as { kind?: unknown; channel?: unknown } | null
     if (diagnostic?.kind === 'invoke-diagnostic' || (diagnostic?.kind === 'send'
       && typeof diagnostic.channel === 'string' && diagnostic.channel.startsWith('diag:'))) return
-    throw new Error('KBridge is disconnected; the request was not sent')
+    throw new NotSentError('disconnected')
   }
   const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null
   let outgoing = frame

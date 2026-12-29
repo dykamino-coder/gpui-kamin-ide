@@ -61,6 +61,7 @@ vi.mock('../../hooks/useBridge', () => {
 })
 import { CommandsButton } from './CommandsButton'
 import { CommandCard, CommandOutput, commandDuration } from './CommandCard'
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
 import { workspaceOnline } from '../../signals/connection'
 
 function render(component = () => CommandsButton({ tabId: 'current' })) {
@@ -301,7 +302,7 @@ it('reads output only for its expanded card and tab, follows the tail, and cance
 it.each(['known', 'not heard of yet'])('asks for the tasks once the link is back when the button appears without one (loss %s)', loss => {
   let open = false
   const sent: unknown[] = []
-  f.action.mockImplementation((...args) => { if (!open) throw new Error('KBridge is disconnected; the request was not sent'); sent.push(args) })
+  f.action.mockImplementation((...args) => { if (!open) throw new NotSentError('disconnected'); sent.push(args) })
   if (loss === 'known') workspaceOnline.value = false
   expect(() => render()).not.toThrow()
   workspaceOnline.value = false
@@ -310,7 +311,7 @@ it.each(['known', 'not heard of yet'])('asks for the tasks once the link is back
   expect(sent).toEqual([['current', 'list', 'refresh']])
 })
 it('reads no output while there is no link and goes on with it', () => {
-  f.action.mockImplementation(() => { if (!workspaceOnline.peek()) throw new Error('KBridge is disconnected; the request was not sent') })
+  f.action.mockImplementation(() => { if (!workspaceOnline.peek()) throw new NotSentError('disconnected') })
   render(() => CommandOutput({ tabId: 'current', id: 'task', poll: true }))
   expect(f.action).toHaveBeenCalledTimes(1)
   workspaceOnline.value = false

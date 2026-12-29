@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
 import { workspaceOnline } from '../signals/connection'
 
 /** The page is seen and, in a browser, connected. */
@@ -8,7 +9,7 @@ export const canRead = (): boolean => !document.hidden && workspaceOnline.peek()
  *  shows. One that cannot leave is not an error of the view: a socket closes
  *  before the page hears of it, and the next connection asks and says it again. */
 export function askHost(send: () => void): void {
-  try { send() } catch { /* The connection or the page is ending. */ }
+  try { send() } catch (error) { if (!(error instanceof NotSentError)) throw error }
 }
 
 /** The host drops events for a hidden page: chat and Customize hide each other
