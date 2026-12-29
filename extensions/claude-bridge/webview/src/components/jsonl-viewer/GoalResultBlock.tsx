@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { renderMarkdown } from '../../utils/render-markdown'
@@ -55,14 +56,12 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
       </div>
       {rest && (
         <>
-          <button
-            type="button"
-            onClick={() => { setOpen(o => !o) }}
-            style="margin-top:8px;display:inline-flex;align-items:center;gap:6px;padding:2px 8px;background:transparent;border:none;border-radius:8px;cursor:pointer;color:var(--text-muted-2);font-size:var(--fs-xs)"
+          <Button size="compact" variant="ghost" aria-expanded={open}
+            onClick={() => { setOpen(o => !o) }} style="margin-top:var(--space-2)"
           >
             <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
             {open ? 'Hide details' : 'Details'}
-          </button>
+          </Button>
           {open && (
             <div
               style="margin-top:6px;font-size:var(--fs-sm);color:var(--text-secondary);line-height:1.55"

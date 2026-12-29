@@ -1,77 +1,7 @@
 .actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
+  flex-wrap: wrap;
   margin-top: 16px;
   align-items: center;
-}
-
-.actions button {
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.actions button:hover {
-  background: var(--bg-overlay);
-}
-
-.actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.danger {
-  background: color-mix(in srgb, var(--accent-red) 14%, transparent) !important;
-  color: var(--accent-red) !important;
-}
-
-.danger:hover {
-  background: color-mix(in srgb, var(--accent-red) 22%, transparent) !important;
-}
-
-.toggle {
-  position: relative;
-  width: 36px;
-  height: 20px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.toggleInput {
-  display: none;
-}
-
-.toggleSlider {
-  position: absolute;
-  inset: 0;
-  background: var(--bg-overlay);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background var(--motion-normal);
-}
-
-.toggleSlider::before {
-  content: '';
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  left: 2px;
-  top: 2px;
-  background: var(--text-primary);
-  border-radius: 50%;
-  transition: transform var(--motion-normal);
-}
-
-.toggleInput:checked + .toggleSlider {
-  background: var(--accent-primary);
-}
-
-.toggleInput:checked + .toggleSlider::before {
-  transform: translateX(16px);
 }

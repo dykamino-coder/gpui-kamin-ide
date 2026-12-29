@@ -30,6 +30,9 @@
   color: var(--text-primary); font: inherit; font-size: 13.5px; font-weight: 560; cursor: pointer;
 }
 .session-title span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The program tells it when another tab has the same name. */
+.session-title .session-folder { flex: none; max-width: 50%; margin-left: -9px; color: var(--text-muted); font-weight: 400; }
+.session-folder::before { content: var(--kamin-head-folder, ''); white-space: pre; }
 .session-title i, .open-project i:last-child { font-size: 14px; color: var(--text-muted); }
 .session-title[aria-expanded=true] i { transform: rotate(180deg); }
 .session-title:hover, .session-title[aria-expanded=true] { background: var(--bg-raised); }

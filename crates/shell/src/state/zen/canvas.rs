@@ -35,15 +35,7 @@ impl RootView {
     ) -> AnyElement {
         self.zen_goes_on(window, cx);
         let [_, _, w, h] = self.zen_area();
-        let open: Vec<Session> = self
-            .sessions
-            .iter()
-            .flat_map(|snap| {
-                crate::ui::session_tabs::ordered_chips(&snap.sessions, &self.chip_order)
-            })
-            .filter(|session| session.open)
-            .cloned()
-            .collect();
+        let open = self.zen_open();
         let ids = open.iter().map(|session| session.id.clone()).collect();
         let order = ordered(ids, &self.zen.order);
         let laid = places(order.len(), w, h, LANE);

@@ -30,10 +30,8 @@ impl RootView {
                 .visible_list()
                 // Ноль открытых чипов → `SessionTabs` возвращает `null`
                 // целиком: ни стрипа, ни «+», ни спейсера
-                .filter(|snap| {
-                    !crate::ui::session_tabs::ordered_chips(&snap.sessions, &self.chip_order)
-                        .is_empty()
-                }) {
+                .filter(|snap| snap.sessions.iter().any(|s| s.open || s.pinned))
+            {
                 Some(snap) => Some({
                     // What the slot had in the last frame, less its margins,
                     // "+" and the place that moves the window.
@@ -43,8 +41,7 @@ impl RootView {
                     let tabs_w = slot_w.max(CHIP_W_RESERVE);
                     let tx = self.tx.clone();
                     session_tabs(
-                        &snap.sessions,
-                        snap.active_session_id.as_deref(),
+                        snap,
                         &self.chip_order,
                         self.chip_drag
                             .as_ref()
@@ -67,6 +64,7 @@ impl RootView {
                         },
                         &tx,
                         p,
+                        window,
                     )
                 }),
                 None => None,

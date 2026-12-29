@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { JSX } from 'preact'
 import { useComputed } from '@preact/signals'
@@ -132,6 +133,13 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
       ? `Post-compact context ≈ ${compactNumber(s.used)} / ${compactNumber(s.limit)}; waiting for the next model usage.`
       : `Context: ${compactNumber(s.used)} / ${compactNumber(s.limit)}${limitNote}`
 
+  const compact = band !== 'ok' && (
+    <Button size="compact" icon="fa-compress" onClick={sendCompact}
+      title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in">
+      Compact
+    </Button>
+  )
+
   if (variant === 'pills') {
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
     // tokens, cost, and Compact once the context is in the warn band. The row
@@ -162,17 +170,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
             ? <span>{costText}</span>
             : <CostAmounts parts={cost.parts} agents={cost.agents} />}
         </span>
-        {band !== 'ok' && (
-          <button
-            onClick={sendCompact}
-            type="button"
-            title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-            style={`${CHIP_STYLE}padding:0 7px;border:0;border-radius:6px;cursor:pointer;font:inherit;font-weight:500;color:${barColor};background:color-mix(in srgb, ${barColor} 12%, transparent)`}
-          >
-            <i class="fas fa-compress" style="font-size:14px" />
-            Compact
-          </button>
-        )}
+        {compact}
       </>
     )
   }
@@ -195,17 +193,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
       {costSettling
         ? <span style="color:var(--text-disabled)" title="Session cost finalises once history finishes loading">…</span>
         : <span title={cost.tooltip}><CostAmounts parts={cost.parts} agents={cost.agents} /></span>}
-      {band !== 'ok' && (
-        <button
-          onClick={sendCompact}
-          type="button"
-          title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-          style={`background:transparent;border:1px solid ${barColor};color:${barColor};padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer;font-weight:600;letter-spacing:0.02em;`}
-        >
-          <i class="fas fa-compress" style="margin-right:4px;font-size:13px" />
-          Compact
-        </button>
-      )}
+      {compact}
     </div>
   )
 }

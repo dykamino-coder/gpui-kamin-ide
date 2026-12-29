@@ -4,20 +4,6 @@
    already insets its rows. */
 .service-data { margin-left: var(--chat-gutter); }
 .asst-merge-container .service-data { margin-left: 0; }
-.service-data-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.service-data-toggle:hover { color: var(--text-secondary); }
-.service-data-toggle:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 .service-data-toggle i { width: 13px; font-size: 13px; }
 
 .context-block { margin-top: 4px; }

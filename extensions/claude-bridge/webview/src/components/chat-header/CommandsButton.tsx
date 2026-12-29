@@ -137,8 +137,7 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
             <div class="commands-heading">
               <span>Background tasks</span>
               <div class="commands-toolbar">
-                <button
-                  type="button"
+                <Button size="icon" variant="ghost"
                   class="commands-icon"
                   aria-label="Clear completed tasks"
                   title="Clear completed tasks"
@@ -146,9 +145,8 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                   onClick={() => bridge.commandAction(tabId, 'clear')}
                 >
                   <i class="far fa-trash-can" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button size="icon" variant="ghost"
                   class="commands-icon"
                   aria-label={expanded ? 'Restore popover size' : 'Expand popover'}
                   title={expanded ? 'Restore popover size' : 'Expand popover'}
@@ -156,16 +154,15 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                   onClick={() => setExpanded(!expanded)}
                 >
                   <i class={`fas fa-${expanded ? 'compress' : 'expand'}`} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button size="icon" variant="ghost"
                   class="commands-icon"
                   aria-label="Close background tasks"
                   title="Close"
                   onClick={close}
                 >
                   <i class="fas fa-xmark" aria-hidden="true" />
-                </button>
+                </Button>
               </div>
             </div>
             <div class="commands-body">
@@ -175,15 +172,14 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                 </p>
               )}
               <section class="commands-section" aria-label="Running tasks">
-                <button
-                  type="button"
+                <Button size="bare"
                   class="commands-section-toggle"
                   aria-expanded={runningOpen}
                   onClick={() => setRunningOpen(!runningOpen)}
                 >
                   <i class={`fas fa-caret-${runningOpen ? 'down' : 'right'}`} aria-hidden="true" />
                   Running <span>{running.length}</span>
-                </button>
+                </Button>
                 {runningOpen &&
                   (running.length ? (
                     running.map((command) => <CommandCard key={command.id} command={command} tabId={tabId} now={now} />)
@@ -198,15 +194,14 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                 </section>
               )}
               <section class="commands-section" aria-label="Completed tasks">
-                <button
-                  type="button"
+                <Button size="bare"
                   class="commands-section-toggle"
                   aria-expanded={completedOpen}
                   onClick={() => setCompletedOpen(!completedOpen)}
                 >
                   <i class={`fas fa-caret-${completedOpen ? 'down' : 'right'}`} aria-hidden="true" />
                   Completed <span>{completed.length}</span>
-                </button>
+                </Button>
                 {completedOpen &&
                   (completed.length ? (
                     completed.map((command) => (

@@ -17,6 +17,7 @@ use smol::channel::Sender;
 pub(crate) fn project_header(
     name: &str,
     count: usize,
+    gap: f32,
     collapsed: bool,
     pid: String,
     // Путь папки проекта: он идёт в тултип (`data-tooltip={folderPath}`),
@@ -51,12 +52,12 @@ pub(crate) fn project_header(
         })
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(gap))
         .w_full()
         .min_w(px(0.))
         .h(px(m::SIDEBAR_HEADER_HEIGHT))
         .tooltip(crate::ui::tooltip::tooltip(title_tip))
-        .pl(px(8.0))
+        .pl(px(gap))
         .pr(px(m::SIDEBAR_ROW_PAD_X))
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .text_size(px(m::SIDEBAR_FONT_SIZE))
@@ -84,7 +85,7 @@ pub(crate) fn project_header(
         .child(
             div()
                 .flex_shrink_0()
-                .w(px(16.0))
+                .w(px(m::PROJECT_ICON))
                 .flex()
                 .justify_center()
                 .text_color(rgba(p.text_muted))
@@ -107,13 +108,13 @@ pub(crate) fn project_header(
             // Downloads со стрелкой, test с карандашом и т.д.)
             crate::icon_theme::folder_img(name, !collapsed, false, p)
                 .flex_shrink_0()
-                .w(px(16.0))
-                .h(px(16.0))
+                .w(px(m::PROJECT_ICON))
+                .h(px(m::PROJECT_ICON))
                 .into_any_element()
         } else {
             // «No folder» — пустой кружок, как у пункта «No folder session»
             // в меню «+» (решение владельца, 2026-10-13)
-            ui_icon("circle", 16.0)
+            ui_icon("circle", m::PROJECT_ICON)
                 .text_color(rgba(p.text_muted))
                 .into_any_element()
         })
@@ -128,6 +129,8 @@ pub(crate) fn project_header(
         .child(
             div()
                 .debug_selector(|| format!("project-count:{debug_pid}"))
+                // Compact only the leading icons. Keep a word space by the count.
+                .ml(px(m::SPACE_2 - gap))
                 .flex_shrink_0()
                 .text_size(px(12.5))
                 .text_color(rgba(p.text_muted))

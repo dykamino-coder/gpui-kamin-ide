@@ -16,7 +16,7 @@ const DETAIL_IDS: [&str; 12] = [
     "index-i", "index-j", "index-k", "index-l",
 ];
 const PAGE: usize = DETAIL_IDS.len();
-type Entry = [&'static str; 10];
+type Entry = [&'static str; 11];
 
 fn sources() -> impl Iterator<Item = &'static str> {
     [include_str!("desktop.txt"), include_str!("bridge.txt")]
@@ -72,6 +72,7 @@ fn item(
         sample,
         count,
         key,
+        color_source,
     ] = entry;
     let behavior = super::behavior::Behavior::lookup(key).expect("checked index policy");
     let tx = tx.clone();
@@ -124,7 +125,7 @@ fn item(
                     .text_color(rgba(p.text_secondary))
                     .child(behavior.policy),
             )
-            .child(grades.details(behavior, p))
+            .child(grades.details(behavior, color_source, p))
             .child(small().child(format!("In source · {states}")))
             .child(small().child(format!("{count} matching {sites} · {path}")))
             .when_some(
@@ -207,7 +208,8 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for row in sources() {
             let parts = row.split('|').collect::<Vec<_>>();
-            assert_eq!(parts.len(), 10);
+            assert_eq!(parts.len(), 11);
+            assert_eq!(parts[6].contains("T –"), !parts[10].is_empty(), "{row}");
             assert!(
                 super::super::behavior::Behavior::lookup(parts[9]).is_some_and(|b| b.valid()),
                 "{row}"

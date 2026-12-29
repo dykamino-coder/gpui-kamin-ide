@@ -30,26 +30,6 @@
   overflow: auto;
 }
 
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: none;
-  padding: 3px 0 6px;
-  color: var(--accent-primary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.toggle:hover {
-  text-decoration: underline;
-}
-
-.toggle[aria-expanded="true"] + pre {
+.input [aria-expanded="true"] + pre {
   max-height: min(34vh, 360px);
-}
-
-.allowAlways {
-  opacity: 0.8;
 }

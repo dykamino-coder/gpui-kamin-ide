@@ -1,8 +1,10 @@
+import { Button } from '../ui/Button'
+import { ActionItem, ActionMenu } from '../dropdown/ActionMenu'
 import { imageMime } from '@kamin/bridge-contracts/attachment-formats'
 import type { JSX } from 'preact'
 import { useBridge } from '../../hooks/useBridge'
 import { captureDraftOwner, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { isBrowserHost } from '../../lib/webview-api'
 import { attachFolder, folderAttachment, pickedFolder } from '../../lib/attach-folder'
 import { Dropdown } from '../dropdown/Dropdown'
@@ -11,8 +13,6 @@ import './attach-menu.css'
 export function AttachButton(): JSX.Element {
   const bridge = useBridge()
   const [open, setOpen] = useState(false)
-  const first = useRef<HTMLButtonElement>(null)
-  useLayoutEffect(() => { if (open) first.current?.focus({ preventScroll: true }) }, [open])
 
   function handleClick(): void {
     setOpen(false)
@@ -64,26 +64,16 @@ export function AttachButton(): JSX.Element {
   }
 
   const trigger = (
-    <button class="attach-btn" data-tooltip="Attach files or folder" aria-label="Attach files or folder"
-      type="button" aria-haspopup="menu" aria-expanded={open}>
+    <Button size="icon" variant="ghost" class="attach-btn" data-tooltip="Attach files or folder" aria-label="Attach files or folder" aria-haspopup="menu" aria-expanded={open}>
       <i class="fas fa-paperclip" />
-    </button>
+    </Button>
   )
   return (
     <Dropdown trigger={trigger} open={open} onToggle={() => setOpen(!open)}>
-      {open && <div class="attach-menu" role="menu" onKeyDown={event => {
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-        event.preventDefault()
-        const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
-        buttons.find(button => button !== document.activeElement)?.focus()
-      }}>
-        <button type="button" role="menuitem" class="perm-option" ref={first} onClick={handleClick}>
-          <i class="fas fa-file perm-option-icon" />Files
-        </button>
-        <button type="button" role="menuitem" class="perm-option" onClick={chooseFolder}>
-          <i class="fas fa-folder perm-option-icon" />Folder
-        </button>
-      </div>}
+      {open && <ActionMenu label="Attach">
+        <ActionItem icon="fas fa-file" onPick={handleClick}>Files</ActionItem>
+        <ActionItem icon="fas fa-folder" onPick={chooseFolder}>Folder</ActionItem>
+      </ActionMenu>}
     </Dropdown>
   )
 }

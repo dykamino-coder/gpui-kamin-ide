@@ -79,14 +79,13 @@ export function QueueWidget(): JSX.Element | null {
         <span class="widget-title">Message Queue</span>
         <span class="widget-type-badge">{queue.length} pending</span>
         {working && (
-          <button
-            style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary);margin-left:auto;display:inline-flex;align-items:center;gap:5px"
+          <Button size="compact" style="margin-left:auto"
             data-tooltip="Stop the current turn and send the queued messages right away"
             onClick={pushThrough}
           >
             <i class="fas fa-forward" style="font-size:13px" />
             Send now
-          </button>
+          </Button>
         )}
       </div>
       <div style="padding:8px 14px;display:flex;flex-direction:column;gap:6px">
@@ -103,14 +102,13 @@ export function QueueWidget(): JSX.Element | null {
               </span>
               {item.hostOwned && tabId && <HostReceipt tabId={tabId} id={item.id} />}
             </span>
-            <button
-              style="background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:var(--fs-xs);flex-shrink:0;padding:2px 4px"
+            <Button size="icon" variant="danger"
               data-tooltip="Remove from queue"
               aria-label="Remove from queue"
               onClick={() => removeItem(item.id)}
             >
               <i class="fas fa-xmark" />
-            </button>
+            </Button>
           </div>
         ))}
         <span style="align-self:flex-end;font-size:var(--fs-xs);color:var(--text-disabled)">Cleared once the CLI picks up the message</span>

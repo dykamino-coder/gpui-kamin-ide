@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { SyncTree } from './SyncTree'
 import { SyncPathRow } from './SyncPathRow'
@@ -18,24 +19,20 @@ export function SyncedDataPanel(): JSX.Element {
           <i class="fas fa-cloud-arrow-up" style="margin-right:8px;color:var(--accent-primary)" />
           Synced data on server
         </h2>
-        <button
-          type="button"
+        <Button
           onClick={forceSyncAndLoad}
           disabled={loading}
-          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary)"
         >
           <i class="fas fa-upload" style="margin-right:6px" />
           Force sync now
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={load}
           disabled={loading}
-          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary)"
         >
           <i class={loading ? 'fas fa-spinner fa-spin' : 'fas fa-rotate'} style="margin-right:6px" />
           Reload
-        </button>
+        </Button>
       </div>
 
       <HomeSyncSettings onChanged={load} />

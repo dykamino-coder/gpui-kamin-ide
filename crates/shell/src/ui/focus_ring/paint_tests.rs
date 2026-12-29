@@ -37,6 +37,7 @@ impl Render for ClippedSessions {
             let element = if self.chips {
                 crate::ui::tabs::chip::chip(
                     &session,
+                    crate::ui::session_tabs::TabNames::default().title(&session),
                     index == 0,
                     false,
                     false,
@@ -44,9 +45,17 @@ impl Render for ClippedSessions {
                     120.,
                     &self.tx,
                     p,
+                    window,
                 )
             } else {
-                crate::ui::sessions::row::session_row(&session, false, None, &self.tx, p)
+                crate::ui::sessions::row::session_row(
+                    &session,
+                    false,
+                    kamin_metrics::SPACE_2,
+                    None,
+                    &self.tx,
+                    p,
+                )
             };
             clip = clip.child(
                 div()

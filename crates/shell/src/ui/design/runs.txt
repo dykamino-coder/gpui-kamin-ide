@@ -46,3 +46,6 @@ Open tools menu · WARP|WARP · 6dbc78b8f5b8 · n = 3|First 25 ms · 7 frames ·
 Release · Chat tabs with tooltip|65b2e771e4b9 · n = 7 · GPU vs 1.1.10 (4d0b64da4d15) / WARP vs 1.1.11 (710c0da3eacf)|GPU · 3 pairs · 3 excluded · 7 → 18 frames · 0 at rest / WARP · 4 pairs · 2 excluded · 2 → 8.5 frames · 0 at rest|GPU · CPU 1.6× (1.27–1.73) · GPU 1.73× (1.66–3.42) · Load 5.8 / WARP · CPU 2.79× (1.11–3.86) · Load 3.6
 Chat tabs with tooltip · GPU|GPU · 65b2e771e4b9 · n = 3|First 29 ms · 19 frames · 28 ms worst frame|CPU 343.75 ms · GPU 33.21 ms · 0 at rest (includes tooltip)
 Chat tabs with tooltip · WARP|WARP · 65b2e771e4b9 · n = 7|First 27 ms · 9 frames · 25 ms worst frame|CPU 312.5 ms · GPU — · 0 at rest (includes tooltip)
+Pick a segment · GPU|GPU · 65b2e771e4b9 · n = 4 · 2 excluded|First 23.5 ms · 215.0 of 220.0 ms · 17.0 frames · 20.5 ms largest gap|CPU 140.62 ms · GPU 23.2 ms · 0 at rest
+Switch back · GPU|GPU · 65b2e771e4b9 · n = 5 · 1 excluded|First 13 ms · 214 of 220 ms · 16 frames · 22 ms largest gap|CPU 156.25 ms · GPU 21.69 ms · 0 at rest
+Hover a segment · GPU|GPU · 65b2e771e4b9 · n = 3 · 2 excluded|First 22 ms · 216 of 220 ms · 17 frames · 21 ms largest gap|CPU 156.25 ms · GPU 23.23 ms · 0 at rest

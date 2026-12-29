@@ -2,9 +2,12 @@
 
 use crate::colors::{rgba, tint};
 use crate::events::ZenEvent;
+use crate::host::webview_documents::chat_view_of;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
+use crate::ui::session_tabs::{TabNames, ordered_chips};
 use crate::ui::sessions::mark::own_color;
+use crate::web::page_head;
 use gpui::prelude::*;
 use gpui::{AnyElement, Rgba, SharedString, canvas, div, px};
 use kamin_model::Session;
@@ -15,6 +18,26 @@ const BUTTON: f32 = 30.0;
 pub(super) const BUTTONS: f32 = 2.0 * BUTTON + 12.0;
 
 impl RootView {
+    /// The open chats in the order of their tabs, each named as its tab.
+    pub(super) fn zen_open(&self) -> Vec<Session> {
+        let Some(snapshot) = &self.sessions else {
+            return Vec::new();
+        };
+        let names = TabNames::new(snapshot);
+        ordered_chips(&snapshot.sessions, &self.chip_order)
+            .into_iter()
+            .filter(|chat| chat.open)
+            .map(|chat| {
+                let title = names.title(chat);
+                page_head::name_folder(&chat_view_of(&chat.id), title.folder);
+                Session {
+                    name: title.to_string(),
+                    ..chat.clone()
+                }
+            })
+            .collect()
+    }
+
     /// The head of a page belongs to the page; the program has its right end.
     pub(super) fn zen_head(
         &self,
@@ -27,7 +50,7 @@ impl RootView {
             move |area, _, _| {
                 let mut free = area;
                 free.size.width -= px(BUTTONS);
-                crate::web::page_head::place(&view, area, free);
+                page_head::place(&view, area, free);
             },
             |_, _, _, _| {},
         );

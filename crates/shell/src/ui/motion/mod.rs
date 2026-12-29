@@ -1,7 +1,6 @@
-//! Things that move: a highlight that travels with the pointer and the knob of a
-//! switch. Each is a view that is drawn alone (`gpui::isolated`): while it moves
-//! the rest of the window is taken from the last frame, and when it has arrived
-//! no more frames are asked for.
+//! Moving highlights, switch thumbs and transitions. While only the painted
+//! geometry moves, update the retained scene. Request a view when the layout
+//! changes and stop requesting frames as soon as it settles.
 
 pub(crate) mod adaptive;
 pub(crate) mod bloom;
@@ -99,8 +98,8 @@ fn request(window: &Window, view: gpui::EntityId) {
         crate::ui::anim_tick::step_for_view(view, SLOW_FRAME_MS);
     } else {
         crate::web::diag_why::tick("frame-request/motion");
-        // The isolated knob is a view, so a live-quad refresh cannot advance
-        // it. Skip early callbacks without invalidating the view.
+        // Layout changes require the view. Skip early callbacks without
+        // invalidating it. Pure paint changes use go instead.
         fn wake(window: &Window, view: gpui::EntityId, start: Instant) {
             window.on_next_frame(move |window, cx| {
                 if start.elapsed() >= interval() {

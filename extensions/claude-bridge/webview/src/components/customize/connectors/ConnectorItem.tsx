@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { ConnectorStatusDot } from './ConnectorStatusDot'
@@ -32,8 +33,8 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
         : server.status
 
   return (
-    <button type="button" aria-pressed={isActive} title={`${server.name} — ${descText}${server.warning ? `\n${server.warning}` : ''}`}
-      class={`${styles.item} ${isActive ? styles.active : ''}`}
+    <Button size="bare" data-connector-row="" aria-pressed={isActive} title={`${server.name} — ${descText}${server.warning ? `\n${server.warning}` : ''}`}
+      class={`${styles.item} ${isActive ? 'selected' : ''}`}
       onClick={onClick}
     >
       <div class={styles.icon}>
@@ -50,6 +51,6 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
         </div>
       </div>
       <ConnectorStatusDot status={dotStatus} />
-    </button>
+    </Button>
   )
 }

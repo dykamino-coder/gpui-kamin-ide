@@ -1,5 +1,6 @@
 // One chat of a user's sessions list.
 
+import { action } from '../shared/controls'
 import type { ComponentChildren } from 'preact'
 import { asEngine, EngineBadge } from './engine'
 import { compactNumber, shortModel } from '@kamin/bridge-contracts/number-format'
@@ -14,14 +15,6 @@ function NumberCell({ color, title, children }: { color: string; title: string; 
       {children}
     </td>
   )
-}
-
-const buttonStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-secondary)',
-  borderRadius: 7,
-  padding: '3px 8px',
-  fontSize: 12,
 }
 
 interface TokenSessionRowProps {
@@ -110,20 +103,12 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
                 ? 'Download JSONL'
                 : 'JSONL file no longer on disk'
           }
-          style={{
-            ...buttonStyle,
-            color: s.jsonlAvailable ? 'var(--accent-blue)' : 'var(--text-disabled)',
-            cursor: s.jsonlAvailable ? 'pointer' : 'not-allowed',
-            marginRight: 6,
-          }}
+          class={action.icon}
+          style={{ marginRight: 6 }}
         >
           <i class="fa-solid fa-download" />
         </button>
-        <button
-          onClick={onDelete}
-          title="Delete chat"
-          style={{ ...buttonStyle, color: 'var(--accent-red)', cursor: 'pointer' }}
-        >
+        <button onClick={onDelete} title="Delete chat" class={action.deleteIcon}>
           <i class="fa-solid fa-trash" />
         </button>
       </td>

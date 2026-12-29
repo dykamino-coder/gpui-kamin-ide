@@ -22,6 +22,7 @@ pub(crate) fn pin_btn(
     group: SharedString,
     quiet: gpui::Rgba,
     bright: gpui::Rgba,
+    spacing: f32,
 ) -> AnyElement {
     let pinned = s.pinned;
     let mut btn = div()
@@ -59,7 +60,7 @@ pub(crate) fn pin_btn(
         // `.row:hover .action { opacity: 0.7 }`, свой ховер → 1.
         btn = btn
             .w(px(0.))
-            .ml(px(-10.0))
+            .ml(px(-spacing))
             .overflow_hidden()
             .invisible()
             .group_hover(group, |s| s.visible().opacity(0.7).w(px(20.0)).ml(px(0.)));

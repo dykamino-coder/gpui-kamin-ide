@@ -75,7 +75,7 @@ export function NoTokenGateModal(): JSX.Element | null {
   // One of all the chats on the screen asks for it.
   if (onePage.value?.front === false) return (
     <div class={styles.page}>
-      <div class={styles.waiting}><strong>{onePage.value.name}</strong><p>Waiting for the bridge token</p></div>
+      <div class={styles.waiting}><strong>{onePage.value.name}<span class="session-folder" /></strong><p>Waiting for the bridge token</p></div>
     </div>
   )
 

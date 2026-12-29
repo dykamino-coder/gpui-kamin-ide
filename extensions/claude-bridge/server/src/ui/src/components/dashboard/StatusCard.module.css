@@ -20,24 +20,6 @@
 .headerGap {
   flex: 1;
 }
-.actionBtn {
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 3px 6px;
-  font-size: 12px;
-  transition: all var(--transition-fast);
-}
-.actionBtn:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-}
-.actionBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 .actionHint {
   font-size: 11.5px;
   color: var(--text-muted);

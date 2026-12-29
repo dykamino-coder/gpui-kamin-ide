@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { costByTab } from '../../signals/session-usage'
 import { engineName } from '../../lib/engine-icon'
@@ -15,10 +16,10 @@ export function ChatStatistics({ tabId }: { tabId: string }) {
   }, [open, !!stats])
 
   return <div class="session-statistics" ref={panel}>
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <Button size="bare" aria-expanded={open} onClick={() => setOpen(!open)}>
       <i class="fas fa-chart-column" aria-hidden="true" />Chat statistics
       <i class={open ? 'fas fa-chevron-up' : 'fas fa-chevron-down'} aria-hidden="true" />
-    </button>
+    </Button>
     {open && (stats ? <section aria-label="Chat statistics">
       {stats.updating && <div role="status">Updating…</div>}
       <dl>

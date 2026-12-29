@@ -3,11 +3,9 @@
 use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
 use crate::ui::codicon_map::codicon_by_name;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::choices::Choices;
 use crate::ui::icon::{codicon, ui_icon};
-use crate::ui::motion::glide::{Axis, Ground, Strip};
 use crate::ui::motion::turn::folding;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -16,7 +14,7 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 /// The pages share a highlight and the ground of the shown one.
-const NAV: Strip = Strip::new("cz-nav", Axis::Down, m::RADIUS_ITEM);
+const NAV: Choices = Choices::list("cz-nav");
 /// Пункты навигации (CustomizeMode.tsx PANELS).
 pub const PANELS: [(&str, &str, &str); 5] = [
     ("settings", "settings-gear", "Settings"),
@@ -138,24 +136,10 @@ fn nav_row(
     p: &Palette,
     open: impl Fn() + 'static,
 ) -> impl ParentElement + Styled + IntoElement {
-    let bright = rgba(p.text_primary);
-    let ground = Ground::of(shown, rgba(p.bg_surface), rgba(p.raise));
-    let row = div().id(SharedString::from(id.clone()));
-    NAV.cell(row, id.clone(), ground)
-        .focus_ring(&id, m::RADIUS_ITEM, rgba(p.accent_primary))
-        .flex()
+    NAV.item(id, shown, p, open)
         .items_center()
         .gap(px(10.0))
         .px(px(m::SPACE_3))
         .h(px(36.0))
-        .rounded(px(m::RADIUS_ITEM))
         .text_size(px(m::FS_MD))
-        .cursor_pointer()
-        .text_color(if shown {
-            bright
-        } else {
-            rgba(p.text_secondary)
-        })
-        .hover(move |s| s.text_color(bright))
-        .on_press(move |_, _| open())
 }

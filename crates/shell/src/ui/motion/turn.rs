@@ -1,7 +1,5 @@
-//! Something that shows one of several things and moves when it shows another:
-//! the pages of a sheet, the arrow of a folder, an icon. Like an opening window
-//! it is one kept group while it moves (`Window::paint_live_group`) and an
-//! ordinary element at rest.
+//! Pages, arrows, icons and hints move as one retained group. They return to
+//! ordinary text and graphics at rest, including subpixel text on Windows.
 
 use super::way::{Moving, Step, Way};
 use super::{Clock, bloom, go};
@@ -21,6 +19,10 @@ pub(crate) fn turning(
     content: impl IntoElement,
 ) -> Turning {
     turn(id, page, Way::Page { radius }, content)
+}
+
+pub(crate) fn appearing(id: &'static str, content: impl IntoElement) -> Turning {
+    turn(id, 0, Way::Fade, content)
 }
 
 /// The arrow of something that is open or folded.
@@ -102,18 +104,19 @@ impl State {
             return;
         }
         self.clock.borrow_mut().stop();
-        // A window that is opening shows it with everything else.
         let still = super::large_at_once() || bloom::is_inside();
         let mut step = self.step.borrow_mut();
         step.side = if page > before { 1.0 } else { -1.0 };
-        step.done = if still { 1.0 } else { 0.0 };
+        step.done = f32::from(still);
+        if !still && step.way == Way::Fade {
+            step.done = self.clock.borrow_mut().tick() / step.way.seconds();
+        }
     }
 }
 
 pub(crate) struct Shown {
     state: State,
     content: AnyElement,
-    /// Only while it moves.
     motor: Option<AnyElement>,
 }
 
@@ -145,7 +148,8 @@ impl gpui::Element for Turning {
         cx: &mut App,
     ) -> (LayoutId, Shown) {
         let state = window.with_element_state(id.expect("has an id"), |state, _| {
-            let state: State = state.unwrap_or_else(|| State::new(self.page, self.way));
+            let initial = if self.way == Way::Fade { 1 } else { self.page };
+            let state: State = state.unwrap_or_else(|| State::new(initial, self.way));
             (state.clone(), state)
         });
         state.show(self.page);
@@ -229,6 +233,9 @@ impl Render for Motor {
         if self.state.moves() && !self.state.runs.replace(true) {
             let state = self.state.clone();
             go(window, move |window| {
+                if Rc::strong_count(&state.page) == 1 {
+                    return false;
+                }
                 let more = state.advance();
                 state.runs.set(more);
                 if !more {

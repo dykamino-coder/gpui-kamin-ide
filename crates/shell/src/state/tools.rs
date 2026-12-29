@@ -62,7 +62,12 @@ impl RootView {
     }
 
     /// The list of sessions, in the sidebar or in another slot.
-    pub(crate) fn sessions_body(&self, window: &gpui::Window, p: &Palette) -> AnyElement {
+    pub(crate) fn sessions_body(
+        &self,
+        width: f32,
+        window: &gpui::Window,
+        p: &Palette,
+    ) -> AnyElement {
         sessions_sidebar(
             self.visible_list(),
             &self.expanded_projects,
@@ -72,6 +77,7 @@ impl RootView {
             crate::ui::sessions_list::ListView {
                 message: self.list_message(),
                 scroll: &self.sessions_scroll,
+                width,
                 height: window.viewport_size().height.into(),
             },
             &self.tx,
@@ -150,7 +156,9 @@ impl RootView {
             }
             "tree" => self.file_tree_body(slot.as_str(), cx),
             "terminal" => return self.terminal_tool_body(alone, p, cx),
-            "projects" => self.sessions_body(window, p),
+            "projects" => {
+                self.sessions_body(self.sessions_scroll.bounds().size.width.into(), window, p)
+            }
             "extensions" => crate::ui::extensions_panel::extensions_panel(
                 Some(alone),
                 self.cz.extensions.as_ref(),

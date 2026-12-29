@@ -8,9 +8,8 @@ use kamin_theme::Palette;
 
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
 use crate::ui::design_samples::{DesignAction, DesignState};
-use crate::ui::motion::glide::{Axis, Ground, Strip};
+use crate::ui::ds::choices::Choices;
 use smol::channel::Sender;
 
 pub(crate) fn sample_list_item(
@@ -18,39 +17,29 @@ pub(crate) fn sample_list_item(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let strip = Strip::new("design-list", Axis::Down, m::RADIUS_ITEM);
+    let strip = Choices::list("design-list");
     let mut items = div().flex().flex_col().gap(px(m::SPACE_1));
     for (i, label) in ["Sessions", "Settings", "Extensions", "Disabled"]
         .into_iter()
         .enumerate()
     {
         let tx = tx.clone();
-        let selected = st.row == i;
-        let ink = if i == 3 {
-            p.text_disabled
-        } else if selected {
-            p.text_primary
-        } else {
-            p.text_secondary
-        };
-        let item = div()
-            .id(label)
+        let id = format!("design-choice-{i}");
+        let content = div()
             .px(px(m::SPACE_3))
             .py(px(m::SPACE_2))
             .text_size(px(m::FS_LINE))
-            .text_color(rgba(ink))
             .child(label);
         items = items.child(if i == 3 {
-            item.cursor(gpui::CursorStyle::OperationNotAllowed)
+            strip.disabled(id, p).child(content).into_any_element()
         } else {
-            let ground = Ground::of(selected, rgba(p.bg_surface), rgba(p.raise));
             strip
-                .cell(item, label, ground)
-                .cursor_pointer()
-                .on_press(move |_, _| {
+                .item(id, st.row == i, p, move || {
                     let _ =
                         tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Row(i))));
                 })
+                .child(content)
+                .into_any_element()
         });
     }
     strip

@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 
 interface AttachmentRemoveButtonProps {
@@ -6,8 +7,8 @@ interface AttachmentRemoveButtonProps {
 
 export function AttachmentRemoveButton({ onClick }: AttachmentRemoveButtonProps): JSX.Element {
   return (
-    <button class="attachment-remove" title="Remove" type="button" onClick={onClick}>
+    <Button size="icon" variant="danger" class="attachment-remove" title="Remove" aria-label="Remove" onClick={onClick}>
       &times;
-    </button>
+    </Button>
   )
 }

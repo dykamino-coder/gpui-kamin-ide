@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useRef } from 'preact/hooks'
 import { GrowingMarkdown, renderMarkdown } from '../../utils/render-markdown'
+import light from '../ui/WaitingLight.module.css'
 
 interface JsonlTextBlockProps {
   text: string
@@ -33,9 +34,9 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
   if (text.length === 0) {
     return (
       <div class="block-text block-text-skeleton" aria-hidden="true">
-        <span class="skeleton-line" />
-        <span class="skeleton-line" />
-        <span class="skeleton-line" />
+        <span class={light.placeholder} />
+        <span class={light.placeholder} />
+        <span class={light.placeholder} />
       </div>
     )
   }

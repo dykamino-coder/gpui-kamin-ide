@@ -2,7 +2,6 @@
 //! window draws it above every page. It stands above its button, below it at the top
 //! of the window, or at its side for a column of buttons, and never lies over it.
 
-use gpui::AnimationExt as _;
 use gpui::prelude::*;
 use gpui::{App, Bounds, Pixels, SharedString, Window, div, px};
 use kamin_metrics as m;
@@ -95,10 +94,7 @@ pub fn tooltip_box_at(text: &SharedString, spot: Spot, window: &mut Window) -> g
     let viewport = [viewport.width, viewport.height].map(f32::from);
     let width = crate::ui::text_fit::measure_as(text, TEXT, gpui::FontWeight::NORMAL, window);
     let [left, top] = spot.place([width.ceil().min(MAX_W) + 2.0 * PAD_X, box_h()], viewport);
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
+    let hint = div()
         .bg(rgba(p.bg_surface))
         .text_color(rgba(p.text_primary))
         .px(px(PAD_X))
@@ -117,17 +113,13 @@ pub fn tooltip_box_at(text: &SharedString, spot: Spot, window: &mut Window) -> g
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .child(text.clone()),
-        )
-        .map(|d| {
-            if crate::ui::motion::large_at_once() {
-                return d.into_any_element();
-            }
-            let fade = gpui::Animation::new(std::time::Duration::from_millis(
-                kamin_metrics::controls::MOTION_FADE,
-            ));
-            d.with_animation("tooltip-fade", fade, |d, delta| d.opacity(delta))
-                .into_any_element()
-        })
+        );
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .child(crate::ui::motion::turn::appearing("tooltip-fade", hint))
+        .into_any_element()
 }
 
 impl Render for KaminTooltip {

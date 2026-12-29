@@ -1,3 +1,5 @@
+import { Strip } from '../../ui/Strip'
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { ConnectorGroup } from './ConnectorGroup'
@@ -31,10 +33,11 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
 
   return (
     <div class={styles.container}>
+      <Strip items="[data-connector-row]" />
       {showBuiltin && (
         <ConnectorGroup title="Built-in">
-          <div
-            class={`${styles.builtinItem} ${selectedId === '__builtin' ? styles.active : ''}`}
+          <Button size="bare" data-connector-row="" aria-pressed={selectedId === '__builtin'}
+            class={`${styles.builtinItem} ${selectedId === '__builtin' ? 'selected' : ''}`}
             onClick={() => onSelect('__builtin')}
           >
             <div class={styles.icon}><i class="fas fa-toolbox" /></div>
@@ -43,7 +46,7 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
               <div class={styles.desc}>{BUILTIN_TOOLS.length} tools</div>
             </div>
             <span class={styles.dotConnected} />
-          </div>
+          </Button>
         </ConnectorGroup>
       )}
 

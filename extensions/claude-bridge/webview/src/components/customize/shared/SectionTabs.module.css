@@ -1,4 +1,7 @@
 .tabs {
+  position: relative;
+  isolation: isolate;
+  --strip-tint: var(--bg-overlay);
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
@@ -13,14 +16,14 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 30px;
+  height: var(--button-height);
   padding: 0 12px;
   border: 0;
   border-radius: 9px;
   color: var(--text-secondary);
   background: transparent;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--fs-line);
   font-weight: 500;
 }
 
@@ -30,10 +33,4 @@
 
 .tab[aria-pressed="true"] {
   color: var(--text-primary);
-  background: var(--bg-overlay);
-}
-
-.tab:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 1px;
 }

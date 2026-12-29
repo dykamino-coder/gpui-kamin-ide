@@ -37,7 +37,13 @@ it("a connector's form stands only in the chat that called it and looks the same
   act(() => { showQuestion('a', 'mcpElicitation', 'q', own); render(<WidgetsPanel />, document.body) })
   expect(document.body.textContent).toBe('')
   act(() => { activeTabId.value = 'a' })
-  const byClient = document.body.innerHTML
+  const form = () => {
+    const input = document.querySelector('input')!
+    expect(input.id).toBeTruthy()
+    expect(document.querySelector('label')!.control).toBe(input)
+    return document.body.innerHTML.replaceAll(input.id, 'field-id')
+  }
+  const byClient = form()
   expect(document.body.textContent).toContain('MCP: zel')
   expect([...document.querySelectorAll('button')].map(button => button.textContent!.trim())).toEqual(['Submit', 'Cancel'])
   expect(document.body.textContent).not.toContain('is asking')
@@ -46,7 +52,7 @@ it("a connector's form stands only in the chat that called it and looks the same
     showQuestion('a', 'elicitation', 'q', { tabId: 'a', request: {
       requestId: 'q', toolName: 'elicitation', message: 'zel: Which berth?', requestedSchema: connectorSchema, connector: { name: 'zel', message: 'Which berth?' } } })
   })
-  expect(document.body.innerHTML).toBe(byClient)
+  expect(form()).toBe(byClient)
 })
 
 it("a connector's form of no known chat says so, and names the chats that call the connector", () => {
@@ -59,6 +65,7 @@ it("a connector's form of no known chat says so, and names the chats that call t
 it('does not reuse a draft answer across sessions with the same request ID', () => {
   mount()
   const input = document.querySelector('textarea')!
+  expect(document.activeElement).toBe(input)
   act(() => {
     input.value = 'private draft'
     input.dispatchEvent(new Event('input', { bubbles: true }))

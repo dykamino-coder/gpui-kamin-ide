@@ -1,3 +1,4 @@
+import { Button } from '../../components/ui/Button'
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { LoadingCue } from '../../components/common/LoadingCue'
 import { hostConsoles } from '../../signals/terminal-cold'
@@ -17,7 +18,7 @@ function usePanel<T extends object>(requested: boolean, load: () => Promise<T>) 
     return () => { active = false }
   }, [requested, load, panel, failed])
   const pending = failed
-    ? <div class="ws-layout-error" role="alert">Panel unavailable. <button onClick={() => setFailed(false)}>Retry</button></div>
+    ? <div class="ws-layout-error" role="alert">Panel unavailable. <Button size="compact" onClick={() => setFailed(false)}>Retry</Button></div>
     : <LoadingCue title="Loading…" compact />
   return { panel, pending }
 }

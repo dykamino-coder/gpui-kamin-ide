@@ -57,34 +57,8 @@
   font-size: 13px;
 }
 
-.copyBtn {
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 12px;
-  transition: var(--transition-fast);
-  flex-shrink: 0;
-}
-.copyBtn:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-}
 .cellActions {
   text-align: right;
-}
-.deleteBtn {
-  composes: copyBtn;
-}
-.deleteBtn:hover {
-  color: var(--accent-red);
-  background: var(--bg-hover);
 }
 
 /* A narrow window shows each token as two lines: its name, then the token and its date.
@@ -127,8 +101,5 @@
     grid-row: 1;
     grid-column: 2;
   }
-  .copyBtn {
-    width: 32px;
-    height: 32px;
-  }
+
 }

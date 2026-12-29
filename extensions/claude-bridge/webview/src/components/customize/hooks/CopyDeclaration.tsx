@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { showToast } from '../../../signals/toasts'
 import { useTemporaryStatus } from '../shared/useTemporaryStatus'
@@ -18,13 +19,12 @@ export function CopyDeclaration({ disabled, pluginId, handler }: Props): JSX.Ele
     }
   }
   return (
-    <button
-      type="button"
+    <Button size="compact"
       onClick={() => void copy()}
       disabled={disabled}
-      style="position:absolute;top:6px;right:6px;padding:2px 8px;background:var(--bg-pop);border:none;color:var(--text-secondary);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-xxs)"
+      style="position:absolute;top:6px;right:6px"
     >
       <span role="status">{label || 'Copy'}</span>
-    </button>
+    </Button>
   )
 }

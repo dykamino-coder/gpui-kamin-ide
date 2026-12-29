@@ -1,4 +1,5 @@
 // The native and browser pages bind the same SDK to their host transport.
+import { Button } from '../components/ui/Button'
 import { signal } from '@preact/signals'
 import { invShown, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
@@ -196,7 +197,7 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const problem = status === 'conflict' || status === 'unsaved'
   if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
-    <button type="button" onClick={() => dismissNotice(id)}>Dismiss</button></div>
+    <Button size="compact" onClick={() => dismissNotice(id)}>Dismiss</Button></div>
   if (problemsOnly && !problem) return null
   const why = unanswered.get(id)?.replace(/\.$/, '')
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
@@ -205,8 +206,8 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">
     <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}
       <span>{reason && <>{reason}<br /></>}{text}</span></span>
-    {status === 'conflict' && <div><button type="button" onClick={() => choose(id, () => client.resolve(id, false))}>Use workspace draft</button>
-      <button type="button" onClick={() => choose(id, () => client.resolve(id, true))}>Keep this draft</button></div>}
-    {status === 'unsaved' && <button type="button" onClick={() => client.refresh(id)}>Try now</button>}
+    {status === 'conflict' && <div><Button size="compact" onClick={() => choose(id, () => client.resolve(id, false))}>Use workspace draft</Button>
+      <Button size="compact" onClick={() => choose(id, () => client.resolve(id, true))}>Keep this draft</Button></div>}
+    {status === 'unsaved' && <Button size="compact" onClick={() => client.refresh(id)}>Try now</Button>}
   </div>
 }

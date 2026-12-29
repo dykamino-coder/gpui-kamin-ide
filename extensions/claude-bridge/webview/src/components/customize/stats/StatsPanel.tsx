@@ -38,11 +38,11 @@ export function StatsPanel(): JSX.Element {
             active={tab}
             onSelect={(id) => setTab(id as 'overview' | 'models')}
           />
-          <div style="display:flex;gap:6px">
-            <RangeBtn active={range === 'all'} onClick={() => setRange('all')}>All</RangeBtn>
-            <RangeBtn active={range === '30d'} onClick={() => setRange('30d')}>30d</RangeBtn>
-            <RangeBtn active={range === '7d'} onClick={() => setRange('7d')}>7d</RangeBtn>
-          </div>
+          <SectionTabs label="Statistics period"
+            tabs={[{ id: 'all', label: 'All' }, { id: '30d', label: '30d' }, { id: '7d', label: '7d' }]}
+            active={range}
+            onSelect={id => setRange(id as Range)}
+          />
         </div>
 
         {loading && (
@@ -71,20 +71,5 @@ export function StatsPanel(): JSX.Element {
         </div>
       )}
     </div>
-  )
-}
-
-function RangeBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: any }): JSX.Element {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      style={`
-        padding:5px 12px;border-radius:var(--radius-xs);border:none;cursor:pointer;font-size:var(--fs-sm);font-weight:600;
-        background:${active ? 'var(--bg-surface)' : 'transparent'};
-        color:${active ? 'var(--text-primary)' : 'var(--text-muted)'};
-      `}
-    >{children}</button>
   )
 }

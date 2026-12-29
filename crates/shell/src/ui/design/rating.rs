@@ -100,7 +100,12 @@ impl Grades {
             .into_any_element()
     }
 
-    pub(super) fn details(&self, behavior: Behavior, p: &Palette) -> AnyElement {
+    pub(super) fn details(
+        &self,
+        behavior: Behavior,
+        color_source: &'static str,
+        p: &Palette,
+    ) -> AnyElement {
         div()
             .flex()
             .flex_col()
@@ -113,9 +118,13 @@ impl Grades {
                     .zip(self.0)
                     .enumerate()
                     .map(|(i, (label, score))| {
-                        let value = score
-                            .map(|n| format!("{n} / 10"))
-                            .unwrap_or_else(|| behavior.missing(i).into());
+                        let value = score.map(|n| format!("{n} / 10")).unwrap_or_else(|| {
+                            if i == 1 && !color_source.is_empty() {
+                                color_source.into()
+                            } else {
+                                behavior.missing(i).into()
+                            }
+                        });
                         div().flex().justify_between().child(label).child(
                             div()
                                 .when(score.is_some(), |x| x.text_color(rgba(p.text_primary)))

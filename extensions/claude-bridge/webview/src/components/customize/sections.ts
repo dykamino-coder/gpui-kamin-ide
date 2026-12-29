@@ -51,5 +51,5 @@ export const SECTIONS: CustomizeSection[] = [
   { panel: 'sync', icon: 'fas fa-cloud-arrow-up', label: 'Synced data', desc: 'Skills / agents / commands on server', Component: SyncedDataPanel },
   { panel: 'logs', icon: 'fas fa-triangle-exclamation', label: 'Logs', desc: 'Errors & warnings since app start', Component: LogsPanel },
   { panel: 'stats', icon: 'fas fa-chart-column', label: 'Stats', desc: 'Token usage overview', Component: StatsPanel },
-  { panel: 'design', icon: 'fas fa-swatchbook', label: 'Bridge components', desc: 'Live controls, theme and motion', Component: DesignPanel },
+  { panel: 'design', icon: 'fas fa-layer-group', label: 'Bridge components', desc: 'Live controls, theme and motion', Component: DesignPanel },
 ]

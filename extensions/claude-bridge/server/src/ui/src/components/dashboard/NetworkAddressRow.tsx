@@ -1,3 +1,4 @@
+import { action } from '../shared/controls'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { networkErrorDetail, type NetworkRow } from '../../../../shared/network-check'
 import { rowStatus, severity, statusIcon, statusLabel } from './network-row-status'
@@ -93,7 +94,7 @@ export function AddressRow({ host, rows }: { host: string; rows: NetworkRow[] })
     >
       <button
         ref={button}
-        class={`${styles.address} ${rows.some((row) => row.required) ? '' : styles.optional}`}
+        class={`${action.bare} ${styles.address} ${rows.some((row) => row.required) ? '' : styles.optional}`}
         aria-label={`${host}: ${label}`}
         aria-describedby={`${first.id}-detail`}
         aria-expanded={open}

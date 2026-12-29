@@ -6,7 +6,7 @@ use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::ds::state::DesignAction;
-use crate::ui::motion::knob::knob;
+use crate::ui::ds::switch::Switch;
 use crate::ui::popover::menu::Menu;
 use crate::ui::popover::place::Place;
 use gpui::prelude::*;
@@ -68,12 +68,15 @@ pub fn sample_checkbox_dropdown(checks: [bool; 3], tx: &Sender<ShellEvent>) -> A
     let rows = ["Option A", "Option B", "Option C"].into_iter().zip(checks);
     let rows = rows.enumerate().map(|(i, (label, on))| {
         let tx = tx.clone();
-        list.item(label, label)
-            .tail(knob(label, on, false, list.p))
-            .press(move |_, _| {
-                let action = CzEvent::DesignSample(DesignAction::ToggleCheck(i));
-                let _ = tx.try_send(ShellEvent::Cz(action));
-            })
+        Switch {
+            id: label,
+            on,
+            disabled: false,
+        }
+        .menu(list.item(label, label), list.p, move |_, _| {
+            let action = CzEvent::DesignSample(DesignAction::ToggleCheck(i));
+            let _ = tx.try_send(ShellEvent::Cz(action));
+        })
     });
     div()
         .w(px(230.0))

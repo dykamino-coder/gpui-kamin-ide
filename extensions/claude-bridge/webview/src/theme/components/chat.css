@@ -165,9 +165,6 @@ body {
 .draft-operations { display: grid; gap: 6px; padding: 8px 12px; color: var(--text-secondary); font-size: var(--fs-xs); }
 .draft-operations > div { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--divider-soft); border-radius: 8px; }
 .draft-operations span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.draft-operations button { background: var(--bg-surface); color: inherit; border: 1px solid var(--divider-soft); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
-.draft-operations button:hover { background: var(--bg-surface-hover); }
-.draft-operations button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
 /* The IDE uses the composer's width and gutters. The browser also shows
    routine save progress in the workspace header. */
@@ -196,21 +193,3 @@ body {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ws-draft-status button {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 28px;
-  padding: 4px 10px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--accent-primary);
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.ws-draft-status button:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
-.ws-draft-status button:active { background: color-mix(in srgb, currentColor 24%, transparent); }
-.ws-draft-status button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }

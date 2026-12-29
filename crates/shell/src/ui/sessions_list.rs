@@ -33,6 +33,7 @@ use crate::host_link::ShellEvent;
 pub struct ListView<'a> {
     pub message: Option<&'static str>,
     pub scroll: &'a gpui::ScrollHandle,
+    pub width: f32,
     pub height: f32,
 }
 
@@ -148,6 +149,7 @@ pub fn sessions_sidebar(
         .w_full()
         .h(px(rows.height))
         .child(crate::ui::sessions::row::CHATS.ground());
+    let gap = m::project_gap(view.width);
     for row in rows.needed(-f32::from(view.scroll.offset().y), view.height, &keep) {
         let element = match &row.item {
             Item::Header {
@@ -158,6 +160,7 @@ pub fn sessions_sidebar(
             } => project_header(
                 name,
                 *total,
+                gap,
                 *collapsed,
                 project.id.clone(),
                 project.folder_path.as_deref(),
@@ -174,6 +177,7 @@ pub fn sessions_sidebar(
             Item::Session(s) => session_row(
                 s,
                 s.id == active,
+                gap,
                 renaming
                     .filter(|(id, _)| *id == s.id)
                     .map(|(_, input)| input),

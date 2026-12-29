@@ -1,3 +1,5 @@
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import '@xterm/xterm/css/xterm.css'
 import '@kamin/bridge-ui/terminal-console/console.css'
@@ -93,11 +95,12 @@ export function Terminal() {
           onOpen={() => terminal.launch({ command: CONSOLE_SHELL.launch, engine: '', notice: null })}
         />
         {engines.length > 0 && (
-          <div role="group" aria-label="Terminal engine" class={styles.engineSwitch}>
+          <div role="group" aria-label="Terminal engine" class={`${action.group} ${styles.engineSwitch}`}>
+            <Strip />
             {engines.map((entry) => (
               <button
                 type="button"
-                class={styles.quickBtn}
+                class={action.option}
                 key={entry.id}
                 aria-pressed={selected?.id === entry.id}
                 onClick={() => pick(entry.id)}
@@ -111,7 +114,7 @@ export function Terminal() {
         {quickCommands(selected).map((command) => (
           <button
             key={command.label}
-            class={styles.quickBtn}
+            class={action.compact}
             disabled={!('exit' in command) && (account.busy || status === 'connecting' || !selected?.cli.available)}
             onClick={() => run(command)}
             title={command.label}

@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
-import { Field } from '../../ui/Field'
+import { Field, TextInput, TextArea } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './AddSkillForm.module.css'
 import { ownErrors } from '../../../lib/own-errors'
@@ -44,8 +44,7 @@ export function AddSkillForm({ onCancel, onSaved }: Props): JSX.Element {
       <div class={styles.section}>
         {isBrowserHost() && <p>Creates a skill in the workspace container: the current project's .claude/skills directory, or ~/.kbridge/skills when no project is open.</p>}
         <Field label="Skill name (invoked as /name)" required error={error}>
-          <input
-            class={styles.input}
+          <TextInput
             type="text"
             placeholder="e.g. review-code"
             value={name}
@@ -53,8 +52,7 @@ export function AddSkillForm({ onCancel, onSaved }: Props): JSX.Element {
           />
         </Field>
         <Field label="Instructions (markdown)" required>
-          <textarea
-            class={styles.textarea}
+          <TextArea
             rows={6}
             placeholder="Describe what this skill should do..."
             value={skillContent}

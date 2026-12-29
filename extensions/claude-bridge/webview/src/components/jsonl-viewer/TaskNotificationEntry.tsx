@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { isKnownTaskStatus, parseHookWake, parseTaskNotification } from '@kamin/bridge-contracts/task-notification'
@@ -11,12 +12,12 @@ export function TaskNotificationEntry({ text }: { text: string }): JSX.Element {
   if (!task && !wake) return <div class="task-notification"><CollapsibleBlock label="task-notification" content={text} color="var(--text-secondary)" /></div>
   return (
     <div class="task-notification">
-      <button class="task-notification-header" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button size="bare" class="task-notification-header" aria-expanded={open} onClick={() => setOpen(!open)}>
         <i class={`fas ${task ? 'fa-list-check' : 'fa-bolt'}`} aria-hidden="true" />
         <span class="task-notification-summary">{task ? task.tool || 'Task' : wake!.summary}</span>
         {task && <span class={`task-notification-status${isKnownTaskStatus(task.status) ? ` ${task.status}` : ''}`}>{task.status}</span>}
         <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
-      </button>
+      </Button>
       {open && !task && <div class="task-notification-details"><p style="white-space:pre-wrap;overflow-wrap:anywhere">{wake!.text}</p></div>}
       {open && task && <div class="task-notification-details">
         <p>{task.summary}</p>

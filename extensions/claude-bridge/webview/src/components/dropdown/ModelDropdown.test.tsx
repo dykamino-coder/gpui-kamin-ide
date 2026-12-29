@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 
@@ -71,7 +72,7 @@ function options(node: unknown): Option[] {
 function rows(node: VNode<any>): Row[] {
   const found: Row[] = []
   walk(node.props.children, v => {
-    if (typeof v.type === 'function' && (v.type as { name?: string }).name === 'EngineRow') found.push(v.props)
+    if (typeof v.type === 'function' && (v.type as { name?: string }).name === 'SubmenuRow') found.push(v.props)
   })
   return found
 }
@@ -493,7 +494,7 @@ describe('model selector with a family-variant engine', () => {
 function findButton(node: VNode<any>, label: string): VNode<any> {
   let hit: VNode<any> | undefined
   walk(node.props.children, v => {
-    if (!hit && v.type === 'button' && [v.props.children].flat().includes(label)) hit = v
+    if (!hit && v.type === Button && [v.props.children].flat().includes(label)) hit = v
   })
   if (!hit) throw new Error(`no button ${label}`)
   return hit

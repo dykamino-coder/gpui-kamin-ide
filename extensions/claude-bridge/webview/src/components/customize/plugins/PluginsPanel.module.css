@@ -78,20 +78,17 @@
   background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
   overflow: hidden;
 }
-.bgBarFill {
+.bgBarFill, .bgBarWait {
   position: absolute;
   left: 0; top: 0; bottom: 0;
-  background: color-mix(in srgb, var(--accent-primary) 22%, transparent);
-  transition: width var(--motion-normal) ease;
   pointer-events: none;
 }
-.bgBarFill[data-indeterminate] {
-  width: 30% !important;
-  animation: bgBarSlide var(--motion-spin) ease-in-out infinite;
+.bgBarFill {
+  background: color-mix(in srgb, var(--accent-primary) 22%, transparent);
+  transition: width var(--motion-normal) ease;
 }
-@keyframes bgBarSlide {
-  0% { left: -30%; }
-  100% { left: 100%; }
+.bgBarWait {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent-primary) 22%, transparent), transparent);
 }
 .bgBarLabel {
   position: relative;

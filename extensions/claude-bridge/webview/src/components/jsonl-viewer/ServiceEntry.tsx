@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { conversationContent, conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
@@ -29,10 +30,10 @@ function ServiceData({ entry, data }: { entry: JsonlEntryData; data: unknown }) 
   const name = String(entry.attachment?.type ?? entry.type).replace(/[_-]+/g, ' ')
   return (
     <div class="service-entry service-data">
-      <button class="service-data-toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button size="compact" variant="ghost" class="service-data-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
         {name.charAt(0).toUpperCase() + name.slice(1)}
-      </button>
+      </Button>
       {open && <pre>{JSON.stringify(data, null, 2)}</pre>}
     </div>
   )

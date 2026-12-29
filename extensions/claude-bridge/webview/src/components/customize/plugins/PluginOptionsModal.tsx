@@ -1,3 +1,7 @@
+import field from '@kamin/bridge-ui/Field.module.css'
+import { Modal } from '../../ui/Modal'
+import { Field, Select, TextInput, TextArea } from '../../ui/Field'
+import { Switch } from '../../ui/Switch'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
@@ -117,37 +121,20 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       s.default !== undefined ? `default: ${String(s.default)}` :
       ''
 
-    // Boolean → checkbox. Every other primitive is a one-line input. Enums
-    // render as <select>. `directory` and `file` get a plain text input —
-    // our renderer has no native picker here; users paste the path.
-    if (s.type === 'boolean') {
-      return (
-        <label class={styles.checkboxRow}>
-          <input
-            type="checkbox"
-            checked={Boolean(v)}
-            onChange={(e) => updateValue(key, (e.target as HTMLInputElement).checked)}
-          />
-          <span>{s.description || key}</span>
-        </label>
-      )
-    }
     if (Array.isArray(s.enum) && s.enum.length > 0) {
       return (
-        <select
-          class={styles.input}
+        <Select
           value={String(v ?? '')}
           onChange={(e) => updateValue(key, (e.target as HTMLSelectElement).value)}
         >
           <option value="">—</option>
           {s.enum.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-        </select>
+        </Select>
       )
     }
     if (s.type === 'number') {
       return (
-        <input
-          class={styles.input}
+        <TextInput
           type="number"
           value={v as number | string | undefined ?? ''}
           placeholder={placeholder}
@@ -162,8 +149,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
     }
     if (s.type === 'string' && s.multiple) {
       return (
-        <textarea
-          class={styles.input}
+        <TextArea
           value={Array.isArray(v) ? v.join('\n') : ''}
           placeholder="one value per line"
           onInput={(e) => updateValue(key, (e.target as HTMLTextAreaElement).value.split('\n').map(item => item.trim()).filter(Boolean))}
@@ -171,8 +157,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       )
     }
     return (
-      <input
-        class={styles.input}
+      <TextInput
         {...(isSensitive ? { type: 'password' as const } : { type: 'text' as const })}
         value={typeof v === 'string' || typeof v === 'number' ? String(v) : ''}
         placeholder={placeholder}
@@ -184,41 +169,35 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
   const entries = Object.entries(schema)
 
   return (
-    <div class={styles.backdrop} onClick={onClose}>
-      <div class={styles.dialog} onClick={(e) => e.stopPropagation()}>
-        <div class={styles.header}>
-          <h3>{pluginName} — configuration</h3>
-          <button class={styles.closeBtn} onClick={onClose}><i class="fas fa-times" /></button>
-        </div>
-        {loading && <div class={styles.empty}>Loading schema…</div>}
-        {loadFailed && <PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} />}
-        {!loading && !loadFailed && entries.length === 0 && (
-          <div class={styles.empty}>This plugin does not declare any user-configurable options.</div>
-        )}
-        {!loading && !loadFailed && entries.length > 0 && (
-          <div class={styles.body}>
-            {entries.map(([key, s]) => (
-              <div class={styles.field} key={key}>
-                <label class={styles.label}>
-                  <span class={styles.keyName}>
-                    {key}
-                    {s.required && <span class={styles.required}>*</span>}
-                    {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" style="margin-left:6px;font-size:13px;opacity:0.6" />}
-                  </span>
-                  {s.description && s.type !== 'boolean' && <span class={styles.desc}>{s.description}</span>}
-                </label>
+    <Modal title={pluginName + ' — configuration'} onClose={onClose}
+      footer={<>
+        <Button onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="primary" onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
+      {loading && <div class={styles.empty}>Loading schema…</div>}
+      {loadFailed && <PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} />}
+      {!loading && !loadFailed && entries.length === 0 && (
+        <div class={styles.empty}>This plugin does not declare any user-configurable options.</div>
+      )}
+      {!loading && !loadFailed && entries.length > 0 && (
+        <div class={styles.body}>
+          {entries.map(([key, s]) => {
+            const lock = (sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" />
+            if (s.type === 'boolean') {
+              return <Switch key={key} checked={Boolean(values[key])} onChange={value => updateValue(key, value)}
+                label={<>{key}{s.required && <span class={field.required} aria-hidden="true">*</span>} {lock}</>}
+                description={s.description} />
+            }
+            return (
+              <Field key={key} label={key} required={s.required} hint={lock ? <>{lock} {s.description}</> : s.description}>
                 {renderField(key, s)}
-              </div>
-            ))}
-          </div>
-        )}
-        <div class={styles.footer}>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button variant="primary" onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
-            {saving ? 'Saving…' : 'Save'}
-          </Button>
+              </Field>
+            )
+          })}
         </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   )
 }

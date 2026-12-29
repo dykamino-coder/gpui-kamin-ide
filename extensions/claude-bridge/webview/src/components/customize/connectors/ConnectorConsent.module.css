@@ -36,24 +36,3 @@
   gap: 12px;
   margin-top: 12px;
 }
-
-.allow {
-  padding: 6px 16px;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: var(--pill);
-  color: var(--pill-ink);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.allow:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.allow:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
-}

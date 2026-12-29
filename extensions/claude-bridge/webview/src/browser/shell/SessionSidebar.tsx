@@ -27,9 +27,9 @@ function PastChats({ chats, row }: { chats: SavedSession[]; row: (chat: SavedSes
   const left = chats.length - shown
   return <>
     {chats.slice(0, shown).map(row)}
-    {left > 0 && <button class="ws-more" onClick={() => setShown(shown + PAST_CHATS)}>
+    {left > 0 && <Button size="bare" class="ws-more" onClick={() => setShown(shown + PAST_CHATS)}>
       Show {Math.min(left, PAST_CHATS)} more <small>{left} left</small>
-    </button>}
+    </Button>}
   </>
 }
 
@@ -56,8 +56,8 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
   return <aside class="ws-sidebar" aria-label="Sessions and projects">
     <div class="ws-session-actions">
       <Strip items=".ws-session-actions > button" />
-      <button onClick={() => void newSession(true)}><i class="fas fa-folder-plus" />New session (folder…)</button>
-      <button onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</button>
+      <Button size="bare" onClick={() => void newSession(true)}><i class="fas fa-folder-plus" />New session (folder…)</Button>
+      <Button size="bare" onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</Button>
     </div>
     <div class="ws-section-label">Projects</div>
     <div class="ws-projects">
@@ -68,33 +68,33 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
         const history = saved.filter(s => (s.cwd || '') === cwd).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity))
         const expanded = shellState.value.expandedProjects.includes(cwd)
         return <section key={cwd} class="ws-project">
-          <button class="ws-project-header" title={cwd || 'No folder'} aria-expanded={expanded}
+          <Button size="bare" class="ws-project-header" title={cwd || 'No folder'} aria-expanded={expanded}
             onClick={() => updateShell({ type: 'project', cwd, expanded: !expanded })}>
             <i class={'fas ' + (expanded ? 'fa-chevron-down' : 'fa-chevron-right')} />
             <i class="far fa-folder" /><span>{cwd.split(/[\\/]/).filter(Boolean).pop() || 'No folder'}</span>
             <small>{sessions.length + history.length}</small>
-          </button>
+          </Button>
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
-            <button class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
+            <Button size="bare" class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
               <ChatMark chat={tab} sidebar />
               <span>{tab.sessionTitle || tab.label || 'Session'}</span><SessionAge createdAt={tab.createdAt} />
-            </button>
-            <button class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
-              onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></button>
+            </Button>
+            <Button size="bare" class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
+              onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></Button>
           </div>)}
           {expanded && <PastChats chats={history} row={session => <div class="ws-session-row ws-saved" key={session.conversationId}>
-            <button class="ws-session-open" title={session.label}
+            <Button size="bare" class="ws-session-open" title={session.label}
               onClick={() => { void resumeSession(session.conversationId, cwd); onOpen?.() }}>
               <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
               <SessionAge createdAt={session.lastActivity} />
-            </button>
-            <button class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
+            </Button>
+            <Button size="bare" class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
               title="Delete saved conversation" onClick={(e) => {
                 returnFocusRef.current = e.currentTarget
                 setPendingDelete(session)
               }}>
               <i class="fas fa-trash" />
-            </button>
+            </Button>
           </div>} />}
         </section>
       })}

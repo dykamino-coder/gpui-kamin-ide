@@ -15,6 +15,7 @@ import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
 import { installedInOrder, pluginMatchesSearch } from './plugin-search'
+import light from '../../ui/WaitingLight.module.css'
 import styles from './PluginsPanel.module.css'
 import { PanelError } from '../../ui/PanelError'
 import { errorText, ownErrors } from '../../../lib/own-errors'
@@ -346,9 +347,8 @@ export function PluginsPanel(): JSX.Element {
         {bgRefreshing && (
           <div class={styles.bgBar} role="status" aria-live="polite">
             <div
-              class={styles.bgBarFill}
+              class={loadProgress ? styles.bgBarFill : `${styles.bgBarWait} ${light.refresh}`}
               style={{ width: loadProgress && loadProgress.total > 0 ? `${Math.round((loadProgress.done / loadProgress.total) * 100)}%` : '100%' }}
-              data-indeterminate={loadProgress ? undefined : 'true'}
             />
             <span class={styles.bgBarLabel}>
               <i class="fas fa-rotate fa-spin" /> Refreshing{loadProgress ? ` ${loadProgress.done + 1}/${loadProgress.total}` : '…'}

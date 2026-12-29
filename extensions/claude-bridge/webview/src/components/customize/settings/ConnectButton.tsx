@@ -1,5 +1,7 @@
+import { Modal } from '../../ui/Modal'
+import { Field, TextInput } from '../../ui/Field'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { showToast } from '../../../signals/toasts'
@@ -28,6 +30,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
   const bridge = useBridge()
   const [testResult, setTestResult] = useState<TestResult | null>(null)
   const [testing, setTesting] = useState(false)
+  const tokenName = useRef<HTMLInputElement>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [newTokenName, setNewTokenName] = useState('')
   const [creating, setCreating] = useState(false)
@@ -157,29 +160,25 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
       )}
 
       {showCreateModal && (
-        <div style="position:fixed;inset:0;background:var(--overlay-deep);z-index:10000;display:flex;align-items:center;justify-content:center" onClick={(e) => { if (e.target === e.currentTarget) setShowCreateModal(false) }}>
-          <div style="background:var(--bg-primary);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:24px;width:380px;box-shadow:var(--shadow-modal)">
-            <div style="font-size:16px;font-weight:600;color:var(--text-primary);margin-bottom:16px;display:flex;align-items:center;gap:10px">
-              <i class="fas fa-key" style="color:var(--accent-green)" /> Create API Token
-            </div>
-            <label style="font-size:var(--fs-xs);color:var(--text-muted);display:block;margin-bottom:4px">Token Name</label>
-            <input
+        <Modal title="Create API Token" size="sm" initialFocus={tokenName}
+          onClose={() => setShowCreateModal(false)} showClose={false}
+          footer={<>
+            <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>
+            <Button variant="primary" onClick={() => { void handleCreateToken() }} disabled={creating || !newTokenName.trim()}>
+              {creating ? 'Creating…' : 'Create'}
+            </Button>
+          </>}>
+          <Field label="Token Name">
+            <TextInput
               type="text"
               value={newTokenName}
               onInput={(e) => setNewTokenName((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreateToken() }}
               placeholder="e.g. my-kaminide-client"
-              autoFocus
-              style="width:100%;padding:10px 12px;background:var(--bg-raised);border:1px solid var(--control-border);border-radius:10px;color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
+              inputRef={tokenName}
             />
-            <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
-              <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>
-              <Button variant="primary" onClick={() => { void handleCreateToken() }} disabled={creating || !newTokenName.trim()}>
-                {creating ? 'Creating…' : 'Create'}
-              </Button>
-            </div>
-          </div>
-        </div>
+          </Field>
+        </Modal>
       )}
     </>
   )

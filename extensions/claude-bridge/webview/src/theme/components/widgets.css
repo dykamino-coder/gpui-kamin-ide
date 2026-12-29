@@ -56,25 +56,14 @@
   border: 1px solid var(--ring);
   display: block;
 }
-.attachment-remove {
+.attachment-item button.attachment-remove {
   position: absolute;
   top: -6px;
   right: -6px;
   width: 18px;
   height: 18px;
-  background: var(--accent-red);
-  color: var(--pill-ink);
-  border: 2px solid var(--bg-surface);
   border-radius: 50%;
-  cursor: pointer;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-none);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
 }
-.attachment-remove:hover { background: var(--accent-maroon); }
 #prompt-input {
   flex: none;
   min-width: 0;
@@ -266,35 +255,24 @@
 }
 
 /* ─── Attach button ───────────────────────────── */
-.attach-btn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  cursor: pointer;
-  font-size: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.attach-btn:hover,
+button.attach-btn { font-size: var(--fs-md); }
 .attach-btn[aria-expanded='true'] { background: var(--bg-surface); color: var(--text-primary); }
 .voice-btn.countdown {
   color: var(--accent-yellow);
   font-weight: 600;
   font-size: var(--fs-xl);
   pointer-events: none;
-  animation: voice-countdown-pulse var(--motion-urgent) ease-in-out infinite;
 }
 .voice-btn.recording {
   color: var(--accent-red);
-  animation: voice-pulse var(--motion-pulse) ease-in-out infinite;
 }
 .voice-btn.recording:hover { color: var(--accent-red); }
 .voice-btn.processing { color: var(--accent-yellow); opacity: 0.7; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .voice-btn.countdown { animation: voice-countdown-pulse var(--motion-urgent) steps(8) infinite; }
+  .voice-btn.recording { animation: voice-pulse var(--motion-pulse) steps(8) infinite; }
+}
+
 @keyframes voice-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
 @keyframes voice-countdown-pulse { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
 
@@ -352,28 +330,12 @@
 .widget-schema-field {
   margin-bottom: 8px;
 }
-.widget-schema-field label {
-  display: block;
+.widget-schema-field [role="group"] label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--fs-sm);
-  color: var(--text-secondary);
-  margin-bottom: 4px;
-}
-.widget-schema-field input,
-.widget-schema-field textarea,
-.widget-schema-field select {
-  width: 100%;
-  background: var(--bg-raised);
-  border: 1px solid var(--control-border);
-  color: var(--text-primary);
-  padding: 7px 11px;
-  border-radius: 10px;
-  font-size: var(--fs-md);
-  outline: none;
-}
-.widget-schema-field input:focus,
-.widget-schema-field textarea:focus,
-.widget-schema-field select:focus {
-  border-color: var(--accent-primary);
+  margin-bottom: var(--space-1);
 }
 .widget-actions {
   display: flex;
@@ -381,23 +343,6 @@
   padding: 10px 16px 14px;
   flex-shrink: 0;
 }
-.widget-btn {
-  height: 30px;
-  padding: 0 13px;
-  border: none;
-  border-radius: 9px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-.widget-btn:hover { background: var(--bg-overlay); }
-.widget-btn:active { transform: scale(0.985); }
-.widget-btn.accept { background: var(--pill); color: var(--pill-ink); }
-.widget-btn.accept:hover { background: var(--pill-hover); }
-.widget-btn.deny { background: color-mix(in srgb, var(--accent-red) 14%, transparent); color: var(--accent-red); }
-.widget-btn.deny:hover { background: color-mix(in srgb, var(--accent-red) 22%, transparent); }
 
 /* ─── Browse Plugins Panel ───────────── */
 
@@ -469,7 +414,6 @@
   font-size: var(--fs-base);
   color: var(--text-secondary);
 }
-@keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes mic-bar { 0% { height: 3px; } 100% { height: 18px; } }
 @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
@@ -486,16 +430,6 @@
 }
 .jsonl-entry:hover .msg-actions,
 .msg-actions:focus-within { opacity: 1; }
-.msg-action-btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px;
-  padding: 0; border: 0; border-radius: 7px;
-  background: transparent; color: var(--text-muted);
-  cursor: pointer; font-size: 14px;
-}
-.msg-action-btn:hover { background: var(--bg-surface); color: var(--text-primary); }
-.msg-action-btn:active { transform: scale(0.92); }
-
 /* Horizontal scroll on message bodies that don't fit. Without this,
    a wide unwrapped block (long URL, code with no breaks, ASCII table)
    would overflow the chat column and either get clipped or push
@@ -641,26 +575,13 @@ pre.hljs-block::-webkit-scrollbar-corner,
   gap: 8px;
   padding: 4px 0 8px;
 }
-.block-text-skeleton .skeleton-line {
-  display: block;
+.block-text-skeleton > span {
   height: 12px;
   border-radius: var(--radius-xs);
-  background: linear-gradient(
-    90deg,
-    var(--bg-surface) 0%,
-    var(--bg-overlay) 50%,
-    var(--bg-surface) 100%
-  );
-  background-size: 200% 100%;
-  animation: skeleton-shimmer var(--motion-shimmer) ease-in-out infinite;
 }
-.block-text-skeleton .skeleton-line:nth-child(1) { width: 65% }
-.block-text-skeleton .skeleton-line:nth-child(2) { width: 90% }
-.block-text-skeleton .skeleton-line:nth-child(3) { width: 42% }
-@keyframes skeleton-shimmer {
-  0%   { background-position:  200% 0 }
-  100% { background-position: -200% 0 }
-}
+.block-text-skeleton > :nth-child(1) { width: 65% }
+.block-text-skeleton > :nth-child(2) { width: 90% }
+.block-text-skeleton > :nth-child(3) { width: 42% }
 
 /* Accessibility — honor the OS "reduce motion" setting (a11y + premium polish).
    Collapses the webview's transitions/keyframes to ~instant for users who opt

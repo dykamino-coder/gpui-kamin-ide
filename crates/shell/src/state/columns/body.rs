@@ -50,7 +50,7 @@ impl RootView {
                 glass,
             )
         } else if self.sidebar_activity == "projects" {
-            self.sessions_body(window, glass)
+            self.sessions_body(sidebar_w, window, glass)
         } else {
             let body = self.headed_tool(PanelSlot::Sidebar, glass, window, cx);
             body.unwrap_or_else(|| {

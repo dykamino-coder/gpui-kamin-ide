@@ -2,6 +2,7 @@
 // Login Screen — Sidebar Auth variant (V10)
 // ============================================================================
 
+import { field } from '../shared/controls'
 import { useState } from 'preact/hooks'
 import { login, loginError, loginLoading } from '../../signals/auth'
 import { BridgeLogo } from '../shared/BridgeLogo'
@@ -47,10 +48,10 @@ export function Login() {
         <form class={styles.formSide} onSubmit={handleSubmit}>
           <h3 class={styles.formTitle}>Sign in</h3>
 
-          <div class={styles.formGroup}>
-            <label class={styles.label} htmlFor="admin-user">Username</label>
+          <div class={field.field}>
+            <label class={field.label} htmlFor="admin-user">Username</label>
             <input
-              class={styles.input}
+              class={field.input}
               id="admin-user" type="text" autoComplete="username"
               placeholder="admin"
               value={username}
@@ -59,10 +60,10 @@ export function Login() {
             />
           </div>
 
-          <div class={styles.formGroup}>
-            <label class={styles.label} htmlFor="admin-password">Password</label>
+          <div class={field.field}>
+            <label class={field.label} htmlFor="admin-password">Password</label>
             <input
-              class={styles.input}
+              class={field.input}
               id="admin-password" type="password" autoComplete="current-password"
               placeholder="Enter password"
               value={password}
