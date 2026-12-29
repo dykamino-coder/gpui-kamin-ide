@@ -61,8 +61,13 @@ pub(crate) fn panel_ground(p: &'static Palette) -> gpui::Canvas<()> {
 pub(crate) fn surface(corners: Corners<Pixels>, p: &'static Palette) -> [AnyElement; 2] {
     let rim = canvas(
         // Every prepaint of a frame comes before its paint.
-        move |bounds, _, _| {
-            COVERED.with_borrow_mut(|all| all.push(middle(bounds, corners)));
+        move |bounds, window, _| {
+            // A panel that scrolled under a bar hides nothing there: it is cut
+            // off, and the bar has corners the picture is seen in.
+            let seen = middle(bounds, corners).intersect(&window.content_mask().bounds);
+            if !seen.is_empty() {
+                COVERED.with_borrow_mut(|all| all.push(seen));
+            }
         },
         move |bounds, (), window, _| {
             for part in around(bounds, middle(bounds, corners)) {
