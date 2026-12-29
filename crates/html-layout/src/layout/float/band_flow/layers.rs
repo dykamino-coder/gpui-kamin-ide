@@ -26,8 +26,8 @@ fn layer(kid: &Kid) -> Layer {
     }
 }
 
-/// Дети слоя `layer` и их места плоским списком в порядке краски, на любой
-/// глубине (коробка `Kind::Nest` раньше своих детей). The descendants of a
+/// The children of `layer` and their places as a flat list in paint order, at
+/// any depth (a `Kind::Nest` box before its own children). The descendants of a
 /// paint group belong to the group's own holder, not to the host's layers
 /// (Blink `BoxFragmentPainter::PaintFloatingChildren` skips self-painting
 /// layers).
