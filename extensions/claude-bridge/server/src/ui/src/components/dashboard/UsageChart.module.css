@@ -48,29 +48,6 @@
   gap: 4px;
 }
 
-.periodTab {
-  background: none;
-  border: none;
-  padding: 4px 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
-}
-
-.periodTab:hover {
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
-}
-
-.active {
-  color: var(--text-primary) !important;
-  background: var(--bg-hover) !important;
-  font-weight: 560;
-}
-
 /* Chart area */
 .chartArea {
   position: relative;

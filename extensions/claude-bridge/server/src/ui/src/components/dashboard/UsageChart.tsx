@@ -1,3 +1,5 @@
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { api } from '../../services/api-client'
@@ -51,13 +53,10 @@ export function UsageChart() {
           <span class={styles.title}>Usage</span>
         </div>
         <EngineFilterTabs />
-        <div class={styles.periodTabs}>
+        <div class={`${action.group} ${styles.periodTabs}`}>
+          <Strip />
           {PERIODS.map((p) => (
-            <button
-              key={p.key}
-              class={`${styles.periodTab} ${period === p.key ? styles.active : ''}`}
-              onClick={() => show(p.key)}
-            >
+            <button key={p.key} class={action.option} aria-pressed={period === p.key} onClick={() => show(p.key)}>
               {p.label}
             </button>
           ))}

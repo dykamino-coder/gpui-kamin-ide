@@ -3,6 +3,8 @@
 // local day. Amounts are the server's (/api/dashboard/costs): an engine's own
 // reported figure where it sent one (agy), else its registry price table.
 
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -75,11 +77,13 @@ export function SpendChart() {
           <i class={`fa-solid fa-sack-dollar ${chart.titleIcon}`} />
           <span class={chart.title}>Spend</span>
         </div>
-        <div class={chart.periodTabs}>
+        <div class={`${action.group} ${chart.periodTabs}`}>
+          <Strip />
           {PERIODS.map((p) => (
             <button
               key={p}
-              class={`${chart.periodTab} ${period.value === p ? chart.active : ''}`}
+              class={action.option}
+              aria-pressed={period.value === p}
               onClick={() => {
                 period.value = p
                 hoverDay.value = null

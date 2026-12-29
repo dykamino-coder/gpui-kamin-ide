@@ -1,3 +1,5 @@
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { useEffect, useState } from 'preact/compat'
 import { callJson } from '../../services/http'
 import { createAnswer } from '../../utils/answer'
@@ -46,22 +48,10 @@ export function ApiErrorsDetail() {
 
   return (
     <div style={{ padding: 14 }}>
-      <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+      <div class={action.group} style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+        <Strip />
         {(['daily', 'weekly', 'monthly'] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            style={{
-              padding: '4px 12px',
-              borderRadius: 7,
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: 13,
-              fontWeight: 560,
-              background: tab === t ? 'var(--bg-hover)' : 'transparent',
-              color: tab === t ? 'var(--text-primary)' : 'var(--text-muted)',
-            }}
-          >
+          <button key={t} onClick={() => setTab(t)} class={action.option} aria-pressed={tab === t}>
             {t.charAt(0).toUpperCase() + t.slice(1)}
           </button>
         ))}
