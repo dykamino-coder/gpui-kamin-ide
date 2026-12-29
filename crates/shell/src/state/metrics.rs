@@ -23,6 +23,9 @@ pub(crate) struct Metrics {
 
 impl RootView {
     pub(crate) fn frame_metrics(&mut self, window: &mut Window) -> Metrics {
+        self.style.size.apply(window);
+        #[cfg(windows)]
+        crate::probe::input::record_scale(window.scale_factor());
         let viewport_w = f32::from(window.viewport_size().width);
         let viewport_h = f32::from(window.viewport_size().height);
         self.main_viewport = (viewport_w, viewport_h);

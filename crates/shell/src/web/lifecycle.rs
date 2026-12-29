@@ -106,7 +106,8 @@ pub fn ensure_html_view(view_id: &str) {
     // переход на другую сессию просто меняет содержимое.
     if browsers::changed(id) {
         let (w, h) = element::last_size(id).unwrap_or((800.0, 600.0));
-        let scale = browsers::scale_of(id).max(1.0);
+        // A sub-100% interface on a 96 DPI display has a valid scale below one.
+        let scale = browsers::scale_of(id);
         let id = id.to_string();
         browsers::close_then(&id.clone(), move || {
             browsers::open(&id, &url, w.round() as i32, h.round() as i32, scale);

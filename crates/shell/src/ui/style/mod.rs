@@ -6,6 +6,7 @@ mod background;
 mod cards;
 mod packs;
 mod picker;
+mod size;
 mod tiles;
 
 use crate::backdrop::{Hsv, Look};
@@ -43,6 +44,9 @@ pub(crate) struct View<'a> {
     pub(crate) recent: &'a [String],
     pub(crate) worn: &'a str,
     pub(crate) follows_system: bool,
+    pub(crate) size: u16,
+    pub(crate) windows_size: u16,
+    pub(crate) automatic: bool,
     pub(crate) dark: bool,
     pub(crate) samples: &'a HashMap<String, Sample>,
     pub(crate) packs: &'a [IconPack],
@@ -121,6 +125,7 @@ fn first_page(view: &View, pen: Pen) -> gpui::Div {
         .flex()
         .flex_col()
         .child(top)
+        .when(cfg!(windows), |page| page.child(size::control(view, pen)))
         .child(body)
 }
 

@@ -39,7 +39,7 @@ pub(crate) fn field(
                 Tint::from(Hsv([hue, strength, light])).rgba(),
                 window,
             );
-            follow(id, at, window, move |pointer, done, cx| {
+            follow(id, at, window, move |at, pointer, done, cx| {
                 let [x, y] = shares(at, pointer);
                 changed(Hsv([hue, x, 1.0 - y]), done, cx);
             });
@@ -62,7 +62,7 @@ pub(crate) fn hues(
             paint_hues(at, window);
             let middle = point(at.left() + at.size.width * hue, at.center().y);
             thumb(middle, Tint::from(Hsv([hue, 1.0, 1.0])).rgba(), window);
-            follow(id, at, window, move |pointer, done, cx| {
+            follow(id, at, window, move |at, pointer, done, cx| {
                 let [x, _] = shares(at, pointer);
                 // The end of the bar is the red of its beginning.
                 changed(Hsv([x.min(0.9999), strength, light]), done, cx);

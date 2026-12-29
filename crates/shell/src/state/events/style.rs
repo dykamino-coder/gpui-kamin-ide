@@ -38,6 +38,7 @@ impl RootView {
                     cx.drop_image(old.image, None);
                 }
             }
+            StyleEvent::InterfaceSize(size, keep) => self.style.size.change(size, keep, cx),
             StyleEvent::Panels(percent, keep) => self.show_through(percent, keep),
             StyleEvent::ColourOf(number) => self.pick_colour_of(number),
             StyleEvent::Colour(colour, keep) => self.colour_background(colour, keep),

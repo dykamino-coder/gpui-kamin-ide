@@ -86,8 +86,8 @@ pub(crate) fn place_window(hwnd_raw: isize, x: f32, y: f32, height: f32) {
             Some(HWND_TOPMOST),
             (x * scale) as i32,
             (y * scale) as i32,
-            (crate::toast::WIDTH * scale).round() as i32 + fw,
-            (height * scale).round() as i32 + fh,
+            (crate::toast::WIDTH * super::stack::scale() * scale).round() as i32 + fw,
+            (height * super::stack::scale() * scale).round() as i32 + fh,
             SWP_NOACTIVATE,
         );
     }

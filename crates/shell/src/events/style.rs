@@ -32,6 +32,8 @@ pub enum StyleEvent {
     PictureReady(Option<Picture>),
     /// How much the panels hide of the picture, in percent; the flag as above.
     Panels(f32, bool),
+    /// Use the given percentage or return to Windows. Save on release.
+    InterfaceSize(Option<u16>, bool),
     /// Which colour of the background the field of colours changes.
     ColourOf(usize),
     Colour(Hsv, bool),
@@ -58,6 +60,7 @@ impl StyleEvent {
             Self::Picture(..) => "host/Style/Picture",
             Self::Islands(..) => "host/Style/Islands",
             Self::PictureReady(..) => "host/Style/PictureReady",
+            Self::InterfaceSize(..) => "host/Style/InterfaceSize",
             Self::Panels(..) => "host/Style/Panels",
             Self::ColourOf(..) => "host/Style/ColourOf",
             Self::Colour(..) => "host/Style/Colour",

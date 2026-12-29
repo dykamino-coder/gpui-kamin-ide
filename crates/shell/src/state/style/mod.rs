@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub struct Style {
+    pub(crate) size: crate::interface_size::Scale,
     /// "dark", "light" or "system".
     pub(crate) choice: &'static str,
     /// The brightness whose theme is worn or asked for.
@@ -101,6 +102,7 @@ impl Style {
         let look = Look::load();
         crate::backdrop::set_panels(look.panels);
         let style = Self {
+            size: crate::interface_size::Scale::initial(),
             choice: if follows { "system" } else { name_of(hours) },
             hours,
             wardrobe: Wardrobe::load(worn.as_ref().map(|(id, dark)| (id.as_str(), *dark))),

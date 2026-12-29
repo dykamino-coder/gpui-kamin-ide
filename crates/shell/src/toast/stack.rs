@@ -33,6 +33,37 @@ pub(crate) fn has_room(heights: &[f32], work_height: f32) -> bool {
     heights.is_empty() || used + HEIGHT <= work_height - 2.0 * MARGIN
 }
 
+/// Work area coordinates use monitor DPI. Toast dimensions use client units.
+pub(super) fn scale() -> f32 {
+    #[cfg(windows)]
+    {
+        f32::from(gpui_windows::initial_ui_scale()) / 100.0
+    }
+    #[cfg(not(windows))]
+    1.0
+}
+
+pub(crate) fn rescale(cx: &mut App) {
+    let active = STATE.lock().is_ok_and(|s| !s.active.is_empty());
+    if active {
+        cx.defer(|cx| {
+            #[cfg(windows)]
+            {
+                let handles = STATE
+                    .lock()
+                    .map(|s| s.active.iter().map(|a| a.window).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                for handle in handles {
+                    let _ = handle.update(cx, |_, window, _| {
+                        gpui_windows::request_ui_scale(window, gpui_windows::initial_ui_scale());
+                    });
+                }
+            }
+            relayout(cx);
+        });
+    }
+}
+
 fn heights() -> Vec<f32> {
     STATE
         .lock()
@@ -45,17 +76,17 @@ pub(crate) fn room_for(cx: &App, open: usize) -> bool {
     let (_, _, _, wh) = work_area(cx);
     let mut h = heights();
     h.extend(std::iter::repeat_n(HEIGHT, open));
-    has_room(&h, wh)
+    has_room(&h, wh / scale())
 }
 
 pub(crate) fn slot_position(cx: &App, slot: usize) -> (f32, f32) {
     let (wx, wy, ww, wh) = work_area(cx);
     let mut h = heights();
     h.resize(slot + 1, HEIGHT);
-    (
-        wx + ww - WIDTH - MARGIN,
-        stack_tops(wy + wh - MARGIN, &h)[slot],
-    )
+    let factor = scale();
+    let x = wx + ww - (WIDTH + MARGIN) * factor;
+    let y = wy + wh + stack_tops(-MARGIN, &h)[slot] * factor;
+    (x, y)
 }
 /// Перестроить стопку снизу вверх после закрытия или смены высоты (`relayout`).
 pub(crate) fn relayout(cx: &mut App) {

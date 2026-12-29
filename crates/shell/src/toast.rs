@@ -12,8 +12,8 @@ mod win32;
 
 pub use win32::{cursor_over, focus_main, raw_hwnd};
 
-pub(crate) use stack::set_height;
 use stack::{publish_overflow, pump_queue, relayout, room_for, slot_position};
+pub(crate) use stack::{rescale, set_height};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -152,10 +152,11 @@ pub fn show(opts: ToastOpts, cx: &mut App) {
 
 pub(crate) fn open_window(id: u64, slot: usize, opts: ToastOpts, cx: &mut App) {
     let (x, y) = slot_position(cx, slot);
+    let scale = stack::scale();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: gpui::point(px(x), px(y)),
-            size: size(px(WIDTH), px(HEIGHT)),
+            size: size(px(WIDTH * scale), px(HEIGHT * scale)),
         })),
         titlebar: Some(TitlebarOptions {
             title: None,

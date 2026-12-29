@@ -1,4 +1,5 @@
 mod frame;
+pub(crate) mod zoom; // KaminIDE patch: independent client scale.
 use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
 
 use anyhow::Context as _;
@@ -90,6 +91,7 @@ impl WindowsWindowInner {
             WM_MOUSEACTIVATE => Some(MA_ACTIVATE as isize),
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
+            zoom::MSG => self.handle_ui_scale(handle, wparam), // KaminIDE patch: client zoom.
             WM_MOVE => self.handle_move_msg(handle, lparam),
             WM_SIZE => self.handle_size_msg(wparam, lparam),
             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
@@ -196,10 +198,10 @@ impl WindowsWindowInner {
         let origin = logical_point(
             lparam.signed_loword() as f32,
             lparam.signed_hiword() as f32,
-            self.state.scale_factor.get(),
+            self.state.scale_factor.monitor(), // KaminIDE patch: desktop units.
         );
         self.state.origin.set(origin);
-        let size = self.state.logical_size.get();
+        let size = self.state.logical_size.get().map(|v| v * self.state.scale_factor.zoom());
         let center_x = origin.x.as_f32() + size.width.as_f32() / 2.;
         let center_y = origin.y.as_f32() + size.height.as_f32() / 2.;
         let monitor_bounds = self.state.display.get().bounds();
@@ -210,10 +212,8 @@ impl WindowsWindowInner {
         {
             // center of the window may have moved to another monitor
             let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONULL) };
-            // minimize the window can trigger this event too, in this case,
-            // monitor is invalid, we do nothing.
+            // Minimizing can also trigger this event with an invalid monitor.
             if !monitor.is_invalid() && self.state.display.get().handle != monitor {
-                // we will get the same monitor if we only have one
                 self.state.display.set(WindowsDisplay::new(
                     WindowsDisplay::display_id_for_monitor(monitor),
                     self.state.display.get().forced_scale,
@@ -229,7 +229,7 @@ impl WindowsWindowInner {
 
     fn handle_get_min_max_info_msg(&self, lparam: LPARAM) -> Option<isize> {
         let min_size = self.state.min_size?;
-        let scale_factor = self.state.scale_factor.get();
+        let scale_factor = self.state.scale_factor.monitor(); // KaminIDE patch: native minimum size.
         let boarder_offset = &self.state.border_offset;
 
         unsafe {
@@ -955,7 +955,7 @@ impl WindowsWindowInner {
             .get()
             .forced_scale
             .unwrap_or(new_dpi / USER_DEFAULT_SCREEN_DPI as f32);
-        self.state.scale_factor.set(new_scale_factor);
+        let new_scale_factor = self.state.scale_factor.set_monitor(new_scale_factor); // KaminIDE patch: retain UI zoom.
         self.state.border_offset.update(handle).log_err();
 
         self.state
