@@ -29,13 +29,13 @@ impl RootView {
 
     /// What was made of the colours of the theme is made anew.
     pub(crate) fn theme_changed(&mut self) {
-        self.refresh_backdrop();
+        self.refresh_backdrop(crate::backdrop::Request::Change);
     }
 
     /// The picture for the current choice and brightness; it comes as an event.
-    pub(crate) fn refresh_backdrop(&self) {
+    pub(crate) fn refresh_backdrop(&self, request: crate::backdrop::Request) {
         let dark = self.theme == kamin_theme::ThemeKind::Dark;
-        crate::backdrop::ask(self.style.look.clone(), dark, true, &self.tx);
+        crate::backdrop::ask(self.style.look.clone(), dark, request, &self.tx);
     }
 
     /// Показать тул слота, как клик по его плитке.

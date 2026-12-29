@@ -77,7 +77,7 @@ impl RootView {
         crate::ui::webview_theme::set_contrib_colors(None);
         crate::theme_sync::set_contrib_syntax(None);
         // The next start would wear it again.
-        let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
+        crate::theme_sync::forget_cached();
         crate::layout_store::save_patch(json!({ "contributedThemeId": Value::Null }));
         crate::theme_sync::apply(hours, cx);
         self.worn_now(None, hours);

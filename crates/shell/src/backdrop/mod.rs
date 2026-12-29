@@ -56,22 +56,33 @@ pub(crate) fn show(picture: Option<Picture>) -> Option<Picture> {
     )
 }
 
-/// Makes the picture for `look` and sends it as `PictureReady`. One made before
-/// is read from disk at once, so the first frame has it already. `keep` is false
-/// while the person moves a slider: such a picture is not written.
-pub(crate) fn ask(look: Look, dark: bool, keep: bool, tx: &Sender<ShellEvent>) {
+/// Only boot may need a cached picture synchronously for the first frame.
+/// A preview during a drag never touches the disk cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Request {
+    Startup,
+    Change,
+    Preview,
+}
+
+pub(crate) fn ask(look: Look, dark: bool, request: Request, tx: &Sender<ShellEvent>) {
+    let keep = request != Request::Preview;
     let number = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
     let stretched = look.kind != Kind::Photo;
     let send = move |tx: &Sender<ShellEvent>, image: Option<Arc<RenderImage>>| {
         let picture = image.map(|image| Picture { image, stretched });
-        if ANSWERED.fetch_max(number, Ordering::AcqRel) < number {
+        if ASKED.load(Ordering::Acquire) == number
+            && ANSWERED.fetch_max(number, Ordering::AcqRel) < number
+        {
             let _ = tx.try_send(ShellEvent::Style(StyleEvent::PictureReady(picture)));
         }
     };
     if look.photo.is_empty() && !stretched {
         return send(tx, None);
     }
-    if keep && let Some(picture) = kept::read(&look, dark) {
+    if request == Request::Startup
+        && let Some(picture) = kept::read(&look, dark)
+    {
         return send(tx, Some(picture));
     }
     let tx = tx.clone();
@@ -79,6 +90,16 @@ pub(crate) fn ask(look: Look, dark: bool, keep: bool, tx: &Sender<ShellEvent>) {
         let _one = WORK.lock().unwrap_or_else(|e| e.into_inner());
         if ASKED.load(Ordering::Acquire) != number {
             return;
+        }
+        if request == Request::Change {
+            let cached = kept::read(&look, dark);
+            // A newer choice may have arrived while a slow disk was busy.
+            if ASKED.load(Ordering::Acquire) != number {
+                return;
+            }
+            if let Some(image) = cached {
+                return send(&tx, Some(image));
+            }
         }
         let recipe = look.recipe(dark);
         if stretched {

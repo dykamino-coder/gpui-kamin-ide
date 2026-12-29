@@ -78,8 +78,12 @@ impl RootView {
         if keep {
             self.style.look.save();
         }
-        let dark = self.theme == kamin_theme::ThemeKind::Dark;
-        crate::backdrop::ask(self.style.look.clone(), dark, keep, &self.tx);
+        use crate::backdrop::Request;
+        self.refresh_backdrop(if keep {
+            Request::Change
+        } else {
+            Request::Preview
+        });
     }
 
     pub(crate) fn pick_colour_of(&mut self, number: usize) {

@@ -123,3 +123,8 @@ pub fn apply_contributed(v: &serde_json::Value, dark_ui: bool, cx: &mut App) {
     set_contrib_syntax(token_colors_to_syntax(v));
     apply(base, cx);
 }
+
+/// Keep invalidation next to publication so a queued writer can order both.
+pub(crate) fn forget_cached() {
+    let _ = std::fs::remove_file(theme_cache_path());
+}
