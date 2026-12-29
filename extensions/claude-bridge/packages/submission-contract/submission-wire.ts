@@ -54,6 +54,8 @@ export interface SubmissionReceiptFields {
   receiptMissing?: boolean
   dialogEpoch?: string
   rejected?: boolean
+  /** Rejected because the person took it back (Escape, Cancel): it joins what they typed since. */
+  takenBack?: boolean
   restore?: SubmissionDraft
   snapshot?: boolean
   committed?: boolean

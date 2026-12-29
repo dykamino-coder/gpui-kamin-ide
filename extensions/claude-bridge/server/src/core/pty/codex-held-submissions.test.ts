@@ -70,6 +70,16 @@ it.each(['slash', 'card', 'transport'])('does not advertise or execute unavailab
   expect(f.deliver).not.toHaveBeenCalled()
 })
 
+it('says of a message the person took back that they did, and of no other', () => {
+  const f = fixture()
+  for (const id of ['escaped', 'cancelled', 'ended']) {
+    f.queue.hold(f.item(id))
+    if (id === 'cancelled') f.queue.cancel(id)
+    else f.queue.returnAll(id === 'ended' ? 'The session ended.' : undefined)
+    expect(f.frames.at(-1)).toMatchObject({ id, state: 'cancelled', rejected: true })
+    expect(f.frames.at(-1).takenBack).toBe(id === 'ended' ? undefined : true)
+  }
+})
 it('Interrupt and send waits for the interrupted turn to end and prioritizes the addressed message', () => {
   const f = fixture()
   f.queue.hold(f.item('first'))

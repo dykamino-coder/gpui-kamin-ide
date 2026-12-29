@@ -30,7 +30,7 @@ export class DeliveryReturns {
     }
     return Promise.all(bySelection(rows).map(async group => {
       const { cwd, engine, model, effort } = group[0]!.delivery
-      try { await this.restore(await this.port.rescue({ cwd, engine, model, effort }), group, true) }
+      try { await this.restore(await this.port.rescue({ cwd, engine, model, effort }), group, { separate: true }) }
       finally { for (const h of group) this.returning.delete(h.delivery) }
     })).then(() => {})
   }
@@ -41,7 +41,7 @@ export class DeliveryReturns {
     delete h.delivery.attempt
   }
 
-  async restore(tab: string, rows: Local[], separate = false, reason = ''): Promise<void> {
+  async restore(tab: string, rows: Local[], { separate = false, asked = false, reason = '' } = {}): Promise<void> {
     const destination = this.chat.capture(tab)
     if (!destination) return
     if (!separate && rows.some(h => !this.chat.belongs(tab, h.delivery))) return this.rescue(rows)
@@ -57,7 +57,7 @@ export class DeliveryReturns {
         return
       }
       const drafts = rows.map(h => h.source ?? { text: withoutBridgeContext(h.receipt.text!), attachments: [] })
-      if (!await this.port.restore(tab, drafts, rows.map(h => h.id))) return
+      if (!await this.port.restore(tab, drafts, rows.map(h => h.id), asked)) return
       if (this.active() && this.chat.belongs(tab, destination)) {
         // A chat of its own came with its notice (message-ledgers.ts).
         if (!separate && rows.some(h => h.delivery.engine !== destination.engine))

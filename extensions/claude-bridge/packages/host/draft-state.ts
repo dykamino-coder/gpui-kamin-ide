@@ -15,7 +15,7 @@ import { workspaceScope } from './workspace-credentials.js'
 const MAX_STORE = 32 * 1024 * 1024
 const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id)
 
-type StoredDraft = WorkspaceDraftState & { returned?: ReturnMarker; notice?: DraftNotice }
+type StoredDraft = Pick<WorkspaceDraftState, 'revision' | 'value'> & { returned?: ReturnMarker; notice?: DraftNotice }
 
 export class WorkspaceDrafts {
   private readonly legacy: string
@@ -129,7 +129,9 @@ export class WorkspaceDrafts {
       return {}
     })
   }
-  async update(id: string, revision: unknown, input: unknown, batch?: DraftReturn) {
+  /** `beside`: messages that leave this draft for a card of their own. `saved` hears of the revision before a reader. */
+  async update(id: string, revision: unknown, input: unknown, batch?: DraftReturn,
+    { beside = [], saved }: { beside?: readonly string[]; saved?: (before: number, after: number) => void } = {}) {
     if (!idValid(id)) throw new Error('Invalid draft session')
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
     if (!object(input) || typeof input.text !== 'string' ||
@@ -145,9 +147,9 @@ export class WorkspaceDrafts {
       if (Math.max(Buffer.byteLength(text), items ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
       if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
       if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
-      const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned,
+      const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : beside.length ? before.returned?.without(beside) : before.returned,
         notice: isActive(next) ? this.arriving.get(key) ?? before.notice : undefined }
-      await this.save(key, state)
+      await this.save(key, state, undefined, () => saved?.(before.revision, state.revision))
       this.arriving.delete(key)
       return { accepted: true, state: this.wire(state, items !== undefined) }
     })
@@ -180,7 +182,7 @@ export class WorkspaceDrafts {
     void job.then(clear, clear)
     return job
   }
-  private wire(state: WorkspaceDraftState, includeAttachments: boolean): WorkspaceDraftWireState {
+  private wire(state: Pick<WorkspaceDraftState, 'revision' | 'value'>, includeAttachments: boolean): WorkspaceDraftWireState {
     return { revision: state.revision, manifest: this.files.get(state.value.attachments).hash,
       value: { text: state.value.text, ...(includeAttachments ? { attachments: state.value.attachments } : {}) } }
   }
@@ -225,7 +227,7 @@ export class WorkspaceDrafts {
     this.forget(id)
     await syncParent(file)
   }
-  private async save(id: string, state: StoredDraft, from?: string) {
+  private async save(id: string, state: StoredDraft, from?: string, saved?: () => void) {
     const { revision, value: draft } = state
     const manifest = this.files.get(draft.attachments).hash
     const data = await encodeDraft({ version: 3, id, returned: state.returned?.toJSON(), notice: state.notice, revision, text: draft.text, manifest })
@@ -234,7 +236,7 @@ export class WorkspaceDrafts {
       await this.files.write(draft.attachments)
       await fs.promises.mkdir(this.directory, { recursive: true, mode: 0o700 })
       await replaceFile(this.path(id), data.json)
-      this.states[id] = state
+      this.states[id] = state; saved?.()
       finish(true)
     } catch (error) { finish(false); throw error }
   }

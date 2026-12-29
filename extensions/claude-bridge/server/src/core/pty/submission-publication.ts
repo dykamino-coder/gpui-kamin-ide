@@ -21,6 +21,7 @@ export function publishQueueSubmission(
     warning: item.warning,
     dialogEpoch: !final(item) ? item.dialogEpoch : undefined,
     ...(item.rejected ? { rejected: true } : {}),
+    ...(item.takenBack ? { takenBack: true } : {}),
     ...(item.committed ? { committed: true } : {}),
     ...(item.cutIn ? { cutIn: true } : {}),
     createdAt: item.createdAt,

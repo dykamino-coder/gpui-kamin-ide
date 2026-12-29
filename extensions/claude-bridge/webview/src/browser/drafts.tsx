@@ -15,7 +15,6 @@ import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-cont
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId, tabs } from '../signals/tabs'
 import { errorText } from '../lib/own-errors'
-import { ReturnedMessage } from '../components/input-bar/ReturnedMessage'
 import { choiceWarning, draftChoices, retainChoices } from './draft-choices'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
@@ -114,7 +113,11 @@ export function connectDrafts(): void {
     choices: draftChoices,
     changed: () => { revision.value++ },
     notice: notify,
-    state: (id, { returned, value }) => returned ? setBack(id, returned) : followBack(id, value),
+    state: (id, { returned, revision, value }) => {
+      const now = returned?.filter(item => item.revision === revision).at(-1)
+      if (now) setBack(id, now.value)
+      else followBack(id, value)
+    },
     retained: retainDrafts,
   }).client
   installInputDraftPort({ watch: (id, apply) => {
@@ -122,7 +125,7 @@ export function connectDrafts(): void {
     migrateLegacy(id)
     return unwatch
   }, save: (id, value) => {
-    if (!value.text && !value.attachments.length && !client.returnedMessage(id)) setNotice(id, undefined)
+    if (!value.text && !value.attachments.length) setNotice(id, undefined)
     followBack(id, value)
     client.save(id, value)
   },
@@ -181,7 +184,7 @@ function choose(id: string, act: () => void): void {
 
 /** One notice per tab: why a message came back stands beside the state of the
  *  draft, never instead of it. `problemsOnly`: the KaminIDE panel shows only what needs the person: a
- *  returned message, a conflict or a failed save. */
+ *  conflict or a failed save. */
 export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
   void revision.value
   const id = activeTabId.value
@@ -190,10 +193,6 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const recovery = recovered.get(id)
   const reason = choiceWarning(id) + (recovery && notice === recovery.text ? selectionWarning(id, recovery.selection) + notice : notice ?? '')
   const status = client.status(id)
-  const returned = status === 'returned' ? client.returnedMessage(id) : undefined
-  // It came back while this page held text typed after it: neither choice touches that text.
-  if (returned) return <ReturnedMessage message={returned.text} files={returned.attachments.length} reason={reason}
-    onSettle={putBack => choose(id, () => client.settleReturned(id, putBack))} />
   const problem = status === 'conflict' || status === 'unsaved'
   if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
@@ -202,7 +201,7 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const why = unanswered.get(id)?.replace(/\.$/, '')
   const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
     conflict: 'Draft changed in another page. Your local text is still here.',
-    unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. It will be tried again. Keep this page open.`, returned: 'Saving draft…' }[status]
+    unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. It will be tried again. Keep this page open.` }[status]
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">
     <span>{status === 'unsaved' && <i class="fas fa-triangle-exclamation" aria-hidden="true" />}
       <span>{reason && <>{reason}<br /></>}{text}</span></span>

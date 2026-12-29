@@ -30,7 +30,7 @@ export interface WorkspaceDrafts {
 export function connectWorkspaceDrafts(port: DraftTransport, events: DraftEvents = {}): WorkspaceDrafts {
   const client = new WorkspaceDraftClient({
     get: id => port.invoke('workspace:draft:get', id) as Promise<WorkspaceDraftState>,
-    update: (id, base, value) => port.invoke('workspace:draft:update', id, base, value) as Promise<WorkspaceDraftWireReply>,
+    update: (id, base, value, over) => port.invoke('workspace:draft:update', id, base, value, ...over === undefined ? [] : [over]) as Promise<WorkspaceDraftWireReply>,
   }, events.changed, events.choices)
   const stops = [
     port.on('workspace:draft:state', (id, state) => {

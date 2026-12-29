@@ -49,6 +49,12 @@ export class ReturnMarker {
     return this.hashes.size ? this.hashes.get(digest(id)) : undefined
   }
 
+  /** They are not in the draft any more: the next start must not take them for returned. */
+  without(ids: readonly string[]): ReturnMarker {
+    const gone = new Set(ids.map(digest))
+    return new ReturnMarker(new Map([...this.hashes].filter(([hash]) => !gone.has(hash))))
+  }
+
   acknowledge(): void { this.hashes.clear() }
 
   toJSON(): DraftReturn[] | undefined {

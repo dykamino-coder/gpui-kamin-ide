@@ -32,7 +32,7 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
       const write = Promise.withResolvers<string>()
       vi.mocked(prepareMessageFile).mockReturnValueOnce(write.promise)
       const submit = vi.fn()
-      const frames: { id: string; rejected?: boolean; restore?: unknown; sessionId: string }[] = []
+      const frames: { id: string; rejected?: boolean; takenBack?: boolean; restore?: unknown; sessionId: string }[] = []
       const session = (current.session = {
         engine,
         id: 'live',
@@ -66,6 +66,7 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
       expect(frames.filter((f) => f.rejected)).toMatchObject(
         returned.map((d) => ({ id: d!.text, sessionId: 'live', restore: d })),
       )
+      expect(frames.filter((f) => f.rejected).map((f) => f.takenBack)).toEqual(single ? [true] : [undefined, undefined])
       if (!single) expect(inputBudget(session).holdsMessage()).toBe(false)
       write.resolve('prepared')
       await new Promise((done) => setImmediate(done))

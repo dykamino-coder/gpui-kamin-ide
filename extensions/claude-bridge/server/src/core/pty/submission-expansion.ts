@@ -57,17 +57,18 @@ export class Preparation {
     }
   }
 
-  fail(error: unknown): void {
-    this.finish(() => this.reject(error))
+  fail(error: unknown, takenBack = false): void {
+    this.finish(() => this.reject(error, takenBack))
   }
 
-  reject(error: unknown): void {
+  reject(error: unknown, takenBack = false): void {
     if (!this.id) return
     publishSubmission(this.session, {
       id: this.id,
       text: this.text,
       state: 'cancelled',
       rejected: true,
+      ...(takenBack ? { takenBack: true } : {}),
       cancelable: false,
       createdAt: Date.now(),
       warning: error instanceof Error ? error.message : String(error),
@@ -78,7 +79,7 @@ export class Preparation {
 export function cancelPreparation(session: PtySession, id: string): boolean {
   const entry = queues.get(session)?.get(id)
   if (!entry) return false
-  entry.fail('Not sent: returned to the composer.')
+  entry.fail('Not sent: returned to the composer.', true)
   return true
 }
 
@@ -103,7 +104,8 @@ export function prepareInOrder(
 
 export function returnPreparing(
   session: PtySession,
-  error: unknown = 'Not sent: returned to the composer by Escape.',
+  /** Undefined: the person took them back with Escape. */
+  error: unknown,
   scope: 'identified' | 'all' = 'all',
 ): string[] {
   const items = queues.get(session)
@@ -117,7 +119,7 @@ export function returnPreparing(
     rows.push(row)
   }
   const next = items.values().next().value
-  for (const row of rows) row.reject(error)
+  for (const row of rows) row.reject(error ?? 'Not sent: returned to the composer by Escape.', error === undefined)
   if (next !== head) next?.run()
   return rows.flatMap(({ id }) => (id ? [id] : []))
 }

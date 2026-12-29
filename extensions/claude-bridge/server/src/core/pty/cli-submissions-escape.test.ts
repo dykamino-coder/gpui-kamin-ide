@@ -62,6 +62,18 @@ describe.each(['claude', 'antigravity'])('%s: Escape returns the held queue', (e
     f.queue.close()
   })
 
+  it('says of a message the person took back that they did, and of no other', () => {
+    const f = fixture(engine, { value: true })
+    for (const id of ['escaped', 'cancelled', 'stopped']) {
+      f.queue.submit(id, id)
+      if (id === 'cancelled') f.queue.action(id, 'cancel')
+      else f.queue.returnQueued(id === 'stopped' ? 'Stopped before sending.' : undefined)
+      expect(f.last(id)).toMatchObject({ state: 'cancelled', rejected: true })
+      expect(f.last(id).takenBack).toBe(id === 'stopped' ? undefined : true)
+    }
+    f.queue.close()
+  })
+
   it('leaves a message the CLI already took with the CLI', () => {
     const busy = { value: false }
     const f = fixture(engine, busy)
