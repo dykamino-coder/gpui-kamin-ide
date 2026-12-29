@@ -245,7 +245,7 @@ pub fn theme_block(p: &Palette, light: bool) -> String {
     format!(
         concat!(
             r#"<style id="__kaminThemeVars">:root{{{vars};color-scheme:{scheme};}}</style>"#,
-            "<style>html{{background:{ground};}}",
+            "<style>html{{background:var(--kamin-page-ground);}}",
             "html,body{{color:var(--vscode-foreground);",
             "font-family:var(--vscode-font-family,system-ui,sans-serif);",
             "font-size:var(--vscode-font-size,14px);margin:0;padding:0 20px;}}",
@@ -263,7 +263,6 @@ pub fn theme_block(p: &Palette, light: bool) -> String {
             "if(s)s.textContent=':root{{'+d.css+';color-scheme:'+(d.kind==='vscode-light'?'light':'dark')+';}}';",
             "__k=d.kind;__ab(d.kind);}});</script>"
         ),
-        ground = page::GROUND,
         vars = css_vars(p, light),
         scheme = scheme,
         kind = kind,

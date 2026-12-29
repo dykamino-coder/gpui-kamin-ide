@@ -17,26 +17,11 @@ function v(name: string, fallback: string): string {
   } catch { return fallback }
 }
 
-/** Whether the console stands on the ground of a panel of the program. */
-export function consoleIsClear(): boolean {
-  return v('--kamin-page-ground', '') !== ''
-}
-
-/** The same colour, not seen. The program writes its colours as rgba(), the
- *  theme files as #rrggbb. */
-export function unseen(colour: string): string {
-  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(colour)
-  const parts = hex
-    ? hex.slice(1).map(part => Number.parseInt(part, 16))
-    : /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(colour)?.slice(1).map(Number)
-  return parts ? `rgba(${parts.join(',')},0)` : colour
-}
-
 export function buildTerminalTheme(): ITheme {
-  const sheet = v('--bg-primary', '#1d1d28')
   return {
-    // Clear, but still the colour of the sheet: reversed text is written in it.
-    background: consoleIsClear() ? unseen(sheet) : sheet,
+    // The ground of the page. It has to be opaque: xterm smooths its letters in
+    // colour only over a ground it knows.
+    background: v('--kamin-page-ground', '') || v('--bg-primary', '#1d1d28'),
     foreground: v('--term-fg', '#cfd4e2'),
     cursor: v('--term-cursor', '#f5e0dc'),
     selectionBackground: v('--term-selection', '#515567'),

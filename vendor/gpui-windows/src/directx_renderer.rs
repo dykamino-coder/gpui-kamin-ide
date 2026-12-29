@@ -478,6 +478,7 @@ struct DirectXRenderPipelines {
     mono_sprites: PipelineState<MonochromeSprite>,
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
+    keyed_sprites: keyed_sprites::KeyedProgram,
     /// KaminIDE patch: backdrop blur (даунсемплы + композит с маской углов).
     blur_pipeline: PipelineState<BlurQuad>,
     /// KaminIDE patch: frame clear drawn with blending off (quad_clear).
@@ -1053,7 +1054,7 @@ impl DirectXRenderer {
                     self.draw_subpixel_sprites(texture_id, b[4] + range.start, range.len())
                 }
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
-                    self.draw_polychrome_sprites(texture_id, b[5] + range.start, range.len())
+                    self.draw_polychrome_sprites(texture_id, &scene.polychrome_sprites[range.clone()], b[5] + range.start)
                 }
                 PrimitiveBatch::Surfaces(range) => {
                     self.surface_parts(scene, range).into_iter().try_for_each(|part| match part {
@@ -1800,30 +1801,39 @@ impl DirectXRenderer {
         )
     }
 
+    /// `sprites` are the batch's instances, uploaded at `start` of their buffer.
     fn draw_polychrome_sprites(
         &mut self,
         texture_id: AtlasTextureId,
+        sprites: &[PolychromeSprite],
         start: usize,
-        len: usize,
     ) -> Result<()> {
-        if len == 0 {
-            return Ok(());
-        }
         let devices = self.devices.as_ref().context("devices missing")?;
         let Some(texture_view) = self.atlas.get_texture_view(texture_id) else {
             return Ok(());
         };
-        self.pipelines.poly_sprites.draw_range_with_texture(
-            &devices.device_context,
-            &texture_view,
-            self.globals
-                .batch_params_buffer
-                .as_ref()
-                .context("batch params buffer missing")?,
-            slice::from_ref(&self.globals.sampler),
-            start as u32,
-            len as u32,
-        )
+        let pipeline = &self.pipelines.poly_sprites;
+        for (keyed, first, len) in keyed_sprites::program_runs(sprites, start) {
+            let (fragment, blend) = if keyed {
+                self.pipelines.keyed_sprites.get(&devices.device)?
+            } else {
+                (&pipeline.fragment, &pipeline.blend_state)
+            };
+            pipeline.draw_range_textured(
+                &devices.device_context,
+                &texture_view,
+                self.globals
+                    .batch_params_buffer
+                    .as_ref()
+                    .context("batch params buffer missing")?,
+                slice::from_ref(&self.globals.sampler),
+                first as u32,
+                len as u32,
+                fragment,
+                blend,
+            )?;
+        }
+        Ok(())
     }
 
     // KaminIDE patch: на Windows Surface-примитив = backdrop blur (см.
@@ -2505,6 +2515,7 @@ impl DirectXRenderPipelines {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            keyed_sprites: keyed_sprites::KeyedProgram::new()?,
             blur_pipeline,
             clear_pipeline,
         })
@@ -2815,6 +2826,32 @@ impl<T> PipelineState<T> {
         first_instance: u32,
         instance_count: u32,
     ) -> Result<()> {
+        self.draw_range_textured(
+            device_context,
+            texture,
+            batch_params_buffer,
+            sampler,
+            first_instance,
+            instance_count,
+            &self.fragment,
+            &self.blend_state,
+        )
+    }
+
+    /// KaminIDE patch: the textured range drawn by `fragment` through `blend`
+    /// (`keyed_sprites`).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_range_textured(
+        &self,
+        device_context: &ID3D11DeviceContext,
+        texture: &[Option<ID3D11ShaderResourceView>],
+        batch_params_buffer: &ID3D11Buffer,
+        sampler: &[Option<ID3D11SamplerState>],
+        first_instance: u32,
+        instance_count: u32,
+        fragment: &ID3D11PixelShader,
+        blend: &ID3D11BlendState,
+    ) -> Result<()> {
         anyhow::ensure!(
             first_instance as usize + instance_count as usize <= self.buffer_size,
             "DirectX instance range exceeds the {} buffer",
@@ -2826,8 +2863,8 @@ impl<T> PipelineState<T> {
             slice::from_ref(&self.view),
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
             &self.vertex,
-            &self.fragment,
-            &self.blend_state,
+            fragment,
+            blend,
         );
         unsafe {
             device_context.PSSetSamplers(0, Some(sampler));
@@ -3326,6 +3363,7 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         SubpixelSprite,
         PolychromeSprite,
+        KeyedSprite,
         EmojiRasterization,
         /// KaminIDE patch: backdrop blur (тосты).
         Blur,
@@ -3403,6 +3441,10 @@ pub(crate) mod shader_resources {
                     ShaderTarget::Vertex => POLYCHROME_SPRITE_VERTEX_BYTES,
                     ShaderTarget::Fragment => POLYCHROME_SPRITE_FRAGMENT_BYTES,
                 },
+                ShaderModule::KeyedSprite => match target {
+                    ShaderTarget::Vertex => KEYED_SPRITE_VERTEX_BYTES,
+                    ShaderTarget::Fragment => KEYED_SPRITE_FRAGMENT_BYTES,
+                },
                 ShaderModule::EmojiRasterization => match target {
                     ShaderTarget::Vertex => EMOJI_RASTERIZATION_VERTEX_BYTES,
                     ShaderTarget::Fragment => EMOJI_RASTERIZATION_FRAGMENT_BYTES,
@@ -3439,6 +3481,7 @@ pub(crate) mod shader_resources {
                 ShaderModule::MonochromeSprite => "monochrome_sprite",
                 ShaderModule::SubpixelSprite => "subpixel_sprite",
                 ShaderModule::PolychromeSprite => "polychrome_sprite",
+                ShaderModule::KeyedSprite => "keyed_sprite",
                 ShaderModule::EmojiRasterization => "emoji_rasterization",
                 ShaderModule::Blur => "blur",
                 ShaderModule::Clear => "clear",
@@ -3616,6 +3659,7 @@ mod amd {
 
 mod backdrop;
 mod analytic_gradient;
+mod keyed_sprites;
 mod corner_clips;
 mod layer_cache;
 mod recovery;

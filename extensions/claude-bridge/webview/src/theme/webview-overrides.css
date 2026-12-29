@@ -1,5 +1,3 @@
-/* One of these is the ground of the page, the others let it through. The program
-   puts its own under `html`. */
 body,
 #app,
 #root {

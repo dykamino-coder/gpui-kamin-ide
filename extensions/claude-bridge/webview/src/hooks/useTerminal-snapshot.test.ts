@@ -35,7 +35,7 @@ vi.mock('@bridge/storage', () => ({
 vi.mock('./useBridge', () => ({
   useBridge: () => ({ readClipboard: h.hostRead, resize: (_tab: string, cols: number, rows: number) => h.resized.push([cols, rows]), sendInput: () => {} }),
 }))
-vi.mock('../theme/terminal-theme', () => ({ buildTerminalTheme: () => ({}), consoleIsClear: () => false }))
+vi.mock('../theme/terminal-theme', () => ({ buildTerminalTheme: () => ({}) }))
 vi.mock('../theme/apply-theme', () => ({
   resolvedTheme: { value: 'dark' },
   themeNonce: { value: 0 },

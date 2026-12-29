@@ -32,7 +32,9 @@ pub(super) fn paint(
     let got = super::shared_texture::texture_for(id, window, want);
     super::diag::tex_took(_tex_started.elapsed().as_micros() as u32);
     super::page_frame::painted(id, None, want);
+    let ground = super::page_ground::key(id);
     if let Some(tex) = got {
+        let tex = ground.map_or_else(|| tex.clone(), |ground| tex.on_ground(ground));
         let (tw, th) = tex.size();
         let scale = window.scale_factor();
         let want_w = (f32::from(bounds.size.width) * scale).round() as i32;
@@ -170,7 +172,7 @@ pub(super) fn paint(
             origin: gpui::point(gpui::DevicePixels(0), gpui::DevicePixels(0)),
             size: gpui::size(gpui::DevicePixels(reg_w), gpui::DevicePixels(reg_h)),
         };
-        let _ = window.paint_image_region(draw, corners, image, 0, false, region);
+        let _ = window.paint_image_region(draw, corners, image, 0, false, region, ground);
         if let Some((pimg, (rx, ry, rw, rh))) = super::popup::sw_frame(id) {
             let psz = pimg.size(0);
             let want_w = (rw as f32 * scale).round() as i32;
@@ -188,7 +190,8 @@ pub(super) fn paint(
                 origin: gpui::point(gpui::DevicePixels(0), gpui::DevicePixels(0)),
                 size: gpui::size(gpui::DevicePixels(reg_w), gpui::DevicePixels(reg_h)),
             };
-            let _ = window.paint_image_region(rect, Corners::default(), pimg, 0, false, region);
+            let _ =
+                window.paint_image_region(rect, Corners::default(), pimg, 0, false, region, None);
         }
         super::diag::sw_paint();
         super::diag::paint();

@@ -7,13 +7,9 @@ use kamin_theme::{Color, Palette};
 
 use super::{hx, ra};
 
-/// What lies under a page: the panel is seen through it. One level of white
-/// tells a page with nothing in it from a frame that was lost on its way
-/// (`web/blank_probe.rs`).
-pub(super) const GROUND: &str = "rgb(255 255 255/.004)";
-
-/// `--kamin-<name>` and its colour. A page has no ground of its own, so what is
-/// raised in it is a veil, as in the panels; `pop` is for what lies over others.
+/// `--kamin-<name>` and its colour. The ground of a page gives way to the panel,
+/// so what is raised in it is a veil, as in the panels; `pop` is for what lies
+/// over others.
 fn page_colours(p: &Palette) -> Vec<(String, String)> {
     let veils = p.on_panel();
     let named: [(&str, Color); 32] = [
@@ -65,8 +61,10 @@ pub(super) fn vars(p: &Palette) -> Vec<(String, String)> {
     // с нативным меню, и чтобы не менять `--bg-surface` прочих потребителей.
     vars.push(("--kamin-menu-background".into(), hx(p.bg_surface)));
     vars.push(("--kamin-menu-border".into(), ra(p.text_primary, 0.06)));
-    // The panel is the ground of our pages (`webview/src/theme/variables.css`).
-    vars.push(("--kamin-page-ground".into(), "transparent".into()));
+    // The window puts its panel in the place of this colour
+    // (`webview/src/theme/variables.css`).
+    let ground = crate::web::page_ground::css(p);
+    vars.push(("--kamin-page-ground".into(), ground));
     vars
 }
 

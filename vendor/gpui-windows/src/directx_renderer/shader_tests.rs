@@ -54,6 +54,7 @@ fn debug_shader_bytecode_is_independent_of_the_source_directory() {
         ShaderModule::MonochromeSprite,
         ShaderModule::SubpixelSprite,
         ShaderModule::PolychromeSprite,
+        ShaderModule::KeyedSprite,
         ShaderModule::EmojiRasterization,
         ShaderModule::Blur,
         ShaderModule::Clear,

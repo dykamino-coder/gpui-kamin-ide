@@ -2195,6 +2195,10 @@ pub const SPRITE_NEAREST: u32 = 1;
 pub const SPRITE_SMOOTH: u32 = 2;
 /// KaminIDE patch: the colours of the texture are multiplied by its alpha.
 pub const SPRITE_PREMULTIPLIED: u32 = 4;
+/// KaminIDE patch: an opaque page on one flat colour, `PolychromeSprite::wash`,
+/// that gives way to what is painted under the sprite, channel by channel: text
+/// smoothed in colour keeps its edges over a ground its painter never saw.
+pub const SPRITE_KEYED: u32 = 8;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[repr(C)]
@@ -2214,7 +2218,8 @@ pub struct PolychromeSprite {
     /// Zero: one image stretched over `bounds`.
     pub pattern: Size<ScaledPixels>,
     /// KaminIDE patch: the colour the image is mixed with, by its alpha
-    /// (`Window::paint_backdrop_image`). Transparent: the image alone.
+    /// (`Window::paint_backdrop_image`). Transparent: the image alone. The
+    /// ground of a keyed page (`SPRITE_KEYED`).
     pub wash: crate::Rgba,
     /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
     pub corner_clip: CurveId,
@@ -2227,9 +2232,24 @@ pub struct PolychromeSprite {
 /// атласе. Наружу отдаётся как непрозрачный тип: приложение не должно знать
 /// про внутренности атласа.
 #[derive(Clone, Debug)]
-pub struct ExternalTexture(pub(crate) AtlasTile);
+pub struct ExternalTexture(pub(crate) AtlasTile, pub(crate) Option<crate::Rgba>);
+
+/// KaminIDE patch: the flags and the wash of a sprite that shows a page: on a
+/// flat `ground` that gives way to the frame, or as it is.
+pub(crate) fn page_sprite(ground: Option<crate::Rgba>) -> (u32, crate::Rgba) {
+    match ground {
+        Some(ground) => (SPRITE_PREMULTIPLIED | SPRITE_KEYED, ground),
+        None => (SPRITE_PREMULTIPLIED, crate::Rgba::default()),
+    }
+}
 
 impl ExternalTexture {
+    /// KaminIDE patch: the same frame, painted by its producer on the flat
+    /// colour `ground`; that colour gives way to what lies under the sprite.
+    pub fn on_ground(&self, ground: crate::Rgba) -> Self {
+        Self(self.0.clone(), Some(ground))
+    }
+
     /// KaminIDE patch: тот же кадр, но с обрезкой до `width`×`height`
     /// (в физических px, от левого верхнего угла).
     ///
@@ -2240,7 +2260,7 @@ impl ExternalTexture {
         let mut tile = self.0.clone();
         tile.bounds.size.width = crate::DevicePixels(width.max(1)).min(tile.bounds.size.width);
         tile.bounds.size.height = crate::DevicePixels(height.max(1)).min(tile.bounds.size.height);
-        Self(tile)
+        Self(tile, self.1)
     }
 
     /// KaminIDE patch: вырезка региона кадра СО СМЕЩЕНИЕМ (физические px).
@@ -2257,7 +2277,7 @@ impl ExternalTexture {
         tile.bounds.origin.y = tile.bounds.origin.y + crate::DevicePixels(y.max(0));
         tile.bounds.size.width = crate::DevicePixels(width.clamp(1, max_w));
         tile.bounds.size.height = crate::DevicePixels(height.clamp(1, max_h));
-        Self(tile)
+        Self(tile, self.1)
     }
 
     /// KaminIDE patch: тот же слот атласа, но кадр другого размера.
@@ -2265,7 +2285,7 @@ impl ExternalTexture {
         let mut tile = self.0.clone();
         tile.bounds.size.width = crate::DevicePixels(width.max(1));
         tile.bounds.size.height = crate::DevicePixels(height.max(1));
-        Self(tile)
+        Self(tile, self.1)
     }
 
     /// KaminIDE patch: размер кадра в физических px.
