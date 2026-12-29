@@ -41,9 +41,14 @@ pub fn tab() -> Vec<BoxShadow> {
 pub fn toast() -> Vec<BoxShadow> {
     shadow((10.0, 40.0, 0.4), (10.0, 40.0, 0.16))
 }
+const MENU_Y: f32 = 4.0;
+const MENU_BLUR: f32 = 16.0;
+/// Keep two blur radii outside a floating strip item during compositing.
+pub(crate) const MENU_BLEED: f32 = MENU_Y + 2.0 * MENU_BLUR;
+
 /// --shadow-dropdown: dark 0 4 16 .5 / light 0 4 16 .16
 pub fn dropdown() -> Vec<BoxShadow> {
-    shadow((4.0, 16.0, 0.5), (4.0, 16.0, 0.16))
+    shadow((MENU_Y, MENU_BLUR, 0.5), (MENU_Y, MENU_BLUR, 0.16))
 }
 /// Under a menu or a dialog: a wide one far below it and a small one close by.
 pub fn pop() -> [BoxShadow; 2] {

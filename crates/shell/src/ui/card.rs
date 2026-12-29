@@ -29,16 +29,7 @@ fn joined_lines() -> Edges<Pixels> {
 /// Ground and outline of a surface; they lie under what the parent holds.
 fn backing(p: &'static Palette, corners: Corners<Pixels>, sides: Edges<Pixels>) -> AnyElement {
     let ring = super::motion::blend(rgba(p.line), rgba(p.ring), m::separation());
-    let edge = canvas(
-        |_, _, _| {},
-        move |bounds, (), window, _| {
-            let quad = gpui::fill(bounds, gpui::transparent_black())
-                .corner_radii(corners)
-                .border_widths(sides)
-                .border_color(ring);
-            window.paint_quad(quad);
-        },
-    );
+    let edge = outline(corners, sides, ring);
     div()
         .absolute()
         .inset_0()
@@ -164,4 +155,38 @@ pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
         ),
     };
     backing(p, corners, sides)
+}
+
+fn outline(
+    corners: Corners<Pixels>,
+    sides: Edges<Pixels>,
+    ring: gpui::Rgba,
+) -> impl IntoElement + Styled {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let quad = gpui::fill(bounds, gpui::transparent_black())
+                .corner_radii(corners)
+                .border_widths(sides)
+                .border_color(ring);
+            window.paint_quad(quad);
+        },
+    )
+}
+
+/// Match the adjacent panel's border, including which side owns the
+/// separator. A separate one-point rectangle rounds both edges independently.
+pub(crate) fn sidebar_rule(p: &Palette, bottom: bool) -> gpui::Div {
+    let bounds = div().absolute().inset_0().mx(px(m::SIDEBAR_INSET));
+    let ink = rgba(p.line);
+    if m::separation() == 0.0 {
+        return bounds.border_t_1().border_color(ink);
+    }
+    let mut sides = no_lines();
+    if bottom {
+        sides.bottom = LINE * m::separation();
+    } else {
+        sides.top = LINE;
+    }
+    bounds.child(outline(Corners::default(), sides, ink).absolute().inset_0())
 }

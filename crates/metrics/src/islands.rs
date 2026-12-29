@@ -43,8 +43,11 @@ pub fn gap() -> f32 {
     8.0 * separation()
 }
 
+/// Largest animated edge on one panel.
+pub const ISLAND_RADIUS: f32 = 15.0;
+
 pub fn card_radius() -> f32 {
-    15.0 * separation()
+    ISLAND_RADIUS * separation()
 }
 
 /// What fills a panel ends inside its 1 px frame: with a smaller radius it

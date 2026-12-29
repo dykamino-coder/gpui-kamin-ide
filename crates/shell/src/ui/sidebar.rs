@@ -6,6 +6,7 @@ use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::ui::activate::Activate;
+use crate::ui::card::sidebar_rule;
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::ui_icon;
 use gpui::prelude::*;
@@ -37,36 +38,37 @@ pub(crate) fn sidebar(
                 .flex_col()
                 .justify_center()
                 .child(command_field(tx, p))
-                .child(hair(p, 20.).absolute().bottom_0().left_0().right_0()),
+                .when(m::separation() > 0.0, |top| {
+                    top.child(sidebar_rule(p, true))
+                }),
         )
         .child(
             div()
                 .flex_1()
                 .min_h(px(0.))
                 .w_full()
-                .my(px(m::gap()))
+                .mt(px(m::gap()))
+                .mb(px(m::SPACE_2))
+                .relative()
                 .debug_selector(|| "side-body".into())
+                .when(m::separation() == 0.0, |body| {
+                    body.child(sidebar_rule(p, false))
+                })
                 .pt(px(m::PANEL_EDGE))
                 .overflow_hidden()
                 .child(body),
         )
         .child(
-            hair(p, 12.0)
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(m::status_height())),
+            div()
+                .relative()
+                .flex_shrink_0()
+                .debug_selector(|| "side-foot".into())
+                .pt(px(m::SPACE_2))
+                .pb(px(m::SIDEBAR_STYLE_BOTTOM))
+                .child(sidebar_rule(p, false))
+                .child(style_button(tx, p)),
         )
-        .child(style_button(tx, p))
         .into_any_element()
-}
-
-fn hair(p: &Palette, inset: f32) -> gpui::Div {
-    div()
-        .flex_shrink_0()
-        .h(px(1.0))
-        .mx(px(inset))
-        .bg(rgba(p.line))
 }
 
 fn command_field(tx: &Sender<ShellEvent>, p: &Palette) -> impl IntoElement {
@@ -127,7 +129,7 @@ fn style_button(tx: &Sender<ShellEvent>, p: &'static Palette) -> impl IntoElemen
         .child(probe_area("style"))
         .flex_shrink_0()
         .debug_selector(|| "side-style".into())
-        .h(px(m::status_height()))
+        .h(px(m::SIDEBAR_ACTION_HEIGHT))
         .mx(px(m::SPACE_2))
         .pl(px(m::SPACE_3))
         .pr(px(m::SIDEBAR_ROW_PAD_X))

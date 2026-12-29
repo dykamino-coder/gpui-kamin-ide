@@ -54,7 +54,11 @@ pub(crate) fn choose(on: bool) {
 
 pub(crate) fn advance<V: 'static>(window: &Window, cx: &Context<V>) {
     let Some(trip) = TRIP.get() else { return };
-    m::set_separation(trip.sample(trip.start.elapsed().as_secs_f32() * 1000.0));
+    let phase = trip.sample(trip.start.elapsed().as_secs_f32() * 1000.0);
+    // Once even the widest corner is within half a physical pixel,
+    // settle the whole window. Do not lay out subpixel tails for 80 ms.
+    let remaining = (phase - trip.to).abs() * window.scale_factor() * m::ISLAND_RADIUS;
+    m::set_separation(if remaining < 0.5 { trip.to } else { phase });
     if m::layout_moving() {
         super::next_frame(window, cx);
     } else {

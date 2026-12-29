@@ -97,6 +97,7 @@ struct Effect {
     sample: Rc<dyn Fn() -> Sample>,
     scale: f32,
     left: f32,
+    area: Bounds<ScaledPixels>,
 }
 
 impl LiveEffect for Effect {
@@ -116,6 +117,9 @@ impl LiveEffect for Effect {
 
     fn reach(&self, ink: Bounds<ScaledPixels>) -> Option<Bounds<ScaledPixels>> {
         let s = (self.sample)();
+        // A glass cut contains a masked window-sized image. Its raw ink
+        // cannot determine the size of a moving layer.
+        let ink = ink.intersect(&self.area);
         let extra = gpui::point(
             ink.size.width * (s.width - 1.0).abs() + px(s.x.abs()).scale(self.scale),
             px(s.y.abs() * 1.1).scale(self.scale),
@@ -186,7 +190,39 @@ impl gpui::Element for Passenger {
             sample: self.sample.clone(),
             scale: window.scale_factor(),
             left: at.origin.x.into(),
+            area: at
+                .dilate(px(crate::ui::shadows::MENU_BLEED))
+                .scale(window.scale_factor()),
         };
         window.paint_live_group(Rc::new(effect), |window| self.child.paint(window, cx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn masked_backdrop_only_damages_the_swept_strip() {
+        let rect = |x, y, w, h| Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(h)));
+        let area = rect(300., 360., 90., 32.).dilate(px(crate::ui::shadows::MENU_BLEED));
+        for scale in [1., 1.25, 1.5] {
+            let effect = Effect {
+                sample: Rc::new(|| Sample {
+                    y: -44.,
+                    ..Default::default()
+                }),
+                scale,
+                left: 300.,
+                area: area.scale(scale),
+            };
+            let reached = effect
+                .reach(rect(0., 0., 1920., 1080.).scale(scale))
+                .unwrap();
+            assert!(reached.size.width <= area.size.width.scale(scale));
+            assert!(reached.size.height < px(220.).scale(scale));
+            assert!(reached.origin.y <= (area.origin.y - px(44.)).scale(scale));
+            assert!(reached.bottom() >= area.bottom().scale(scale));
+        }
     }
 }

@@ -85,8 +85,12 @@ pub const SPACE_7: f32 = 28.0;
 pub const SIDEBAR_ROW_HEIGHT: f32 = 40.0;
 pub const SIDEBAR_HEADER_HEIGHT: f32 = 40.0;
 pub const SIDEBAR_ACTION_HEIGHT: f32 = 40.0;
+pub const SIDEBAR_STYLE_BOTTOM: f32 = 10.0;
+pub const RAIL_BOTTOM: f32 = 14.0;
 pub const SIDEBAR_FONT_SIZE: f32 = 14.3;
 pub const SIDEBAR_ROW_PAD_X: f32 = 11.0;
+/// Content edge shared by list rows, group titles, rules and toolbar actions.
+pub const SIDEBAR_INSET: f32 = SPACE_2 + SIDEBAR_ROW_PAD_X;
 pub const SIDEBAR_ROW_INDENT: f32 = 22.0;
 pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_ITEM;
 

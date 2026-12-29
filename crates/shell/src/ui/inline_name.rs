@@ -8,8 +8,12 @@ use gpui_component::{
     input::{Input, InputState},
 };
 
+fn line(size: f32) -> gpui::Pixels {
+    px((size * 1.4).round())
+}
+
 pub(crate) fn slot(size: f32) -> Div {
-    let height = px((size * 1.4).round());
+    let height = line(size);
     div()
         .relative()
         .flex_1()
@@ -31,5 +35,9 @@ pub(crate) fn editor(input: &Entity<InputState>, size: f32) -> Input {
         .px_0()
         .py_0()
         .h_full()
-        .line_height(px((size * 1.4).round()))
+        .line_height(line(size))
+        // The single-line editor adds a leading inset to the glyphs and
+        // selection. Return that space within the same, clipped line box.
+        .relative()
+        .top(-(line(size) - px(size)) / 4.0)
 }

@@ -163,10 +163,14 @@ mod tests {
         );
         assert_eq!(track.offset(), -50.0);
         track.step(0.05, false);
-        let middle = place(&track).unwrap();
-        assert!(middle > 0.0 && middle < 50.0);
+        let (middle, _) = track.now().unwrap();
+        let center = (middle.start + middle.end) * 0.5;
+        assert!(center > 20.0 && center < 70.0);
+        assert!((track.offset() + 70.0 - center).abs() < 0.001);
         track.go(&"selected".into(), span(0.0), clear, false, false);
-        assert!((track.offset() - middle).abs() < 0.001);
+        let (reversed, _) = track.now().unwrap();
+        assert_eq!((reversed.start, reversed.end), (middle.start, middle.end));
+        assert!((track.offset() + 20.0 - center).abs() < 0.001);
         for _ in 0..90 {
             track.step(0.016, false);
         }

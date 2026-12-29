@@ -46,7 +46,7 @@ impl Render for ClippedSessions {
                     p,
                 )
             } else {
-                crate::ui::sessions::row::session_row(&session, false, None, false, &self.tx, p)
+                crate::ui::sessions::row::session_row(&session, false, None, &self.tx, p)
             };
             clip = clip.child(
                 div()

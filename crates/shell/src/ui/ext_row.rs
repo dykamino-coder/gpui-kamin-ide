@@ -66,7 +66,6 @@ fn fallback_icon(p: &Palette) -> AnyElement {
         .flex_shrink_0()
         .flex()
         .items_center()
-        .justify_center()
         .text_color(rgba(p.text_muted))
         .child(crate::ui::icon::codicon("\u{eae6}", 16.0))
         .into_any_element()
@@ -221,7 +220,7 @@ fn uninstall_question(id: &str, name: &str) -> crate::ui::modal::Modal {
 /// The name of a group and how many it has.
 pub(crate) fn group_header(title: &str, n: usize, p: &Palette) -> AnyElement {
     div()
-        .px(px(m::SPACE_2 + m::SIDEBAR_ROW_PAD_X))
+        .px(px(m::SIDEBAR_INSET))
         .pt(px(m::SPACE_2))
         .pb(px(4.0))
         .text_size(px(m::FS_XS))

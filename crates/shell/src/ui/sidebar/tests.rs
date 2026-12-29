@@ -53,21 +53,22 @@ fn tools_and_panels_share_device_edges(cx: &mut TestAppContext) {
     cx.update(crate::startup::configure);
     let (_, cx) = cx.add_window_view(|_, _| Levels);
     cx.update(|w, cx| w.draw(cx).clear(cx));
-    let bounds = |id: &'static str| cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+    let mut bounds = |id: &'static str| cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
     let side = bounds("side-body");
     let panel = bounds("panel");
     for scale in [1., 1.25, 1.5] {
         let device = |v: gpui::Pixels| (f32::from(v) * scale).round() as i32;
         assert_eq!(device(side.top()), device(panel.top()));
-        assert_eq!(device(side.bottom()), device(panel.bottom()));
         assert_eq!(
             device(side.top() - px(m::gap())),
             device(bounds("top").bottom())
         );
-        assert_eq!(
-            device(bounds("side-style").center().y),
-            device(bounds("status").center().y)
-        );
+        let style = bounds("side-style");
+        let foot = bounds("side-foot");
+        assert_eq!(device(foot.top() + px(8.)), device(style.top()));
+        assert_eq!(device(style.size.height), device(px(40.)));
+        assert_eq!(device(style.bottom() + px(10.)), device(foot.bottom()));
+        assert_eq!(device(foot.bottom()), device(bounds("status").bottom()));
         let a = bounds("side-head");
         let b = bounds("panel-head");
         assert_eq!(device(a.top()), device(b.top()));

@@ -51,11 +51,7 @@ pub(crate) fn activity_bar(
             id.into(),
             icon,
             label.into(),
-            if id == "theme-toggle" {
-                m::status_height().min(LEFT_SIDE)
-            } else {
-                LEFT_SIDE
-            },
+            LEFT_SIDE,
             active,
             false,
             strip,
@@ -80,6 +76,7 @@ pub(crate) fn activity_bar(
         .flex_col()
         .items_center()
         .gap(px(m::SPACE_2))
+        .pb(px(m::RAIL_BOTTOM))
         .bg(rgba(p.glass.rail))
         .child(probe_area("activity-bar"))
         .child(
@@ -128,18 +125,18 @@ pub(crate) fn activity_bar(
         .child(crate::ui::slot_tabs::dots(PanelSlot::Sidebar, false, tx, p))
         .child(div().flex_1())
         .child(bottom(
-            "customize",
-            "gear",
-            "Customize",
-            customize_active,
-            ShellEvent::Cz(CzEvent::ToggleCustomize),
-        ))
-        .child(bottom(
             "theme-toggle",
             moon,
             tip,
             false,
             ShellEvent::Style(StyleEvent::Brightness(next)),
+        ))
+        .child(bottom(
+            "customize",
+            "gear",
+            "Customize",
+            customize_active,
+            ShellEvent::Cz(CzEvent::ToggleCustomize),
         ))
         .child(strip(PanelSlot::Sidebar).layer())
         .into_any_element()

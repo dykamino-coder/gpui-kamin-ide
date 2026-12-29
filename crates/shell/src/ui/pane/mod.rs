@@ -40,7 +40,9 @@ pub(crate) fn head(p: &Palette) -> Div {
         .when(!p.on_picture, |head| {
             head.border_b_1().border_color(rgba(p.line))
         })
-        .when(p.on_picture, |head| head.pb(px(m::PANEL_EDGE)))
+        .when(p.on_picture, |head| {
+            head.px(px(m::SIDEBAR_INSET)).pb(px(m::PANEL_EDGE))
+        })
 }
 
 /// A head that begins with tabs: the ground of a tab stands nearer to the edge
