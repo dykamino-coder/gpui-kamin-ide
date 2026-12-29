@@ -20,7 +20,7 @@ impl RootView {
                     let tx = self.tx.clone();
                     std::thread::spawn(move || {
                         let found = crate::legacy_bridge::detect_electron_bridge();
-                        tx.try_send(ShellEvent::Cz(CzEvent::LegacyBridge(found)))
+                        let _ = tx.try_send(ShellEvent::Cz(CzEvent::LegacyBridge(found)));
                     });
                 }
                 self.cz.customize_open = !self.cz.customize_open;
