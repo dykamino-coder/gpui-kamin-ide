@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 /** A server that runs a session per conversation until it stops. `lazy`: it knows attachOnly. */
 export class Server {
   private static next = 0
+  private static created = 0
   readonly generation = ++Server.next
   started: string[] = []
   asleep: string[] = []
@@ -17,8 +18,8 @@ export class Server {
       if (frame.type === 'session:ping') return void socket.send(JSON.stringify({ type: 'session:pong' }))
       if (frame.type === 'session:submitText') return void this.sent.push([[...this.running, ...this.opened].find(([, held]) => held === socket)![0], frame.data])
       if (frame.type === 'session:end') return void socket.send(JSON.stringify({ type: 'session:handoff', sessionId: `${[...this.opened].find(([, held]) => held === socket)?.[0]}-asleep`, transferable: [] }))
-      if (frame.type !== 'session:resume') return
-      const id = frame.conversationId as string
+      if (frame.type !== 'session:resume' && frame.type !== 'session:create') return
+      const id = frame.type === 'session:create' ? `new-${++Server.created}` : frame.conversationId as string
       if (lazy && frame.startAsleep && !this.running.has(id)) {
         this.asleep.push(id)
         this.opened.set(id, socket)

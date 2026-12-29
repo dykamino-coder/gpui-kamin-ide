@@ -110,6 +110,7 @@ pub(super) fn element_ancestor(
         target_current: false,
         state: tree.doc.element_states.of(handle),
         checked: tree.form.checked(handle, tag, attrs),
+        control: crate::dom::form_state::control(handle, tag, attrs),
         empty: crate::style::select::is_empty_node(handle),
         foreign: match &handle.data {
             markup5ever_rcdom::NodeData::Element { name, .. } => {

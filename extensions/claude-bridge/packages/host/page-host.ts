@@ -66,6 +66,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   getTabManager(): Tabs { return this.tabManager }
   getDrafts(): NativeDrafts | undefined { return this.drafts }
+  waitingChats() { return this.submissions ? this.submissions.waitingChats() : [] }
 
   /** Attach a page. Each gets its own message listener; events go to every page
    *  that draws them, invoke replies to the page that asked. */
