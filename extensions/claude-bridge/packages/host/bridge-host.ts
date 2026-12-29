@@ -33,7 +33,7 @@ import type { McpServerManager } from './main/mcp/manager'
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
-import { messageLedgers } from './message-ledgers'
+import { messageLedgers, type RecoverChat } from './message-ledgers'
 import { PageHost, type PageHostOptions } from './page-host'
 import { PluginRuntime } from './plugin-runtime'
 import { SessionConnectors } from './session-connectors'
@@ -89,7 +89,7 @@ export class BridgeHost extends PageHost {
     setHookEmitConfigStore(config)
     const connectors = this.connectors = new SessionConnectors(window, tabs)
     this.mcpManager = connectors.manager
-    const { drafts, submissions } = messageLedgers({
+    const { drafts, submissions, recover } = messageLedgers({
       history: () => config.getSavedSessions().map(s => s.conversationId),
       config: () => config.get(), tabs, broadcast: (channel, ...args) => this.broadcast(channel, ...args), ...opts.ledgers,
     })
@@ -98,7 +98,7 @@ export class BridgeHost extends PageHost {
     tabs.hooks.submitMessage = (tab, text, id, accepted, mode) => accepted
       ? submitCard(tabs, submissions, tab, text, id, accepted, mode) : submissions.submitMessage(tab, text, id)
     this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
-    this.registerPages(window, context, opts)
+    this.registerPages(window, context, { ...opts, recover })
     this.followTabs(drafts)
     this.leftQuestions = keepChatQuestions(tabs, submissions, drafts)
     this.describeSessions(opts)
@@ -136,7 +136,7 @@ export class BridgeHost extends PageHost {
   }
 
   /** The handlers behind the pages' calls. */
-  private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine, afterOpening }: BridgeHostOptions): void {
+  private registerPages(window: BrowserWindow, context: vscode.ExtensionContext, { ownMachine, afterOpening, recover }: BridgeHostOptions & { recover: RecoverChat }): void {
     const { configStore, tabManager: tabs, mcpManager: connectors } = this
     const config = () => configStore.get()
     const getTabManager = () => tabs
@@ -153,7 +153,7 @@ export class BridgeHost extends PageHost {
           this.broadcast('session:submission', tabId, { id, state: 'cancelled', rejected: true, kept: null })
       },
     }
-    registerSessionsIPC({ ...shared, afterOpening })
+    registerSessionsIPC({ ...shared, afterOpening, recover })
     registerConfigIPC(shared)
     registerTabsIPC({ configStore })
     registerSkillsAgentsIPC({ getTabManager, getUserCwd })

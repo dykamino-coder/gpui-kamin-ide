@@ -43,6 +43,7 @@ function setup(ready = true) {
   }
   const forgetDeliverySessions = vi.fn()
   registerSessionsIPC({
+    recover: vi.fn(),
     configStore: configStore as never,
     getTabManager: () => ready ? tabs as never : null,
     getMainWindow: () => null,

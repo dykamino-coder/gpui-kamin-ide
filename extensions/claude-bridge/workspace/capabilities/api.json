@@ -264,6 +264,17 @@
     }
   },
   {
+    "id": "api:dismissDraftNotice",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:draft:dismiss"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:dismissQueued",
     "status": "supported-in-browser-host",
     "provider": "routes",
