@@ -66,6 +66,7 @@ impl Travel {
             x: if right { 0.0 } else { self.to.width - width },
             width: width / original,
             opacity,
+            follows_row: true,
         }
     }
 }

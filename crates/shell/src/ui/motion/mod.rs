@@ -5,6 +5,7 @@
 
 pub(crate) mod adaptive;
 pub(crate) mod bloom;
+mod footprint;
 pub(crate) mod glide;
 pub(crate) mod knob;
 pub(crate) mod layout;

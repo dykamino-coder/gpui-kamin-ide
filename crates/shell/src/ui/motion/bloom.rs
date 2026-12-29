@@ -21,9 +21,6 @@ const FORCE: (f32, f32) = (420.0, 27.0);
 const SEED: f32 = 24.0;
 /// How much smaller the content is at the start.
 const SHRINK: f32 = 0.16;
-/// The spring goes a little past its end.
-const LARGEST: f32 = 1.02;
-
 thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
 }
@@ -44,9 +41,6 @@ pub(super) fn together<R>(one: bool, f: impl FnOnce() -> R) -> R {
 
 struct Opening {
     x: Spring,
-    /// How far it has come: what was seen once stays seen while the spring
-    /// swings about its end.
-    most: f32,
     clock: Clock,
     open: bool,
     /// Something counts its frames (`motion::go`).
@@ -72,7 +66,6 @@ impl Bloom {
                 speed: 0.0,
                 to: 1.0,
             },
-            most: 0.0,
             clock: Clock::default(),
             open: super::large_at_once(),
             runs: false,
@@ -118,6 +111,7 @@ impl Bloom {
         let effect = Shown {
             bloom: self.clone(),
             part,
+            footprint: Default::default(),
         };
         window.paint_live_group(Rc::new(effect), f);
     }
@@ -140,14 +134,11 @@ impl Opening {
 
     fn go_on(&mut self, dt: f32) -> bool {
         steps(dt, |dt| self.x.step(FORCE, dt));
-        self.most = self.most.max(self.x.at);
-        // All of it is seen, and no edge moves by a pixel any more.
-        let longest = self.at.size.width.max(self.at.size.height);
-        let pixel = 1.0 / (SHRINK * f32::from(longest) * self.scale).max(1.0);
-        let pace = FORCE.0.sqrt();
-        self.open = self.most >= 1.0 && self.x.arrived(pixel, pixel * pace);
+        // The first crossing already exposes every pixel. Settle there:
+        // overshooting scales the whole page and softens resting text again.
+        self.open = self.x.at >= self.x.to;
         if self.open {
-            self.x.at = self.x.to;
+            self.x.rest();
         }
         !self.open
     }
@@ -168,7 +159,7 @@ impl Opening {
 
     /// The part of the window that is seen, before it is scaled.
     fn seen(&self) -> Bounds<Pixels> {
-        let q = self.most.clamp(0.0, 1.0);
+        let q = self.x.at.clamp(0.0, 1.0);
         let across = 1.0 - (q * 1.5).min(1.0);
         let down = 1.0 - ((q - 0.12) / 0.88).clamp(0.0, 1.0);
         let (at, from) = (self.at, self.from);

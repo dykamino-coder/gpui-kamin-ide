@@ -1,11 +1,12 @@
 //! How a moment of the opening shows a part of the window.
 
-use super::{Bloom, LARGEST, Part, SHRINK};
-use gpui::{App, Bounds, LiveEffect, LiveSample, ScaledPixels, TransformationMatrix, point, px};
+use super::{Bloom, Part};
+use gpui::{App, Bounds, LiveEffect, LiveSample, ScaledPixels, TransformationMatrix, px};
 
 pub(super) struct Shown {
     pub(super) bloom: Bloom,
     pub(super) part: Part,
+    pub(super) footprint: super::super::footprint::Footprint,
 }
 
 impl Shown {
@@ -53,32 +54,22 @@ impl LiveEffect for Shown {
 
     fn reach(&self, ink: Bounds<ScaledPixels>) -> Option<Bounds<ScaledPixels>> {
         let state = self.bloom.state.borrow();
-        let large = state.placed(state.at, LARGEST);
-        let large = large.union(&state.placed(state.at, 1.0 - SHRINK));
-        Some(match self.part {
-            Part::Content => large,
-            Part::Veil => ink,
-            // Its margins go with the window.
+        // Both the revealed region and its scaled shadow stay inside
+        // their final bounds. The centre of growth is clamped to the window.
+        match self.part {
+            Part::Content => Some(state.at.scale(state.scale)),
             Part::Shadow => {
-                let at = state.at.scale(state.scale);
-                let margin = |outer: ScaledPixels, inner: ScaledPixels| {
-                    ScaledPixels((outer.0 - inner.0).max(0.0) * LARGEST)
-                };
-                Bounds::from_corners(
-                    point(
-                        large.left() - margin(at.left(), ink.left()),
-                        large.top() - margin(at.top(), ink.top()),
-                    ),
-                    point(
-                        large.right() + margin(ink.right(), at.right()),
-                        large.bottom() + margin(ink.bottom(), at.bottom()),
-                    ),
-                )
+                self.footprint.record(ink);
+                Some(ink)
             }
-        })
+            Part::Veil => Some(ink),
+        }
     }
 
     fn clip(&self) -> Option<(Bounds<ScaledPixels>, ScaledPixels)> {
+        if self.part == Part::Shadow {
+            return self.footprint.clip(self.transform());
+        }
         if self.part != Part::Content {
             return None;
         }

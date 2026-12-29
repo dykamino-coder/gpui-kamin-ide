@@ -8,7 +8,7 @@ fn opening(x: f32) -> Opening {
     let mut state = Rc::try_unwrap(bloom.state).ok().unwrap().into_inner();
     state.at = Bounds::new(point(px(100.0), px(50.0)), size(px(300.0), px(200.0)));
     state.from = Bounds::new(point(px(120.0), px(20.0)), size(px(40.0), px(30.0)));
-    (state.x.at, state.most) = (x, x);
+    state.x.at = x;
     state.open = false;
     state
 }
@@ -27,9 +27,7 @@ fn it_starts_at_its_opener_and_ends_as_the_whole_window() {
 #[test]
 fn it_never_leaves_what_its_group_covers() {
     let mut state = opening(0.0);
-    let covers = state
-        .placed(state.at, LARGEST)
-        .union(&state.placed(state.at, 1.0 - SHRINK));
+    let covers = state.at.scale(state.scale);
     let mut width = 0.0;
     let mut frames = 0;
     loop {
@@ -37,10 +35,10 @@ fn it_never_leaves_what_its_group_covers() {
         let shown = state.placed(state.seen(), state.grown());
         assert!(shown.left() >= covers.left() && shown.right() <= covers.right());
         assert!(shown.top() >= covers.top() && shown.bottom() <= covers.bottom());
-        assert!(shown.size.width.0 >= width - 2.0, "it only grows");
+        assert!(shown.size.width.0 >= width, "it only grows");
         width = shown.size.width.0;
         frames += 1;
-        assert!(frames < 25, "it opens within two fifths of a second");
+        assert!(frames <= 11, "settle by the first crossing, within 176 ms");
         if !more {
             break;
         }
@@ -70,6 +68,7 @@ fn its_shadow_lies_around_what_is_seen() {
     let shadow = Shown {
         bloom: bloom.clone(),
         part: Part::Shadow,
+        footprint: Default::default(),
     };
     let state = bloom.state.borrow();
     let at = state.at.scale(1.0);
@@ -83,8 +82,12 @@ fn its_shadow_lies_around_what_is_seen() {
         let y = corner.y.0 * map.rotation_scale[1][1] + map.translation[1];
         assert!((x - place.x.0).abs() < 0.01 && (y - place.y.0).abs() < 0.01);
     }
+    drop(state);
     // The blurred margin is never cut.
     let ink = at.dilate(ScaledPixels(60.0));
     let covers = shadow.reach(ink).expect("a bounded place");
+    let (frame, _) = shadow.clip().expect("the shadow follows the opening");
+    assert!(frame.left() <= seen.left() && frame.right() >= seen.right());
+    assert!(frame.size.height < covers.size.height);
     assert!(covers.left() <= ink.left() && covers.bottom() >= ink.bottom());
 }
