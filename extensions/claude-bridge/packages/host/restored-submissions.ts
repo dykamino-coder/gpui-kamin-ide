@@ -1,4 +1,4 @@
-import { endSubmission, LOST_RECEIPT_WARNING, lostAfterSnapshot, reconcileReturn, type QueueEntry } from '@kamin/bridge-submissions'
+import { delivered, endSubmission, LOST_RECEIPT_WARNING, lostAfterSnapshot, reconcileReturn, type QueueEntry } from '@kamin/bridge-submissions'
 import { acceptObserved } from './submission-lifetime.js'
 import type { SubmissionJournal } from './submission-journal.js'
 import type { DurableSubmission } from './submission-state.js'
@@ -83,8 +83,8 @@ export class RestoredSubmissions {
       if (!item.delivery?.chatKey && item.delivery?.conversation === '') item.delivery.returning = true
       if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
       acceptObserved(this.journal, item)
-      const receipt = { ...item.receipt, cancelable: false }
-      if (item.delivery) receipt.requireSubmissionId = true
+      // Older hosts filed a delivered message with its doubt still on it.
+      const receipt = { ...item.receipt, ...(item.receipt.committed ? delivered(item.receipt) : {}), cancelable: false, ...(item.delivery ? { requireSubmissionId: true } : {}) }
       const returned = this.journal.returns.get(item.tabId)?.lookup(receipt.id)
       reconcileReturn(receipt, returned)
       if (item.delivery && returned === 'queue') Object.assign(receipt, endSubmission(receipt, { end: 'withdrawn' }))

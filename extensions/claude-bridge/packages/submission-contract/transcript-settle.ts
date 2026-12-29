@@ -5,6 +5,7 @@
 // settled send releases (a held prompt, a composer draft), stays with the client.
 import { confirmedReceiptIds } from './receipt-identities.js'
 import { matchSubmissionQueue, queueRowIdentity, type LocalQueueItem, type QueueEntry } from './submission-match.js'
+import { delivered } from './submission-lifecycle.js'
 import { matchReceiptsToTranscript, needsTextMatch } from './submission-queue.js'
 import type { SubmissionUpdate } from './submission-wire.js'
 
@@ -18,7 +19,7 @@ export interface HeldReceipt extends SubmissionUpdate {
 
 /** A settled receipt: committed, claiming its row, its draft gone. */
 export function settledReceipt<T extends HeldReceipt>(item: T, matchedRow?: string): T {
-  const { draft: _draft, ...rest } = item
+  const { draft: _draft, ...rest } = item.state === 'uncertain' ? delivered(item) : item
   return (matchedRow ? { ...rest, committed: true, matchedRow } : { ...rest, committed: true }) as T
 }
 

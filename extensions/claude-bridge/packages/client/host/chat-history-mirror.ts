@@ -2,6 +2,7 @@ import {
   olderPageRequest,
   type HistoryCursor
 } from '../session/history.js'
+import { mainPromptText, promptEnding, type QueueEntry } from '@kamin/bridge-submissions'
 import { transcriptStorage } from './transcript-storage.js'
 import { SOCKET_OPEN } from '../transport/socket.js'
 import type { SentRecord } from '../session/sent-record.js'
@@ -51,11 +52,15 @@ export async function getMirrorCursor(this: ChatHistoryStore): Promise<HistoryCu
   return cursor ?? null
 }
 
-export async function readMirrorTail(this: ChatHistoryStore, maxRecords: number): Promise<unknown[]> {
+/** A row that can say what became of a message: the message as the CLI stored it, or its refusal. */
+const settlesMessage = (row: { type?: unknown }): boolean =>
+  mainPromptText(row as QueueEntry) !== undefined || promptEnding(row as QueueEntry) !== undefined
+
+export async function readMessagesSince(this: ChatHistoryStore, since: number): Promise<unknown[]> {
   this.ensureMirror()
   const { mirror, conversationId } = this
   if (!mirror || !(await mirror.readCursor()) || mirror !== this.mirror) return []
-  const rows = await mirror.readTail(maxRecords)
+  const rows = await mirror.readSince(since, settlesMessage)
   return mirror === this.mirror && conversationId === this.conversationId ? rows : []
 }
 

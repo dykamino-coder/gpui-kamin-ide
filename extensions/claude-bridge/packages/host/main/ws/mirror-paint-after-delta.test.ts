@@ -94,10 +94,12 @@ it('drops both paint and delivery history if the mirror changes during a read', 
   let finish!: (rows: unknown[]) => void
   const pending = new Promise<unknown[]>(resolve => { finish = resolve })
   vi.spyOn(first, 'readTail').mockReturnValue(pending)
+  vi.spyOn(first, 'readSince').mockReturnValue(pending)
   const paint = m.replayFromMirror(200, to)
-  const delivery = m.readMirrorTail(200)
+  const delivery = m.readMessagesSince(0)
   await Promise.resolve()
-  expect(first.readTail).toHaveBeenCalledTimes(2)
+  expect(first.readTail).toHaveBeenCalledOnce()
+  expect(first.readSince).toHaveBeenCalledOnce()
   internal.session.history.mirror = null
   try {
     finish([chat('stale', 0)])
