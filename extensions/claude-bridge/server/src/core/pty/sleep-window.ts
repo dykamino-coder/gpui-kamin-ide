@@ -29,11 +29,10 @@ function forget(window: SleepWindow | undefined): void {
 }
 
 function keep(keys: string[], window: Omit<SleepWindow, 'keys'>): SleepWindow {
-  const kept = { ...window, keys }
-  for (const key of keys) {
-    forget(windows.get(key))
-    windows.set(key, kept)
-  }
+  const kept = { ...window, keys: [...new Set(keys)] }
+  // First what stood there, then this one: a name that repeats must not take it away again.
+  for (const key of kept.keys) forget(windows.get(key))
+  for (const key of kept.keys) windows.set(key, kept)
   while (windows.size > MAX_WINDOWS) forget(windows.values().next().value)
   return kept
 }
@@ -68,8 +67,9 @@ export function publishOpeningWindow(
   const keys = keysOf(opening.tokenId, opening.names)
   const slept = keys.map((key) => windows.get(key)).find((window) => window)
   const fresh = { receiptWindow: randomUUID(), known: [] }
-  const window = slept ?? (opening.asleep ? keep(keys, fresh) : fresh)
-  if (!opening.asleep) forget(slept)
+  // Kept under these names too: the chat may wake by one this list has not had.
+  const window = opening.asleep ? keep([...keys, ...(slept?.keys ?? [])], slept ?? fresh) : (slept ?? fresh)
+  if (!opening.asleep) for (const key of keys) forget(windows.get(key))
   sendToClient(ws, {
     type: 'session:submission',
     sessionId: opening.sessionId,
