@@ -171,6 +171,7 @@ fn pseudo<'s>(sel: &'s Selector, raw: &str, changed: &Changed) -> Vec<Reach<'s>>
             .any(|n| mentions(raw, n))
     };
     let anywhere = || vec![(vec![Move::Document], None)];
+    let below = || vec![(Vec::new(), None), (vec![Move::Descendants], None)];
     let Some(arg) = sel.prepared(raw) else {
         // Not parsed here (or a pseudo-element): a name in it may be read anywhere.
         return if text() { anywhere() } else { Vec::new() };
@@ -202,23 +203,23 @@ fn pseudo<'s>(sel: &'s Selector, raw: &str, changed: &Changed) -> Vec<Reach<'s>>
         PseudoKind::Not | PseudoKind::Is => traced(inner(None)),
         PseudoKind::NthOf(_) => traced(inner(Some(Move::Siblings))),
         PseudoKind::Has(_) => traced(inner(Some(Move::HasAnchors))),
-        // `:checked` reads the attributes its state derives from (`form_state`).
-        PseudoKind::Checked => match among(&crate::dom::form_state::READS) {
-            true => vec![(Vec::new(), None)],
-            false => Vec::new(),
-        },
+        // The attributes the state of a control derives from (`form_state`).
+        PseudoKind::Checked | PseudoKind::Control(_) | PseudoKind::Editable(_) => {
+            match crate::dom::form_state::reads(arg.kind).filter(|(names, _)| among(names)) {
+                Some((_, true)) => below(),
+                Some(_) => vec![(Vec::new(), None)],
+                None => Vec::new(),
+            }
+        }
         // A changed state is read at the element whose state changed.
         PseudoKind::State(state) if changed.states.intersects(state) => {
             vec![(Vec::new(), Some(sel))]
         }
         // The language and direction of an element come from its ancestors.
-        PseudoKind::Lang | PseudoKind::Dir(_) => {
-            if among(&["lang", "dir", "xml:lang"]) || text() {
-                vec![(Vec::new(), None), (vec![Move::Descendants], None)]
-            } else {
-                Vec::new()
-            }
+        PseudoKind::Lang | PseudoKind::Dir(_) if among(&["lang", "dir", "xml:lang"]) || text() => {
+            below()
         }
+        PseudoKind::Lang | PseudoKind::Dir(_) => Vec::new(),
         PseudoKind::Structural(_, _)
         | PseudoKind::Link
         | PseudoKind::Visited

@@ -95,6 +95,10 @@ pub(super) fn pseudo_holds(
         }
         PseudoKind::TargetCurrent => me.target_current,
         PseudoKind::Checked => me.checked,
+        PseudoKind::Control(state) => me.control.contains(state),
+        PseudoKind::Editable(write) => {
+            !me.foreign && write == crate::dom::form_state::editable(me, path)
+        }
         // Корень документа — `<html>`: не структурный по месту среди соседей.
         PseudoKind::Root => me.tag == "html",
         PseudoKind::Scope => cx.scope.map_or(me.tag == "html", |root| me.key == *root),

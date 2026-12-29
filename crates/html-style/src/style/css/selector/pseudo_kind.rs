@@ -90,6 +90,10 @@ pub enum PseudoKind {
     TargetCurrent,
     /// `:checked`: the checkedness kept by `dom::form_state`.
     Checked,
+    /// A state of a form control (`:enabled`, `:required`, …).
+    Control(super::ControlState),
+    /// `:read-write` (`true`) or `:read-only` (`false`).
+    Editable(bool),
     Root,
     /// `:scope`: the scoping root of the match, else the root element
     /// (selectors-4 §5.2.1).
@@ -160,6 +164,9 @@ impl PseudoKind {
         if let Some(state) = ElementState::of(raw) {
             return Self::State(state);
         }
+        if let Some(state) = super::ControlState::of(raw) {
+            return Self::Control(state);
+        }
         let structural = |position, of_type| Self::Structural(position, of_type);
         match (raw, name) {
             ("link", _) => Self::Link,
@@ -167,6 +174,8 @@ impl PseudoKind {
             ("any-link", _) => Self::AnyLink,
             ("target-current", _) => Self::TargetCurrent,
             ("checked", _) => Self::Checked,
+            ("read-write", _) => Self::Editable(true),
+            ("read-only", _) => Self::Editable(false),
             ("root", _) => Self::Root,
             ("scope", _) => Self::Scope,
             ("empty", _) => Self::Empty,

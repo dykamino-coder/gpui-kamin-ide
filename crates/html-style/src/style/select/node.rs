@@ -20,6 +20,7 @@ pub fn ancestor_of(child: &Handle, spot: Spot, tree: &TreeIndex) -> Option<Ances
         .collect();
     Some(Ancestor {
         checked: tree.form.checked(child, &tag, &list),
+        control: crate::dom::form_state::control(child, &tag, &list),
         key: crate::dom::tree_index::HandleKey::of(child),
         matching: tree.matching.clone(),
         ancestor_bloom: None,
