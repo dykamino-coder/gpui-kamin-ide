@@ -102,6 +102,7 @@ function events<S extends TabSocket>(tab: TabSession<S>): HandlerEvents {
       idle.read(turnBounds(rows))
       tab.left.read(rows)
     },
+    withheldRows: (rows) => tabHooks.withheldRows?.(tabId, rows),
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven)
     },

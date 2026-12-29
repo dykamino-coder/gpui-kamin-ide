@@ -80,8 +80,10 @@ States: `queued`, `sending`, `native`, `read`, `cancelled`, `uncertain`,
 | `cancelable`, `retryable`, `capable` | Explicit capability flags; absence does not grant a capability. |
 | `warning`, `notice`, `navigation`, `dialogEpoch` | Optional user guidance and guarded dialog generation. |
 | `rejected`, `restore`, `actionRejected` | Refusal of a send, its original draft, or refusal of an action. |
+| `takenBack` | With `rejected`: the person took the message back (Escape, Cancel). |
 | `known`, `snapshot`, `receiptMissing`, `committed` | Reconnect inventory, replay marker, missing retained receipt and successful input commit. `id: ''` with `known` is the inventory frame, not an anonymous receipt. |
-| `receiptWindow` | Opaque generation on capability and inventory frames. Within one session, equal generations prove that no previously tracked ID has fallen out of the inventory. Missing or changed generations give no such assurance. |
+| `receiptWindow` | Opaque generation on capability and inventory frames. Within one session, equal generations prove that no previously tracked ID has fallen out of the inventory. Missing or changed generations give no such assurance. The generation is kept while the chat sleeps, and the inventory is sent whenever a chat is opened or woken, so a new session answers for messages that left for the former one. |
+| `turnInterrupted` | With `known`: the chat's last turn was cut because its client was gone or its app was closed. The outcomes of all its messages follow, then the same inventory under a new generation. A client does not send what waited there by itself; it goes back to the person. |
 | `localResponse`, `localResponseKind`, `localResponseEngine`, `localResponseTitle` | Server-generated local command response; kind, when present, is `session-help`. |
 
 A network draft requires `text` (at most 2,000,000 characters) and

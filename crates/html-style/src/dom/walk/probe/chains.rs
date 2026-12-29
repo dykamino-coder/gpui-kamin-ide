@@ -175,7 +175,9 @@ impl Chains {
             let Some(record) = context.path.get(above) else {
                 continue;
             };
-            if record.key != me.key || record.attrs == me.attrs && record.state == me.state {
+            let same = record.attrs == me.attrs
+                && (record.state, record.control) == (me.state, me.control);
+            if record.key != me.key || same {
                 continue;
             }
             context.path[above] = me.clone();

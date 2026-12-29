@@ -109,8 +109,9 @@ reopen. `draftOf` checks file references and reports missing fields. Upload
 files through the workspace before passing their references to `save`.
 On reconnect the binding reads the current revision. A write with no reply
 is never sent again automatically. For a conflict, `resolve(id, true)` keeps
-local edits and `resolve(id, false)` loads the host copy. For a returned
-submission, `settleReturned(id, true)` prepends the message to current typing.
+local edits and `resolve(id, false)` loads the host copy. A message that returns
+while the page holds newer text needs no choice: one the person took back goes in
+front of that text, and the host keeps a refused one beside the draft.
 `whole` returns undefined if the host cannot recover a truncated message.
 
 ## The model and effort selectors
@@ -373,6 +374,9 @@ chat client can leave negotiation and delivery to `BridgeSession`.
 
 For a workspace adapter, use `ReconnectSchedule`, `RECONNECT_BASE_MS` and
 `SOCKET_OPEN_TIMEOUT_MS` from `/protocol` with the socket port from the root.
+A client that restarts for an update closes its sockets with `UPDATE_CLOSE_CODE`: the server
+then waits five minutes for it. After any other close it interrupts a chat that still works
+75 seconds later, unless the client declared no tools.
 The `/http` entry exports `HttpClient` and `WORKSPACE_ROUTES` for the workspace's
 cookie session and preview. The browser client uses these public entries.
 

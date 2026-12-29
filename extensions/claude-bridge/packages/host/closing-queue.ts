@@ -14,8 +14,13 @@ export function canReturn(delivery: Delivery): boolean {
   return !waiting.has(delivery)
 }
 
-function settled(receipt: Held['receipt']) {
+export function settled(receipt: Held['receipt']) {
   return isFinal(receipt) || receipt.fallbackQueue?.consumed || receipt.fallbackQueue?.dismissed
+}
+
+/** It was handed over, and neither an answer nor a doubt about it has come. */
+export function inFlight({ receipt, delivery }: ClosingItem): boolean {
+  return !!delivery?.attempt?.sent && !delivery.attempt.answered && !receipt.committed && receipt.state !== 'cancelled'
 }
 
 /** It was handed over, and the server has not said what became of it. */

@@ -2,9 +2,6 @@
 use std::{fs, io, io::Write as _, path::Path};
 
 pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(format!(".tmp.{}", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
@@ -19,9 +16,10 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Содержимое раньше имени: иначе после отключения питания на месте файла
 /// остаётся пустой.
 fn write_through(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::File::create(path)?;
+    let mut file = crate::disk::open(path)?;
+    file.set_len(0)?;
     file.write_all(bytes)?;
-    file.sync_all()
+    crate::disk::flush(path, &file)
 }
 
 /// Отложить нечитаемый файл в сторону, чтобы новый его не стёр.

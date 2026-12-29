@@ -3,6 +3,7 @@
 import type * as vscode from 'vscode'
 import { ipcMain, type BrowserWindow, type WebContents } from '@kaminide/host-compat'
 import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/transcript'
+import type { Leaving } from '@kamin/bridge-client/host'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { AttachedViews, type ViewOptions, type WebviewRole } from './attached-views'
 import { catchUp } from './catch-up'
@@ -65,6 +66,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   getTabManager(): Tabs { return this.tabManager }
   getDrafts(): NativeDrafts | undefined { return this.drafts }
+  waitingChats() { return this.submissions ? this.submissions.waitingChats() : [] }
 
   /** Attach a page. Each gets its own message listener; events go to every page
    *  that draws them, invoke replies to the page that asked. */
@@ -88,10 +90,10 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     }
   }
 
-  dispose(): void {
+  dispose(leaving?: Leaving): void {
     if (this.disposed) return
     this.disposed = true
-    this.stopServices()
+    this.stopServices(leaving)
     for (const view of this.views.all()) this.invokes.detach(view)
     this.transport.dispose()
     this.views.clear()
@@ -99,7 +101,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   }
 
   /** What the embedder's host runs behind the pages; they are still attached. */
-  protected stopServices(): void {}
+  protected stopServices(_leaving?: Leaving): void {}
 
   /** A tracked page's visibility changed: what it missed follows a reveal. */
   setWebviewVisible(webview: vscode.Webview, visible: boolean): void {

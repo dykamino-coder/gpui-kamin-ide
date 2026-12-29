@@ -28,8 +28,9 @@ fn fake_host() {
         );
         return;
     }
-    if mode == "stdin" {
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    if let Some(path) = mode.strip_prefix("stdin:") {
+        let mut said = std::fs::File::create(path).unwrap();
+        let _ = std::io::copy(&mut std::io::stdin(), &mut said);
         return;
     }
     if let Some(path) = mode.strip_prefix("marker:") {
@@ -107,22 +108,28 @@ fn a_host_that_reports_ready_and_exits_is_reported_with_its_uptime() {
 #[test]
 fn stop_lets_the_host_exit_by_itself_also_when_it_starts_late() {
     for stop_first in [false, true] {
+        let said =
+            std::env::temp_dir().join(format!("kamin-stop-{}-{stop_first}", std::process::id()));
+        let mode = format!("stdin:{}", said.display());
         let state = crate::HostState::default();
         if stop_first {
-            state.stop(Duration::ZERO);
+            state.stop(Duration::ZERO, crate::Leaving::Closed);
         }
-        let mut child = start_owned(fake("stdin").stdin(Stdio::piped()), |_| Ok(())).unwrap();
+        let mut child = start_owned(fake(&mode).stdin(Stdio::piped()), |_| Ok(())).unwrap();
         state.hold_stdin(&mut child);
         if !stop_first {
             assert!(!state.stopping());
             std::thread::sleep(Duration::from_millis(300));
             assert!(child.try_wait().unwrap().is_none(), "the host left early");
-            state.stop(Duration::ZERO);
+            state.stop(Duration::ZERO, crate::Leaving::Update);
         }
         assert!(state.stopping());
         let (outcome, _) =
             supervise_within(child, Duration::from_secs(20), Duration::from_secs(25));
         assert!(outcome.reason.contains("exited"), "{}", outcome.reason);
+        let heard = std::fs::read_to_string(&said).unwrap();
+        assert_eq!(heard.contains("\"update\""), !stop_first, "{heard}");
+        let _ = std::fs::remove_file(said);
     }
 }
 

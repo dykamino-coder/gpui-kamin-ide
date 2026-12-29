@@ -11,6 +11,7 @@ import { flushStateWrites } from "@kamin/bridge-host/state-writer"
 import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
+import { sessionEnds, type Leaving } from "@kamin/bridge-client/host"
 import { loadWebviewHtml, PAGES_DIR } from "./webview-html"
 import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
@@ -94,14 +95,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const clipboardChannel: typeof INVOKE.readClipboardFiles = 'read-clipboard-files'
   ipcMain.handle(clipboardChannel, async () => await kWindow?.readClipboardFiles?.() ?? [])
   let disposed = false
-  const dispose = () => {
+  const dispose = (leaving?: Leaving) => {
     if (disposed) return
     disposed = true
     sessionsBridge.dispose()
-    host.dispose()
+    host.dispose(leaving)
   }
   stopHost = dispose
-  context.subscriptions.push({ dispose })
+  context.subscriptions.push({ dispose: () => dispose() })
   // Push the host Monaco editor's active file + selection to the composer's
   // "attach file" toggle (editor-context on send).
   context.subscriptions.push(installEditorContext(host))
@@ -224,11 +225,16 @@ export function activate(context: vscode.ExtensionContext): void {
   )
 }
 
-let stopHost: (() => void) | undefined
+let stopHost: ((leaving?: Leaving) => void) | undefined
+/** The window is gone by then; only its process waits for the server. */
+const END_MS = 2000
 
 export async function deactivate(): Promise<void> {
-  stopHost?.()
+  // Undefined for a reload, and in a program that does not say: the server gives the chats a minute to come back.
+  stopHost?.((kaminide as Partial<typeof kaminide>).exitReason?.())
   stopHost = undefined
   disposeShellTools()
-  await flushStateWrites(5000)
+  const deadline = Date.now() + 5000
+  await sessionEnds(END_MS)
+  await flushStateWrites(deadline - Date.now())
 }

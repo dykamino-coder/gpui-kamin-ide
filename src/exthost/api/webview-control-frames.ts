@@ -97,12 +97,20 @@ export function deliverControlFrame(ctx: ControlFrameContext, id: string, msg: u
   return undefined
 }
 
+/** The message a page's frame carries for its extension; it proves that the
+ *  page is loaded. One the shell took from a page that has gone since is the
+ *  person's too, but it proves nothing. */
+export function ownMessage(ctx: ControlFrameContext, id: string, msg: unknown, owner?: string): unknown {
+  if (flag(msg, "__kaminLeft")) return (msg as { msg?: unknown }).msg
+  reviveSpeakingPage(ctx, id, owner)
+  return msg
+}
 
 /** A page's own message proves the page is loaded. If its document had sent a
  *  closing notice, the shell reopened that same document: posts to it are
  *  deliverable again and it is as visible as the shell last said. Without this
  *  the page asked and was never answered (every reply refused as "hidden"). */
-export function reviveSpeakingPage(ctx: ControlFrameContext, id: string, owner?: string): void {
+function reviveSpeakingPage(ctx: ControlFrameContext, id: string, owner?: string): void {
   const key = owner ?? ctx.activeViews.get(id) ?? ctx.panels.get(id)?.owner
   if (!key) return
   const closed = ctx.closed.get(key)

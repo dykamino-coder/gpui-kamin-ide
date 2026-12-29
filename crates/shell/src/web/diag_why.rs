@@ -10,6 +10,7 @@ struct Stats {
     events: Counts,
     sampled: Option<Instant>,
     cpu_ms: Option<u64>,
+    machine: Option<super::diag_machine::Machine>,
     policy: Option<String>,
 }
 static STATS: LazyLock<Mutex<Stats>> = LazyLock::new(|| Mutex::new(Stats::default()));
@@ -47,7 +48,11 @@ pub(super) fn report(instrumentation: &gpui::Instrumentation) {
         stats.cpu_ms = cpu;
         let frames = stats.frames.take_top(5);
         let ticks = stats.events.take_top(32);
-        let line = super::diag_activity::line(delta, &frames, &ticks);
+        let machine = super::diag_machine::read();
+        let state = machine.map(|now| now.since(stats.machine));
+        stats.machine = machine;
+        let line = super::diag_activity::line(delta, &frames, &ticks)
+            .map(|line| format!("{line} {}", state.unwrap_or_default()));
         let next = policy();
         let policy = super::diag_activity::changed(&mut stats.policy, next);
         Some((interval, line, policy))

@@ -2,7 +2,7 @@
 //! pick by prefix, and the kind is stored on the prepared argument.
 
 use super::*;
-use crate::style::css::Selector;
+use crate::style::css::{ControlState, Selector};
 
 #[test]
 fn texts_map_to_the_kind_matching_evaluates() {
@@ -32,6 +32,8 @@ fn texts_map_to_the_kind_matching_evaluates() {
         ("any-link", PseudoKind::AnyLink),
         ("scope", PseudoKind::Scope),
         ("defined", PseudoKind::Defined),
+        ("enabled", PseudoKind::Control(ControlState::ENABLED)),
+        ("read-only", PseudoKind::Editable(false)),
         ("before", PseudoKind::Element),
         ("slotted(.a)", PseudoKind::Element),
         ("nth-col(1)", PseudoKind::Unsupported),

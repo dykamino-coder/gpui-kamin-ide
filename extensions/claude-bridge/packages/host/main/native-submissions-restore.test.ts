@@ -58,7 +58,7 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
     second.observe({ kind: 'event', channel: 'tab:list-changed', args: [[{ id: 'new' }]] })
   }
   if (mode.startsWith('switch')) {
-    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith('new', [original, later], ['one', 'two']))
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith('new', [original, later], ['one', 'two'], false))
     expect(rescue).not.toHaveBeenCalled()
     expect(port.notice).toHaveBeenCalledWith('new', expect.stringMatching(/for another engine/i))
   }
@@ -80,7 +80,7 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
     expect(port.steer).toHaveBeenCalledWith('new', 'one')
   } else {
     expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'again' : 'new', expect.arrayContaining([original]),
-      mode === 'cancel' ? ['one'] : ['one', 'two'])
+      mode === 'cancel' ? ['one'] : ['one', 'two'], mode === 'cancel' || mode === 'escape')
     expect(rescue).not.toHaveBeenCalled()
   }
   expect(send).toHaveBeenCalledTimes(mode === 'same' ? 2 : mode === 'cancel' ? 1 : 0)
@@ -121,7 +121,7 @@ it.each([false, true])('loses the socket at send after writing the attempt, expl
   if (refused) expect(receipts(ledger.snapshot(), 'tab')[0].state).toBe('cancelled')
 })
 
-it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk', 'other writer', 'closed', 'unreadable'])(
+it.each(['safe', 'slept', 'another session', 'no window', 'known', 'answered', 'on disk', 'other writer', 'closed', 'unreadable'])(
   'requires positive proof before replaying an attempt after rebinding: %s', async mode => {
     const target = { conversation: 'same', engine: 'original', cwd: '/project', session: 'session' }
     const send = vi.fn(() => true)
@@ -139,14 +139,14 @@ it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk',
     expect(await before.submitMessage('old', 'test', 'one')).toBe(false)
     expect(send).toHaveBeenCalledOnce()
     send.mockClear()
-    if (mode === 'another session') target.session = 'other'
+    if (mode === 'another session' || mode === 'slept') target.session = 'other'
     const after = host(new Map([['new', 'chat-a']]), async () => {
       if (mode === 'unreadable') throw new Error('unreadable mirror')
       if (mode === 'other writer') return [prompt('test', time)]
       return mode === 'on disk' ? [{ ...prompt('test', time), submissionId: 'one' }] : []
     }, undefined, port).ledger
     after.bound('new')
-    inventory(after, 'new', mode === 'known' ? ['one'] : [], mode === 'no window' ? undefined : mode === 'closed' ? 'changed' : 'window')
+    inventory(after, 'new', mode === 'known' ? ['one'] : [], mode === 'no window' ? undefined : mode === 'closed' || mode === 'another session' ? 'changed' : 'window')
     if (mode === 'closed') {
       await after.flush()
       expect(receipts(after.snapshot(), 'new')[0].state).toBe('uncertain')
@@ -159,7 +159,7 @@ it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk',
     }
     expect(await after.submitMessage('new', 'next', 'two')).toBe(true)
     await after.flush()
-    expect(send.mock.calls.map(call => (call as unknown[])[2])).toEqual(mode === 'safe' || mode === 'other writer' ? ['one', 'two'] : ['two'])
+    expect(send.mock.calls.map(call => (call as unknown[])[2])).toEqual(mode === 'safe' || mode === 'slept' || mode === 'other writer' ? ['one', 'two'] : ['two'])
   })
 
 /** A KaminIDE run that sent `text` and stopped before the receipt was settled. */
@@ -203,11 +203,26 @@ it('a restored receipt the transcript on disk already shows is settled before an
   await disk
   await Promise.resolve()
 
-  expect(shown(after.published, 'tab-new').some((r) => r.state === 'uncertain' && !r.committed)).toBe(false)
+  expect(shown(after.published, 'tab-new').filter((r) => r.state === 'uncertain')).toEqual([])
   const [settled] = receipts(after.ledger.snapshot(), 'tab-new')
-  expect(settled).toMatchObject({ id: 'm1', committed: true })
+  // Nothing of the doubt is left for a page to draw (INC-2026-0381).
+  expect(settled).toMatchObject({ id: 'm1', state: 'read', committed: true, actions: [] })
+  expect(settled.warning).toBeUndefined()
   // The barrier against a second delivery stays.
   expect(await after.ledger.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab-new', 'run the migration tests', 'm1'] })).toBe(false)
+})
+
+it('a message an earlier run filed as delivered and doubted at once comes back as delivered', async () => {
+  await sentBeforeRestart('answered long ago')
+  const file = path.join(dir, 'workspace-submissions-v2.json')
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+  Object.assign(state.submissions[0].receipt, { state: 'uncertain', committed: true, uuid: 'row-1', actions: ['dismiss'], warning: 'doubt' })
+  fs.writeFileSync(file, JSON.stringify(state))
+  const after = host(new Map([['tab-new', 'chat-a']]), async () => [])
+  after.ledger.bound('tab-new')
+  const [restored] = receipts(after.ledger.snapshot(), 'tab-new')
+  expect(restored).toMatchObject({ id: 'm1', state: 'read', committed: true, actions: [] })
+  expect(restored.warning).toBeUndefined()
 })
 
 it('a restored receipt the transcript on disk does not show is shown as uncertain once checked', async () => {

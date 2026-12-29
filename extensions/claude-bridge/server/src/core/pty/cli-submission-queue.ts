@@ -113,9 +113,10 @@ export class SubmissionQueue {
   }
 
   /** The one refusal of a message no engine has taken: it goes back to its sender. */
-  refuse(item: Submission, warning: string): void {
+  refuse(item: Submission, warning: string, takenBack = false): void {
     item.state = 'cancelled'
     item.rejected = true
+    item.takenBack = takenBack || undefined
     item.warning = warning
     this.emit(item)
   }

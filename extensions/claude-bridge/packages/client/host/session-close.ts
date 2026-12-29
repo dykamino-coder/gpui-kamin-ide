@@ -4,10 +4,24 @@ import type { FrameOf, ServerFrame } from './server-frame-types.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
 
 const closing = new Set<() => void>()
+let settled: (() => void) | undefined
 
 /** Host shutdown may abandon transport, never retry an unacknowledged command. */
 export function closeSessionEndTransports(): void {
   for (const close of [...closing]) close()
+}
+
+/** Resolves once the server has confirmed every session end, after `limitMs` at the latest. What is left is
+ *  dropped then: the server has the command, and ends the session without its client. */
+export async function sessionEnds(limitMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  if (closing.size) await new Promise<void>((resolve) => {
+    settled = resolve
+    timer = setTimeout(resolve, limitMs)
+  })
+  clearTimeout(timer)
+  settled = undefined
+  closeSessionEndTransports()
 }
 
 /** The part of a Node `ws` socket the session end listens on. */
@@ -37,6 +51,7 @@ export function waitForSessionClosed(
     closed = true
     clearTimeout(afterClosed)
     closing.delete(finish)
+    if (!closing.size) settled?.()
     onClosed()
     if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close()
     recover?.(transferred)

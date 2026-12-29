@@ -18,8 +18,15 @@ pub fn data_dirs() -> (PathBuf, PathBuf) {
     (base.join("data"), base.join("cache"))
 }
 
+#[cfg(not(test))]
 pub(crate) fn dirs_local() -> PathBuf {
     crate::environment::var("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
+}
+
+/// A test must not write over the layout and the theme of the person.
+#[cfg(test)]
+pub(crate) fn dirs_local() -> PathBuf {
+    crate::test_temp::dir("local-app-data")
 }

@@ -148,6 +148,7 @@ export const INVOKE = {
   dismissQueued: 'workspace:queue-dismiss',
   getWorkspaceDraft: 'workspace:draft:get',
   updateWorkspaceDraft: 'workspace:draft:update',
+  dismissDraftNotice: 'workspace:draft:dismiss',
 } as const satisfies ChannelMap
 
 /** ipcRenderer.send → snd(channel, ...args) (fire-and-forget). */

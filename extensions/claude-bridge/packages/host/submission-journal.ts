@@ -18,11 +18,11 @@ export interface DeliveryPort {
   draftOwner?(tab: string): string
   target(tab: string): Target | undefined
   wake(tab: string): void
-  notice?(tab: string, text: string, selection?: Partial<Target>): void
+  notice?(tab: string, text: string): void
   send(tab: string, text: string, id: string, source?: SentDraft): boolean
   steer(tab: string, id: string): void
-  restore(tab: string, items: SentDraft[], ids: string[]): boolean | Promise<boolean>
-  rescue(pick: Pick<Target, 'cwd' | 'engine' | 'model' | 'effort'>): string
+  restore(tab: string, items: SentDraft[], ids: string[], byPerson: boolean): boolean | Promise<boolean>
+  rescue(pick: Pick<Target, 'cwd' | 'engine' | 'model' | 'effort'>): string | Promise<string>
 }
 
 export type Publish = (channel: string, ...args: unknown[]) => void
@@ -112,12 +112,12 @@ export class SubmissionJournal {
     this.publish('session:submission', tab, receipt)
   }
 
-  /** A receipt changed in place: recount its window place, then tell every view. */
-  changed(held: Held): void {
+  /** A receipt changed in place: recount its window place, then tell every view (unless quiet). */
+  changed(held: Held, quiet = false): void {
     consumeCommitted(held.receipt)
     this.submissions.update(held, held.receipt)
     this.persist()
-    this.announce(held.tabId, held.receipt)
+    if (!quiet) this.announce(held.tabId, held.receipt)
   }
 
   // The broadcast re-enters the ledger synchronously. If it needs to write a

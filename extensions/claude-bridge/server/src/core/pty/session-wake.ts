@@ -10,6 +10,7 @@ import { createSession, detachGraceMs, findSessionByConversation } from './sessi
 import { sessionTranscript, type TranscriptSource } from './transcript-reader'
 import { getSessionTitleState } from './session-title'
 import { publishSessionTitle } from './session-io'
+import { keepSleepWindow } from './sleep-window'
 
 /** Enough to respawn a sleeping chat without retaining its stopped session. */
 export type SleepingChat = Pick<
@@ -41,6 +42,7 @@ export type SleepingChat = Pick<
 }
 
 export function sleepingChat(s: PtySession): SleepingChat {
+  keepSleepWindow(s)
   return {
     id: s.id,
     tokenId: s.tokenId,

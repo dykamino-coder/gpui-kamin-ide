@@ -12,6 +12,9 @@ export interface SessionRecord {
   cwd?: string | undefined
   /** Absent: the chat never had a conversation and starts a new one. */
   conversationId?: string | undefined
+  /** The chat's record on this host: what was written in it and not sent yet is
+   *  filed there, so a chat without a conversation finds it again too. */
+  chatKey?: string | undefined
   /** The resumed chat's label until its own title arrives. */
   title?: string | undefined
   /** A field that is present (even undefined) replaces the base config's;
@@ -50,6 +53,7 @@ export function choiceUpdate(kid: string | undefined, tab: Pick<SessionRecord, '
 export interface SavedSession {
   cwd?: string | undefined
   conversationId?: string | null | undefined
+  chatKey?: string | undefined
   sessionTitle?: string | undefined
   engine?: AgentEngine | undefined
   model?: unknown
@@ -72,6 +76,7 @@ export function sessionRecordOf(saved: SavedSession, choice: SavedChoice, cwd: (
   return {
     cwd: cwd(saved.cwd),
     conversationId: saved.conversationId ?? undefined,
+    ...(saved.chatKey ? { chatKey: saved.chatKey } : {}),
     title: saved.sessionTitle,
     ...(choice === 'replace' ? { engine: saved.engine, model: chosen.model } : {
       ...(saved.engine ? { engine: saved.engine } : {}),
@@ -95,6 +100,7 @@ export function openSessionRecord(
   for (const key of ['engine', 'model', 'effort'] as const) if (key in record) Object.assign(config, { [key]: record[key] })
   const opts: Creation = {
     ...creation,
+    ...(record.chatKey ? { chatKey: record.chatKey } : {}),
     workspacePermission: record.workspacePermission,
     permissionSelection: record.permissionSelection,
   }

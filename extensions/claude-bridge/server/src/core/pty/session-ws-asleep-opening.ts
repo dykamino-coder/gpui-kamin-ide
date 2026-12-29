@@ -90,6 +90,7 @@ export async function openAsleep(
   const settings = { model: config.model ?? own?.model, effort: config.effort ?? own?.effort }
   const opening = configPendingOpening({
     ws: ctx.ws,
+    tokenId: resolved.tokenId,
     requestedId,
     config,
     asleep: settings,

@@ -220,3 +220,42 @@ test('real host restores open conversations, titles and active selection from di
   assert.deepEqual(await view.invoke('tab:list'), [], 'Explicit disconnect must durably clear the open set')
   await view.stop()
 })
+
+// INC-2026-0379. A chat without an answer has only its record on this host.
+test('four new chats keep their waiting messages over a page reload and a killed host', async t => {
+  const { boot, root, upstreamFrames, upstreamEvents } = await restartFixture(t)
+  const names = ['one', 'two', 'three', 'four']
+  const waiting = (tab: string, name: string) => (f: any) => f.channel === 'session:submission' &&
+    f.args[0] === tab && f.args[1].id === `waits-${name}` && f.args[1].state === 'queued'
+  let view = await boot()
+  const tabs: string[] = []
+  for (const name of names) {
+    const tab = await view.invoke('tab:create', { cwd: root }) // The server does not answer.
+    tabs.push(tab)
+    view.send('pty-submit-text', tab, `from ${name}`, `waits-${name}`)
+    await waitFrame(view.frames, view.events, waiting(tab, name))
+  }
+  const shown = async () => {
+    const rows = await view.invoke('tab:list')
+    assert.deepEqual(rows.map((row: any) => row.id), tabs)
+    view.frames.length = 0
+    view.send('workspace:sync')
+    for (const [i, name] of names.entries())
+      await waitFrame(view.frames, view.events, waiting(tabs[i]!, name))
+  }
+  await shown()
+  await view.stop(true)
+  const peers: any[] = []
+  upstreamEvents.on('create', peer => {
+    const at = peers.push(peer)
+    peer.send(JSON.stringify({ type: 'session:created', sessionId: `created-${at}` }))
+  })
+  assert.equal(upstreamFrames.filter(f => f.type === 'session:submitText').length, 0)
+  view = await boot()
+  assert.deepEqual((await view.invoke('tab:list')).map((row: any) => row.id), tabs)
+  for (const name of names)
+    await waitFrame(upstreamFrames, upstreamEvents, f => f.type === 'session:submitText' && f.submissionId === `waits-${name}` && f.data === `from ${name}`)
+  assert.equal(upstreamFrames.filter(f => f.type === 'session:submitText').length, 4)
+  assert.equal(peers.length, 4)
+  await view.stop()
+})

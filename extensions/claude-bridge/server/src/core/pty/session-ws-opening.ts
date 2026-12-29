@@ -15,6 +15,7 @@ import type { SessionOpening, SessionPlacement } from './session-core'
 import type { SessionConfig } from '../types/pty'
 import type { ResumeSettings } from './engine-driver'
 import { registeredTimers } from '../utils/registered-timers'
+import { publishOpeningWindow } from './sleep-window'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws-opening')
 
@@ -109,6 +110,7 @@ const PREVIEW_WAIT_MS = 5_000
 
 export function configPendingOpening(options: {
   ws: WS
+  tokenId: string
   /** The config createSession gets; the upload result and the history the
    *  session's watcher continues from are written into it before the start. */
   config: SessionConfig
@@ -148,6 +150,12 @@ export function configPendingOpening(options: {
         cliPending: true,
         ...options.asleep,
         resumeNotFound: placement.resumeNotFound || undefined,
+      })
+      publishOpeningWindow(ws, {
+        tokenId: options.tokenId,
+        sessionId: placement.sessionId,
+        names: [placement.conversationId, config.resumeConversationId, options.requestedId],
+        asleep: !!options.asleep,
       })
       if (!placement.transcript) {
         // Nothing to show: say so now, as a fresh session's watcher does.

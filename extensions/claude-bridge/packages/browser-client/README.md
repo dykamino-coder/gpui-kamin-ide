@@ -47,7 +47,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `escapeSession(tab, ids?, 'restore')` | send `session:escape` |
 | `submissionDraft(tab, id)`, `dismissQueued(tab, ids)` | invoke `submission:draft`, `workspace:queue-dismiss` |
 | `claimRefusalRestores(tab, ids?)`, `resolveKeptRefusal(tab, id, action)` | invoke `submission:claim-restores`, `submission:resolve-kept` |
-| `getWorkspaceDraft(tab)`, `updateWorkspaceDraft(tab, revision, value)` | invoke `workspace:draft:get`, `workspace:draft:update` |
+| `getWorkspaceDraft(tab)`, `updateWorkspaceDraft(tab, revision, value, over?)`, `dismissDraftNotice(tab)` | invoke `workspace:draft:get`, `workspace:draft:update`, `workspace:draft:dismiss` |
 | `interrupt(tab)` | send `session:interrupt` |
 | `onJsonlEntries`, `onStreaming`, `onStatus` | events `jsonl-entries`, `streaming-entry`, `jsonl-status` |
 | `onMessageDisplay` | event `jsonl-display` (tab ID, journal UUID, replacement text for the current view only) |

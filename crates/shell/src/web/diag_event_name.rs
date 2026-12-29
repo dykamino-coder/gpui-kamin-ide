@@ -143,6 +143,7 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::KeybindingsList(..) => "host/Cz/KeybindingsList",
         CzEvent::OpenCustomizePanel(..) => "host/Cz/OpenCustomizePanel",
         CzEvent::OutputEvent(..) => "host/Cz/OutputEvent",
+        CzEvent::LegacyBridge(..) => "host/Cz/LegacyBridge",
         CzEvent::PrefsLoaded(..) => "host/Cz/PrefsLoaded",
         CzEvent::ProblemsShowMore => "host/Cz/ProblemsShowMore",
         CzEvent::PushSysLog(..) => "host/Cz/PushSysLog",

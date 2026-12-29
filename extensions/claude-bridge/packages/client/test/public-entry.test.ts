@@ -237,6 +237,7 @@ const PROTOCOL = [
   'ReconnectSchedule',
   'RECONNECT_BASE_MS',
   'SOCKET_OPEN_TIMEOUT_MS',
+  'UPDATE_CLOSE_CODE',
   'AGENT_ENGINES',
   'AgentEngine',
   'AgentEngineInfo',
@@ -396,7 +397,7 @@ it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {
 it('exports the portable composer contract from ./composer', () => {
   expect([...entry().composer].sort()).toEqual([
     'WorkspaceDraft', 'WorkspaceDraftState', 'WorkspaceDraftUpdate', 'WorkspaceDraftReply', 'WorkspaceDraftWireReply',
-    'WorkspaceDraftWireState', 'CheckedDraft', 'RefusalRestore', 'emptyDraft', 'draftOf', 'validAttachment',
+    'WorkspaceDraftWireState', 'CheckedDraft', 'RefusalRestore', 'ReturnedOver', 'emptyDraft', 'draftOf', 'validAttachment',
     'attachmentLabel', 'unrestoredNotice', 'sentAttachment', 'MAX_DRAFT_BYTES', 'utf8Bytes', 'formatBytes',
     'messageTooLarge', 'hasImageDataPrefix', 'MAX_REOPEN_IMAGE_BYTES', 'imageExtensions', 'imageMime', 'imageFileName',
     'clipboardImageName', 'isUploadPath', 'isFolderUploadPath', 'isUploadedImage', 'canRestorePreview', 'ShownMessage',

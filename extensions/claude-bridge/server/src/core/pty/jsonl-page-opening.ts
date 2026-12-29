@@ -7,6 +7,7 @@ import { readJsonlLines } from './jsonl-lines'
 import { HISTORY_PAGE_BYTES, readHistoryPage } from './jsonl-page'
 import { REPLAY_BATCH_BYTES, REPLAY_BATCH_RECORDS, type Tagged } from './jsonl-replay'
 import type { LiveSegmentIndex } from './live-segment-index'
+import { noticesBefore } from './restart-notice'
 import { delay, type TranscriptOutput } from './transcript-output'
 import { holdsPrefix } from './transcript-touch'
 import type { WatchedTranscript } from './watched-transcript'
@@ -35,6 +36,7 @@ export async function openPage(
   const { at, output, index } = parts
   const cursor = at.history?.cursor ?? at.history?.pageProof
   const incremental = !!at.history?.cursor
+  const continued = at.history?.continued
   at.history = { mode: 'paged' }
   const fp = await fingerprintTranscript(filePath)
   if (!live()) return false
@@ -49,6 +51,8 @@ export async function openPage(
   if (output.writable && !output.writable()) void index.rebuild()
   if (incremental && resume && stat.size - cursor.pos <= HISTORY_PAGE_BYTES) {
     output.startRun(undefined)
+    const notices = continued ? [] : await noticesBefore(filePath, cursor.pos)
+    if (notices.length && !(await output.deliver(notices, true, live))) return false
     const end = await streamFrom(output, filePath, cursor.pos, live)
     if (!live()) return false
     at.lastOffset = end

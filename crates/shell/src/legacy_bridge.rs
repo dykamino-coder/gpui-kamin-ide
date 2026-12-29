@@ -29,7 +29,7 @@ const UNINSTALL_KEY: &str =
 
 /// What traces of the old Electron Bridge exist on this machine. Any `true`
 /// means the "remove old Bridge" button should show.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct BridgeFootprint {
     pub found: bool,
     /// Installed via Squirrel (Update.exe present or an Uninstall entry).

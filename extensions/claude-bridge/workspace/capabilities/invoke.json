@@ -146,6 +146,7 @@
   {"id":"invoke:write-clipboard","status":"supported-in-browser-host","provider":"environment","sources":{"packages/contracts/page-channels.ts":1,"packages/host/core-ipc.ts":1}},
   {"id":"invoke:workspace:shell:get","status":"supported-in-browser-host","provider":"shell","sources":{"webview/src/browser/shell/state.ts":1}},
   {"id":"invoke:workspace:shell:update","status":"supported-in-browser-host","provider":"shell","sources":{"webview/src/browser/shell/state.ts":1}},
-  {"id":"invoke:workspace:draft:get","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1,"workspace/src/runtime.ts":1}},
-  {"id":"invoke:workspace:draft:update","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1,"workspace/src/runtime.ts":1}}
+  {"id":"invoke:workspace:draft:dismiss","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/draft-notices.ts":1}},
+  {"id":"invoke:workspace:draft:get","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1}},
+  {"id":"invoke:workspace:draft:update","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/drafts.ts":1}}
 ]

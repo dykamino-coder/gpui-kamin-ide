@@ -95,4 +95,7 @@ declare module "kaminide" {
   export const sessions: SessionsApi
   /** Absent before API 2.1.0 — feature-detect. */
   export const window: WindowApi | undefined
+  /** API 2.4.0+ — in `deactivate()`: `closed` when the person closed the program, `update` when it restarts
+   *  for one. Undefined for a reload of the extension, and when the program could not say. */
+  export const exitReason: (() => 'closed' | 'update' | undefined) | undefined
 }

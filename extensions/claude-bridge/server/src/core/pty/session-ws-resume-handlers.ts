@@ -26,6 +26,7 @@ import { bindStartedSession, clientLaunchConfig, startedSession } from './sessio
 import { openAsleep } from './session-ws-asleep-opening'
 import { createOpeningSession } from './session-ws-resume-opening'
 import { startupStep } from './session-startup'
+import { publishOpeningWindow } from './sleep-window'
 export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage<'session:resume'>): Promise<void> {
   lifecycleLog('session_request', {
     requestKind: 'resume',
@@ -122,6 +123,13 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         ...startedSession(session),
         resumeNotFound: session.resumeNotFound || undefined,
       })
+      if (!opening)
+        publishOpeningWindow(ctx.ws, {
+          tokenId: resolved.tokenId,
+          sessionId: session.id,
+          names: [session.conversation?.id, session.cliConversationId, msg.conversationId, requestedId],
+          asleep: false,
+        })
       // Messages that waited for the start go once the CLI takes input.
       if (openGate) {
         try {

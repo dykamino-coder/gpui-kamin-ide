@@ -4,6 +4,7 @@
 // ipc/sessions, sessions-bridge, the workspace runtime); unset hooks are skipped.
 import type { AgentEngine, AgentEngineInfo, ConnectionState, WorkspacePermissionMode } from '@kamin/bridge-contracts/types'
 import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
+import type { SentRecord } from '../session/sent-record.js'
 
 /** What a host can execute (built-in tools, platform, place), as it declares it at session start. */
 export interface TabToolCatalog {
@@ -86,6 +87,8 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   onNotRunning: ((tabId: string) => void) | null = null
   /** The host still holds a message of this chat, or waits to hear what became of one: it must connect. */
   messageWaits?: (tabId: string) => boolean
+  /** Transcript rows of a tab off screen: no page is sent them, the host still learns from them. */
+  withheldRows?: (tabId: string, rows: readonly SentRecord[]) => void
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
   // A card of the chat waits for the person, who does not see it; false: no more.
   onAsking: ((tabId: string, asks: boolean) => void) | null = null

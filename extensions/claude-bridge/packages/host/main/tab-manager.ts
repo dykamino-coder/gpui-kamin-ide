@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import { TabHooks, closeSessionEndTransports, type TabCreation } from '@kamin/bridge-client/host'
+import { TabHooks, closeSessionEndTransports, type Leaving, type TabCreation } from '@kamin/bridge-client/host'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
 import type { ConnectionConfig, TabInfo } from '../shared/types'
@@ -207,17 +207,17 @@ export class TabManager {
     this.open.tellListChanged()
   }
 
-  /** Terminal client disposal, without ending the server's CLI sessions. */
-  dispose(): void {
+  /** Terminal client disposal. The server's CLI sessions end only when the person closed the app (`sessionEnds`). */
+  dispose(leaving?: Leaving): void {
     const { byId } = this.open
     for (const [id, tab] of byId) {
       tab.waits = undefined
       closeOwnedNotices(tabNoticeOwner(id))
-      tab.connection.dispose()
+      tab.connection.dispose({ leaving })
     }
     byId.clear()
     this.open.activeId = null
-    closeSessionEndTransports()
+    if (leaving !== 'closed') closeSessionEndTransports()
   }
 
   get size(): number {

@@ -121,7 +121,8 @@ impl RootView {
         let Some(installer) = self.ed.owners.installer.take() else {
             return false;
         };
-        crate::update_leftovers::discard(&installer);
+        let change = crate::file_writer::Change::Remove;
+        crate::file_writer::queue(installer, change, crate::file_writer::Keep::Once);
         let message =
             "Your session changed or could not be saved. Review your files and retry the update.";
         let event = crate::events::CzEvent::UpdateInstallFailed(message.into());
@@ -179,7 +180,7 @@ impl RootView {
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
-            let local = crate::layout_store::flush_before(deadline, &pause).await
+            let local = crate::file_writer::flush_before(deadline, &pause).await
                 && written(journal, deadline, &pause).await;
             let _ = this.update(cx, |this, cx| {
                 let handoff = this.saving_for_quit.take().unwrap_or_default();
@@ -225,6 +226,9 @@ impl RootView {
             return;
         }
         crate::web::startup_log("[exit] requested window removal".into());
+        if self.ed.owners.launching {
+            crate::shutdown::for_update();
+        }
         self.pending_quit = true;
         cx.spawn(async move |this, cx| {
             if this
