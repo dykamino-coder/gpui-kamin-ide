@@ -51,12 +51,3 @@
   height: 2px;
   background: linear-gradient(to right, transparent, var(--accent-primary), transparent);
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .track { animation: compaction-sweep var(--motion-sweep) steps(24) infinite; }
-}
-
-@keyframes compaction-sweep {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
