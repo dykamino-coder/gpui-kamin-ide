@@ -52,16 +52,17 @@ fn insets(width: f32, name: f32, plug: bool) -> Insets {
 }
 
 pub(super) fn for_name(
-    chat: &Session,
+    title: &str,
+    qualified: bool,
     width: f32,
     active: bool,
     window: &mut gpui::Window,
 ) -> Insets {
-    if width >= super::chip::CHIP_MIN_W + super::chip_action::RESERVED {
+    if !qualified && width >= super::chip::CHIP_MIN_W + super::chip_action::RESERVED {
         return NORMAL;
     }
-    let name = crate::ui::text_fit::measure_as(&chat.name, SIZE, gpui::FontWeight::NORMAL, window);
-    insets(width, name, active && chat.open)
+    let name = crate::ui::text_fit::measure_as(title, SIZE, gpui::FontWeight::NORMAL, window);
+    insets(width, name, active)
 }
 
 pub(super) fn chip_style(

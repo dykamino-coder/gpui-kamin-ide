@@ -94,7 +94,7 @@ impl Render for Fixture {
                 },
                 tx,
             ),
-            8 => tabs::overflow::tabs_overflow_menu(&[], x, y, tx),
+            8 => tabs::overflow::tabs_overflow_menu(&[], &Default::default(), x, y, tx),
             9 => div()
                 .absolute()
                 .left(px(vw - 30.))

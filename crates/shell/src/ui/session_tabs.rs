@@ -5,11 +5,12 @@ use crate::ui::tabs::chip::CHIP_MIN_W;
 use crate::ui::tabs::chip::CHIP_W;
 use crate::ui::tabs::chip::chip;
 use crate::ui::tabs::chip_action::RESERVED;
+pub(crate) use crate::ui::tabs::names::TabNames;
 use crate::ui::tabs::overflow::overflow_button;
-pub use crate::ui::tabs::overflow::{overflow_hidden_ids, tabs_overflow_menu};
+pub(crate) use crate::ui::tabs::overflow::{overflow_hidden_ids, tabs_overflow_menu};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
-use kamin_model::Session;
+use kamin_model::{Session, SessionsSnapshot};
 use kamin_theme::Palette;
 
 use crate::colors::{rgba, tint};
@@ -65,8 +66,7 @@ fn tab_widths(row: f32, count: usize, has_plug: bool) -> (f32, f32) {
 /// Keep the current chat in the strip and offer the rest in the overflow menu.
 #[allow(clippy::too_many_arguments)]
 pub fn session_tabs(
-    sessions: &[Session],
-    active_id: Option<&str>,
+    snapshot: &SessionsSnapshot,
     order: &[String],
     drag_over: Option<&str>,
     dragging: Option<&str>,
@@ -80,7 +80,9 @@ pub fn session_tabs(
     window: &mut gpui::Window,
 ) -> AnyElement {
     // Открытые + sleeping (pinned+closed — призрак, клик реактивирует)
-    let open = ordered_chips(sessions, order);
+    let active_id = snapshot.active_session_id.as_deref();
+    let open = ordered_chips(&snapshot.sessions, order);
+    let names = TabNames::new(snapshot);
 
     // Сколько чипов влезает (место под overflow-кнопку при переполнении)
     let total = open.len();
@@ -144,6 +146,7 @@ pub fn session_tabs(
         }
         row = row.child(chip(
             s,
+            names.title(s),
             i == 0,
             active_id == Some(s.id.as_str()),
             dragging == Some(s.id.as_str()),

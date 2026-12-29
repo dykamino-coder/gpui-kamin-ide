@@ -30,7 +30,14 @@ pub(crate) fn add_menus_session(
             })
             .unwrap_or_default();
         layer = layer.child(crate::ui::session_tabs::tabs_overflow_menu(
-            &items, ox, oy, tx,
+            &items,
+            &r.sessions
+                .as_ref()
+                .map(crate::ui::session_tabs::TabNames::new)
+                .unwrap_or_default(),
+            ox,
+            oy,
+            tx,
         ));
     }
     layer

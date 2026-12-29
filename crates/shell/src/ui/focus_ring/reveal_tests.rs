@@ -71,6 +71,7 @@ impl Render for Sidebar {
                 crate::ui::sessions_list::ListView {
                     message: None,
                     scroll: &self.scroll,
+                    width: 240.,
                     height: 220.,
                 },
                 &self.tx,

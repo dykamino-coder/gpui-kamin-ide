@@ -27,10 +27,28 @@ fn waiting_first(items: &[Session]) -> Vec<&Session> {
 }
 /// The list of the tabs that did not fit. A row is a tab lying down: its mark
 /// with the pin, the name and the button that puts the chat to sleep.
-pub fn tabs_overflow_menu(items: &[Session], x: f32, y: f32, tx: &Tx) -> gpui::AnyElement {
+pub(crate) fn tabs_overflow_menu(
+    items: &[Session],
+    names: &crate::ui::session_tabs::TabNames<'_>,
+    x: f32,
+    y: f32,
+    tx: &Tx,
+) -> gpui::AnyElement {
     let list = Menu::new("tabs-overflow-menu");
     let rows = waiting_first(items).into_iter().map(|s| {
-        let row = list.item(format!("ovm-{}", s.id), s.name.clone());
+        let title = names.title(s);
+        let mut row = list.item(format!("ovm-{}", s.id), s.name.clone());
+        if let Some(folder) = title.folder {
+            row = row.tail(
+                div()
+                    .flex_shrink_0()
+                    .max_w(gpui::relative(0.35))
+                    .truncate()
+                    .text_size(px(m::FS_XS))
+                    .text_color(rgba(list.p.glass.ink_3))
+                    .child(folder.to_owned()),
+            );
+        }
         let group = row.group();
         let ink = rgba(list.p.glass.ink_2);
         let sign = super::chip_leading::leading(s, list.p, ink, false, &group, tx);

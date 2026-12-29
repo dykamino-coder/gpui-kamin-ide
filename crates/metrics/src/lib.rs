@@ -91,7 +91,22 @@ pub const SIDEBAR_FONT_SIZE: f32 = 14.3;
 pub const SIDEBAR_ROW_PAD_X: f32 = 11.0;
 /// Content edge shared by list rows, group titles, rules and toolbar actions.
 pub const SIDEBAR_INSET: f32 = SPACE_2 + SIDEBAR_ROW_PAD_X;
-pub const SIDEBAR_ROW_INDENT: f32 = 22.0;
+/// Keep an eight to ten pixel step between the folder and its children's text. At the
+/// narrow end the space around both folder icons yields, never the step.
+pub const PROJECT_ICON: f32 = SPACE_4;
+pub fn project_gap(width: f32) -> f32 {
+    let spare = (width - SIDEBAR_MIN_WIDTH).max(0.0);
+    (SPACE_3 / 4.0 + spare / SPACE_2).round().min(SPACE_2)
+}
+
+/// At minimum width, give six pixels back to the label on pinned rows.
+pub fn chat_gap(project_gap: f32) -> f32 {
+    SPACE_2 + ((project_gap - SPACE_1).max(0.0) / 2.0).round()
+}
+
+pub fn chat_indent(gap: f32) -> f32 {
+    PROJECT_ICON + gap * 3.0
+}
 pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_ITEM;
 
 // ── Сплиты/клампы (constants.ts, plan/30) ───────────────────────

@@ -4,4 +4,5 @@ pub mod chip;
 pub mod chip_action;
 pub mod chip_leading;
 pub mod chip_style;
+pub(crate) mod names;
 pub mod overflow;

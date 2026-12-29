@@ -23,6 +23,7 @@ pub(crate) const CHATS: Strip = Strip::new("chats", Axis::Down, m::SIDEBAR_ROW_R
 pub(crate) fn session_row(
     s: &Session,
     is_active: bool,
+    gap: f32,
     rename: Option<&Entity<InputState>>,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -36,17 +37,18 @@ pub(crate) fn session_row(
     });
     let hover_group: SharedString = format!("srow-{}", s.id).into();
     let (open, bright) = (s.open, rgba(p.text_primary));
+    let spacing = m::chat_gap(gap);
     let row = div()
         .id(SharedString::from(s.id.clone()))
         .debug_selector(|| format!("session-row:{}", s.id))
         .group(hover_group.clone())
         .flex()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(spacing))
         .w_full()
         .min_w(px(0.))
         .h(px(m::SIDEBAR_ROW_HEIGHT))
-        .pl(px(m::SIDEBAR_ROW_INDENT))
+        .pl(px(m::chat_indent(gap)))
         .pr(px(m::SIDEBAR_ROW_PAD_X))
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .text_size(px(m::SIDEBAR_FONT_SIZE))
@@ -60,7 +62,7 @@ pub(crate) fn session_row(
 
     let ground = Ground::of(is_active, rgba(p.bg_surface), rgba(p.raise));
     let tail = trailing(s, quiet, p);
-    let pin = pin_btn(s, hover_group, quiet, ink);
+    let pin = pin_btn(s, hover_group, quiet, ink, spacing);
     if let Some(input) = rename {
         let row = CHATS.cell(row, s.id.clone(), ground);
         // Keep the trailing slots in layout so the name clips at the same edge.

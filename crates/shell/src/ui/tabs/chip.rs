@@ -15,6 +15,7 @@ use kamin_theme::Palette;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chip(
     s: &Session,
+    title: super::names::Title<'_>,
     first: bool,
     is_active: bool,
     dragging: bool,
@@ -24,7 +25,14 @@ pub(crate) fn chip(
     p: &Palette,
     window: &mut gpui::Window,
 ) -> AnyElement {
-    let space = super::chip_style::for_name(s, chip_w, is_active, window);
+    let full = title.to_string();
+    let space = super::chip_style::for_name(
+        &full,
+        title.folder.is_some(),
+        chip_w,
+        is_active && s.open,
+        window,
+    );
     let mut tab = super::chip_style::chip_style(s, is_active, first, chip_w, space, p);
     let ink = rgba(if is_active {
         p.text_primary
@@ -47,13 +55,13 @@ pub(crate) fn chip(
         // ЕДИНСТВЕННЫЙ .tooltip на чип: второй вызов = паника gpui
         // (debug_assert «calling tooltip more than once»)
         .tooltip(crate::ui::tooltip::tooltip(if s.pinned && !s.open {
-            format!("{} (sleeping — click to reactivate)", s.name)
+            format!("{full} (sleeping — click to reactivate)")
         } else if switching {
-            format!("{} (loading conversation…)", s.name)
+            format!("{full} (loading conversation…)")
         } else if waits_for_person(s) {
-            format!("{} — {WAITING_TIP}", s.name)
+            format!("{full} — {WAITING_TIP}")
         } else {
-            s.name.clone()
+            full
         }))
         .on_keyboard_activate({
             let (tx, id) = (tx.clone(), id.clone());
@@ -120,13 +128,7 @@ pub(crate) fn chip(
                 .justify_center()
                 .child(leading),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .overflow_hidden()
-                .child(div().w_full().truncate().child(s.name.clone())),
-        )
+        .child(title.label(p))
         .when(s.open, |t| {
             t.child(super::chip_action::disconnect(
                 &s.id,
