@@ -80,7 +80,9 @@ def build() -> None:
 def css(classes: dict[str, str], codes: dict[str, int]) -> str:
     rules = [HEAD]
     for name, icon in sorted(classes.items(), key=lambda pair: (pair[0].count("."), pair[0])):
-        rules.append(f'{name}::before {{ content: "\\{codes[icon]:x}"; }}')
+        # The second value has no text: a sign is no part of a button's name.
+        sign = f'"\\{codes[icon]:x}"'
+        rules.append(f'{name}::before {{ content: {sign}; content: {sign} / ""; }}')
     return "\n".join(rules) + "\n"
 
 

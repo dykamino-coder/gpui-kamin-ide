@@ -11,6 +11,8 @@ body,
 :has(> .token-gate) > :not(.token-gate) {
   visibility: hidden;
 }
+/* In a panel narrower than a button its words take a second line. */
+.token-gate .fits { height: auto; min-height: 30px; padding-block: 6px; line-height: 1.3; white-space: normal; }
 
 /* The chat scrolls inside its own panel — the document itself must not scroll
    (a stray document scrollbar showed even with an empty chat). */

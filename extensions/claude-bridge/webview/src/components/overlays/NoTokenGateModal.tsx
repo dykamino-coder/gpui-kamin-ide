@@ -116,7 +116,7 @@ export function NoTokenGateModal(): JSX.Element | null {
   }
 
   const overlayStyle = 'position:fixed;inset:0;background:var(--page-ground);z-index:9999;display:flex;align-items:center;justify-content:center;'
-  const cardStyle = 'padding:32px;width:440px;max-width:92vw;'
+  const cardStyle = 'padding:min(32px,6vw);width:440px;max-width:100vw;box-sizing:border-box;overflow-wrap:anywhere;'
   const labelStyle = 'font-size:13px;font-weight:500;color:var(--text-secondary);display:block;margin-bottom:6px;'
   const inputStyle = 'width:100%;height:38px;padding:0 12px;background:var(--bg-raised);border:1px solid var(--control-border);border-radius:10px;color:var(--text-primary);font-size:13.5px;outline:none;box-sizing:border-box;'
   const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:13px;'
@@ -154,7 +154,7 @@ export function NoTokenGateModal(): JSX.Element | null {
               </div>
             </div>
             <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center">
-              <Button variant="primary" onClick={() => void handleCreate()} disabled={busy || !machineId}>
+              <Button class="fits" variant="primary" onClick={() => void handleCreate()} disabled={busy || !machineId}>
                 {busy ? 'Creating…' : 'Create token & continue'}
               </Button>
             </div>
@@ -174,7 +174,7 @@ export function NoTokenGateModal(): JSX.Element | null {
               placeholder="ocb_..." autoFocus style={inputStyle} />
             <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">
               <Button variant="secondary" onClick={() => { setPasteMode(false); setError(null) }} disabled={busy}>Back</Button>
-              <Button variant="primary" onClick={() => void handleSavePaste()} disabled={busy || !token.trim()}>
+              <Button class="fits" variant="primary" onClick={() => void handleSavePaste()} disabled={busy || !token.trim()}>
                 {busy ? 'Saving…' : 'Save & Continue'}
               </Button>
             </div>
