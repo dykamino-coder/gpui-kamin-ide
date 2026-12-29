@@ -1,6 +1,7 @@
 // Asks the server for the model lists the selector shows: when a chat connects,
 // and again for a list whose request died with its chat.
 import { useEffect } from 'preact/hooks'
+import { askHost } from '../../lib/page-shown'
 import type { AgentEngine, AgentEngineInfo, KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import {
   catalogRequest, catalogsLoading, engineCatalogs, orphanedCatalogs, releaseCatalogs, requestingCatalog, serverListsEngines,
@@ -19,8 +20,7 @@ export function useEngineCatalogs(
     if (!request) return false
     if (!(request === 'codex:models' ? bridge.requestCodexModels : bridge.requestEngineModels)) return false
     requestingCatalog(id, undefined, tabConnected ? tabId : undefined)
-    if (request === 'codex:models') bridge.requestCodexModels?.(tabId)
-    else bridge.requestEngineModels?.(tabId, id, preferences)
+    askHost(() => request === 'codex:models' ? bridge.requestCodexModels?.(tabId) : bridge.requestEngineModels?.(tabId, id, preferences))
     return true
   }
   useEffect(() => {

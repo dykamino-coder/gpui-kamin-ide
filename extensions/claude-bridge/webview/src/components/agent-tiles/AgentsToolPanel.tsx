@@ -1,4 +1,5 @@
 import { useBridge } from '../../hooks/useBridge'
+import { askHost } from '../../lib/page-shown'
 import { DownloadJsonlButton } from '../chat-header/DownloadJsonlButton'
 import type { JSX } from 'preact'
 import { useState, useEffect, useMemo } from 'preact/hooks'
@@ -191,12 +192,12 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
   }, [waiting, tabId, selection, attempt])
   useEffect(() => {
     if (!tabId || !selection) return
-    bridge.selectSubagent?.(tabId, selection)
+    askHost(() => bridge.selectSubagent?.(tabId, selection))
     // The agent's chat lives on the server: a chat restored after a restart
     // (not attached yet) attaches now, as typing in it does; the host sends
     // the selection again once it is connected.
-    if (tabs.peek().find((t) => t.id === tabId)?.dormant) bridge.warmSession(tabId)
-    return () => bridge.selectSubagent?.(tabId, null)
+    if (tabs.peek().find((t) => t.id === tabId)?.dormant) askHost(() => bridge.warmSession(tabId))
+    return () => askHost(() => bridge.selectSubagent?.(tabId, null))
   }, [bridge, tabId, selection, attempt])
 
   const { bodyRef, contentRef, following } = useAgentScroll(entries)

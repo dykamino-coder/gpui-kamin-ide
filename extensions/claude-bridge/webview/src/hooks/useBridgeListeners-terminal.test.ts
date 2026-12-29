@@ -136,3 +136,26 @@ it('holds the output of a console with no live terminal while this view hosts co
     expect(held.needsClear).toBe(true)
   } finally { release(); dropColdOutput('cold') }
 })
+
+it('a page that has ended hides without an error: its consoles cannot be reported any more', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  for (const cleanup of effects.splice(0)) cleanup()
+  const page = { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  vi.stubGlobal('document', page)
+  let ended = false
+  const bridge = new Proxy({}, { get: (_, name: string) => name.startsWith('on')
+    ? (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
+    : (...args: unknown[]) => {
+      if (ended) throw new Error('The page was closed; the request was not sent')
+      calls.push([name, args])
+      return Promise.resolve(name === 'listTabs' ? [] : null)
+    } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
+  listeners.get('onOutput')!('a', 'stamped', 7)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(calls.filter(([name]) => name === 'reportTerminalDrawn').map(([, args]) => args)).toEqual([['a', 7]])
+  const onVisibility = page.addEventListener.mock.calls.find(([name]) => name === 'visibilitychange')![1] as () => void
+  ended = true
+  page.visibilityState = 'hidden' // the browser hides the document after pagehide
+  expect(onVisibility).not.toThrow()
+})

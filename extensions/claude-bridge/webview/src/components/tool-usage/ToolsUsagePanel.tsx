@@ -3,6 +3,7 @@
 // as in the Agents panel (Back returns to the list); the host sends the records
 // when asked.
 import type { JSX } from 'preact'
+import { askHost } from '../../lib/page-shown'
 import { useEffect, useState } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
 import { toolUsageForTab, toolUsageScope, toolUsageVersion } from '../../signals/tool-usage'
@@ -36,7 +37,7 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
   const scope = tabId && toolUsageScope(tabId)
   const calls = usage.find(tool => tool.name === selected)?.count
   useEffect(() => {
-    if (tabId) bridge.requestBoundaries?.(tabId)
+    if (tabId) askHost(() => bridge.requestBoundaries?.(tabId))
   }, [tabId])
 
   // The command claude-bridge.openToolUsage (end-to-end tests) opens the same view.

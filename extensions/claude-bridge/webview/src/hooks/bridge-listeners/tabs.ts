@@ -1,4 +1,5 @@
 import { forgetSubmissions } from '../../signals/submissions'
+import { askHost } from '../../lib/page-shown'
 import { setGeneratingImage } from '../../signals/image-generation'
 import { forgetCompaction } from '../../signals/compaction'
 import { type TabInfo } from '@kamin/bridge-contracts/types'
@@ -41,7 +42,7 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
       const returning = isClosedTab(tab.id)
       const decorated = { ...reconcileCreatedTab(tab), pinned: pinnedTabs.value.has(tab.id) }
       tabs.value = [...tabs.value, decorated]
-      if (returning && panel === 'toolsUsage') bridge.requestBoundaries?.(tab.id)
+      if (returning && panel === 'toolsUsage') askHost(() => bridge.requestBoundaries?.(tab.id))
       scheduleSaveTabsState()
     }
     // If this tab resumes a pinned conversation that had gone cold, reclaim
@@ -108,7 +109,7 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
     for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
     // A chat may return to the list with no new status or rows.
-    for (const tab of returning) bridge.requestBoundaries?.(tab.id)
+    for (const tab of returning) askHost(() => bridge.requestBoundaries?.(tab.id))
     tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
   }
 

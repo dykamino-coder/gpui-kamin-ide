@@ -217,3 +217,21 @@ it('installs the host snapshot receiver before sync, replaces stale projection a
   for (const cleanup of state.effects.splice(0)) cleanup()
   expect(state.receivers.size).toBe(0)
 })
+
+it('a page whose link is lost as it starts to listen keeps one set of listeners and asks again', () => {
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  const listen = () => useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  const asked = () => state.postMessage.mock.calls.filter(([frame]) => frame.channel === 'workspace:sync').length
+  state.postMessage.mockImplementationOnce(() => { throw new Error('KBridge is disconnected; the request was not sent') })
+  expect(listen).not.toThrow()
+  const held = state.receivers.size
+  // The link is back: the effect runs again (reconnectNonce).
+  for (const cleanup of state.effects.splice(0)) cleanup()
+  expect(state.receivers.size).toBe(0)
+  listen()
+  expect(state.receivers.size).toBe(held)
+  expect(asked()).toBe(2)
+})
