@@ -8,6 +8,7 @@
 
 pub mod catalog;
 pub mod components;
+mod directory;
 mod inline;
 pub mod layout;
 pub mod samples_chrome;

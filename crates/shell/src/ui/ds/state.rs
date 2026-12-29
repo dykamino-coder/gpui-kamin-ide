@@ -11,6 +11,7 @@ pub struct DesignState {
     pub search: Option<gpui::Entity<gpui_component::input::InputState>>,
     pub query: String,
     pub group: &'static str,
+    pub index_page: usize,
     pub replay: usize,
     pub row: usize,
     /// `DropdownRow`: открыт ли список тем.
@@ -31,6 +32,7 @@ pub struct DesignState {
 /// Что кликнули в семплах (маршрутизируется в RootView).
 #[derive(Clone)]
 pub enum DesignAction {
+    IndexPage(usize),
     Group(&'static str),
     Replay,
     Segment(usize),

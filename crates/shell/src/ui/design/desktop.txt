@@ -1,0 +1,124 @@
+# Surface | component | description | interaction | source
+KaminADE|Activity Rail|Pick a tool or reorder its icon on either rail.|t|ui/activity_bar.rs
+KaminADE|Background Picker|Tune a photo, gradient, corners or solid background.|g|ui/style/background.rs
+KaminADE|Breadcrumb|Navigate from the active file to its folder or symbol.|t|ui/editor/crumb.rs
+KaminADE|Browser Pane|Read a site and move through its history.|p|ui/browser_pane.rs
+KaminADE|Button|Run a primary, quiet, secondary or destructive action.|b|ui/ds/buttons.rs
+KaminADE|Chat Mark|Keep the chat color visible through pin and activity changes.|i|ui/sessions/mark.rs
+KaminADE|Chat Skeleton|Hold the space for a conversation while switching chats.|l|ui/chat_switch_skeleton.rs
+KaminADE|Chat Tabs|Find open chats by color, pin or title, including overflow.|t|ui/session_tabs.rs
+KaminADE|Colour Field|Enter and preview an exact color.|e|ui/colour_field.rs
+KaminADE|Command Palette|Filter commands by name and run the selected one.|p|ui/command_palette.rs
+KaminADE|Context Menu|List actions available on the object under the pointer.|p|ui/context_menu.rs
+KaminADE|Customize Navigation|Choose a native or contributed settings page.|t|ui/customize.rs
+KaminADE|Design|Find real controls and inspect their current theme.|t|ui/design_panel.rs
+KaminADE|Dialog Actions|Arrange confirmation and cancellation in a predictable order.|b|ui/dialog_controls.rs
+KaminADE|Drop Hint|Show where the dragged panel can land.|g|ui/drop_hint.rs
+KaminADE|Dropdown|Show the current choice and open its alternatives.|p|ui/ds/dropdowns.rs
+KaminADE|Explorer|Browse folders and move or open files.|t|ui/file_tree/row.rs
+KaminADE|Extension Row|Show version, health and commands for one extension.|t|ui/ext_row.rs
+KaminADE|Extension Tree|Expand the hierarchy and run actions supplied by an extension.|t|ui/contributed_tree.rs
+KaminADE|Extensions List|Browse built-in and installed extensions or add another one.|t|ui/extensions_panel.rs
+KaminADE|File List|Choose a file from a collection of results.|t|ui/file_list.rs
+KaminADE|File Menu|Act on a file, folder or Explorer view.|p|ui/file_menu.rs
+KaminADE|File Tabs|Switch or close documents, including hidden tabs.|t|ui/editor/tab_chrome.rs
+KaminADE|Find In Files|Search the workspace and refine the results.|e|ui/find_in_files.rs
+KaminADE|Focus Ring|Mark a keyboard target without changing its size.|i|ui/focus_ring.rs
+KaminADE|Icon|Draw a command symbol in the surrounding text color.|i|ui/icon.rs
+KaminADE|Inline Name|Rename an item in its own line box.|e|ui/sessions/rename_row.rs
+KaminADE|Layout Picker|Select a saved arrangement of panels.|p|ui/layout_popover.rs
+KaminADE|Loader Examples|Compare indicators for pending operations.|l|ui/debug_loaders.rs
+KaminADE|Log Viewer|Read log messages by channel.|t|ui/logs_panel.rs
+KaminADE|Menu Item|Present a command with its icon and shortcut.|t|ui/popover/button.rs
+KaminADE|Minimap|Locate the current viewport in the document.|g|ui/editor_minimap.rs
+KaminADE|Modal|Keep focus on a decision until the window closes.|p|ui/modal.rs
+KaminADE|New Session Menu|Choose how and where to start a conversation.|p|ui/new_session_menu.rs
+KaminADE|Overlay Cover|Dim the workspace and intercept clicks behind a dialog.|g|ui/overlay_cover.rs
+KaminADE|Panel Head|Align a tool title, its controls and overflow menu.|t|ui/pane/mod.rs
+KaminADE|Panel Placeholder|Explain why a panel has no content.|i|ui/panel_placeholder.rs
+KaminADE|Picker|Anchor a searchable list and limit its height.|p|ui/picker_frame.rs
+KaminADE|Picker Row|Show the icon, label and state of a possible choice.|t|ui/pick_row.rs
+KaminADE|Popover|Place a sheet next to its trigger, flipping near an edge.|p|ui/popover/glass.rs
+KaminADE|Problems List|Browse diagnostics by severity and jump to the source.|t|ui/problems.rs
+KaminADE|Quick Open|Open a file by typing part of its name.|p|ui/quick_open.rs
+KaminADE|Quick Pick|Choose from options supplied by an extension.|p|ui/quick_pick.rs
+KaminADE|Reload Notice|Explain why a change needs a reload.|i|ui/reload_notice.rs
+KaminADE|Scrollbar|Show and move the visible part of a document.|g|ui/editor/scrollbar.rs
+KaminADE|Search Result|Open a matched line in its source file.|t|ui/fif_row.rs
+KaminADE|Segmented Switch|Pick one option while the thumb follows the selection.|t|ui/pane/switch.rs
+KaminADE|Session Actions|Follow the highlighted chat or folder with its actions.|t|ui/sessions/actions.rs
+KaminADE|Session List|Browse conversations by project, activity and recency.|t|ui/sessions_list.rs
+KaminADE|Shell Menu|Choose a shell for a new terminal.|p|ui/term_shell_menu.rs
+KaminADE|Sidebar|Place one tool on the photo between search and Style.|t|ui/sidebar.rs
+KaminADE|Slider|Adjust a number by dragging or using the keyboard.|g|ui/slider.rs
+KaminADE|Splitter|Resize adjacent panels by dragging their common edge.|g|ui/splitter.rs
+KaminADE|Status Bar|Collect workspace state and extension commands.|t|ui/status_bar.rs
+KaminADE|Sticky Scope|Keep the enclosing code scope visible while scrolling.|i|ui/sticky_scroll.rs
+KaminADE|Style|Choose a theme, icons and window layout.|p|ui/style/mod.rs
+KaminADE|Surface|Frame a panel or join it to the surrounding sheet.|g|ui/card.rs
+KaminADE|Switch Row|Change an independent option without closing the menu.|s|ui/popover/switch_row.rs
+KaminADE|Terminal|Draw terminal cells, the cursor and selection.|g|ui/term_canvas.rs
+KaminADE|Terminal Exit|Explain how the process ended and offer a restart.|i|ui/term_exit.rs
+KaminADE|Terminal Find|Find text in terminal output.|e|ui/term_find.rs
+KaminADE|Terminal Tabs|Create, select or close terminal sessions.|t|ui/term_tab.rs
+KaminADE|Titlebar|Arrange window buttons, chat tabs and layout controls.|t|ui/titlebar.rs
+KaminADE|Toast|Show a temporary notice with an optional action.|p|ui/toast_card.rs
+KaminADE|Tool Picker|Choose a tool and see where it is currently docked.|p|ui/tool_picker.rs
+KaminADE|Tool Tabs|Choose the visible tool in a panel.|t|ui/pane/tab.rs
+KaminADE|Tooltip|Explain an action after a short pointer pause.|p|ui/tooltip.rs
+KaminADE|Tree Node|Align a label and icon at the correct nesting depth.|t|ui/pane/tree.rs
+KaminADE|Update Pill|Open an available application update.|b|ui/status_update_pill.rs
+KaminADE|Waiting|Mark pending work only while it is in progress.|l|ui/waiting.rs
+KaminADE|Web Menu|Offer actions for the browser content.|p|ui/web_menu.rs
+KaminADE|Web Skeleton|Hold the page area until its first frame arrives.|l|ui/webview_skeleton.rs
+KaminADE|Web Unavailable|Explain a page failure and offer another attempt.|i|ui/web_unavailable.rs
+KaminADE|Web view|Host a page and supply the active palette.|g|ui/webview_body.rs
+KaminADE|Welcome|Offer a starting point for an empty workspace.|b|ui/welcome.rs
+KaminADE|Workspace Symbols|Find a symbol and jump to its declaration.|t|ui/workspace_symbols.rs
+Admin|Active Terminals|List running terminal sessions.|t|components/dashboard/ActivePtySessions.tsx
+Admin|Activity Heatmap|Compare activity over time.|i|components/dashboard/ActivityHeatmap.tsx
+Admin|API Errors|Group failed requests and inspect their details.|t|components/dashboard/ApiErrorsCard.tsx
+Admin|API Reference|Explain how to call the server API.|i|ui/api-docs.html
+Admin|API Tokens|Manage issued keys and their access.|t|components/tokens/ApiTokens.tsx
+Admin|Brand|Identify Bridge in the page header.|i|components/shared/BridgeLogo.tsx
+Admin|Build Progress|Show how much of a build has completed.|l|components/dashboard/BuildProgress.tsx
+Admin|Certificate|Supply a trusted certificate.|e|components/config/CaCertificateField.tsx
+Admin|Confirm Dialog|Ask before applying an administrative change.|p|components/shared/AskDialog.tsx
+Admin|Console Account|Choose an account for the console.|t|components/terminal/ConsoleAccount.tsx
+Admin|Console Toolbar|Choose a shell and manage open terminals.|t|components/terminal/ConsoleToolbar.tsx
+Admin|Console Welcome|Explain how to open the first terminal.|i|components/terminal/ConsoleWelcome.tsx
+Admin|Dashboard|Switch between the service overview and an individual user.|t|App.tsx
+Admin|Download Mirrors|Locate alternative download sources.|t|components/config/DownloadMirrors.tsx
+Admin|Empty State|Explain why there are no users to display.|i|components/layout/NoUsers.tsx
+Admin|Engine Account|Inspect and manage the account used by an engine.|t|components/dashboard/CodexAccountCard.tsx
+Admin|Engine Card|Start or stop an engine and check its status.|s|components/dashboard/EngineCard.tsx
+Admin|Engine Limits|Check remaining engine capacity.|i|components/dashboard/EngineLimits.tsx
+Admin|Header|Reach commands for the current section.|t|components/layout/Header.tsx
+Admin|Load Error|Explain a loading failure and offer to retry.|b|components/shared/LoadFailed.tsx
+Admin|Login|Sign in to administer the server.|e|components/auth/Login.tsx
+Admin|MCP Report|Break down requests by connected tool.|t|components/dashboard/McpUsageReport.tsx
+Admin|Modal|Keep a decision above the current dashboard.|p|components/shared/Modal.tsx
+Admin|Network Address|Show an address clients can use to connect.|i|components/dashboard/NetworkAddressRow.tsx
+Admin|Network Check|Test whether the listed addresses are reachable.|p|components/dashboard/NetworkCheckModal.tsx
+Admin|Section Title|Label a group and expose its commands.|i|components/shared/SectionHeader.tsx
+Admin|Server Config|Edit the main server settings in a compact form.|e|components/config/CompactConfig.tsx
+Admin|Server Status|Read service health at a glance.|i|components/dashboard/StatusCard.tsx
+Admin|Sidebar|Move between sections while keeping the selected record in context.|t|components/layout/Sidebar.tsx
+Admin|Spend Chart|Compare spending across time periods.|i|components/dashboard/SpendChart.tsx
+Admin|Stats Card|Summarize server, user or token metrics.|i|components/dashboard/StatsCard.tsx
+Admin|Surface|Group related figures on a common ground.|g|components/shared/Card.tsx
+Admin|Terminal|Display output and accept shell commands.|g|components/terminal/Terminal.tsx
+Admin|Token Sessions|Inspect connections made with a specific token.|t|components/dashboard/TokenSessionRow.tsx
+Admin|Usage Chart|Compare user activity and highlight a series on hover.|g|components/dashboard/UsageChart.tsx
+Browser|Action Dialog|Confirm a file transfer or an external action.|p|browser/browser-effects.ts
+Browser|Agents|Show participants available to the workspace.|t|browser/shell/AgentsPanel.tsx
+Browser|Chat Mark|Show the chat color, pin and pending response.|i|browser/shell/ChatMark.tsx
+Browser|Chat Tabs|Switch between open conversations, including pinned ones.|t|browser/shell/SessionTabs.tsx
+Browser|Command Palette|Find commands and chats with the keyboard.|p|browser/shell/CommandPalette.tsx
+Browser|Draft Notice|Point out a saved message that has not been sent.|i|browser/drafts.tsx
+Browser|Login|Connect with a Bridge token and check connection state.|e|webview/browser.html
+Browser|Panel Dock|Arrange the conversation and optional side panels.|g|browser/shell/PanelDock.tsx
+Browser|Session List|Pick a project or return to an earlier chat.|t|browser/shell/SessionSidebar.tsx
+Browser|Settings|Adjust browser workspace preferences.|t|browser/shell/SettingsPanels.tsx
+Browser|Toast|Stack temporary workspace notices in arrival order.|p|browser/notice-stack.ts
+Browser|Workspace|Restore the conversation and arrange the browser panels.|g|browser/WorkspaceShell.tsx

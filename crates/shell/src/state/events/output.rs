@@ -31,7 +31,11 @@ impl RootView {
             ShellEvent::Cz(CzEvent::DesignSample(action)) => {
                 use crate::ui::design_samples::DesignAction;
                 match action {
-                    DesignAction::Group(name) => self.design.group = name,
+                    DesignAction::Group(name) => {
+                        self.design.group = name;
+                        self.design.index_page = 0;
+                    }
+                    DesignAction::IndexPage(page) => self.design.index_page = page,
                     DesignAction::Row(i) => self.design.row = i,
                     DesignAction::Segment(i) => self.design.replay = i,
                     DesignAction::Replay => {

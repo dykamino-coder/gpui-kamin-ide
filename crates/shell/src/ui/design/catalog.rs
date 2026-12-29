@@ -29,7 +29,14 @@ pub(crate) fn header(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
             let _ = tx.try_send(ShellEvent::Cz(event.clone()));
         }
     };
-    const GROUPS: [&str; 5] = ["Controls", "Navigation", "Feedback", "Tokens", "Motion"];
+    const GROUPS: [&str; 6] = [
+        "Controls",
+        "Navigation",
+        "Feedback",
+        "Tokens",
+        "Motion",
+        "Index",
+    ];
     let group = |name| {
         let chosen = state.group == name && state.query.is_empty();
         let variant = if chosen { DsBtn::Primary } else { DsBtn::Ghost };

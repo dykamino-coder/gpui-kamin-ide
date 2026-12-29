@@ -1,0 +1,136 @@
+# Surface | component | description | interaction | source
+Bridge|Active File|Show which file and selected lines will be attached.|i|components/input-bar/ActiveFileStatusBar.tsx
+Bridge|Activity|Report the active stage of a running turn.|l|components/chat-header/ActivityIndicator.tsx
+Bridge|Agent Details|Read instructions and descriptions for an agent.|t|components/customize/agents/AgentBody.tsx
+Bridge|Agent Tiles|Inspect a team and read messages from a selected agent.|t|components/agent-tiles/AgentsToolPanel.tsx
+Bridge|Archive|Move through older pages of the conversation.|t|components/jsonl-viewer/ArchiveContent.tsx
+Bridge|Assistant Message|Assemble the text parts of a response.|i|components/jsonl-viewer/AssistantEntry.tsx
+Bridge|Attachment Action|Add or remove a draft attachment.|b|components/input-bar/AttachButton.tsx
+Bridge|Attachment Label|Display the attachment name and upload result.|i|components/common/AttachmentLabel.tsx
+Bridge|Attachment List|Review the files included in a draft.|t|components/input-bar/AttachmentItem.tsx
+Bridge|Base Prompt|Edit the initial instructions for new conversations.|e|components/customize/settings/BasePromptEditor.tsx
+Bridge|Button|Trigger a standard, primary, quiet or destructive action.|b|components/ui/Button.tsx
+Bridge|Chat Header|Show the conversation title and session commands.|t|components/chat-header/ChatHeaderStrip.tsx
+Bridge|Chat Image|Show an uploaded or archived image in the conversation.|i|components/common/ChatImage.tsx
+Bridge|Chat Layout|Arrange history, the composer and chat overlays.|g|roots/ChatRoot.tsx
+Bridge|Chat Statistics|Check elapsed time, context use and message volume.|i|components/chat-header/ChatStatistics.tsx
+Bridge|CLI Message|Display structured command output as readable text.|i|components/jsonl-viewer/CliXmlContent.tsx
+Bridge|CLI Notice|Link a session to a shell or open its panel.|b|components/chat-header/CliLinkNotice.tsx
+Bridge|Command Card|Expand a command and read the output.|t|components/chat-header/CommandCard.tsx
+Bridge|Commands Button|Open the commands available for this chat.|p|components/chat-header/CommandsButton.tsx
+Bridge|Compaction|Follow context compression and review its summary.|l|components/jsonl-viewer/CompactSummaryEntry.tsx
+Bridge|Compatibility Report|Compare features and plugin support across engines.|t|components/customize/compatibility/CompatibilityPanel.tsx
+Bridge|Composer|Write the next message and adjust its delivery options.|e|components/input-bar/InputBar.tsx
+Bridge|Confirm Dialog|Confirm an action and return focus to its trigger.|p|components/overlays/ConfirmModal.tsx
+Bridge|Connection Action|Connect, disconnect or restore a session.|b|components/chat-header/DisconnectButton.tsx
+Bridge|Connection Status|Show whether the client has a working connection.|i|components/chat-header/ConnectionStatusBadge.tsx
+Bridge|Connector Actions|Manage the selected connection.|b|components/customize/connectors/ConnectorActions.tsx
+Bridge|Connector Badge|Indicate where a connection came from and whether it works.|i|components/customize/connectors/ConnectorSourceTag.tsx
+Bridge|Connector Consent|Ask permission before connecting to a source.|p|components/customize/connectors/ConnectorConsent.tsx
+Bridge|Connector Details|Inspect connection details and available tools.|t|components/customize/connectors/ConnectorDetail.tsx
+Bridge|Connector List|Browse connections by group and select one.|t|components/customize/connectors/ConnectorGroup.tsx
+Bridge|Connector Request|Supply connection settings requested by a tool.|e|components/widgets/ConnectorForm.tsx
+Bridge|Conversation|Scroll through a window of messages and load earlier entries.|t|components/jsonl-viewer/JsonlViewer.tsx
+Bridge|Copy Declaration|Copy the hook declaration on request.|b|components/customize/hooks/CopyDeclaration.tsx
+Bridge|Customize Content|Show a Bridge settings section inside Customize.|t|components/customize/CustomizeContentPanel.tsx
+Bridge|Delivery Notice|Explain why a message could not be sent or restored.|i|components/input-bar/ConnectionErrorNotice.tsx
+Bridge|Delivery State|Announce submission and delivery status.|i|components/jsonl-viewer/DeliveryAnnouncer.tsx
+Bridge|Design|Try real page controls and inspect computed theme values.|t|components/customize/DesignPanel.tsx
+Bridge|Diagnostic Action|Open session diagnostics.|b|components/chat-header/DiagnosticButton.tsx
+Bridge|Disclosure|Collapse or expand a long section of a message.|t|components/jsonl-viewer/CollapsibleBlock.tsx
+Bridge|Drop Target|Show where to release a file to attach it.|g|components/overlays/DropOverlay.tsx
+Bridge|Dropdown|Open a menu of commands or options with keyboard support.|p|components/dropdown/Dropdown.tsx
+Bridge|Elicitation|Review a request for information or permission from an MCP server.|p|components/widgets/ElicitationPermission.tsx
+Bridge|Empty State|Explain a missing selection or an empty result.|i|components/ui/EmptyState.tsx
+Bridge|Engine Icon|Identify the engine handling the chat.|i|components/common/EngineIcon.tsx
+Bridge|Export Action|Save a transcript or selected conversation history.|b|components/chat-header/DownloadJsonlButton.tsx
+Bridge|Extension Review|Check a proposed extension change.|t|components/widgets/ExtensionReviewCard.tsx
+Bridge|Field|Associate an input with its label, hint and error.|e|components/ui/Field.tsx
+Bridge|Goal Result|Read the outcome of a goal.|i|components/jsonl-viewer/GoalResultBlock.tsx
+Bridge|Highlight|Emphasize the part of a result that matched.|i|components/common/Mark.tsx
+Bridge|History Entry|Select a view by record type and display its timestamp.|i|components/jsonl-viewer/JsonlEntry.tsx
+Bridge|History Load|Mark gaps and loading states in older history.|l|components/jsonl-viewer/HistoryGapRow.tsx
+Bridge|History Navigation|Jump to a marked turn in the conversation.|t|components/jsonl-viewer/NavigationPanel.tsx
+Bridge|Hook Detail|Inspect the selected hook.|t|components/customize/hooks/HookDetail.tsx
+Bridge|Hook Editor|Edit the condition and action for an event.|e|components/customize/hooks/HookEditor.tsx
+Bridge|Hook List|Browse active hooks, the library and the execution log.|t|components/customize/hooks/ActiveHooks.tsx
+Bridge|Hook Result|Review completed hook activity.|i|components/jsonl-viewer/HookSummary.tsx
+Bridge|Hook Review|Review project and plugin hooks before allowing them to run.|p|components/customize/hooks/PluginHookApprovalModal.tsx
+Bridge|Hook Summary|Show the event, scope and supported engines of a hook.|i|components/customize/hooks/HookChips.tsx
+Bridge|Hook Test|Exercise a hook and read the result.|b|components/customize/hooks/HookTestRunner.tsx
+Bridge|Image Progress|Show the progress of an image request.|l|components/jsonl-viewer/ImageProgress.tsx
+Bridge|List Skeleton|Reserve space for a pending list.|l|components/ui/ListSkeleton.tsx
+Bridge|Loading Cue|Show determinate progress or a pending operation.|l|components/common/LoadingCue.tsx
+Bridge|Logs|Read and filter Bridge log messages.|t|components/customize/logs/LogsPanel.tsx
+Bridge|Loop Warning|Flag repeated engine activity.|i|components/chat-header/LoopWarning.tsx
+Bridge|Markdown|Render message text, links, tables and code blocks.|i|utils/markdown-html.ts
+Bridge|Marketplace Action|Start adding a plugin source.|b|components/customize/plugins/MarketplaceAddButton.tsx
+Bridge|Marketplace Catalog|Browse available plugins and filter a grid of results.|t|components/customize/plugins/OfficialCatalog.tsx
+Bridge|Marketplace Form|Enter the repository to use as a source.|e|components/customize/plugins/MarketplaceCloneForm.tsx
+Bridge|Marketplace Selector|Pick a source or open its commands.|t|components/customize/plugins/MarketplaceChip.tsx
+Bridge|Marketplace Token|Supply a token for access to a marketplace.|p|components/customize/plugins/SetTokenModal.tsx
+Bridge|Master Detail|Arrange a list, its details and footer actions.|t|components/customize/shared/ThreeColumnDetail.tsx
+Bridge|Memory Action|Inspect memory use.|b|components/chat-header/MemoryInfoButton.tsx
+Bridge|Message Actions|Open actions for one message.|b|components/jsonl-viewer/MessageActions.tsx
+Bridge|Model Selector|Select an engine and model for the next request.|t|components/dropdown/EngineRow.tsx
+Bridge|Monitors|Inspect watched processes and events.|t|components/customize/monitors/MonitorsPanel.tsx
+Bridge|Panel Error|Explain a panel failure and offer to retry.|b|components/ui/PanelError.tsx
+Bridge|Path Line|Read a resource path or open its location in a container.|i|components/customize/shared/AddressLine.tsx
+Bridge|Permission Request|Inspect the action and its arguments before allowing it.|p|components/widgets/PermissionInputSummary.tsx
+Bridge|Permission Selector|Choose when engine actions require approval.|p|components/dropdown/PermissionGroupRow.tsx
+Bridge|Plan List|Inspect the steps of the current plan.|t|components/right-panel/PlanList.tsx
+Bridge|Plan Progress|Compare completed steps with the full plan.|l|components/chat-header/PlanProgress.tsx
+Bridge|Plan Text|Read a proposed plan before deciding.|i|components/widgets/PlanText.tsx
+Bridge|Plugin Actions|Install, update or repair a plugin.|b|components/customize/plugins/PluginCardActions.tsx
+Bridge|Plugin Badge|Indicate the type and state of a plugin.|i|components/customize/plugins/PluginBadge.tsx
+Bridge|Plugin Card|Inspect a plugin, its contents and recent activity.|t|components/customize/plugins/PluginCard.tsx
+Bridge|Plugin Dependencies|Review the prerequisites of a plugin.|i|components/customize/plugins/PluginCardDependencies.tsx
+Bridge|Plugin Error|Read why fetching a repository failed.|i|components/customize/plugins/PluginCardCloneError.tsx
+Bridge|Plugin Options|Choose installation options.|p|components/customize/plugins/PluginOptionsModal.tsx
+Bridge|Plugin Preview|Check contents before installing a plugin.|t|components/customize/plugins/PluginContentsPreview.tsx
+Bridge|Plugin Update|Notify the user when an update is available.|b|components/chat-header/PluginUpdateNotice.tsx
+Bridge|Question|Select an answer or enter a free response.|e|components/widgets/AskUserOption.tsx
+Bridge|Question Entry|Review a previous question and answer.|i|components/jsonl-viewer/QuestionEntry.tsx
+Bridge|Queue|Review messages awaiting submission.|t|components/widgets/QueueWidget.tsx
+Bridge|Rename Action|Request a new title for this conversation.|b|components/chat-header/RegenerateTitleButton.tsx
+Bridge|Schema Form|Collect answers from fields defined by a schema.|e|components/widgets/WidgetSchemaField.tsx
+Bridge|Scroll To Latest|Return to the newest messages after scrolling back.|b|components/input-bar/ScrollDownPill.tsx
+Bridge|Select|Pick a setting from a fixed set of options.|e|components/customize/hooks/FormSelect.tsx
+Bridge|Send Action|Submit a message or interrupt the running turn.|b|components/input-bar/SendButton.tsx
+Bridge|Server Form|Choose how to launch, reach and authenticate a connector.|e|components/customize/connectors/AddServerForm.tsx
+Bridge|Service Message|Distinguish a system event, team notice or failed turn.|i|components/jsonl-viewer/ServiceEntry.tsx
+Bridge|Settings Field|Edit a preference using its declared type.|e|components/customize/settings/SettingsInput.tsx
+Bridge|Settings Section|Group related Bridge preferences and actions.|t|components/customize/settings/SettingsSection.tsx
+Bridge|Skill Actions|Manage the selected skill.|b|components/customize/skills/SkillActions.tsx
+Bridge|Skill Detail|Review the contents and instructions of a skill.|t|components/customize/skills/SkillDetail.tsx
+Bridge|Skill Form|Supply details for a new skill.|e|components/customize/skills/AddSkillForm.tsx
+Bridge|Skills List|Pick a skill from a grouped list.|t|components/customize/skills/SkillsList.tsx
+Bridge|Slash Commands|Complete a slash command from the typed prefix.|p|components/input-bar/SlashAutocomplete.tsx
+Bridge|Source Offer|Explain a change of source and ask about transferring data.|p|components/customize/sources/SourceLeftNotice.tsx
+Bridge|Source Picker|Choose a data source and check its availability.|t|components/customize/sources/SourcePicker.tsx
+Bridge|Stats|Compare model use with the overall activity summary.|t|components/customize/stats/StatsPanel.tsx
+Bridge|Status Row|Pair a status label with its current value.|i|components/right-panel/StatusRow.tsx
+Bridge|Streaming Options|Adjust how partial responses arrive.|e|components/customize/settings/StreamingSettings.tsx
+Bridge|Strip|Switch between neighboring sections with a moving highlight.|t|components/ui/Strip.tsx
+Bridge|Switch|Toggle an independent setting such as active file context.|s|components/ui/Switch.tsx
+Bridge|Sync Options|Select the home data to synchronize.|e|components/customize/sync/HomeSyncSettings.tsx
+Bridge|Sync Tree|Browse synchronized paths and read a file.|t|components/customize/sync/SyncTree.tsx
+Bridge|Terminal|Host a terminal and resize it with a handle.|g|components/terminal/TerminalContainer.tsx
+Bridge|Test Log|Read output from a connection check.|i|components/customize/connectors/TestLogPane.tsx
+Bridge|Thinking|Expand available reasoning details.|t|components/jsonl-viewer/ThinkingBlock.tsx
+Bridge|Task List|Review tasks and completion state.|t|components/right-panel/TodoList.tsx
+Bridge|Token Setup|Connect to a server with a new or existing token.|e|components/overlays/NoTokenGateModal.tsx
+Bridge|Tool Call|Review a tool request, its inputs and grouped results.|t|components/jsonl-viewer/JsonlToolIcon.tsx
+Bridge|Tool Counter|Show the number of tool calls in a turn.|p|components/chat-header/ToolCounterToast.tsx
+Bridge|Tool Details|Format arguments for the particular tool being used.|i|components/jsonl-viewer/tool-renderers/AgentToolRender.tsx
+Bridge|Tool Usage|Review how often tools have been called.|t|components/tool-usage/ToolsUsagePanel.tsx
+Bridge|Tools Page|Select a tool within the shared Bridge page.|t|roots/ToolsRoot.tsx
+Bridge|Transfer Progress|Track data as it moves between sources.|l|components/customize/sources/SourceTransferBar.tsx
+Bridge|Turn Steps|Check the order of actions within a turn.|t|components/jsonl-viewer/TurnStepsEntry.tsx
+Bridge|Turn Steps Action|Inspect how a response was produced.|b|components/chat-header/TurnStepsButton.tsx
+Bridge|Usage Limits|Check available quota and reset intervals.|i|components/input-bar/UsageLimitsRow.tsx
+Bridge|User Message|Read a user message and expand lengthy content.|i|components/jsonl-viewer/UserEntry.tsx
+Bridge|Voice Action|Start or stop voice input.|b|components/input-bar/VoiceButton.tsx
+Bridge|Voice Options|Configure transcription and show recording state.|e|components/customize/settings/WhisperSettings.tsx
+Bridge|Widget|Lay out a request with its header, details and actions.|p|components/widgets/WidgetsPanel.tsx
+Bridge|Widget Block|Embed an interactive request in conversation history.|i|components/jsonl-viewer/WidgetBlock.tsx

@@ -94,6 +94,7 @@ impl RootView {
                 cx.new(|cx| InputState::new(window, cx).placeholder("Find components or tokens"));
             cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
+                    this.design.index_page = 0;
                     this.design.query = input.read(cx).value().trim().to_lowercase();
                     cx.notify();
                 }

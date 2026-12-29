@@ -160,5 +160,8 @@ pub(crate) fn components_section(
     ) {
         entries.push(super::catalog::details(design, tx, p));
     }
+    if let Some(index) = super::directory::directory(design, tx, p) {
+        entries.push(index);
+    }
     entries
 }
