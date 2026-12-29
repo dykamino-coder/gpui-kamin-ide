@@ -1,136 +1,136 @@
-# Surface | name | purpose | behavior | source | states | C T M S L | reference action | use sites
-Bridge|Active File|Show which file and selected lines will be attached.|i|components/input-bar/ActiveFileStatusBar.tsx|chosen, disabled, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Activity|Report the active stage of a running turn.|l|components/chat-header/ActivityIndicator.tsx|chosen, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Agent Details|Read instructions and descriptions for an agent.|t|components/customize/agents/AgentBody.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Agent Tiles|Inspect a team and read messages from a selected agent.|t|components/agent-tiles/AgentsToolPanel.tsx|chosen, disabled, empty, error, hover, loading, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Archive|Move through older pages of the conversation.|t|components/jsonl-viewer/ArchiveContent.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Assistant Message|Assemble the text parts of a response.|i|components/jsonl-viewer/AssistantEntry.tsx|chosen, empty, error, focus, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||5
-Bridge|Attachment Action|Add or remove a draft attachment.|b|components/input-bar/AttachButton.tsx|chosen, focus, hover, rest|C 7.1  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Attachment Label|Display the attachment name and upload result.|i|components/common/AttachmentLabel.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4
-Bridge|Attachment List|Review the files included in a draft.|t|components/input-bar/AttachmentItem.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Base Prompt|Edit the initial instructions for new conversations.|e|components/customize/settings/BasePromptEditor.tsx|chosen, disabled, empty, error, loading, rest|C 9.1  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Button|Trigger a standard, primary, quiet or destructive action.|b|components/ui/Button.tsx|chosen, disabled, error, focus, hover, pressed, rest|C 8.3  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|76
-Bridge|Chat Header|Show the conversation title and session commands.|t|components/chat-header/ChatHeaderStrip.tsx|chosen, disabled, error, focus, hover, pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Chat Image|Show an uploaded or archived image in the conversation.|i|components/common/ChatImage.tsx|error, focus, hover, loading, pressed, rest|C 9  ·  T 3.3  ·  M –  ·  S –  ·  L –||4
-Bridge|Chat Layout|Arrange history, the composer and chat overlays.|g|roots/ChatRoot.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Chat Statistics|Check elapsed time, context use and message volume.|i|components/chat-header/ChatStatistics.tsx|chosen, disabled, empty, error, loading, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|CLI Message|Display structured command output as readable text.|i|components/jsonl-viewer/CliXmlContent.tsx|disabled, error, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||8
-Bridge|CLI Notice|Link a session to a shell or open its panel.|b|components/chat-header/CliLinkNotice.tsx|disabled, hover, rest|C 8.8  ·  T –  ·  M –  ·  S –  ·  L –||2
-Bridge|Command Card|Expand a command and read the output.|t|components/chat-header/CommandCard.tsx|chosen, disabled, rest|C 9.3  ·  T –  ·  M –  ·  S –  ·  L –||3
-Bridge|Commands Button|Open the commands available for this chat.|p|components/chat-header/CommandsButton.tsx|chosen, disabled, empty, focus, hover, pressed, rest|C 9.3  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Compaction|Follow context compression and review its summary.|l|components/jsonl-viewer/CompactSummaryEntry.tsx|disabled, empty, error, pressed, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Compatibility Report|Compare features and plugin support across engines.|t|components/customize/compatibility/CompatibilityPanel.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Composer|Write the next message and adjust its delivery options.|e|components/input-bar/InputBar.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 8.8  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Confirm Dialog|Confirm an action and return focus to its trigger.|p|components/overlays/ConfirmModal.tsx|error, focus, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|4
-Bridge|Connection Action|Connect, disconnect or restore a session.|b|components/chat-header/DisconnectButton.tsx|disabled, empty, error, focus, loading, rest|C 9.9  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|3
-Bridge|Connection Status|Show whether the client has a working connection.|i|components/chat-header/ConnectionStatusBadge.tsx|error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Connector Actions|Manage the selected connection.|b|components/customize/connectors/ConnectorActions.tsx|disabled, error, hover, rest|C 8.4  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Connector Badge|Indicate where a connection came from and whether it works.|i|components/customize/connectors/ConnectorSourceTag.tsx|disabled, error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4
-Bridge|Connector Consent|Ask permission before connecting to a source.|p|components/customize/connectors/ConnectorConsent.tsx|disabled, error, focus, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Connector Details|Inspect connection details and available tools.|t|components/customize/connectors/ConnectorDetail.tsx|disabled, error, hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Connector List|Browse connections by group and select one.|t|components/customize/connectors/ConnectorGroup.tsx|chosen, disabled, empty, error, hover, loading, pressed, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Connector Request|Supply connection settings requested by a tool.|e|components/widgets/ConnectorForm.tsx|disabled, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2
-Bridge|Conversation|Scroll through a window of messages and load earlier entries.|t|components/jsonl-viewer/JsonlViewer.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||5
-Bridge|Copy Declaration|Copy the hook declaration on request.|b|components/customize/hooks/CopyDeclaration.tsx|disabled, error, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Customize Content|Show a Bridge settings section inside Customize.|t|components/customize/CustomizeContentPanel.tsx|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Delivery Notice|Explain why a message could not be sent or restored.|i|components/input-bar/ConnectionErrorNotice.tsx|error, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||4
-Bridge|Delivery State|Announce submission and delivery status.|i|components/jsonl-viewer/DeliveryAnnouncer.tsx|chosen, empty, error, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2
-Bridge|Design|Try real page controls and inspect computed theme values.|t|components/customize/DesignPanel.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 10  ·  M 10  ·  S 4.4  ·  L 9.9|Bridge switch · Design|1
-Bridge|Diagnostic Action|Open session diagnostics.|b|components/chat-header/DiagnosticButton.tsx|empty, error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Disclosure|Collapse or expand a long section of a message.|t|components/jsonl-viewer/CollapsibleBlock.tsx|rest|C 8  ·  T –  ·  M –  ·  S –  ·  L –||7
-Bridge|Drop Target|Show where to release a file to attach it.|g|components/overlays/DropOverlay.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Dropdown|Open a menu of commands or options with keyboard support.|p|components/dropdown/Dropdown.tsx|chosen, disabled, error, focus, hover, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||30
-Bridge|Elicitation|Review a request for information or permission from an MCP server.|p|components/widgets/ElicitationPermission.tsx|disabled, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||3
-Bridge|Empty State|Explain a missing selection or an empty result.|i|components/ui/EmptyState.tsx|disabled, empty, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|28
-Bridge|Engine Icon|Identify the engine handling the chat.|i|components/common/EngineIcon.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||18
-Bridge|Export Action|Save a transcript or selected conversation history.|b|components/chat-header/DownloadJsonlButton.tsx|chosen, disabled, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|3
-Bridge|Extension Review|Check a proposed extension change.|t|components/widgets/ExtensionReviewCard.tsx|disabled, hover, rest|C 9.3  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Field|Associate an input with its label, hint and error.|e|components/ui/Field.tsx|chosen, disabled, error, focus, rest|C 7.3  ·  T 10  ·  M –  ·  S –  ·  L –||71
-Bridge|Goal Result|Read the outcome of a goal.|i|components/jsonl-viewer/GoalResultBlock.tsx|error, rest|C 8.9  ·  T 6  ·  M –  ·  S –  ·  L –||1
-Bridge|Highlight|Emphasize the part of a result that matched.|i|components/common/Mark.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2
-Bridge|History Entry|Select a view by record type and display its timestamp.|i|components/jsonl-viewer/JsonlEntry.tsx|chosen, error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||22
-Bridge|History Load|Mark gaps and loading states in older history.|l|components/jsonl-viewer/HistoryGapRow.tsx|chosen, disabled, empty, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|4
-Bridge|History Navigation|Jump to a marked turn in the conversation.|t|components/jsonl-viewer/NavigationPanel.tsx|chosen, disabled, empty, error, focus, hover, rest|C 8.9  ·  T 6.7  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|4
-Bridge|Hook Detail|Inspect the selected hook.|t|components/customize/hooks/HookDetail.tsx|disabled, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||35
-Bridge|Hook Editor|Edit the condition and action for an event.|e|components/customize/hooks/HookEditor.tsx|chosen, empty, error, rest|C 10  ·  T 10  ·  M 10  ·  S 4.4  ·  L 9.9|Bridge switch · Design|1
-Bridge|Hook List|Browse active hooks, the library and the execution log.|t|components/customize/hooks/ActiveHooks.tsx|chosen, disabled, empty, error, loading, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Hook Result|Review completed hook activity.|i|components/jsonl-viewer/HookSummary.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Hook Review|Review project and plugin hooks before allowing them to run.|p|components/customize/hooks/PluginHookApprovalModal.tsx|chosen, disabled, empty, error, focus, hover, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||3
-Bridge|Hook Summary|Show the event, scope and supported engines of a hook.|i|components/customize/hooks/HookChips.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||14
-Bridge|Hook Test|Exercise a hook and read the result.|b|components/customize/hooks/HookTestRunner.tsx|disabled, empty, error, loading, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Image Progress|Show the progress of an image request.|l|components/jsonl-viewer/ImageProgress.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|List Skeleton|Reserve space for a pending list.|l|components/ui/ListSkeleton.tsx|loading, rest|C 10  ·  T 5  ·  M –  ·  S –  ·  L –||10
-Bridge|Loading Cue|Show determinate progress or a pending operation.|l|components/common/LoadingCue.tsx|disabled, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||6
-Bridge|Logs|Read and filter Bridge log messages.|t|components/customize/logs/LogsPanel.tsx|chosen, disabled, empty, error, focus, hover, rest|C 8.4  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Loop Warning|Flag repeated engine activity.|i|components/chat-header/LoopWarning.tsx|chosen, disabled, error, hover, rest|C 9  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Markdown|Render message text, links, tables and code blocks.|i|utils/markdown-html.ts|disabled, rest|C 9.1  ·  T 10  ·  M –  ·  S –  ·  L –||11
-Bridge|Marketplace Action|Start adding a plugin source.|b|components/customize/plugins/MarketplaceAddButton.tsx|hover, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Marketplace Catalog|Browse available plugins and filter a grid of results.|t|components/customize/plugins/OfficialCatalog.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Marketplace Form|Enter the repository to use as a source.|e|components/customize/plugins/MarketplaceCloneForm.tsx|disabled, empty, error, focus, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Marketplace Selector|Pick a source or open its commands.|t|components/customize/plugins/MarketplaceChip.tsx|chosen, disabled, error, focus, hover, loading, pressed, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Marketplace Token|Supply a token for access to a marketplace.|p|components/customize/plugins/SetTokenModal.tsx|disabled, empty, error, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Master Detail|Arrange a list, its details and footer actions.|t|components/customize/shared/ThreeColumnDetail.tsx|empty, focus, hover, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||15
-Bridge|Memory Action|Inspect memory use.|b|components/chat-header/MemoryInfoButton.tsx|disabled, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Message Actions|Open actions for one message.|b|components/jsonl-viewer/MessageActions.tsx|error, rest|C 8.2  ·  T –  ·  M –  ·  S –  ·  L –||2
-Bridge|Model Selector|Select an engine and model for the next request.|t|components/dropdown/EngineRow.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Monitors|Inspect watched processes and events.|t|components/customize/monitors/MonitorsPanel.tsx|chosen, disabled, empty, error, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Panel Error|Explain a panel failure and offer to retry.|b|components/ui/PanelError.tsx|error, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|25
-Bridge|Path Line|Read a resource path or open its location in a container.|i|components/customize/shared/AddressLine.tsx|hover, rest|C 9.3  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|4
-Bridge|Permission Request|Inspect the action and its arguments before allowing it.|p|components/widgets/PermissionInputSummary.tsx|disabled, hover, rest|C 8.6  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Permission Selector|Choose when engine actions require approval.|p|components/dropdown/PermissionGroupRow.tsx|chosen, disabled, focus, rest|C 9.4  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Plan List|Inspect the steps of the current plan.|t|components/right-panel/PlanList.tsx|chosen, disabled, empty, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Plan Progress|Compare completed steps with the full plan.|l|components/chat-header/PlanProgress.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Plan Text|Read a proposed plan before deciding.|i|components/widgets/PlanText.tsx|error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2
-Bridge|Plugin Actions|Install, update or repair a plugin.|b|components/customize/plugins/PluginCardActions.tsx|disabled, empty, error, hover, loading, rest|C 8.7  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Plugin Badge|Indicate the type and state of a plugin.|i|components/customize/plugins/PluginBadge.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Plugin Card|Inspect a plugin, its contents and recent activity.|t|components/customize/plugins/PluginCard.tsx|disabled, empty, error, hover, loading, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||3
-Bridge|Plugin Dependencies|Review the prerequisites of a plugin.|i|components/customize/plugins/PluginCardDependencies.tsx|disabled, empty, hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Plugin Error|Read why fetching a repository failed.|i|components/customize/plugins/PluginCardCloneError.tsx|disabled, empty, error, hover, loading, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Plugin Options|Choose installation options.|p|components/customize/plugins/PluginOptionsModal.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 8.9  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Plugin Preview|Check contents before installing a plugin.|t|components/customize/plugins/PluginContentsPreview.tsx|error, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Plugin Update|Notify the user when an update is available.|b|components/chat-header/PluginUpdateNotice.tsx|disabled, hover, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Question|Select an answer or enter a free response.|e|components/widgets/AskUserOption.tsx|chosen, disabled, empty, focus, hover, rest|C 8.7  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Question Entry|Review a previous question and answer.|i|components/jsonl-viewer/QuestionEntry.tsx|focus, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Queue|Review messages awaiting submission.|t|components/widgets/QueueWidget.tsx|chosen, disabled, error, rest|C 9.5  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Rename Action|Request a new title for this conversation.|b|components/chat-header/RegenerateTitleButton.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Schema Form|Collect answers from fields defined by a schema.|e|components/widgets/WidgetSchemaField.tsx|chosen, disabled, empty, focus, rest|C 7.1  ·  T –  ·  M –  ·  S –  ·  L –||2
-Bridge|Scroll To Latest|Return to the newest messages after scrolling back.|b|components/input-bar/ScrollDownPill.tsx|chosen, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Select|Pick a setting from a fixed set of options.|e|components/customize/hooks/FormSelect.tsx|chosen, rest|C 8.8  ·  T 10  ·  M –  ·  S –  ·  L –||3
-Bridge|Send Action|Submit a message or interrupt the running turn.|b|components/input-bar/SendButton.tsx|disabled, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Server Form|Choose how to launch, reach and authenticate a connector.|e|components/customize/connectors/AddServerForm.tsx|chosen, disabled, empty, error, rest|C 9  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2
-Bridge|Service Message|Distinguish a system event, team notice or failed turn.|i|components/jsonl-viewer/ServiceEntry.tsx|chosen, disabled, error, focus, hover, pressed, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||6
-Bridge|Settings Field|Edit a preference using its declared type.|e|components/customize/settings/SettingsInput.tsx|disabled, empty, focus, rest|C 8.8  ·  T 10  ·  M –  ·  S –  ·  L –||5
-Bridge|Settings Section|Group related Bridge preferences and actions.|t|components/customize/settings/SettingsSection.tsx|chosen, empty, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||3
-Bridge|Skill Actions|Manage the selected skill.|b|components/customize/skills/SkillActions.tsx|disabled, error, hover, rest|C 8.7  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Skill Detail|Review the contents and instructions of a skill.|t|components/customize/skills/SkillDetail.tsx|disabled, error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Skill Form|Supply details for a new skill.|e|components/customize/skills/AddSkillForm.tsx|disabled, empty, error, focus, rest|C 9.4  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Skills List|Pick a skill from a grouped list.|t|components/customize/skills/SkillsList.tsx|chosen, disabled, empty, error, hover, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Slash Commands|Complete a slash command from the typed prefix.|p|components/input-bar/SlashAutocomplete.tsx|chosen, hover, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Source Offer|Explain a change of source and ask about transferring data.|p|components/customize/sources/SourceLeftNotice.tsx|chosen, disabled, error, focus, hover, rest|C 10  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2
-Bridge|Source Picker|Choose a data source and check its availability.|t|components/customize/sources/SourcePicker.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.6  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2
-Bridge|Stats|Compare model use with the overall activity summary.|t|components/customize/stats/StatsPanel.tsx|chosen, error, hover, loading, pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||9
-Bridge|Status Row|Pair a status label with its current value.|i|components/right-panel/StatusRow.tsx|disabled, empty, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4
-Bridge|Streaming Options|Adjust how partial responses arrive.|e|components/customize/settings/StreamingSettings.tsx|disabled, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Strip|Switch between neighboring sections with a moving highlight.|t|components/ui/Strip.tsx|chosen, disabled, empty, focus, hover, pressed, rest|C 9.4  ·  T 10  ·  M 10  ·  S 4.2  ·  L –|Bridge tab selection · Design|21
-Bridge|Switch|Toggle an independent setting such as active file context.|s|components/ui/Switch.tsx|chosen, disabled, rest|C 9  ·  T 10  ·  M 10  ·  S 4.1  ·  L 9.9|Bridge switch · Design;Bridge switch off · Design|11
-Bridge|Sync Options|Select the home data to synchronize.|e|components/customize/sync/HomeSyncSettings.tsx|disabled, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Sync Tree|Browse synchronized paths and read a file.|t|components/customize/sync/SyncTree.tsx|chosen, disabled, empty, error, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Terminal|Host a terminal and resize it with a handle.|g|components/terminal/TerminalContainer.tsx|chosen, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 4.4  ·  M –  ·  S –  ·  L –||2
-Bridge|Test Log|Read output from a connection check.|i|components/customize/connectors/TestLogPane.tsx|chosen, disabled, empty, error, hover, pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Thinking|Expand available reasoning details.|t|components/jsonl-viewer/ThinkingBlock.tsx|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Task List|Review tasks and completion state.|t|components/right-panel/TodoList.tsx|chosen, disabled, empty, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||3
-Bridge|Token Setup|Connect to a server with a new or existing token.|e|components/overlays/NoTokenGateModal.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 4.2  ·  L –|Bridge tab selection · Design|1
-Bridge|Tool Call|Review a tool request, its inputs and grouped results.|t|components/jsonl-viewer/JsonlToolIcon.tsx|chosen, disabled, empty, error, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||11
-Bridge|Tool Counter|Show the number of tool calls in a turn.|p|components/chat-header/ToolCounterToast.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Tool Details|Format arguments for the particular tool being used.|i|components/jsonl-viewer/tool-renderers/AgentToolRender.tsx|chosen, disabled, empty, error, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||15
-Bridge|Tool Usage|Review how often tools have been called.|t|components/tool-usage/ToolsUsagePanel.tsx|chosen, empty, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Tools Page|Select a tool within the shared Bridge page.|t|roots/ToolsRoot.tsx|chosen, empty, loading, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Transfer Progress|Track data as it moves between sources.|l|components/customize/sources/SourceTransferBar.tsx|chosen, disabled, error, focus, hover, rest|C 9.2  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2
-Bridge|Turn Steps|Check the order of actions within a turn.|t|components/jsonl-viewer/TurnStepsEntry.tsx|disabled, error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2
-Bridge|Turn Steps Action|Inspect how a response was produced.|b|components/chat-header/TurnStepsButton.tsx|chosen, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
-Bridge|Usage Limits|Check available quota and reset intervals.|i|components/input-bar/UsageLimitsRow.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|User Message|Read a user message and expand lengthy content.|i|components/jsonl-viewer/UserEntry.tsx|chosen, empty, focus, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||2
-Bridge|Voice Action|Start or stop voice input.|b|components/input-bar/VoiceButton.tsx|loading, rest|C 8.3  ·  T –  ·  M –  ·  S –  ·  L –||1
-Bridge|Voice Options|Configure transcription and show recording state.|e|components/customize/settings/WhisperSettings.tsx|disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1
-Bridge|Widget|Lay out a request with its header, details and actions.|p|components/widgets/WidgetsPanel.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 9.8  ·  M –  ·  S –  ·  L –||22
-Bridge|Widget Block|Embed an interactive request in conversation history.|i|components/jsonl-viewer/WidgetBlock.tsx|disabled, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1
+# Surface | name | purpose | behavior | source | states | C T M S L | reference action | use sites | behavior key
+Bridge|Active File|Show which file and selected lines will be attached.|i|components/input-bar/ActiveFileStatusBar.tsx|chosen, disabled, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Activity|Report the active stage of a running turn.|l|components/chat-header/ActivityIndicator.tsx|chosen, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|progress
+Bridge|Agent Details|Read instructions and descriptions for an agent.|t|components/customize/agents/AgentBody.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Bridge|Agent Tiles|Inspect a team and read messages from a selected agent.|t|components/agent-tiles/AgentsToolPanel.tsx|chosen, disabled, empty, error, hover, loading, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||2|segment
+Bridge|Archive|Move through older pages of the conversation.|t|components/jsonl-viewer/ArchiveContent.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|update
+Bridge|Assistant Message|Assemble the text parts of a response.|i|components/jsonl-viewer/AssistantEntry.tsx|chosen, empty, error, focus, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||5|update
+Bridge|Attachment Action|Add or remove a draft attachment.|b|components/input-bar/AttachButton.tsx|chosen, focus, hover, rest|C 7.1  ·  T 10  ·  M –  ·  S –  ·  L –||2|command
+Bridge|Attachment Label|Display the attachment name and upload result.|i|components/common/AttachmentLabel.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4|read
+Bridge|Attachment List|Review the files included in a draft.|t|components/input-bar/AttachmentItem.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Base Prompt|Edit the initial instructions for new conversations.|e|components/customize/settings/BasePromptEditor.tsx|chosen, disabled, empty, error, loading, rest|C 9.1  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|input
+Bridge|Button|Trigger a standard, primary, quiet or destructive action.|b|components/ui/Button.tsx|chosen, disabled, error, focus, hover, pressed, rest|C 8.3  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|77|command
+Bridge|Chat Header|Show the conversation title and session commands.|t|components/chat-header/ChatHeaderStrip.tsx|chosen, disabled, error, focus, hover, pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Chat Image|Show an uploaded or archived image in the conversation.|i|components/common/ChatImage.tsx|error, focus, hover, loading, pressed, rest|C 9  ·  T 3.3  ·  M –  ·  S –  ·  L –||4|read
+Bridge|Chat Layout|Arrange history, the composer and chat overlays.|g|roots/ChatRoot.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Bridge|Chat Statistics|Check elapsed time, context use and message volume.|i|components/chat-header/ChatStatistics.tsx|chosen, disabled, empty, error, loading, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||2|update
+Bridge|CLI Message|Display structured command output as readable text.|i|components/jsonl-viewer/CliXmlContent.tsx|disabled, error, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||8|update
+Bridge|CLI Notice|Link a session to a shell or open its panel.|b|components/chat-header/CliLinkNotice.tsx|disabled, hover, rest|C 8.8  ·  T –  ·  M –  ·  S –  ·  L –||2|command
+Bridge|Command Card|Expand a command and read the output.|t|components/chat-header/CommandCard.tsx|chosen, disabled, rest|C 9.3  ·  T –  ·  M –  ·  S –  ·  L –||3|container
+Bridge|Commands Button|Open the commands available for this chat.|p|components/chat-header/CommandsButton.tsx|chosen, disabled, empty, focus, hover, pressed, rest|C 9.3  ·  T 10  ·  M –  ·  S –  ·  L –||1|pagepopup
+Bridge|Compaction|Follow context compression and review its summary.|l|components/jsonl-viewer/CompactSummaryEntry.tsx|disabled, empty, error, pressed, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||2|progress
+Bridge|Compatibility Report|Compare features and plugin support across engines.|t|components/customize/compatibility/CompatibilityPanel.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|container
+Bridge|Composer|Write the next message and adjust its delivery options.|e|components/input-bar/InputBar.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 8.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|compose
+Bridge|Confirm Dialog|Confirm an action and return focus to its trigger.|p|components/overlays/ConfirmModal.tsx|error, focus, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|8|pagepopup
+Bridge|Connection Action|Connect, disconnect or restore a session.|b|components/chat-header/DisconnectButton.tsx|disabled, empty, error, focus, loading, rest|C 9.9  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|3|command
+Bridge|Connection Status|Show whether the client has a working connection.|i|components/chat-header/ConnectionStatusBadge.tsx|error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Bridge|Connector Actions|Manage the selected connection.|b|components/customize/connectors/ConnectorActions.tsx|disabled, error, hover, rest|C 8.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Connector Badge|Indicate where a connection came from and whether it works.|i|components/customize/connectors/ConnectorSourceTag.tsx|disabled, error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4|mark
+Bridge|Connector Consent|Ask permission before connecting to a source.|p|components/customize/connectors/ConnectorConsent.tsx|disabled, error, focus, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|pagepopup
+Bridge|Connector Details|Inspect connection details and available tools.|t|components/customize/connectors/ConnectorDetail.tsx|disabled, error, hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Connector List|Browse connections by group and select one.|t|components/customize/connectors/ConnectorGroup.tsx|chosen, disabled, empty, error, hover, loading, pressed, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Connector Request|Supply connection settings requested by a tool.|e|components/widgets/ConnectorForm.tsx|disabled, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2|input
+Bridge|Conversation|Scroll through a window of messages and load earlier entries.|t|components/jsonl-viewer/JsonlViewer.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||5|scroll
+Bridge|Copy Declaration|Copy the hook declaration on request.|b|components/customize/hooks/CopyDeclaration.tsx|disabled, error, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Customize Content|Show a Bridge settings section inside Customize.|t|components/customize/CustomizeContentPanel.tsx|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Delivery Notice|Explain why a message could not be sent or restored.|i|components/input-bar/ConnectionErrorNotice.tsx|error, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||4|update
+Bridge|Delivery State|Announce submission and delivery status.|i|components/jsonl-viewer/DeliveryAnnouncer.tsx|chosen, empty, error, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2|command
+Bridge|Design|Try real page controls and inspect computed theme values.|t|components/customize/DesignPanel.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 10  ·  M 10  ·  S 4.4  ·  L –|Bridge switch · Design|1|container
+Bridge|Diagnostic Action|Open session diagnostics.|b|components/chat-header/DiagnosticButton.tsx|empty, error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Disclosure|Collapse or expand a long section of a message.|t|components/jsonl-viewer/CollapsibleBlock.tsx|rest|C 8  ·  T –  ·  M –  ·  S –  ·  L –||7|update
+Bridge|Drop Target|Show where to release a file to attach it.|g|components/overlays/DropOverlay.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|immediate
+Bridge|Dropdown|Open a menu of commands or options with keyboard support.|p|components/dropdown/Dropdown.tsx|chosen, disabled, error, focus, hover, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||30|pagepopup
+Bridge|Elicitation|Review a request for information or permission from an MCP server.|p|components/widgets/ElicitationPermission.tsx|disabled, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||3|pagepopup
+Bridge|Empty State|Explain a missing selection or an empty result.|i|components/ui/EmptyState.tsx|disabled, empty, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|28|command
+Bridge|Engine Icon|Identify the engine handling the chat.|i|components/common/EngineIcon.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||18|read
+Bridge|Export Action|Save a transcript or selected conversation history.|b|components/chat-header/DownloadJsonlButton.tsx|chosen, disabled, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|3|command
+Bridge|Extension Review|Check a proposed extension change.|t|components/widgets/ExtensionReviewCard.tsx|disabled, hover, rest|C 9.3  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Field|Associate an input with its label, hint and error.|e|components/ui/Field.tsx|chosen, disabled, error, focus, rest|C 7.3  ·  T 10  ·  M –  ·  S –  ·  L –||71|input
+Bridge|Goal Result|Read the outcome of a goal.|i|components/jsonl-viewer/GoalResultBlock.tsx|error, rest|C 8.9  ·  T 6  ·  M –  ·  S –  ·  L –||1|read
+Bridge|Highlight|Emphasize the part of a result that matched.|i|components/common/Mark.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2|read
+Bridge|History Entry|Select a view by record type and display its timestamp.|i|components/jsonl-viewer/JsonlEntry.tsx|chosen, error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||22|update
+Bridge|History Load|Mark gaps and loading states in older history.|l|components/jsonl-viewer/HistoryGapRow.tsx|chosen, disabled, empty, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|4|progress
+Bridge|History Navigation|Jump to a marked turn in the conversation.|t|components/jsonl-viewer/NavigationPanel.tsx|chosen, disabled, empty, error, focus, hover, rest|C 8.9  ·  T 6.7  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|4|scroll
+Bridge|Hook Detail|Inspect the selected hook.|t|components/customize/hooks/HookDetail.tsx|disabled, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||35|container
+Bridge|Hook Editor|Edit the condition and action for an event.|e|components/customize/hooks/HookEditor.tsx|chosen, empty, error, rest|C 10  ·  T 10  ·  M 10  ·  S 4.4  ·  L –|Bridge switch · Design|1|input
+Bridge|Hook List|Browse active hooks, the library and the execution log.|t|components/customize/hooks/ActiveHooks.tsx|chosen, disabled, empty, error, loading, pressed, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Bridge|Hook Result|Review completed hook activity.|i|components/jsonl-viewer/HookSummary.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|read
+Bridge|Hook Review|Review project and plugin hooks before allowing them to run.|p|components/customize/hooks/PluginHookApprovalModal.tsx|chosen, disabled, empty, error, focus, hover, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||3|pagepopup
+Bridge|Hook Summary|Show the event, scope and supported engines of a hook.|i|components/customize/hooks/HookChips.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||14|read
+Bridge|Hook Test|Exercise a hook and read the result.|b|components/customize/hooks/HookTestRunner.tsx|disabled, empty, error, loading, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||2|command
+Bridge|Image Progress|Show the progress of an image request.|l|components/jsonl-viewer/ImageProgress.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|progress
+Bridge|List Skeleton|Reserve space for a pending list.|l|components/ui/ListSkeleton.tsx|loading, rest|C 10  ·  T 5  ·  M –  ·  S –  ·  L –||10|skeleton
+Bridge|Loading Cue|Show determinate progress or a pending operation.|l|components/common/LoadingCue.tsx|disabled, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||6|progress
+Bridge|Logs|Read and filter Bridge log messages.|t|components/customize/logs/LogsPanel.tsx|chosen, disabled, empty, error, focus, hover, rest|C 8.4  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Bridge|Loop Warning|Flag repeated engine activity.|i|components/chat-header/LoopWarning.tsx|chosen, disabled, error, hover, rest|C 9  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Bridge|Markdown|Render message text, links, tables and code blocks.|i|utils/markdown-html.ts|disabled, rest|C 9.1  ·  T 10  ·  M –  ·  S –  ·  L –||11|read
+Bridge|Marketplace Action|Start adding a plugin source.|b|components/customize/plugins/MarketplaceAddButton.tsx|hover, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Marketplace Catalog|Browse available plugins and filter a grid of results.|t|components/customize/plugins/OfficialCatalog.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|container
+Bridge|Marketplace Form|Enter the repository to use as a source.|e|components/customize/plugins/MarketplaceCloneForm.tsx|disabled, empty, error, focus, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|input
+Bridge|Marketplace Selector|Pick a source or open its commands.|t|components/customize/plugins/MarketplaceChip.tsx|chosen, disabled, error, focus, hover, loading, pressed, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Marketplace Token|Supply a token for access to a marketplace.|p|components/customize/plugins/SetTokenModal.tsx|disabled, empty, error, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|pagepopup
+Bridge|Master Detail|Arrange a list, its details and footer actions.|t|components/customize/shared/ThreeColumnDetail.tsx|empty, focus, hover, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||15|container
+Bridge|Memory Action|Inspect memory use.|b|components/chat-header/MemoryInfoButton.tsx|disabled, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Message Actions|Open actions for one message.|b|components/jsonl-viewer/MessageActions.tsx|error, rest|C 8.2  ·  T –  ·  M –  ·  S –  ·  L –||2|command
+Bridge|Model Selector|Select an engine and model for the next request.|t|components/dropdown/EngineRow.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Monitors|Inspect watched processes and events.|t|components/customize/monitors/MonitorsPanel.tsx|chosen, disabled, empty, error, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Panel Error|Explain a panel failure and offer to retry.|b|components/ui/PanelError.tsx|error, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|25|command
+Bridge|Path Line|Read a resource path or open its location in a container.|i|components/customize/shared/AddressLine.tsx|hover, rest|C 9.3  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|4|command
+Bridge|Permission Request|Inspect the action and its arguments before allowing it.|p|components/widgets/PermissionInputSummary.tsx|disabled, hover, rest|C 8.6  ·  T 10  ·  M –  ·  S –  ·  L –||2|pagepopup
+Bridge|Permission Selector|Choose when engine actions require approval.|p|components/dropdown/PermissionGroupRow.tsx|chosen, disabled, focus, rest|C 9.4  ·  T –  ·  M –  ·  S –  ·  L –||1|pagepopup
+Bridge|Plan List|Inspect the steps of the current plan.|t|components/right-panel/PlanList.tsx|chosen, disabled, empty, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|segment
+Bridge|Plan Progress|Compare completed steps with the full plan.|l|components/chat-header/PlanProgress.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|progress
+Bridge|Plan Text|Read a proposed plan before deciding.|i|components/widgets/PlanText.tsx|error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2|read
+Bridge|Plugin Actions|Install, update or repair a plugin.|b|components/customize/plugins/PluginCardActions.tsx|disabled, empty, error, hover, loading, rest|C 8.7  ·  T 10  ·  M –  ·  S –  ·  L –||2|command
+Bridge|Plugin Badge|Indicate the type and state of a plugin.|i|components/customize/plugins/PluginBadge.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Bridge|Plugin Card|Inspect a plugin, its contents and recent activity.|t|components/customize/plugins/PluginCard.tsx|disabled, empty, error, hover, loading, rest|C 9.7  ·  T 10  ·  M –  ·  S –  ·  L –||3|container
+Bridge|Plugin Dependencies|Review the prerequisites of a plugin.|i|components/customize/plugins/PluginCardDependencies.tsx|disabled, empty, hover, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Bridge|Plugin Error|Read why fetching a repository failed.|i|components/customize/plugins/PluginCardCloneError.tsx|disabled, empty, error, hover, loading, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||2|command
+Bridge|Plugin Options|Choose installation options.|p|components/customize/plugins/PluginOptionsModal.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 8.9  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|pagepopup
+Bridge|Plugin Preview|Check contents before installing a plugin.|t|components/customize/plugins/PluginContentsPreview.tsx|error, hover, loading, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Plugin Update|Notify the user when an update is available.|b|components/chat-header/PluginUpdateNotice.tsx|disabled, hover, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Question|Select an answer or enter a free response.|e|components/widgets/AskUserOption.tsx|chosen, disabled, empty, focus, hover, rest|C 8.7  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+Bridge|Question Entry|Review a previous question and answer.|i|components/jsonl-viewer/QuestionEntry.tsx|focus, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||1|update
+Bridge|Queue|Review messages awaiting submission.|t|components/widgets/QueueWidget.tsx|chosen, disabled, error, rest|C 9.5  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|container
+Bridge|Rename Action|Request a new title for this conversation.|b|components/chat-header/RegenerateTitleButton.tsx|rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Schema Form|Collect answers from fields defined by a schema.|e|components/widgets/WidgetSchemaField.tsx|chosen, disabled, empty, focus, rest|C 7.1  ·  T –  ·  M –  ·  S –  ·  L –||2|input
+Bridge|Scroll To Latest|Return to the newest messages after scrolling back.|b|components/input-bar/ScrollDownPill.tsx|chosen, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Select|Pick a setting from a fixed set of options.|e|components/customize/hooks/FormSelect.tsx|chosen, rest|C 8.8  ·  T 10  ·  M –  ·  S –  ·  L –||3|input
+Bridge|Send Action|Submit a message or interrupt the running turn.|b|components/input-bar/SendButton.tsx|disabled, rest|C 7.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Server Form|Choose how to launch, reach and authenticate a connector.|e|components/customize/connectors/AddServerForm.tsx|chosen, disabled, empty, error, rest|C 9  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2|input
+Bridge|Service Message|Distinguish a system event, team notice or failed turn.|i|components/jsonl-viewer/ServiceEntry.tsx|chosen, disabled, error, focus, hover, pressed, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||6|update
+Bridge|Settings Field|Edit a preference using its declared type.|e|components/customize/settings/SettingsInput.tsx|disabled, empty, focus, rest|C 8.8  ·  T 10  ·  M –  ·  S –  ·  L –||5|input
+Bridge|Settings Section|Group related Bridge preferences and actions.|t|components/customize/settings/SettingsSection.tsx|chosen, empty, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||3|container
+Bridge|Skill Actions|Manage the selected skill.|b|components/customize/skills/SkillActions.tsx|disabled, error, hover, rest|C 8.7  ·  T 10  ·  M –  ·  S –  ·  L –||2|command
+Bridge|Skill Detail|Review the contents and instructions of a skill.|t|components/customize/skills/SkillDetail.tsx|disabled, error, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|container
+Bridge|Skill Form|Supply details for a new skill.|e|components/customize/skills/AddSkillForm.tsx|disabled, empty, error, focus, rest|C 9.4  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|input
+Bridge|Skills List|Pick a skill from a grouped list.|t|components/customize/skills/SkillsList.tsx|chosen, disabled, empty, error, hover, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Slash Commands|Complete a slash command from the typed prefix.|p|components/input-bar/SlashAutocomplete.tsx|chosen, hover, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|pagepopup
+Bridge|Source Offer|Explain a change of source and ask about transferring data.|p|components/customize/sources/SourceLeftNotice.tsx|chosen, disabled, error, focus, hover, rest|C 10  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2|pagepopup
+Bridge|Source Picker|Choose a data source and check its availability.|t|components/customize/sources/SourcePicker.tsx|chosen, disabled, empty, error, focus, hover, loading, rest|C 9.6  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2|segment
+Bridge|Stats|Compare model use with the overall activity summary.|t|components/customize/stats/StatsPanel.tsx|chosen, error, hover, loading, pressed, rest|C 9.2  ·  T 10  ·  M –  ·  S –  ·  L –||9|container
+Bridge|Status Row|Pair a status label with its current value.|i|components/right-panel/StatusRow.tsx|disabled, empty, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4|container
+Bridge|Streaming Options|Adjust how partial responses arrive.|e|components/customize/settings/StreamingSettings.tsx|disabled, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+Bridge|Strip|Switch between neighboring sections with a moving highlight.|t|components/ui/Strip.tsx|chosen, disabled, empty, focus, hover, pressed, rest|C 9.5  ·  T 10  ·  M 10  ·  S 4.2  ·  L –|Bridge tab selection · Design|21|segment
+Bridge|Switch|Toggle an independent setting such as active file context.|s|components/ui/Switch.tsx|chosen, disabled, rest|C 9  ·  T 10  ·  M 10  ·  S 4.1  ·  L –|Bridge switch · Design;Bridge switch off · Design|11|toggle
+Bridge|Sync Options|Select the home data to synchronize.|e|components/customize/sync/HomeSyncSettings.tsx|disabled, error, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|input
+Bridge|Sync Tree|Browse synchronized paths and read a file.|t|components/customize/sync/SyncTree.tsx|chosen, disabled, empty, error, loading, rest|C 9.5  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Terminal|Host a terminal and resize it with a handle.|g|components/terminal/TerminalContainer.tsx|chosen, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 4.4  ·  M –  ·  S –  ·  L –||2|host
+Bridge|Test Log|Read output from a connection check.|i|components/customize/connectors/TestLogPane.tsx|chosen, disabled, empty, error, hover, pressed, rest|C 9.4  ·  T 10  ·  M –  ·  S –  ·  L –||1|read
+Bridge|Thinking|Expand available reasoning details.|t|components/jsonl-viewer/ThinkingBlock.tsx|chosen, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|update
+Bridge|Task List|Review tasks and completion state.|t|components/right-panel/TodoList.tsx|chosen, disabled, empty, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||3|container
+Bridge|Token Setup|Connect to a server with a new or existing token.|e|components/overlays/NoTokenGateModal.tsx|chosen, disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 4.2  ·  L –|Bridge tab selection · Design|1|input
+Bridge|Tool Call|Review a tool request, its inputs and grouped results.|t|components/jsonl-viewer/JsonlToolIcon.tsx|chosen, disabled, empty, error, rest|C 9.9  ·  T 10  ·  M –  ·  S –  ·  L –||11|update
+Bridge|Tool Counter|Show the number of tool calls in a turn.|p|components/chat-header/ToolCounterToast.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|pagepopup
+Bridge|Tool Details|Format arguments for the particular tool being used.|i|components/jsonl-viewer/tool-renderers/AgentToolRender.tsx|chosen, disabled, empty, error, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||15|read
+Bridge|Tool Usage|Review how often tools have been called.|t|components/tool-usage/ToolsUsagePanel.tsx|chosen, empty, hover, loading, rest|C 9.8  ·  T 10  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Tools Page|Select a tool within the shared Bridge page.|t|roots/ToolsRoot.tsx|chosen, empty, loading, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||1|container
+Bridge|Transfer Progress|Track data as it moves between sources.|l|components/customize/sources/SourceTransferBar.tsx|chosen, disabled, error, focus, hover, rest|C 9.2  ·  T –  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|2|progress
+Bridge|Turn Steps|Check the order of actions within a turn.|t|components/jsonl-viewer/TurnStepsEntry.tsx|disabled, error, rest|C 10  ·  T –  ·  M –  ·  S –  ·  L –||2|update
+Bridge|Turn Steps Action|Inspect how a response was produced.|b|components/chat-header/TurnStepsButton.tsx|chosen, hover, pressed, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Usage Limits|Check available quota and reset intervals.|i|components/input-bar/UsageLimitsRow.tsx|chosen, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||2|progress
+Bridge|User Message|Read a user message and expand lengthy content.|i|components/jsonl-viewer/UserEntry.tsx|chosen, empty, focus, hover, rest|C 9.6  ·  T 10  ·  M –  ·  S –  ·  L –||2|update
+Bridge|Voice Action|Start or stop voice input.|b|components/input-bar/VoiceButton.tsx|loading, rest|C 8.3  ·  T –  ·  M –  ·  S –  ·  L –||1|command
+Bridge|Voice Options|Configure transcription and show recording state.|e|components/customize/settings/WhisperSettings.tsx|disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|input
+Bridge|Widget|Lay out a request with its header, details and actions.|p|components/widgets/WidgetsPanel.tsx|chosen, disabled, empty, error, focus, hover, loading, pressed, rest|C 10  ·  T 9.8  ·  M –  ·  S –  ·  L –||22|pagepopup
+Bridge|Widget Block|Embed an interactive request in conversation history.|i|components/jsonl-viewer/WidgetBlock.tsx|disabled, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||1|update
