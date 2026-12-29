@@ -74,6 +74,20 @@ pub(super) fn build_band_kid(
     if is_group {
         copy.style.used_mut().project_group_shell();
     }
+    // Percentages of the inline size refer to the CONTAINING BLOCK (section
+    // 10.2), and the frame of the probe is as wide as the window beside the
+    // floats. `Pct(1.0)` is `100%` and `stretch` alike (`value.rs`): `stretch`
+    // fills the window (css-sizing-4 section 4.1, Blink's
+    // `child_available_inline_size` of `block_layout_algorithm.cc`), so it is
+    // left to the frame (`bfc-next-to-float-1`); `100%` beside a float would
+    // fit no window, and below the floats the window is the containing block.
+    if cb > 0.0 {
+        let used = copy.style.used_mut();
+        used.project_inline_sizes(cb, !vertical, vcx);
+        if float && !vertical && used.reset_box_layout.width == Some(Len::Pct(1.0)) {
+            used.reset_box_layout.width = Some(Len::Px(cb));
+        }
+    }
     if is_nest {
         // Коробка `Kind::Nest` — без детей (их кладут полосы) и
         // высотой содержимого из плана.
@@ -82,22 +96,6 @@ pub(super) fn build_band_kid(
         used.reset_box_layout.height = height.map(Len::Px);
         used.reset_border.border_box = None;
         return opts.cx.contracts.build.element(&copy, inherited, opts);
-    }
-    // Доля ширины — от СОДЕРЖАЩЕГО БЛОКА (§10.2), а каркас пробы
-    // шириной в окно: решаем её здесь.
-    // `Pct(1.0)` — это и `100%`, и `stretch` (`value.rs` пишет
-    // ключевое слово долей): `stretch` заполняет ОКНО рядом с
-    // флоатом (css-sizing-4 §4.1, Blink — доступный размер из
-    // возможности, `block_layout_algorithm.cc`
-    // `child_available_inline_size`), и его оставляем каркасу
-    // (`bfc-next-to-float-1`); `100%` рядом с флоатом не влез бы
-    // ни в какое окно, а ниже флоатов окно и есть содержащий блок.
-    if let Some(Len::Pct(k)) = copy.style.used().reset_box_layout.width
-        && cb > 0.0
-        && (float || k != 1.0)
-        && !vertical
-    {
-        copy.style.used_mut().reset_box_layout.width = Some(Len::Px(k * cb));
     }
     // Доля ВЫСОТЫ — от высоты содержащего блока, когда она задана
     // точками (§10.5). Ребёнок хоста раскладывается своим корнем

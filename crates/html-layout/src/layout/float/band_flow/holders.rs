@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub(super) struct Placing<'a> {
     pub(super) paint: &'a Rc<Deferred>,
     pub(super) build: &'a ChildBuild,
-    /// Inline size of the host's containing block.
+    /// Inline size of the host, to mirror a bottom-to-top line axis in.
     pub(super) cb: f32,
     /// Block size of the plan.
     pub(super) height: f32,
@@ -81,7 +81,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         frame(
             kid.kind,
             s.avail,
-            (kid.build)(at.cb, s.avail, s.shapes.clone(), s.h, None),
+            (kid.build)(s.cb, s.avail, s.shapes.clone(), s.h, None),
             Rc::new(Cell::new(None)),
             at.vert.is_some(),
             at.paint,
@@ -101,7 +101,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
             if let Some(nest) = &kid.nest {
                 container = container.children(holders(&nest.kids, &s.kids, at, (left, top)));
             }
-            wrap(container, at.cb)
+            wrap(container, s.cb)
         }
         None => el,
     };

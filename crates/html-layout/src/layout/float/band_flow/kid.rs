@@ -69,7 +69,7 @@ pub(crate) struct Nest {
 
 /// Applies a paint group's effects (opacity, transform, filter, mask, clip)
 /// to the container holding its border box and all its descendants; the
-/// second value is the inline size of the host's content box.
+/// second value is the inline size of the containing block of the kid.
 pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div, f32) -> gpui::AnyElement>;
 
 /// A kid that is painted by the queue of its stacking context: positioned, or

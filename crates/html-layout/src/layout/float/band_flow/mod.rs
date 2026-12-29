@@ -84,6 +84,7 @@ pub(crate) use edge::Edge;
         overflow,
         x,
         y,
+        cb,
         avail,
         shapes,
         float_margins,
@@ -100,6 +101,9 @@ struct Slot {
     overflow: gpui::Bounds<gpui::Pixels>,
     x: f32,
     y: f32,
+    /// Inline size of the content box of its own parent, a nested block or the
+    /// host: percentages of the kid refer to it (CSS 2.1 section 10.1).
+    cb: f32,
     avail: f32,
     shapes: Option<Shapes>,
     /// Resolved block margins of a float, preserved by fragmentation.

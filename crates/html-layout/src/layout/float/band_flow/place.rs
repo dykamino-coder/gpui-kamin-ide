@@ -162,6 +162,7 @@ pub(super) fn place_seq(
                 }
             }
         }
+        slots[k].cb = cbw;
     }
     (slots, y)
 }

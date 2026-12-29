@@ -38,6 +38,43 @@ impl Computed {
     }
 }
 
+impl Computed {
+    /// The padding of a box, and with `widths` its width and the limits of it,
+    /// in pixels of its containing block, `cb` wide (CSS 2.1 sections 8.4,
+    /// 10.2 and 10.4): its own parent in the layout is no such block. A width
+    /// of 100% stays, as `stretch` is the same value.
+    pub fn project_inline_sizes(&mut self, cb: f32, widths: bool, vcx: ValueCx<'_>) {
+        let mut lengths = LenCx::box_viewport(Some(vcx.viewport), self);
+        lengths.basis = Some(cb);
+        let pixels = |l: Option<Len>| match l {
+            Some(l) if l.may_use_basis() => {
+                lengths.px_strict(Some(l), vcx).map(Len::Px).or(Some(l))
+            }
+            l => l,
+        };
+        let own = &self.reset_box_layout;
+        let sides = [
+            own.padding.top,
+            own.padding.right,
+            own.padding.bottom,
+            own.padding.left,
+        ];
+        let sizes = [own.width, own.min_width, own.max_width];
+        if sides.map(pixels) != sides {
+            let padding = &mut self.reset_box_layout.padding;
+            [padding.top, padding.right, padding.bottom, padding.left] = sides.map(pixels);
+        }
+        if widths && sizes.map(pixels) != sizes {
+            let [width, min, max] = sizes.map(pixels);
+            let own = &mut self.reset_box_layout;
+            if own.width != Some(Len::Pct(1.0)) {
+                own.width = width;
+            }
+            (own.min_width, own.max_width) = (min, max);
+        }
+    }
+}
+
 impl Len {
     /// The pixels depend on the containing block, or may.
     pub fn may_use_basis(&self) -> bool {

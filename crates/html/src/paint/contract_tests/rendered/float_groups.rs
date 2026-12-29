@@ -72,6 +72,51 @@ fn a_positioned_block_or_a_stacking_context_is_painted_over_the_float() {
     }
 }
 
+/// Percentages of a box in a narrower block beside a float are those of the
+/// same box without the float: they refer to that block, not to the host.
+#[test]
+fn percentages_in_a_nested_block_refer_to_that_block() {
+    let red = |body: &str, float: &str| -> Vec<_> {
+        let html = format!(
+            "<style>html{{background:white}} body{{margin:0}} \
+             i{{float:right;width:1px;height:50px;{float}}} .n{{width:100px;height:80px}} \
+             .r{{height:10px;background:red}}</style><i></i><div class=n>{body}</div>"
+        );
+        grouped(&html, 200., 200.)
+            .into_iter()
+            .filter(|(_, color, _)| color.alpha(1.).to_rgb() == gpui::rgb(RED))
+            .map(|(bounds, _, _)| bounds)
+            .collect()
+    };
+    let float = "<b style='float:left;width:9px;height:4px'></b>";
+    for style in [
+        "position:relative;left:50%;width:10px",
+        "position:relative;right:-10%;top:25%;width:10px",
+        "position:relative;left:calc(10% + 3px);width:50%",
+        "margin-left:10%;padding-left:20%;width:30%",
+        "transform:translateX(50%);width:40%",
+        "padding:10%",
+    ] {
+        for body in [
+            format!("<div class=r style='{style}'></div>"),
+            // The box holds a float itself, or lies one block deeper.
+            format!("<div class=r style='{style}'>{float}</div>"),
+            format!(
+                "<div style='width:60%'>{float}<div class=r style='{style}'>{float}</div></div>"
+            ),
+        ] {
+            let alone = red(&body, "display:none");
+            assert_eq!(alone.len(), 1, "{body}");
+            assert_eq!(red(&body, ""), alone, "{body}");
+        }
+    }
+    let half = red(
+        "<div class=r style='position:relative;left:50%;width:10px'></div>",
+        "",
+    );
+    assert_eq!(half[0].origin.x, gpui::px(50.));
+}
+
 /// The bottom layer lies over the first fill of the frame, the canvas.
 #[test]
 fn a_negative_level_beside_a_float_stays_under_it() {
