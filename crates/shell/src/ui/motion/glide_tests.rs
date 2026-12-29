@@ -120,3 +120,17 @@ fn the_chosen_one_has_its_ground_in_the_first_frame_of_a_window(cx: &mut TestApp
     cx.run_until_parked();
     assert_eq!(place(CHOSEN, cx), Some(20.0));
 }
+
+#[test]
+fn a_fractional_item_moves_from_a_flush_edge_but_not_from_under_a_clip() {
+    let item = Bounds::new(point(px(404.8), px(843.2)), size(px(46.4), px(25.6)));
+    let mut view = Bounds::new(point(px(0.0), px(0.0)), size(item.right(), item.bottom()));
+    assert_ne!(view.intersect(&item), item);
+    assert!(Cell::uncut(item, view));
+    assert!(Cell::uncut(item, item));
+    view.size.width -= px(0.5);
+    assert!(!Cell::uncut(item, view));
+    view.size.width += px(1.0);
+    view.origin.x = item.left() + px(0.5);
+    assert!(!Cell::uncut(item, view));
+}

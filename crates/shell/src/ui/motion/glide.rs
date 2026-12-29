@@ -95,7 +95,7 @@ impl Strip {
                             bounds,
                             ground,
                             seen: true,
-                            whole: view.intersect(&bounds) == bounds,
+                            whole: Cell::uncut(bounds, view),
                         };
                         place.borrow_mut().cells.insert(key, cell);
                     },
