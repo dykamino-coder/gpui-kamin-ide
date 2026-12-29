@@ -1,6 +1,5 @@
 import type { JSX } from 'preact'
-import { Field } from '../../ui/Field'
-import styles from './StdioFields.module.css'
+import { Field, TextInput } from '../../ui/Field'
 
 interface Props {
   command: string
@@ -16,8 +15,7 @@ export function StdioFields({ command, args, env, github, onCommandChange, onArg
   return (
     <>
       <Field label="Command" required>
-        <input
-          class={styles.input}
+        <TextInput
           type="text"
           aria-label="Command"
           placeholder={github ? 'Full path to github-mcp-server.exe' : 'npx'}
@@ -26,8 +24,7 @@ export function StdioFields({ command, args, env, github, onCommandChange, onArg
         />
       </Field>
       <Field label={github ? 'Args (set by GitHub tool access)' : 'Args (comma-separated, optional)'}>
-        <input
-          class={styles.input}
+        <TextInput
           type="text"
           aria-label="Args"
           readOnly={github}
@@ -37,8 +34,7 @@ export function StdioFields({ command, args, env, github, onCommandChange, onArg
         />
       </Field>
       <Field label="Env vars (JSON, optional)">
-        <input
-          class={styles.input}
+        <TextInput
           type="text"
           aria-label="Env vars"
           placeholder='{"KEY": "value"}'

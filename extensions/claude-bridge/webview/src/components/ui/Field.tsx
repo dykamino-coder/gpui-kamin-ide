@@ -1,4 +1,5 @@
-import type { JSX, ComponentChildren } from 'preact'
+import { cloneElement, isValidElement, type JSX, type ComponentChildren, type Ref, type VNode } from 'preact'
+import { useId } from 'preact/hooks'
 import styles from './Field.module.css'
 
 interface Props {
@@ -18,6 +19,13 @@ interface Props {
  *  The `*` marker is a visual affordance (aria-hidden) — required semantics ride
  *  on the wrapped input's own `required`/`aria-required` when the caller sets it. */
 export function Field({ htmlFor, label, required, hint, error, children }: Props): JSX.Element {
+  const unique = useId()
+  if (isValidElement(children) &&
+      (children.type === TextInput || children.type === TextArea || children.type === Select)) {
+    const control = children as VNode<{ id?: string }>
+    htmlFor = control.props.id ?? htmlFor ?? unique
+    children = cloneElement(control, { id: htmlFor })
+  }
   return (
     <div class={styles.field}>
       <label htmlFor={htmlFor} class={styles.label}>
@@ -30,11 +38,16 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
 }
 
 /** Single-line field control with the same type and event surface as an input. */
-export function TextInput(props: JSX.IntrinsicElements['input']): JSX.Element {
-  return <input {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+export function TextInput({ inputRef, ...props }: JSX.IntrinsicElements['input'] & { inputRef?: Ref<HTMLInputElement> }): JSX.Element {
+  return <input ref={inputRef} {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
 }
 
 /** Multiline input shares focus, contrast and error treatment with TextInput. */
 export function TextArea(props: JSX.IntrinsicElements['textarea']): JSX.Element {
   return <textarea {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+}
+
+/** Native menu and keyboard handling, with the same focus and height as text fields. */
+export function Select(props: JSX.IntrinsicElements['select']): JSX.Element {
+  return <select {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
 }

@@ -3,9 +3,8 @@
 // `oauthConnectMcpServer` immediately after persisting the config.
 
 import type { JSX } from 'preact'
-import { Field } from '../../ui/Field'
+import { Field, TextInput } from '../../ui/Field'
 import { Switch } from '../../ui/Switch'
-import styles from './AddServerForm.module.css'
 
 interface Props {
   useOAuth: boolean
@@ -34,8 +33,7 @@ export function OAuthFields({
       {useOAuth && (
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
           <Field label="Authorization server URL" required>
-            <input
-              class={styles.input}
+            <TextInput
               type="text"
               placeholder="https://example.com/.well-known/oauth-authorization-server"
               value={authServerUrl}
@@ -43,16 +41,14 @@ export function OAuthFields({
             />
           </Field>
           <Field label="Client ID (optional — omit for Dynamic Client Registration)">
-            <input
-              class={styles.input}
+            <TextInput
               type="text"
               value={clientId}
               onInput={(e) => onClientIdChange((e.target as HTMLInputElement).value)}
             />
           </Field>
           <Field label="Client Secret (optional, public clients leave empty)">
-            <input
-              class={styles.input}
+            <TextInput
               type="password"
               value={clientSecret}
               onInput={(e) => onClientSecretChange((e.target as HTMLInputElement).value)}
@@ -62,8 +58,7 @@ export function OAuthFields({
             label="Scope (optional)"
             hint="After save, your default browser will open for authorization. Tokens are stored encrypted locally and refreshed automatically."
           >
-            <input
-              class={styles.input}
+            <TextInput
               type="text"
               placeholder="e.g. read write offline_access"
               value={scope}

@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useId, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { FormSelect } from './FormSelect'
 import { Switch } from '../../ui/Switch'
@@ -31,7 +31,6 @@ interface Props {
 /** Form for creating/editing a hook. Writes through hooks:save IPC. */
 export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   const bridge = useBridge()
-  const prefix = useId()
   const [event, setEvent] = useState(initial?.event ?? 'PostToolUse')
   const [matcher, setMatcher] = useState(initial?.matcher ?? '')
   const [type, setType] = useState<string>(initial?.handler?.type ?? 'command')
@@ -131,8 +130,8 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         </div>
 
         <div style={rowStyle}>
-          <Field label="Matcher" htmlFor={prefix + '-matcher'} hint={<>optional — e.g. <code>Bash</code> / <code>Edit|Write</code></>}>
-            <TextInput id={prefix + '-matcher'} value={matcher} onInput={(e) => setMatcher(e.currentTarget.value)} placeholder="leave empty to match all" />
+          <Field label="Matcher" hint={<>optional — e.g. <code>Bash</code> / <code>Edit|Write</code></>}>
+            <TextInput value={matcher} onInput={(e) => setMatcher(e.currentTarget.value)} placeholder="leave empty to match all" />
           </Field>
         </div>
 
@@ -146,8 +145,8 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         {type === 'command' && (
           <>
             <div style={rowStyle}>
-              <Field label="Command" htmlFor={prefix + '-command'}>
-                <TextArea id={prefix + '-command'}
+              <Field label="Command">
+                <TextArea
                   style="min-height:80px;font-family:var(--font-mono)"
                   value={command}
                   onInput={(e) => setCommand(e.currentTarget.value)}
@@ -184,8 +183,8 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
               description="One argument per line, required for safe user_config interpolation" />
             {execForm && (
               <div style={rowStyle}>
-                <Field label="Arguments" htmlFor={prefix + '-argsText'} hint="one argv value per line">
-                  <TextArea id={prefix + '-argsText'} style="min-height:80px;font-family:var(--font-mono)" value={argsText} onInput={(e) => setArgsText(e.currentTarget.value)} />
+                <Field label="Arguments" hint="one argv value per line">
+                  <TextArea style="min-height:80px;font-family:var(--font-mono)" value={argsText} onInput={(e) => setArgsText(e.currentTarget.value)} />
                 </Field>
               </div>
             )}
@@ -198,8 +197,8 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
         {(type === 'prompt' || type === 'agent') && (
           <div style={rowStyle}>
-            <Field label="Prompt" htmlFor={prefix + '-prompt'} hint={<>use <code>$ARGUMENTS</code> for hook input JSON</>}>
-              <TextArea id={prefix + '-prompt'}
+            <Field label="Prompt" hint={<>use <code>$ARGUMENTS</code> for hook input JSON</>}>
+              <TextArea
                 style="min-height:120px"
                 value={prompt}
                 onInput={(e) => setPrompt(e.currentTarget.value)}
@@ -211,8 +210,8 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
 
         {type === 'http' && (
           <div style={rowStyle}>
-            <Field label="URL" htmlFor={prefix + '-url'}>
-              <TextInput id={prefix + '-url'} value={url} onInput={(e) => setUrl(e.currentTarget.value)} placeholder="https://hooks.slack.com/..." />
+            <Field label="URL">
+              <TextInput value={url} onInput={(e) => setUrl(e.currentTarget.value)} placeholder="https://hooks.slack.com/..." />
             </Field>
           </div>
         )}
@@ -220,21 +219,21 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         {type === 'mcp_tool' && (
           <>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
-              <Field label="MCP server" htmlFor={prefix + '-mcpServer'}><TextInput id={prefix + '-mcpServer'} value={mcpServer} onInput={(e) => setMcpServer(e.currentTarget.value)} placeholder="plugin:name:server" /></Field>
-              <Field label="Tool" htmlFor={prefix + '-mcpTool'}><TextInput id={prefix + '-mcpTool'} value={mcpTool} onInput={(e) => setMcpTool(e.currentTarget.value)} placeholder="tool_name" /></Field>
+              <Field label="MCP server"><TextInput value={mcpServer} onInput={(e) => setMcpServer(e.currentTarget.value)} placeholder="plugin:name:server" /></Field>
+              <Field label="Tool"><TextInput value={mcpTool} onInput={(e) => setMcpTool(e.currentTarget.value)} placeholder="tool_name" /></Field>
             </div>
             <div style={rowStyle}>
-              <Field label="Input (JSON)" htmlFor={prefix + '-mcpInput'}><TextArea id={prefix + '-mcpInput'} style="min-height:100px;font-family:var(--font-mono)" value={mcpInput} onInput={(e) => setMcpInput(e.currentTarget.value)} /></Field>
+              <Field label="Input (JSON)"><TextArea style="min-height:100px;font-family:var(--font-mono)" value={mcpInput} onInput={(e) => setMcpInput(e.currentTarget.value)} /></Field>
             </div>
           </>
         )}
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
-          <Field label="Timeout (sec)" htmlFor={prefix + '-timeout'}>
-            <TextInput id={prefix + '-timeout'} type="number" min="1" max="600" placeholder="default" value={timeout} onInput={(e) => setTimeoutSec(e.currentTarget.value)} />
+          <Field label="Timeout (sec)">
+            <TextInput type="number" min="1" max="600" placeholder="default" value={timeout} onInput={(e) => setTimeoutSec(e.currentTarget.value)} />
           </Field>
-          <Field label="If condition" htmlFor={prefix + '-ifCond'} hint={<>permission rule, optional — e.g. <code>Bash(git *)</code></>}>
-            <TextInput id={prefix + '-ifCond'} value={ifCond} onInput={(e) => setIfCond(e.currentTarget.value)} placeholder="Bash(git *)" />
+          <Field label="If condition" hint={<>permission rule, optional — e.g. <code>Bash(git *)</code></>}>
+            <TextInput value={ifCond} onInput={(e) => setIfCond(e.currentTarget.value)} placeholder="Bash(git *)" />
           </Field>
         </div>
 

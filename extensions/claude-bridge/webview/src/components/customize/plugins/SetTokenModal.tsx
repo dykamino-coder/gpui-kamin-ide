@@ -1,3 +1,4 @@
+import { Field, TextInput } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
@@ -49,24 +50,20 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
       <div class={styles.dialog} onClick={(e) => e.stopPropagation()}>
         <div class={styles.header}>
           <h3>{marketplaceName} — access token</h3>
-          <button class={styles.closeBtn} onClick={onClose}><i class="fas fa-times" /></button>
+          <Button variant="ghost" aria-label="Close" onClick={onClose}><i class="fas fa-times" /></Button>
         </div>
         <div class={styles.body}>
-          <div class={styles.field}>
-            <label class={styles.label}>Username</label>
-            <input
-              class={styles.input}
+          <Field label="Username">
+            <TextInput
               type="text"
               value={username}
               disabled={saving}
               onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
               placeholder="oauth2"
             />
-          </div>
-          <div class={styles.field}>
-            <label class={styles.label}>Personal access token</label>
-            <input
-              class={styles.input}
+          </Field>
+          <Field label="Personal access token">
+            <TextInput
               type="password"
               value={token}
               disabled={saving}
@@ -74,7 +71,7 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
               onKeyDown={(e) => { if (e.key === 'Enter') handleSave('set') }}
               placeholder="glpat-… / ghp_…"
             />
-          </div>
+          </Field>
           <div class={styles.hint}>
             Rewrites <code>source.url</code> in <code>~/.kbridge/plugins/known_marketplaces.json</code> and updates the local clone's <code>origin</code> remote. For GitLab use <code>oauth2</code> as username with a PAT (scope: <code>read_repository</code>).
           </div>

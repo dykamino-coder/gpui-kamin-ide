@@ -1,6 +1,6 @@
 /* Field wrapper — one label/required/hint/error scaffold so every form stops
    redefining its own `.label` + help-text markup. Wraps any input as children. */
-.field { display: flex; flex-direction: column; gap: 5px; }
+.field { display: flex; flex-direction: column; min-width: 0; gap: var(--space-1); }
 
 .label {
   font-size: var(--fs-tab);
@@ -27,3 +27,6 @@
 .input:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
 
 textarea.input { height: auto; resize: vertical; padding-block: var(--space-2); }
+
+select.input { cursor: pointer; }
+.input:disabled { opacity: var(--disabled-opacity); cursor: default; }
