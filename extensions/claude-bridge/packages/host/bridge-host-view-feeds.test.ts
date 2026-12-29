@@ -136,6 +136,16 @@ it.each(['chat', 'tools'] as const)('coalesces folder switches until the %s page
   expect(f.seen.get(role)?.map(m => m.args)).toEqual([[2], [3]])
 })
 
+it('leaves the page of one chat alone when another folder is opened', async () => {
+  const f = host()
+  f.page('window', 'chat')
+  f.page('one', 'chat', { one: { chat: () => 'tab' } })
+  f.changeFolder()
+  await settle()
+  expect(f.seen.get('window').map(m => m.channel)).toEqual(['workspace:folder-changed'])
+  expect(f.seen.get('one')).toEqual([])
+})
+
 it('defers a hidden page to reveal and forgets a disposed loading page', async () => {
   const f = host()
   const live = f.page('live', 'tools', { untilReady: true })

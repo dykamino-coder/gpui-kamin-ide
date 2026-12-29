@@ -118,7 +118,9 @@ export class ViewFeed {
 
   /** FolderChanges remembers the newest switch until the page is ready and shown. */
   tellFolderChange(view: vscode.Webview): void {
-    if (this.views.get(view)?.loading) return
+    const page = this.views.get(view)
+    // The page of one chat shows nothing of the folder that is open now.
+    if (page?.loading || page?.one) return
     // Through the page's ordered queue, so it never overtakes a catch-up.
     this.folders.deliver(view, this.resync.isHidden(view), frame => this.transport.send(view, frame as HostFrame))
   }

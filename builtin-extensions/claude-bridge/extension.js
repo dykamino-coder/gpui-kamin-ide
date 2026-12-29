@@ -79458,7 +79458,8 @@ var ViewFeed = class {
   }
   /** FolderChanges remembers the newest switch until the page is ready and shown. */
   tellFolderChange(view) {
-    if (this.views.get(view)?.loading) return;
+    const page = this.views.get(view);
+    if (page?.loading || page?.one) return;
     this.folders.deliver(view, this.resync.isHidden(view), (frame) => this.transport.send(view, frame));
   }
   /** The chats `views` missed console output of since the last catch-up. */

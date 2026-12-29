@@ -142,17 +142,23 @@ export function buildCommands(h: NsHooks, extId: string) {
 }
 
 /** `"window"` when the extension's own manifest declares the view
- *  `"kaminScope": "window"`: its page belongs to the window, not to the folder. */
+ *  `"kaminScope": "window"`: its page belongs to the window, not to the folder.
+ *  `<declared view>.<name>` is one more page of the declared view and has its
+ *  scope; of several such views the nearest one counts. The scope goes to the
+ *  shell with the registration (`webview_owner`): it is decided here only. */
 function viewScope(h: NsHooks, extId: string, viewId: string): "window" | undefined {
   const views = (h.listExtensions().find((e) => e.id === extId)?.packageJSON.contributes as { views?: unknown } | undefined)?.views
   if (!views || typeof views !== "object") return undefined
+  let near: { id: string; kaminScope?: unknown } | undefined
   for (const container of Object.values(views as Record<string, unknown>)) {
     if (!Array.isArray(container)) continue
     for (const view of container as ({ id?: unknown; kaminScope?: unknown } | null)[]) {
-      if (view?.id === viewId) return view.kaminScope === "window" ? "window" : undefined
+      const id = view?.id
+      if (typeof id !== "string" || (id !== viewId && !viewId.startsWith(`${id}.`))) continue
+      if (!near || id.length > near.id.length) near = { ...view, id }
     }
   }
-  return undefined
+  return near?.kaminScope === "window" ? "window" : undefined
 }
 
 export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
