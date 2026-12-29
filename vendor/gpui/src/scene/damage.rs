@@ -21,6 +21,7 @@ use collections::FxHashMap;
 
 mod clipped;
 mod group_match;
+mod live;
 pub(crate) mod shift;
 mod trace;
 pub use shift::{FrameShift, SHIFT_KIND_NAMES, SHIFT_KINDS, SHIFT_RECTS, ShiftStats};
@@ -125,6 +126,8 @@ pub(crate) struct DamageIndex {
     /// KaminIDE patch: frames since a moved comparison last ran over its
     /// budget (0: it did not), carried from frame to frame.
     pub(crate) over_budget: u32,
+    /// KaminIDE patch: a live group left the tiles it is listed in (`live`).
+    moved_live: bool,
     /// What the comparison of this frame with the last found (DevTools `why`).
     pub(crate) shift_stats: Option<ShiftStats>,
 }
@@ -288,6 +291,13 @@ fn entry_area(scene: &Scene, entry: u32) -> Option<Area> {
                 return Some(FULL);
             };
             let grow = 3.0 * g.blur_radius.max(0.0) + 2.0;
+            // KaminIDE patch: a live composite is bounded by its label too.
+            let bounded = |a: Area| if g.live.is_some() {
+                let b = area_of(s.bounds, s.content_mask.bounds, 2.0);
+                [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+            } else {
+                a
+            };
             let Some(m) = g.projection else {
                 // A moving quad stands in a part of its label's area.
                 let image = if g.host_quad.is_some() { g.bounds } else { s.bounds };
@@ -304,7 +314,7 @@ fn entry_area(scene: &Scene, entry: u32) -> Option<Area> {
                         origin: point(ScaledPixels(f[0]), ScaledPixels(f[1])),
                         size: size(ScaledPixels(f[2] - f[0]), ScaledPixels(f[3] - f[1])),
                     };
-                    area_of(image, s.content_mask.bounds, 2.0)
+                    bounded(area_of(image, s.content_mask.bounds, 2.0))
                 }
                 None => FULL,
             }
@@ -326,6 +336,7 @@ impl DamageIndex {
         self.shift = None;
         self.shift_miss = None;
         self.shift_stats = None;
+        self.moved_live = false;
     }
 
     /// Разложить примитивы кадровой сцены по клеткам кадра `size`.

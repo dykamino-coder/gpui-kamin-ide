@@ -1,13 +1,13 @@
 //! A window of the program comes out of the thing that opened it: first along
-//! one side, then along the other. While it opens, its content is one kept group
-//! of which every frame shows a larger part (`Window::paint_live_group`), so a
-//! frame of the opening draws nothing of it anew. When it is open the group is
-//! dissolved: at rest it costs no more than any other element.
+//! one side, then along the other. While it opens, its content is one kept image
+//! of which every frame shows a larger part (`Window::paint_live_group`): nothing
+//! of it or of the window behind it is drawn anew. When it is open the image is the
+//! window as it is painted without it, and the next ordinary frame paints that.
 
 mod shown;
 
 use super::spring::{Spring, steps};
-use super::{Clock, next_frame};
+use super::{Clock, go};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Bounds, Context, Pixels, Point, ScaledPixels, Window, div, point, px, size,
@@ -44,8 +44,13 @@ pub(super) fn together<R>(one: bool, f: impl FnOnce() -> R) -> R {
 
 struct Opening {
     x: Spring,
+    /// How far it has come: what was seen once stays seen while the spring
+    /// swings about its end.
+    most: f32,
     clock: Clock,
     open: bool,
+    /// Something counts its frames (`motion::go`).
+    runs: bool,
     /// Where the window will stand, and what it comes out of.
     at: Bounds<Pixels>,
     from: Bounds<Pixels>,
@@ -67,8 +72,10 @@ impl Bloom {
                 speed: 0.0,
                 to: 1.0,
             },
+            most: 0.0,
             clock: Clock::default(),
             open: super::at_once(),
+            runs: false,
             at: Bounds::default(),
             from: Bounds::default(),
             scale: 1.0,
@@ -128,8 +135,20 @@ impl Opening {
     /// Go on by one frame; whether another one is needed.
     fn advance(&mut self) -> bool {
         let dt = self.clock.tick();
+        self.go_on(dt)
+    }
+
+    fn go_on(&mut self, dt: f32) -> bool {
         steps(dt, |dt| self.x.step(FORCE, dt));
-        self.open = self.x.arrived(0.003, 0.05);
+        self.most = self.most.max(self.x.at);
+        // All of it is seen, and no edge moves by a pixel any more.
+        let longest = self.at.size.width.max(self.at.size.height);
+        let pixel = 1.0 / (SHRINK * f32::from(longest) * self.scale).max(1.0);
+        let pace = FORCE.0.sqrt();
+        self.open = self.most >= 1.0 && self.x.arrived(pixel, pixel * pace);
+        if self.open {
+            self.x.at = self.x.to;
+        }
         !self.open
     }
 
@@ -149,7 +168,7 @@ impl Opening {
 
     /// The part of the window that is seen, before it is scaled.
     fn seen(&self) -> Bounds<Pixels> {
-        let q = self.x.at.clamp(0.0, 1.0);
+        let q = self.most.clamp(0.0, 1.0);
         let across = 1.0 - (q * 1.5).min(1.0);
         let down = 1.0 - ((q - 0.12) / 0.88).clamp(0.0, 1.0);
         let (at, from) = (self.at, self.from);
@@ -182,15 +201,16 @@ struct Motor {
 }
 
 impl Render for Motor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let mut state = self.bloom.state.borrow_mut();
-        if !state.open {
-            if state.advance() {
-                next_frame(window, cx);
-            } else {
-                // The window is painted once more, as itself.
-                window.on_next_frame(|window, _| window.refresh());
-            }
+        if !state.open && !state.runs {
+            state.runs = true;
+            state.clock.tick();
+            // It may be closed before it has opened.
+            let opening = Rc::downgrade(&self.bloom.state);
+            go(window, move |_| {
+                (opening.upgrade()).is_some_and(|state| state.borrow_mut().advance())
+            });
         }
         div().size_full()
     }

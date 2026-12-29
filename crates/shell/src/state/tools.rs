@@ -29,12 +29,6 @@ impl RootView {
 
     /// What was made of the colours of the theme is made anew.
     pub(crate) fn theme_changed(&mut self) {
-        self.welcome_glow = crate::ui::radial_bg::bake_glow_edge(
-            220,
-            self.theme.palette().accent_primary,
-            0.26,
-            0.68,
-        );
         self.refresh_backdrop();
     }
 

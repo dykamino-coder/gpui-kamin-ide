@@ -33,14 +33,12 @@ pub(crate) fn texts(state: Unavailable) -> (&'static str, String) {
     }
 }
 
-/// fa-hourglass-half: ожидание, а не поломка.
-const HOURGLASS: &str = "\u{f252}";
-
 pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     let (title, hint) = texts(state);
     let restart = ShellEvent::Term(TermEvent::RestartForWeb(true));
     super::webview_skeleton::notice_card(
-        HOURGLASS,
+        // A wait, not a fault.
+        "history",
         title,
         hint,
         ("wv-restart", "Restart now", restart),

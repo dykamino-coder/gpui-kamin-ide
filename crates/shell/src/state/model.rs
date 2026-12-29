@@ -197,8 +197,6 @@ pub struct RootView {
     pub hover_pill_anchor: Option<String>,
     pub hover_pill_panel: Option<String>,
     pub hover_pill_gen: u64,
-    /// Запечённый glow-спрайт под лого Welcome.
-    pub(crate) welcome_glow: std::sync::Arc<gpui::Image>,
     /// Веб-страница Web-режима пер-сессии: id → последний URL.
     pub(crate) browser_url_stash: std::collections::HashMap<String, String>,
     /// ЖИВАЯ ширина file-панели в px (оригинал: `filePanelWidth`-сигнал).

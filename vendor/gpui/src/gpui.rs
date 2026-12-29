@@ -110,6 +110,8 @@ pub mod frame_perf {
     pub static ROOT_LAYOUTS: AtomicU32 = AtomicU32::new(0);
     /// KaminIDE patch: frames that kept the root and redrew only isolated views.
     pub static ISOLATED_FRAMES: AtomicU32 = AtomicU32::new(0);
+    /// KaminIDE patch: frames that only moved live parts of the drawn one.
+    pub static LIVE_FRAMES: AtomicU32 = AtomicU32::new(0);
     // KaminIDE patch (#76): промахи/попадания line-layout-кэша — диагноз
     // «пере-шейпинг текста каждый кадр» (prepaint 65-70мкс/узел).
     /// Строк ЗАШЕЙПЛЕНО заново (промах кэша) за период.

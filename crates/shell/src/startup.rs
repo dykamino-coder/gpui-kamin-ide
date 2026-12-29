@@ -38,7 +38,7 @@ pub fn configure(cx: &mut gpui::App) {
     // ClearType шелла не зависит от системной настройки сглаживания.
     // GPUI локально оставляет grayscale для прозрачных поверхностей и точных глифов.
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
-    // Шрифты вложены в бинарь (Bricolage задаёт всю метрику).
+    // Шрифты вложены в бинарь.
     // Сабсеты ТЕ ЖЕ, что шипит kamin-ide; name-таблица починена
     // (апстрим: family «96pt ExtraBold», STAT-синтез — см. память).
     cx.text_system()
@@ -53,14 +53,11 @@ pub fn configure(cx: &mut gpui::App) {
                 include_bytes!("../assets/fonts/JetBrainsMono-Italic-Variable.ttf").as_slice(),
             ),
             std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/codicon.ttf").as_slice()),
-            std::borrow::Cow::Borrowed(
-                include_bytes!("../assets/fonts/fa-solid-900.ttf").as_slice(),
-            ),
         ])
         .expect("embed fonts");
     for name in cx.text_system().all_font_names() {
         let l = name.to_lowercase();
-        if l.contains("awesome") || l.contains("codicon") {
+        if l.contains("codicon") {
             println!("font family loaded: {name}");
         }
     }

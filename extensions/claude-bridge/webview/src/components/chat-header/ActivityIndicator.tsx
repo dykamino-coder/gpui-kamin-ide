@@ -50,12 +50,6 @@ function useLiveText(rawText: string, visible: boolean): string {
   return a.rawText.replace(/\(\d+s/, `(${elapsed}s`)
 }
 
-/** Glyph spinner frames, dot → star → dot (the Claude Code spinner idea).
- *  Discrete shapes read as intended at ~8 frames/s, where a ring turned in
- *  steps looked jerky and a smooth one redrew the host window every refresh
- *  (INC-2026-0001). The CSS module steps through them, no JS timer. */
-const GLYPHS = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢']
-
 export function ActivityIndicator({ visible, text, thinking, color }: ActivityIndicatorProps): JSX.Element | null {
   const label = /^[\s.·…✢✳✶✻✽]*$/.test(text) ? '' : text.trim()
   const preview = thinking ? truncateThinking(thinking) : ''
@@ -63,16 +57,14 @@ export function ActivityIndicator({ visible, text, thinking, color }: ActivityIn
   const liveText = useLiveText(label || (preview ? '' : 'Working…'), visible)
   if (!visible) return null
   // CSS-module class still owns the spinner geometry/animation; we only
-  // override the glyph colour inline so the indicator picks up the
+  // override the colour inline so the indicator picks up the
   // active tab's accent (red/pink/orange/etc.) instead of the always-
   // blue --accent-primary fallback.
   const spinnerStyle = color ? `color:${color}` : undefined
   return (
     <span class={styles.indicator} role="status">
       <span class={styles.spinner} style={spinnerStyle} aria-hidden="true">
-        <span class={styles.frames}>
-          {GLYPHS.map((g, i) => <span key={i}>{g}</span>)}
-        </span>
+        <i /><i /><i />
       </span>
       {liveText && <span class={styles.text}>{liveText}</span>}
       {preview && <span class={styles.thinking} aria-hidden="true" data-tooltip={thinking}>{liveText && '· '}{preview}</span>}

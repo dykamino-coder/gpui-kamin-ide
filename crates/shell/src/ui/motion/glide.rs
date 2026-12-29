@@ -4,13 +4,13 @@
 //!
 //! The items say where they stand, which of them is under the pointer and which
 //! is chosen. The grounds are painted before the items (`ground`), so they lie
-//! under the text. While one moves, only the small view of `layer` is drawn: it
-//! counts the springs, and the window asks for the new place after recording
+//! under the text. The view of `layer` sets them out; while one moves nothing is
+//! drawn anew, the window only asks for its new place
 //! (`Window::paint_moving_quad`).
 
 mod cells;
 
-use super::next_frame;
+use super::go;
 use super::track::Track;
 pub(crate) use cells::{Axis, Ground};
 use cells::{Cell, State};
@@ -92,11 +92,13 @@ impl Strip {
             })
             .child(
                 canvas(
-                    move |bounds, _, _| {
+                    move |bounds, window, _| {
+                        let view = window.content_mask().bounds;
                         let cell = Cell {
                             bounds,
                             ground,
                             seen: true,
+                            whole: view.intersect(&bounds) == bounds,
                         };
                         place.borrow_mut().cells.insert(key, cell);
                     },
@@ -233,8 +235,15 @@ impl Render for Motor {
         let mut held = state.borrow_mut();
         self.id = Some(cx.entity_id());
         held.view = self.id;
-        if held.advance(self.strip.axis) {
-            next_frame(window, cx);
+        let axis = self.strip.axis;
+        if held.advance(axis) && !held.runs {
+            held.runs = true;
+            let state = state.clone();
+            go(window, move |_| {
+                let mut state = state.borrow_mut();
+                state.runs = state.advance(axis);
+                state.runs
+            });
         }
         let face = (self.face.as_ref()).and_then(|face| face(held.over.as_deref()));
         div().size_full().relative().children(face)

@@ -19,13 +19,14 @@ pub(crate) fn fades(
             let ground = canvas(
                 |_, _, _| {},
                 move |at, (), window, _| {
-                    for line in 0..FADE as usize {
+                    let width = f32::from(at.size.width);
+                    for line in 0..width as usize {
                         let x = px(line as f32);
                         let part = Bounds::new(
                             point(at.left() + x, at.top()),
                             size(px(1.0), at.size.height),
                         );
-                        let share = (line as f32 + 0.5) / FADE;
+                        let share = (line as f32 + 0.5) / width;
                         let hidden = if to_left { 1.0 - share } else { share };
                         window.with_element_opacity(Some(hidden), |window| {
                             paint_cut(window, part, panel_wash(p), p);
@@ -38,6 +39,8 @@ pub(crate) fn fades(
                 .top_0()
                 .bottom_0()
                 .w(px(FADE))
+                // A strip with no room for two of them.
+                .max_w(gpui::relative(0.5))
                 .child(ground.size_full())
         })
     };

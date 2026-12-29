@@ -107,6 +107,7 @@ mod host_quad;
 pub use animated_opacity::AnimatedOpacity;
 #[doc(hidden)]
 pub use host_quad::{HostQuad, QuadPlace};
+mod live_frame;
 mod live_group;
 pub use live_group::{LiveEffect, LiveGroup, LiveSample};
 pub use retained_continuity::RetainedContinuity;
@@ -1651,6 +1652,11 @@ pub struct Window {
     host_refreshes: usize,
     /// KaminIDE patch: frames drawn so far (Window::frame_serial).
     pub(crate) frame_serial: u64,
+    /// KaminIDE patch: scenes given to the renderer so far: every drawn frame
+    /// and every frame of live changes (`live_frame`), which draws none.
+    scene_serial: u64,
+    /// KaminIDE patch: `refresh_live` was called since the last frame.
+    live_changed: bool,
     /// Records whose slots must survive cached ancestor replays.
     retained_continuity: Vec<std::rc::Weak<retained_continuity::Continuity>>,
     pending_input: Option<PendingInput>,
@@ -2243,6 +2249,26 @@ impl Window {
                     || needs_present.get()
                     || input_rate_tracker.borrow_mut().is_high_rate();
 
+                // KaminIDE patch: only live parts moved (`live_frame`).
+                let mut lives = false;
+                if !invalidator.is_dirty() && !force_render {
+                    handle
+                        .update(&mut cx, |_, window, cx| {
+                            if window.wants_live_frame() {
+                                let t0 = std::time::Instant::now();
+                                lives = window.step_live_frame(cx);
+                                crate::frame_perf::PRESENT_US.fetch_add(
+                                    t0.elapsed().as_micros() as u32,
+                                    std::sync::atomic::Ordering::Relaxed,
+                                );
+                                if lives {
+                                    cx.frame_drawn();
+                                }
+                            }
+                        })
+                        .log_err();
+                }
+
                 let should_draw = invalidator.is_dirty() || force_render;
                 log::debug!(target: "gpui::frame", "decision draw={should_draw} force={force_render} present={should_present}");
                 if should_draw {
@@ -2276,7 +2302,7 @@ impl Window {
                             })
                             .log_err();
                     })
-                } else if should_present {
+                } else if should_present && !lives {
                     handle
                         .update(&mut cx, |_, window, _| {
                             // KaminIDE patch: presenting the drawn frame again
@@ -2627,6 +2653,8 @@ impl Window {
             hover_notifies: 0,
             host_refreshes: 0,
             frame_serial: 0,
+            scene_serial: 0,
+            live_changed: false,
             retained_continuity: Vec::new(),
             pending_input: None,
             pending_modifier: ModifierState::default(),
@@ -4180,9 +4208,12 @@ impl Window {
         );
         // KaminIDE patch: a scroll step may be the last frame moved (`damage::shift`).
         let moved = scroll_nodes::scroll_step(&self.rendered_frame.scroll_nodes, &self.next_frame.scroll_nodes, self.scale_factor);
+        self.rendered_frame.scene.settle_live_index();
+        self.scene_serial += 1;
+        self.live_changed = false;
         self.next_frame
             .scene
-            .note_frame_damage_moved(&self.rendered_frame.scene, self.frame_serial + 1, device, moved);
+            .note_frame_damage_moved(&self.rendered_frame.scene, self.scene_serial, device, moved);
         {
             use crate::frame_perf::{DAMAGE_US, FINISH_US};
             use std::sync::atomic::Ordering::Relaxed;

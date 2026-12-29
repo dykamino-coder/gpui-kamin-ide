@@ -9,27 +9,6 @@ pub const CHROME_MAXIMIZE: &str = "\u{eab9}";
 pub const CHROME_MINIMIZE: &str = "\u{eaba}";
 pub const CHROME_RESTORE: &str = "\u{eabb}";
 
-// FontAwesome 7 Free (тот же woff2, что шипит kamin-ide);
-// solid = weight 900 внутри WWS-семейства DirectWrite
-pub const FA_FAMILY: &str = "Font Awesome 7 Free";
-
-/// FontAwesome-глиф (solid, weight 900) в боксе 16×16.
-pub fn fa(glyph: &'static str, font_px: f32) -> Div {
-    div()
-        .font_family(FA_FAMILY)
-        .font_weight(gpui::FontWeight::BLACK)
-        // FA7: `.fa { width: var(--fa-width, 1.25em); line-height: 1 }` —
-        // бокс пропорционален кеглю; жёсткие 16×16 раздували пилюли с
-        // мелкими глифами
-        .w(px(font_px * 1.25))
-        .h(px(font_px))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(font_px))
-        .child(glyph)
-}
-
 /// Кодикон с динамическим глифом (из `codicon_map`): та же геометрия, что у
 /// `codicon()`, но глиф не обязан быть `'static`.
 pub fn codicon_str(glyph: &str, font_px: f32) -> Div {
@@ -58,17 +37,6 @@ pub fn codicon(glyph: &'static str, font_px: f32) -> Div {
         .justify_center()
         .text_size(px(font_px))
         .child(glyph)
-}
-
-/// Спиннер загрузки (`codicon-loading` оригинала): глиф-спиннер с общего
-/// такта (`glyph_spinner`) вместо вращающейся иконки — вращение на редких
-/// кадрах дёргалось, а на частых перерисовывало всё окно.
-pub fn spinner(
-    id: impl Into<gpui::ElementId>,
-    size_px: f32,
-    color: gpui::Rgba,
-) -> gpui::AnyElement {
-    super::glyph_spinner::glyph_spinner(id, size_px, color)
 }
 
 /// `data:image/<fmt>;base64,<...>` → картинка для `gpui::img`.
@@ -128,6 +96,16 @@ pub(crate) fn ui_icon(name: &str, side: f32) -> gpui::Svg {
         .path(gpui::SharedString::from(format!("icons/ui/{name}.svg")))
         .flex_shrink_0()
         .size(gpui::px(side))
+}
+
+/// The shield of the program, `side` high: white on dark, blue on light.
+pub(crate) fn mark(side: f32) -> gpui::Img {
+    let path = if kamin_theme::current_is_light() {
+        "icons/shield-light.svg"
+    } else {
+        "icons/shield-dark.svg"
+    };
+    gpui::img(path).h(px(side)).w(px(side * 80.0 / 92.0))
 }
 
 #[cfg(test)]

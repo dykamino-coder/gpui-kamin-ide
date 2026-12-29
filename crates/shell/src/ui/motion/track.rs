@@ -51,8 +51,7 @@ impl Track {
     ) {
         let same = self.of.as_ref() == Some(of) && self.is_shown();
         if same {
-            // The list was scrolled or resized: the ground stays with its item.
-            self.drop.carry(span.start, span.end);
+            self.stay(span);
         } else {
             if afresh {
                 self.drop_it();
@@ -64,6 +63,12 @@ impl Track {
             self.drop.shown.rest();
         }
         (self.aim, self.color) = (span, color);
+    }
+
+    /// Its item stands at `span` now: the list was scrolled or resized.
+    pub(super) fn stay(&mut self, span: Span) {
+        self.drop.carry(span.start, span.end);
+        self.aim = span;
     }
 
     /// Fade where it is.
@@ -140,6 +145,8 @@ mod tests {
         let before = place(&track).unwrap();
         track.go(&b, span(60.0), Rgba::default(), false, true);
         assert!((place(&track).unwrap() - before - 10.0).abs() < 0.01);
+        track.stay(span(80.0));
+        assert!((place(&track).unwrap() - before - 30.0).abs() < 0.01);
         track.go(&a, span(200.0), Rgba::default(), true, true);
         assert_eq!(place(&track), Some(200.0), "afresh");
         track.drop_it();

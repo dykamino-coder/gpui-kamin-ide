@@ -6,6 +6,12 @@
 
 :root,
 [data-theme="dark"] {
+  /* The shield: rim, face, letter. */
+  --mark-edge-left: #c9c9c7;
+  --mark-edge-right: #f1f1ef;
+  --mark-left: #fff;
+  --mark-right: #dededb;
+  --mark-letter: #17171b;
   color-scheme: dark;
   --bg-primary: var(--kamin-sheet, #0c0c0e);
   --bg-raised: var(--kamin-raise, #17171a);

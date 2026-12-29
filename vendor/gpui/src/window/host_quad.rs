@@ -47,6 +47,15 @@ fn each_quad(scene: &mut Scene, mut write: impl FnMut(&mut Quad)) {
 }
 
 impl HostQuad {
+    /// KaminIDE patch: where a moving quad was drawn last.
+    pub(crate) fn stands(&self) -> Option<(Bounds<ScaledPixels>, ScaledPixels, Hsla)> {
+        self.stands
+    }
+
+    pub(crate) fn alpha(&self) -> f32 {
+        self.alpha
+    }
+
     /// KaminIDE patch: puts the quad where it stands now. The group takes its
     /// bounds, so its buffer and its damage are no larger than the quad; its
     /// label keeps the whole area, which orders it among what is painted there.
@@ -152,31 +161,32 @@ impl Window {
     }
 
     pub(super) fn sample_host_quads(&mut self, cx: &App) {
-        let mut active = false;
-        for group in &mut self.next_frame.scene.groups {
-            if let Some(mut host) = group.host_quad.take() {
-                if let Some(place) = host.place.clone() {
-                    let at = place().map(|(bounds, radius, color)| {
-                        let bounds = snapped(bounds, self.scale_factor);
-                        (bounds, radius.scale(self.scale_factor), color)
-                    });
-                    let hidden = Bounds { origin: group.bounds.origin, size: Size::default() };
-                    host.stand(group, at.unwrap_or((hidden, ScaledPixels(0.), Hsla::default())));
-                    group.host_quad = Some(host);
-                    continue;
-                }
-                let (alpha, moving) = host.opacity.sample(cx);
-                active |= moving;
-                host.update(group, alpha);
-                group.host_quad = Some(host);
-            }
-        }
-        if active {
+        if sample(&mut self.next_frame.scene, self.scale_factor, cx) {
             // Document recording has closed. The next frame only changes a host
             // property without notifying the retained content owner.
             self.on_next_frame(|window, _| window.refresh());
         }
     }
+}
+
+/// Writes the state of this moment into every host quad of `scene`; whether
+/// one goes on by itself.
+pub(super) fn sample(scene: &mut Scene, scale: f32, cx: &App) -> bool {
+    let mut active = false;
+    for group in &mut scene.groups {
+        let Some(mut host) = group.host_quad.take() else { continue };
+        if let Some(place) = host.place.clone() {
+            let at = place().map(|(bounds, radius, color)| (snapped(bounds, scale), radius.scale(scale), color));
+            let hidden = Bounds { origin: group.bounds.origin, size: Size::default() };
+            host.stand(group, at.unwrap_or((hidden, ScaledPixels(0.), Hsla::default())));
+        } else {
+            let (alpha, moving) = host.opacity.sample(cx);
+            active |= moving;
+            host.update(group, alpha);
+        }
+        group.host_quad = Some(host);
+    }
+    active
 }
 
 /// Whole device pixels: an edge that rests between two of them looks soft.

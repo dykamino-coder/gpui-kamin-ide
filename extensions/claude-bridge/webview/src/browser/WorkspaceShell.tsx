@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
-import kaminoid from '../assets/kaminoid.svg'
+import { Mark } from '../components/common/Mark'
 import { ChatRoot } from '../roots/ChatRoot'
 import { WorkspaceConsole, useSettingsPanels } from './shell/DeferredPanels'
 import { AgentsPanel, type AgentSection } from './shell/AgentsPanel'
@@ -96,7 +96,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
   return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} ref={frame} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
     <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><button aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></button></div>)}</div>
     <header class="ws-topbar">
-      <div class="ws-logo" title="KBridge"><img src={kaminoid} alt="KBridge" width={30} height={30} /></div>
+      <div class="ws-logo" title="KBridge"><Mark size={32} /></div>
       <button class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></button>
       <SessionTabs onOpen={closeDrawer} />
       <button class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command<kbd>Ctrl Shift P</kbd></button>

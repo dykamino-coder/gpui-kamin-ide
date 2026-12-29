@@ -177,7 +177,7 @@ it('recovers an unavailable gap without input, then stops retrying after two ref
   expect(gapRow()?.querySelector('button')).toBeNull()
   act(() => { vi.advanceTimersByTime(1) })
   expect(host.load).toHaveBeenCalledTimes(2)
-  expect(status?.querySelector('.kamin-loader-logo')).toBeTruthy()
+  expect(status?.querySelector('svg[aria-label="KBridge"]')).toBeTruthy()
   expect(host.load.mock.calls[1]).toEqual(host.load.mock.calls[0])
   reply(600, 400)
   expect(host.load.mock.lastCall?.[1]).toBe(40000)

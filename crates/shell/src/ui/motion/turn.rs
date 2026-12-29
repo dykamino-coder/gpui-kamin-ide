@@ -4,7 +4,7 @@
 //! ordinary element at rest.
 
 use super::way::{Moving, Step, Way};
-use super::{Clock, bloom, next_frame};
+use super::{Clock, bloom, go};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, ElementId, GlobalElementId, InspectorElementId, LayoutId,
@@ -54,6 +54,8 @@ struct State {
     page: Rc<Cell<usize>>,
     clock: Rc<RefCell<Clock>>,
     step: Rc<RefCell<Step>>,
+    /// The frames of the movement are asked for.
+    runs: Rc<Cell<bool>>,
 }
 
 impl State {
@@ -69,7 +71,16 @@ impl State {
             page: Rc::new(Cell::new(page)),
             clock: Rc::default(),
             step: Rc::new(RefCell::new(step)),
+            runs: Rc::default(),
         }
+    }
+
+    /// One frame further; whether there is more to come.
+    fn advance(&self) -> bool {
+        let dt = self.clock.borrow_mut().tick();
+        let mut step = self.step.borrow_mut();
+        step.done = (step.done + dt / step.way.seconds()).min(1.0);
+        step.done < 1.0
     }
 
     fn moves(&self) -> bool {
@@ -204,17 +215,18 @@ struct Motor {
 }
 
 impl Render for Motor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.state.moves() {
-            let dt = self.state.clock.borrow_mut().tick();
-            let mut step = self.state.step.borrow_mut();
-            step.done = (step.done + dt / step.way.seconds()).min(1.0);
-            if step.done < 1.0 {
-                next_frame(window, cx);
-            } else {
-                // It is painted once more, as itself.
-                window.on_next_frame(|window, _| window.refresh());
-            }
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if self.state.moves() && !self.state.runs.replace(true) {
+            let state = self.state.clone();
+            go(window, move |window| {
+                let more = state.advance();
+                state.runs.set(more);
+                if !more {
+                    // It is painted once more, as itself.
+                    window.refresh();
+                }
+                more
+            });
         }
         div().size_full()
     }

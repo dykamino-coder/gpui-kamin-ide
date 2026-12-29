@@ -117,6 +117,32 @@ pub(super) fn reach(scene: &Scene, effect: &dyn LiveEffect, clip: Bounds<ScaledP
     Bounds { origin: point(ScaledPixels(x0), ScaledPixels(y0)), size: size(ScaledPixels(x1 - x0), ScaledPixels(y1 - y0)) }
 }
 
+/// Writes the state of this moment into every live group of `scene`; whether
+/// one goes on by itself.
+pub(super) fn sample(scene: &mut Scene, cx: &App) -> bool {
+    let mut running = false;
+    let mut clips = Vec::new();
+    for (at, group) in scene.groups.iter_mut().enumerate() {
+        let Some(live) = group.live.as_mut() else { continue };
+        let sample = live.effect.sample(cx);
+        running |= sample.running;
+        live.opacity = sample.opacity;
+        let shift = group.bounds.origin - live.anchor;
+        group.projection = projection(sample.transform, shift);
+        live.hit = projection(sample.transform, Point::default());
+        clips.extend(live.effect.clip().map(|clip| (at as u32 + 1, clip)));
+    }
+    // The composite of a label is bounded by the label's own rounded
+    // rectangle. Only the drawn copy takes the clip: the recorded one,
+    // which later frames replay, keeps the group's whole area.
+    for (group, (bounds, radius)) in clips {
+        for label in scene.surfaces.iter_mut().filter(|s| s.group == group) {
+            (label.bounds, label.corner_radii) = (bounds, Corners::all(radius));
+        }
+    }
+    running
+}
+
 impl Window {
     /// Paint `f` into a composition group whose transform and opacity
     /// `effect` gives on every frame. The group covers its ink wherever the
@@ -140,27 +166,7 @@ impl Window {
 
     /// Sample every live group of the frame, which recording has closed.
     pub(super) fn sample_live_groups(&mut self, cx: &App) {
-        let mut running = false;
-        let mut clips = Vec::new();
-        for (at, group) in self.next_frame.scene.groups.iter_mut().enumerate() {
-            let Some(live) = group.live.as_mut() else { continue };
-            let sample = live.effect.sample(cx);
-            running |= sample.running;
-            live.opacity = sample.opacity;
-            let shift = group.bounds.origin - live.anchor;
-            group.projection = projection(sample.transform, shift);
-            live.hit = projection(sample.transform, Point::default());
-            clips.extend(live.effect.clip().map(|clip| (at as u32 + 1, clip)));
-        }
-        // The composite of a label is bounded by the label's own rounded
-        // rectangle. Only the drawn copy takes the clip: the recorded one,
-        // which later frames replay, keeps the group's whole area.
-        for (group, (bounds, radius)) in clips {
-            for label in self.next_frame.scene.surfaces.iter_mut().filter(|s| s.group == group) {
-                (label.bounds, label.corner_radii) = (bounds, Corners::all(radius));
-            }
-        }
-        if running {
+        if sample(&mut self.next_frame.scene, cx) {
             // Like a host property: no element of the record changed.
             self.on_next_frame(|window, _| window.refresh_host_properties());
         }

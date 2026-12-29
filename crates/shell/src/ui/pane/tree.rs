@@ -119,7 +119,7 @@ pub(crate) fn lead(lead: Lead, p: &Palette) -> AnyElement {
         Lead::Loading(id) => div()
             .flex_shrink_0()
             .size(px(CHEVRON))
-            .child(crate::ui::icon::spinner(id, CHEVRON, ink))
+            .child(crate::ui::waiting::waiting(id, CHEVRON, ink))
             .into_any_element(),
     }
 }

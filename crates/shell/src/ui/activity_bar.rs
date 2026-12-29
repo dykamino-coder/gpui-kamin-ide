@@ -6,7 +6,7 @@ pub use crate::ui::activity::glyphs::{tool_glyph_group_hover, tool_glyph_split};
 use crate::ui::activity::tile::{LEFT_SIDE, strip, tile_button, tool_tiles};
 use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
-use gpui::{AnyElement, MouseButton, SharedString, div, img, px};
+use gpui::{AnyElement, MouseButton, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
@@ -66,11 +66,6 @@ pub(crate) fn activity_bar(
             rgba(p.accent_primary),
         )
     };
-    let logo = if light {
-        "icons/shield-light.svg"
-    } else {
-        "icons/shield-dark.svg"
-    };
     div()
         .id("activity-bar")
         .relative()
@@ -113,7 +108,7 @@ pub(crate) fn activity_bar(
                 .pt(px(10.0))
                 .flex()
                 .justify_center()
-                .child(img(SharedString::from(logo)).w(px(40.0)).h(px(46.0))),
+                .child(crate::ui::icon::mark(46.0)),
         )
         .child(strip(PanelSlot::Sidebar).ground())
         .child(tool_tiles(

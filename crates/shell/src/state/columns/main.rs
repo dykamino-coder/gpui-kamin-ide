@@ -145,7 +145,6 @@ impl RootView {
         {
             crate::ui::welcome::welcome(
                 env!("CARGO_PKG_VERSION"),
-                self.welcome_glow.clone(),
                 move |_w, cx| {
                     let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
                         files: false,

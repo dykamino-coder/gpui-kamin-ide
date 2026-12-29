@@ -180,16 +180,6 @@ impl RootView {
             hover_pill_anchor: None,
             hover_pill_panel: None,
             hover_pill_gen: 0,
-            // ::before welcome: 220×220, accent 26% → transparent
-            welcome_glow: crate::ui::radial_bg::bake_glow_edge(
-                220,
-                theme.palette().accent_primary,
-                0.26,
-                // `.logoWrap::before`: `transparent 68%` — свечение гаснет на
-                // 68 % радиуса, а не у самого края
-                0.68,
-            ),
-
             browser_url_stash: std::collections::HashMap::new(),
             file_w_live: None,
             panel_scale: Default::default(),

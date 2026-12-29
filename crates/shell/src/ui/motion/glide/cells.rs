@@ -43,6 +43,8 @@ pub(super) struct Cell {
     pub(super) ground: Ground,
     /// Drawn since the layer was drawn last.
     pub(super) seen: bool,
+    /// No edge cuts it.
+    pub(super) whole: bool,
 }
 
 impl Cell {
@@ -84,7 +86,10 @@ pub(super) struct State {
     pub(super) chosen: Track,
     waits: f32,
     clock: Clock,
+    /// Something counts its frames (`motion::go`).
+    pub(super) runs: bool,
 }
+
 impl State {
     /// The items of this frame are known.
     pub(super) fn settle(&mut self, mouse: Point<Pixels>) {
@@ -106,10 +111,15 @@ impl State {
         let chosen = (self.cells.iter()).find_map(|(key, cell)| Some((key, cell, cell.chosen()?)));
         match chosen {
             Some((key, cell, color)) => {
-                // One that is not seen any more does not send its ground.
-                let known = (self.chosen.of.as_ref()).is_some_and(|of| self.cells.contains_key(of));
-                self.chosen
-                    .go(key, cell.span(axis), color, jump || !known, true);
+                // One that is not seen any more does not send its ground; one that
+                // is sends it from where it stands now.
+                let from = (self.chosen.of.as_ref()).and_then(|of| self.cells.get(of));
+                let from = from.filter(|cell| cell.whole).map(|cell| cell.span(axis));
+                if let Some(from) = from {
+                    self.chosen.stay(from);
+                }
+                let afresh = jump || from.is_none();
+                self.chosen.go(key, cell.span(axis), color, afresh, true);
             }
             None => self.chosen.drop_it(),
         }

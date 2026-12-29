@@ -145,10 +145,10 @@ impl RootView {
                                 .justify_center()
                                 .child(crate::backdrop::panel_ground(p))
                                 .opacity(opacity)
-                                .child(crate::ui::icon::spinner(
+                                .child(crate::ui::waiting::waiting(
                                     gpui::SharedString::from(format!("wvspin:{}", d.id)),
                                     22.0,
-                                    rgba(p.accent_action),
+                                    rgba(p.text_muted),
                                 )),
                         )
                     })

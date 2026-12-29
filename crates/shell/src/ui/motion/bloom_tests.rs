@@ -8,7 +8,8 @@ fn opening(x: f32) -> Opening {
     let mut state = Rc::try_unwrap(bloom.state).ok().unwrap().into_inner();
     state.at = Bounds::new(point(px(100.0), px(50.0)), size(px(300.0), px(200.0)));
     state.from = Bounds::new(point(px(120.0), px(20.0)), size(px(40.0), px(30.0)));
-    state.x.at = x;
+    (state.x.at, state.most) = (x, x);
+    state.open = false;
     state
 }
 
@@ -32,18 +33,23 @@ fn it_never_leaves_what_its_group_covers() {
     let mut width = 0.0;
     let mut frames = 0;
     loop {
-        steps(0.016, |dt| state.x.step(FORCE, dt));
+        let more = state.go_on(0.016);
         let shown = state.placed(state.seen(), state.grown());
         assert!(shown.left() >= covers.left() && shown.right() <= covers.right());
         assert!(shown.top() >= covers.top() && shown.bottom() <= covers.bottom());
         assert!(shown.size.width.0 >= width - 2.0, "it only grows");
         width = shown.size.width.0;
         frames += 1;
-        assert!(frames < 40, "it opens within two thirds of a second");
-        if state.x.arrived(0.003, 0.05) {
+        assert!(frames < 25, "it opens within two fifths of a second");
+        if !more {
             break;
         }
     }
+    assert_eq!(shown_whole(&state), state.at.scale(1.0));
+}
+
+fn shown_whole(state: &Opening) -> Bounds<ScaledPixels> {
+    state.placed(state.seen(), state.grown())
 }
 
 #[test]

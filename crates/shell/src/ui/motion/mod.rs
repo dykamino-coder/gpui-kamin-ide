@@ -12,10 +12,12 @@ pub(crate) mod turn;
 mod way;
 
 use gpui::{Context, Rgba, Window};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How long a frame lasts where the processor draws the window.
 const SLOW_FRAME_MS: u64 = 33;
+/// The shortest frame elsewhere: a screen of 144 Hz shows every second one.
+const FAST_FRAME_MS: u64 = 10;
 
 /// The time between the frames of one movement.
 #[derive(Default)]
@@ -47,6 +49,32 @@ fn blend(from: Rgba, to: Rgba, share: f32) -> Rgba {
         b: of(from.b, to.b),
         a: of(from.a, to.a),
     }
+}
+
+/// Call `step` for every frame until it says that everything has arrived. These
+/// frames only move the live parts of the one on the screen
+/// (`Window::paint_moving_quad`, `Window::paint_live_group`): no view is drawn.
+fn go(window: &Window, step: impl FnMut(&mut Window) -> bool + 'static) {
+    fn next(window: &Window, last: Instant, mut step: Box<dyn FnMut(&mut Window) -> bool>) {
+        window.on_next_frame(move |window, _| {
+            let shortest = if crate::web::software_render() {
+                SLOW_FRAME_MS
+            } else {
+                FAST_FRAME_MS
+            };
+            let now = Instant::now();
+            if now - last < Duration::from_millis(shortest) {
+                return next(window, last, step);
+            }
+            let more = step(window);
+            window.refresh_live();
+            if more {
+                next(window, now, step);
+            }
+        });
+    }
+    crate::web::diag_why::tick("frame-request/motion");
+    next(window, Instant::now(), Box::new(step));
 }
 
 /// Ask for the next frame of the view that is being drawn, and of it alone.

@@ -54,7 +54,7 @@ pub fn system_panel(
                 .gap(px(m::SPACE_2))
                 .p(px(m::SPACE_4))
                 .text_color(rgba(p.text_muted))
-                .child(crate::ui::icon::fa("\u{f01c}", 24.0).opacity(0.5))
+                .child(ui_icon("text-search", 22.0).text_color(rgba(p.text_muted)))
                 // Тексты дословно (`SystemLogPanel.tsx:57`) — были свои
                 // короткие формулировки
                 // `entries.length === 0` — «нет логов вообще»; иначе это

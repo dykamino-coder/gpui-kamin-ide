@@ -5,6 +5,12 @@
    these colours is in variables.css. */
 
 [data-theme="light"] {
+  /* The shield: rim, face, letter. */
+  --mark-edge-left: #1f1f40;
+  --mark-edge-right: #232f52;
+  --mark-left: #232f52;
+  --mark-right: #1f1f40;
+  --mark-letter: #e4eaf2;
   color-scheme: light;
   --bg-primary: var(--kamin-sheet, #fcfcfb);
   --bg-raised: var(--kamin-raise, #f2f2f0);

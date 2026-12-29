@@ -27,7 +27,6 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("terminal"),
     icon!("gear"),
     icon!("panel-left"),
-    icon!("kaminoid"),
     icon!("shield-dark"),
     icon!("shield-light"),
     icon!("panel-slot-main"),
