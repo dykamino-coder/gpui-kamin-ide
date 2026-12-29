@@ -78550,6 +78550,7 @@ var ResyncTracker = class {
 init_submission_contract();
 var CONSOLE_OUTPUT = "pty-output";
 var CONSOLE_MISSED = "pty-missed";
+var DRAFT_STATE = "workspace:draft:state";
 var NEUTRAL = /* @__PURE__ */ new Set([
   "pty-output",
   "streaming-entry",
@@ -78582,6 +78583,8 @@ var ViewFrames = class {
   hooked = /* @__PURE__ */ new Set();
   /** Per view, the chats whose console output it was not given. */
   missed = /* @__PURE__ */ new WeakMap();
+  /** Per view and chat, the newest state of the draft it was not given. */
+  drafts = /* @__PURE__ */ new WeakMap();
   /** Per view and chat, the messages it may still show as on their way. */
   waiting = /* @__PURE__ */ new WeakMap();
   /** `view` shows this message as on its way: a catch-up says how it ended. */
@@ -78602,6 +78605,7 @@ var ViewFrames = class {
   }
   forgetChat(view, tabId) {
     this.waiting.get(view)?.delete(tabId);
+    this.drafts.get(view)?.delete(tabId);
   }
   /** `view` did not get this frame. Lost console output cannot be sent again
    *  from here: the view is told, and asks for the consoles it draws. */
@@ -78610,11 +78614,26 @@ var ViewFrames = class {
       const receipt = args[1];
       if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id);
     }
+    if (channel === DRAFT_STATE && Array.isArray(args) && typeof args[0] === "string") this.missDraft(view, args[0], args[1]);
     if (!Array.isArray(args) || channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED) return;
     const tabs2 = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0];
     let missed = this.missed.get(view);
     if (!missed) this.missed.set(view, missed = /* @__PURE__ */ new Set());
     for (const tabId of tabs2) if (typeof tabId === "string") missed.add(tabId);
+  }
+  /** Only the text is kept: a page reads other attachments by their manifest. */
+  missDraft(view, tabId, state) {
+    let drafts = this.drafts.get(view);
+    if (!drafts) this.drafts.set(view, drafts = /* @__PURE__ */ new Map());
+    const { value: { text: text8 }, ...rest } = state;
+    drafts.set(tabId, { kind: "event", channel: DRAFT_STATE, args: [tabId, { ...rest, value: { text: text8 } }] });
+  }
+  /** The drafts that changed while `view` was hidden, once. Without them the
+   *  person goes on from an old text, and the two texts are in conflict. */
+  takeDrafts(view) {
+    const drafts = [...this.drafts.get(view)?.values() ?? []];
+    this.drafts.delete(view);
+    return drafts;
   }
   /** The chats `views` missed console output of, once. */
   takeMissed(views) {
@@ -78976,7 +78995,9 @@ var ViewFeed = class {
       if (!visible && gap) this.resync.markStale(view);
     }
     if (this.resync.setVisible(view, visible)) this.resyncs.need(view);
-    if (visible) this.tellFolderChange(view);
+    if (!visible) return;
+    this.tellFolderChange(view);
+    for (const frame of this.frames.takeDrafts(view)) void this.transport.send(view, frame).then((ok) => ok || this.frames.miss(view, frame));
   }
   /** The open folder changed: the pages re-read what came from it. */
   folderChanged() {

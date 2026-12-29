@@ -17,11 +17,15 @@
 // frame goes to it again. A catch-up carries the latest state of every chat.
 
 import { spentReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
+import type { WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 /** Console output: the frames only a view drawing a console needs. */
 export const CONSOLE_OUTPUT = 'pty-output'
 /** Tells a view of the chats whose console output it was not given. */
 const CONSOLE_MISSED = 'pty-missed'
+
+const DRAFT_STATE = 'workspace:draft:state'
 
 /** Frames of a chat that leave its activity and capability as the page holds
  *  them: transcript, stream, console output and usage. */
@@ -60,6 +64,9 @@ export class ViewFrames<V extends object> {
   /** Per view, the chats whose console output it was not given. */
   private missed = new WeakMap<V, Set<string>>()
 
+  /** Per view and chat, the newest state of the draft it was not given. */
+  private drafts = new WeakMap<V, Map<string, HostFrame>>()
+
   /** Per view and chat, the messages it may still show as on their way. */
   private waiting = new WeakMap<V, Map<string, Set<string>>>()
 
@@ -83,6 +90,7 @@ export class ViewFrames<V extends object> {
 
   forgetChat(view: V, tabId: unknown): void {
     this.waiting.get(view)?.delete(tabId as string)
+    this.drafts.get(view)?.delete(tabId as string)
   }
 
   /** `view` did not get this frame. Lost console output cannot be sent again
@@ -92,11 +100,28 @@ export class ViewFrames<V extends object> {
       const receipt = args[1] as SubmissionUpdate | undefined
       if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id)
     }
+    if (channel === DRAFT_STATE && Array.isArray(args) && typeof args[0] === 'string') this.missDraft(view, args[0], args[1])
     if (!Array.isArray(args) || (channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED)) return
     const tabs: unknown[] = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0]
     let missed = this.missed.get(view)
     if (!missed) this.missed.set(view, missed = new Set())
     for (const tabId of tabs) if (typeof tabId === 'string') missed.add(tabId)
+  }
+
+  /** Only the text is kept: a page reads other attachments by their manifest. */
+  private missDraft(view: V, tabId: string, state: WorkspaceDraftWireState): void {
+    let drafts = this.drafts.get(view)
+    if (!drafts) this.drafts.set(view, drafts = new Map())
+    const { value: { text }, ...rest } = state
+    drafts.set(tabId, { kind: 'event', channel: DRAFT_STATE, args: [tabId, { ...rest, value: { text } }] } as HostFrame)
+  }
+
+  /** The drafts that changed while `view` was hidden, once. Without them the
+   *  person goes on from an old text, and the two texts are in conflict. */
+  takeDrafts(view: V): HostFrame[] {
+    const drafts = [...this.drafts.get(view)?.values() ?? []]
+    this.drafts.delete(view)
+    return drafts
   }
 
   /** The chats `views` missed console output of, once. */

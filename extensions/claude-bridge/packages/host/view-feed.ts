@@ -105,7 +105,9 @@ export class ViewFeed {
       if (!visible && gap) this.resync.markStale(view)
     }
     if (this.resync.setVisible(view, visible)) this.resyncs.need(view)
-    if (visible) this.tellFolderChange(view)
+    if (!visible) return
+    this.tellFolderChange(view)
+    for (const frame of this.frames.takeDrafts(view)) void this.transport.send(view, frame).then(ok => ok || this.frames.miss(view, frame))
   }
 
   /** The open folder changed: the pages re-read what came from it. */
@@ -237,13 +239,11 @@ export class ViewFeed {
     }
     this.refusing.add(view)
     this.missedBy(view, frame)
-    // The page missed output: it draws nothing a CLI could wait for until it
-    // reports again.
+    // The page missed output: no CLI waits for it until it reports again.
     this.consoleGone(view)
     // A panel reported as not responding keeps the mark for its next reveal.
     if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return
-    // The stale mark is consumed by this resync (or by the one under way, which
-    // is told that the page missed more).
+    // This resync consumes the stale mark (or the one under way, told of more).
     this.resync.setVisible(view, true)
     this.resyncs.need(view)
   }
