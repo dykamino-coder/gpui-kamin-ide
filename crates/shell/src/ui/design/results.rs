@@ -61,10 +61,10 @@ pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement
         .flex_col()
         .gap(px(m::SPACE_3))
         .child(note().child(
-            "29 Dec 2026 · Core i9-13900H · 2560 × 1380 · 125% · Windows · Iris Xe or WARP. Each row shows the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
+            "29–30 Dec 2026 · Core i9-13900H · 2560 × 1380 · 125% · Windows · Iris Xe or WARP. Each row shows the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
         ))
         .child(note().child(
-            "Absolute medians require AC power and a clock of at least 90%. First frame starts at render planning. Host CPU and GPU time exclude browser subprocesses. Rest is the largest frame count in the next 550 ms.",
+            "Absolute medians require AC power and a clock of at least 90%. First frame measures event to render planning. Tab timing ends before the delayed tooltip. Cost includes it. Host CPU and GPU time exclude browser subprocesses. Rest is the largest frame count in the next 550 ms.",
         ))
         .child(note().child(
             "Speed starts at 10. The largest penalty wins. First frame and gap each allow two frame intervals. Duration allows one interval plus 10% of the target. Exceeding a limit by a factor of two halves the score.",
@@ -113,15 +113,22 @@ mod tests {
     #[test]
     fn measured_rows_are_searchable_by_source_and_action() {
         let found = super::runs()
-            .filter(|r| super::match_run(r, "3bc8a9 rows"))
+            .filter(|r| super::match_run(r, "65b2e7 glide"))
             .count();
         assert_eq!(found, 2);
-        assert!(super::example("KaminADE", "Session Actions", "Rows and actions").is_some());
+        assert!(
+            super::example(
+                "KaminADE",
+                "Session Actions",
+                "Glide with row actions · GPU"
+            )
+            .is_some()
+        );
         assert!(super::example("Admin", "Sidebar", "").is_none());
         let detail = super::example(
             "KaminADE",
             "Session List",
-            "Rows and actions;From selection",
+            "Glide with row actions · GPU;Glide with row actions · WARP",
         )
         .unwrap();
         assert_eq!(detail.lines().count(), 9);
