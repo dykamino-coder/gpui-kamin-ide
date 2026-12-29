@@ -4706,6 +4706,11 @@ impl Window {
                 }
                 self.leave_deferred_prepaint(entered);
                 let prepaint_end = self.prepaint_index();
+                // KaminIDE patch: a view redrawn alone lies over the draw it stands in.
+                self.lay_isolated_over(
+                    deferred_draw_ix,
+                    prepaint_start.deferred_draws_index..prepaint_end.deferred_draws_index,
+                );
                 self.next_frame.deferred_draws[deferred_draw_ix].prepaint_range =
                     prepaint_start..prepaint_end;
             }
@@ -4741,7 +4746,8 @@ impl Window {
         }
 
         let mut traversal_order = range.collect::<SmallVec<[usize; 8]>>();
-        traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
+        traversal_order
+            .sort_by_key(|ix| isolated::isolated_order(&self.next_frame.deferred_draws, *ix));
         let mut deferred_draws = mem::take(&mut self.next_frame.deferred_draws);
         for deferred_draw_ix in traversal_order {
             let mut deferred_draw = &mut deferred_draws[deferred_draw_ix];

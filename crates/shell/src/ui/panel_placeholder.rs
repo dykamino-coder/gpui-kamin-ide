@@ -54,9 +54,9 @@ fn glyph(slot: SlotIcon, scale: f32, color: gpui::Rgba) -> AnyElement {
         .into_any_element()
 }
 
-/// Большая иконка плейсхолдера: 28×24 = масштаб 2.0 от 14×12 (оригинал).
+/// The sign of an empty panel: its place in the window, as in the Layout menu.
 fn slot_glyph(slot: SlotIcon, p: &Palette) -> AnyElement {
-    glyph(slot, 2.0, rgba(p.text_muted))
+    glyph(slot, 1.5, rgba(p.text_muted))
 }
 
 /// Мини-иконка для поповера Layout panels (≈17×14) — цвет наследуется от
@@ -97,17 +97,16 @@ pub fn panel_placeholder_ex(
         .child(div().mb(px(m::SPACE_1)).child(slot_glyph(slot, p)))
         .child(
             div()
-                .text_size(px(m::FS_LG))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_size(px(m::FS_TITLE))
+                .font_weight(gpui::FontWeight(560.0))
                 .text_color(rgba(p.text_primary))
                 .child(label.to_string()),
         )
         .child(
             div()
-                .text_size(px(m::FS_SM))
+                .text_size(px(m::FS_LINE))
                 .text_color(rgba(p.text_muted))
-                // lh-snug 1.3; max-width у .hint в CSS НЕТ (ревью цикла 1)
-                .line_height(px(m::FS_SM * 1.3))
+                .line_height(px(m::FS_LINE * 1.45))
                 .text_center()
                 .child(hint.to_string()),
         )
@@ -121,15 +120,14 @@ pub fn panel_placeholder(label: &str, hint: &str, slot: SlotIcon, p: &Palette) -
 }
 
 /// ActivityPlaceholder 1:1 — пустое тело ВЫБРАННОЙ активности (без пикера):
-/// ToolIcon 36 text-disabled + label fs-md/600 + «Nothing to show here yet.»
+/// иконка тула, название и «Nothing to show here yet.»
 pub fn activity_placeholder(icon: &str, label: &str, p: &Palette) -> AnyElement {
-    const GLYPH: f32 = 36.0;
+    const GLYPH: f32 = 22.0;
     // Путь берём ИЗ мапы: у алиасов имя файла другое («problems» →
     // icons/warning.svg), а `format!("icons/{icon}.svg")` давал 404
     // ЕДИНЫЙ резолв, как у бара и стрипа (`ToolIcon`): свой код здесь
     // падал в `codicon-play` для неизвестного имени, а `<img>`-ветки не знал
     // вовсе — один тул давал «play» в теле панели и «file» в баре.
-    // svg-ветка 36 (атрибуты width/height), codicon — вендорная база 16.
     let icon_el: AnyElement =
         crate::ui::activity_bar::tool_glyph_split(icon, GLYPH, 16.0, rgba(p.text_disabled));
     div()
@@ -147,16 +145,15 @@ pub fn activity_placeholder(icon: &str, label: &str, p: &Palette) -> AnyElement 
         .child(div().mb(px(m::SPACE_1)).child(icon_el))
         .child(
             div()
-                .text_size(px(m::FS_MD))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_size(px(m::FS_TITLE))
+                .font_weight(gpui::FontWeight(560.0))
                 .text_color(rgba(p.text_primary))
                 .child(label.to_string()),
         )
         .child(
             div()
-                .text_size(px(m::FS_XS))
-                // `.hint { line-height: var(--lh-snug) }` = 1.3
-                .line_height(px(m::FS_XS * 1.3))
+                .text_size(px(m::FS_LINE))
+                .line_height(px(m::FS_LINE * 1.45))
                 .max_w(px(240.0))
                 .text_center()
                 .child("Nothing to show here yet."),

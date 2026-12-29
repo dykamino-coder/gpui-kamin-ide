@@ -87,7 +87,7 @@ pub fn webview_body_dyn(
     }
     crate::ui::panel_placeholder::panel_placeholder(
         placeholder.0,
-        "Open new tool or drag-n-drop tool from other panels",
+        "Open a tool here, or drag one from another panel.",
         placeholder.1,
         p,
     )

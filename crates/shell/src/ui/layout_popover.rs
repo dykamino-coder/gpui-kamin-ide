@@ -24,7 +24,7 @@ pub fn layout_popover(l: &LayoutSnapshot, tx: &Sender<ShellEvent>) -> AnyElement
         row(id, sign, label, slot_shown(l, slot), None, event)
     };
     let mut rows = vec![
-        list.heading("LAYOUT").into_any_element(),
+        list.heading("Layout").into_any_element(),
         row(
             "lp-main",
             SlotIcon::Main,

@@ -20,7 +20,7 @@ pub(crate) fn presets_section(list: Menu, tx: &Sender<ShellEvent>) -> Vec<AnyEle
         list.item(id, label).icon(icon).press(act(event))
     };
     let mut rows = vec![
-        list.heading("LAYOUTS").into_any_element(),
+        list.heading("Layouts").into_any_element(),
         row(
             "lpp-save",
             "save",

@@ -67,9 +67,7 @@ export function PermissionsDropdown(): JSX.Element {
       onToggle={toggle}
       align="left"
       trigger={
-        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open}
-          compactPrefix={!pendingPolicy && consolePolicy === toolsPolicy ? permissionShortName(consolePolicy) : undefined}
-        />
+        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open} />
       }
     >
       <MenuKeys

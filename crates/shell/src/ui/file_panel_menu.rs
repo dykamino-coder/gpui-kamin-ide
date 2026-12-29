@@ -51,7 +51,7 @@ pub(crate) fn file_panel_dots(open: bool, tx: &Sender<ShellEvent>, p: &Palette) 
 pub(crate) fn file_panel_menu(mode: &str, x: f32, y: f32, tx: &Sender<ShellEvent>) -> AnyElement {
     let list = Menu::new("file-panel-menu");
     let eye = crate::ui::picker_hide::hide_file_panel_button(tx, list.p);
-    let mut rows = vec![list.heading("PANEL").child(eye).into_any_element()];
+    let mut rows = vec![list.heading("Panel").child(eye).into_any_element()];
     let web = mode == "web";
     for (id, icon, label, mode) in ROWS {
         let tx = tx.clone();

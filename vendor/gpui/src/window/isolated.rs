@@ -16,6 +16,8 @@ use super::*;
 pub(crate) struct IsolatedDraw {
     pub(crate) view: AnyView,
     pub(crate) size: Size<Pixels>,
+    /// The deferred draw it stands in: it is painted right after that one.
+    within: Option<usize>,
 }
 
 /// Where the root tree of the drawn frame sits in its prepaint and paint records.
@@ -41,7 +43,21 @@ impl Window {
             draw.isolated = Some(IsolatedDraw {
                 view,
                 size: bounds.size,
+                within: None,
             });
+        }
+    }
+
+    /// The isolated draws that the deferred draw `owner` made while it was
+    /// prepainted lie over it, not under it.
+    pub(super) fn lay_isolated_over(&mut self, owner: usize, made: Range<usize>) {
+        let draws = &mut self.next_frame.deferred_draws;
+        let (priority, base, _) = isolated_order(draws, owner);
+        for draw in &mut draws[made] {
+            if let Some(isolated) = &mut draw.isolated {
+                isolated.within = Some(base);
+                draw.priority = priority;
+            }
         }
     }
 
@@ -91,4 +107,11 @@ impl Window {
         draw.element = Some(element);
         draw.layout_owner = layout_owner;
     }
+}
+
+/// The place of the draw `ix` among the deferred draws of its frame.
+pub(super) fn isolated_order(draws: &[DeferredDraw], ix: usize) -> (usize, usize, usize) {
+    let draw = &draws[ix];
+    let within = draw.isolated.as_ref().and_then(|isolated| isolated.within);
+    (draw.priority, within.unwrap_or(ix), ix)
 }

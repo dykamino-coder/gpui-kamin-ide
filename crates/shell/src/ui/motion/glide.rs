@@ -158,6 +158,22 @@ impl Strip {
             .child(self.layer())
     }
 
+    /// Set the grounds out for where the items stand now, and count frames while
+    /// one of them is on its way.
+    fn proceed(self, window: &mut Window) {
+        let state = self.state();
+        let mut held = state.borrow_mut();
+        if held.advance(self.axis) && !held.runs {
+            held.runs = true;
+            let state = state.clone();
+            go(window, move |_| {
+                let mut state = state.borrow_mut();
+                state.runs = state.advance(self.axis);
+                state.runs
+            });
+        }
+    }
+
     fn quad(self, track: &Track) -> Option<(Bounds<Pixels>, Pixels, gpui::Hsla)> {
         let (span, color) = track.now()?;
         let (way, length) = (px(span.start), px((span.end - span.start).max(8.0)));
@@ -181,11 +197,14 @@ struct Layer {
 impl RenderOnce for Layer {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let (strip, face) = (self.strip, self.face);
-        // The items before it have been laid out: forget those that are gone.
+        // The items before it have been laid out: forget those that are gone. In a
+        // window that opens the view below is laid out before them, and nothing
+        // draws it again.
         let settle = canvas(
             move |_, window, _| {
                 let mouse = window.mouse_position();
                 strip.state().borrow_mut().settle(mouse);
+                strip.proceed(window);
             },
             |_, (), _, _| {},
         );
@@ -232,20 +251,11 @@ impl std::ops::Drop for Motor {
 impl Render for Motor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.strip.state();
-        let mut held = state.borrow_mut();
         self.id = Some(cx.entity_id());
-        held.view = self.id;
-        let axis = self.strip.axis;
-        if held.advance(axis) && !held.runs {
-            held.runs = true;
-            let state = state.clone();
-            go(window, move |_| {
-                let mut state = state.borrow_mut();
-                state.runs = state.advance(axis);
-                state.runs
-            });
-        }
-        let face = (self.face.as_ref()).and_then(|face| face(held.over.as_deref()));
+        state.borrow_mut().view = self.id;
+        self.strip.proceed(window);
+        let over = state.borrow().over.clone();
+        let face = (self.face.as_ref()).and_then(|face| face(over.as_deref()));
         div().size_full().relative().children(face)
     }
 }

@@ -70,3 +70,32 @@ fn the_highlight_goes_with_the_pointer(cx: &mut TestAppContext) {
     });
     assert_eq!(drawn(cx), None, "the button is gone");
 }
+
+/// The same buttons in a window that opens: all of it is laid out at once.
+struct Opening;
+
+impl Render for Opening {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rail = cx.new(|_| Rail { shown: 3 });
+        canvas(
+            move |bounds, window, cx| {
+                let mut rail = div().size_full().child(rail).into_any_element();
+                super::super::bloom::together(true, || {
+                    rail.layout_as_root(bounds.size.into(), window, cx)
+                });
+                rail.prepaint_at(bounds.origin, window, cx);
+                rail
+            },
+            |_, mut rail, window, cx| rail.paint(window, cx),
+        )
+        .size(px(200.0))
+    }
+}
+
+#[gpui::test]
+fn the_chosen_one_has_its_ground_in_the_first_frame_of_a_window(cx: &mut TestAppContext) {
+    cx.update(crate::startup::configure);
+    let (_, cx) = cx.add_window_view(|_, _| Opening);
+    cx.run_until_parked();
+    assert_eq!(place(CHOSEN, cx), Some(20.0));
+}

@@ -27,7 +27,9 @@ pub(crate) fn fades(
                             size(px(1.0), at.size.height),
                         );
                         let share = (line as f32 + 0.5) / width;
-                        let hidden = if to_left { 1.0 - share } else { share };
+                        // Its last part hides all: no edge of an icon stays there.
+                        let to_end = if to_left { 1.0 - share } else { share };
+                        let hidden = (to_end * 1.4).min(1.0);
                         window.with_element_opacity(Some(hidden), |window| {
                             paint_cut(window, part, panel_wash(p), p);
                         });

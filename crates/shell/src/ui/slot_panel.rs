@@ -128,7 +128,7 @@ pub fn slot_panel(
         Some(el) => el,
         None => crate::ui::panel_placeholder::panel_placeholder_ex(
             label,
-            "Open new tool or drag-n-drop tool from other panels",
+            "Open a tool here, or drag one from another panel.",
             icon,
             // Оригинал: пилюля появляется только там, где placeholder получил
             // `activitySlot` — у центральной карты (`MainContent.tsx:55`) его нет

@@ -52,7 +52,7 @@ pub fn tool_picker(
         .into_iter()
         .map(|d| (d.id, d.label, d.icon));
     let eye = crate::ui::picker_hide::hide_panel_button(slot, shown, tx, list.p);
-    let mut rows = vec![list.heading("TOOLS").children(eye).into_any_element()];
+    let mut rows = vec![list.heading("Tools").children(eye).into_any_element()];
     for (id, label, icon) in built_in.chain(of_extensions) {
         let here = pinned.contains(&id);
         let home = model.slot_of(&id);

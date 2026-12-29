@@ -108,7 +108,7 @@ impl RootView {
                     Some(el) => el,
                     None => crate::ui::panel_placeholder::panel_placeholder_ex(
                         title,
-                        "Open new tool or drag-n-drop tool from other panels",
+                        "Open a tool here, or drag one from another panel.",
                         icon,
                         // `PanelPlaceholder` всегда `popDirection="up"`
                         Some(crate::ui::slot_panel::open_tool_btn(

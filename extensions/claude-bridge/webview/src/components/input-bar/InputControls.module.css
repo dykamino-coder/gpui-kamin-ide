@@ -51,8 +51,9 @@
   outline: 1px solid var(--accent-primary);
 }
 
-@container composer (max-width: 310px) {
-  .controls :global(.perm-trigger-suffix) { display: none; }
+@container composer (max-width: 350px) {
+  /* The shield alone says the mode; its name is in the tooltip. */
+  .controls > :first-child :global(.perm-trigger > span) { display: none; }
   .controls > :first-child :global(.perm-chevron) { display: none; }
   .controls > .middle:empty { display: none; }
 }
