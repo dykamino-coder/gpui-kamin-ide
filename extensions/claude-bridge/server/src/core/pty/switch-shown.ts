@@ -48,7 +48,7 @@ export function readShown(entries: JsonlEntry[]): Map<string, ShownMessage> {
 /** A retry keeps the saved cut, extended only by actual server delivery after
  * a rollback. A newer client/native snapshot alone cannot move that cut. */
 export function freezeShown(
-  session: PtySession,
+  session: Pick<PtySession, 'settingsDir'>,
   snapshot: unknown,
   delivered: Map<string, ShownMessage> = new Map(),
 ): Map<string, ShownMessage> {

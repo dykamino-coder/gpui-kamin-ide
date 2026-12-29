@@ -69,7 +69,7 @@ export function noteClaudeScreenMode(session: PtySession, mode: string): void {
   if (id) adoptClaudeMode(session, mode, id)
 }
 // SessionStart is the native CLI's prompt-ready signal before a transcript exists.
-const pristineIds = new WeakMap<PtySession, string>()
+const pristineIds = new WeakMap<object, string>()
 export function observedClaudeMode(session: PtySession): string | undefined {
   const receipt = observed.get(session)
   const id = session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId
@@ -130,7 +130,11 @@ function adoptClaudeMode(session: PtySession, mode: string, id: string): void {
   notePlanMode(session, previous, mode)
   publishClaudePermissions(session)
 }
-export function retainClaudeMode(session: PtySession, mode: ClaudeMode, alias?: string): void {
+export function retainClaudeMode(
+  session: Pick<PtySession, 'tokenId' | 'settingsDir' | 'cliConversationId' | 'conversation'>,
+  mode: ClaudeMode,
+  alias?: string,
+): void {
   const id = session.conversation?.id ?? session.cliConversationId ?? pristineIds.get(session)
   if (!id) throw new Error('Claude has not reported the conversation identity.')
   // One atomic write covers the current ID, compaction and multi-engine handoff.

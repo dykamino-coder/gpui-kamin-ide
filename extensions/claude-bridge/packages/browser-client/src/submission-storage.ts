@@ -112,9 +112,55 @@ export class SubmissionRecords {
   }
 
   readonly routes = new Map<string, Destination>()
+  /** `told`: the host has named the pick, so its silence ends it. */
+  private readonly picks = new Map<string, { to: Selection; told?: boolean }>()
+
+  /** A new connection: its first tab list names the picks that still hold. */
+  open() {
+    this.picks.clear()
+    this.load()
+  }
+
+  /** Where a message written now goes: the chat, on the engine the person picked last. */
+  destination(tab: string): Destination | undefined {
+    const route = this.routes.get(tab)
+    return route && { ...route, ...this.picks.get(tab)?.to }
+  }
+
+  pick([tab, model, engine]: unknown[]) {
+    if (typeof tab !== 'string' || typeof model !== 'string' || typeof engine !== 'string') return
+    if (engine === this.routes.get(tab)?.engine) this.picks.delete(tab)
+    else this.picks.set(tab, { to: { engine, model, effort: undefined } })
+    this.follow(tab)
+  }
+
+  /** The person picked an engine: what still waits on this page goes there too. */
+  private follow(tab: string) {
+    const { engine: next, model: chosen, effort } = this.destination(tab) ?? {}
+    for (const [key, { args }] of this.pending) {
+      const item = args[0] === tab ? this.current(key) : undefined
+      if (!item?.engine || item.returning || item.engine === next) continue
+      Object.assign(item, { engine: next, model: chosen, effort })
+      this.save(key, item)
+    }
+  }
+
+  /** The chat's session says which engine it is on before the tab list does.
+   *  A refused pick leaves the chat where it was. */
+  private restarted(tab: unknown, data: unknown) {
+    const { engine, model, effort, engineNotice, sessionId, leaving } = (data ?? {}) as Selection & { engineNotice?: unknown; sessionId?: unknown; leaving?: unknown }
+    const route = typeof tab === 'string' ? this.routes.get(tab) : undefined
+    if (!route || leaving) return false
+    // The engine the chat was on already: it opened, and the pick is still on its way.
+    if (engine && engine !== route.engine) {
+      Object.assign(route, { engine, model, effort })
+      this.picks.delete(tab as string)
+    } else if (engineNotice && !sessionId) this.picks.delete(tab as string)
+    return true
+  }
 
   moved(item: Pending) {
-    const route = this.routes.get(item.args[0])
+    const route = this.destination(item.args[0])
     if (!route || item.engine !== route.engine) return true
     if (item.chatKey) return item.chatKey !== route.chatKey || !!item.conversationId && item.conversationId !== route.conversationId
     return !!item.engine && !item.conversationId && !!route.chatKey ||
@@ -138,21 +184,30 @@ export class SubmissionRecords {
 
   // A tab can have held several other chats between snapshots. Only
   // the immutable chat key proves continuity across that gap.
-  learn(channel: string, value: unknown) {
+  learn(channel: string | undefined, value: unknown, data?: unknown) {
+    if (channel === 'session-restarted') return this.restarted(value, data)
+    if (channel !== 'tab:created' && channel !== 'tab:list-changed') return false
     const routes = this.routes
     const list = channel === 'tab:list-changed'
     if (list && !Array.isArray(value)) return false
     if (list) routes.clear()
-    for (const tab of list ? value as Array<Destination & { id: string }> : [value as Destination & { id: string }]) {
+    type Row = Destination & { id: string; goesTo?: Selection }
+    for (const tab of list ? value as Row[] : [value as Row]) {
       if (!tab?.id) continue
       const { chatKey, conversationId, cwd, engine, continuedFrom, model, effort } = tab
       routes.set(tab.id, { chatKey, conversationId, cwd, engine, continuedFrom, model, effort })
+      const pick = this.picks.get(tab.id)
+      if (tab.goesTo?.engine) {
+        this.picks.set(tab.id, { to: { ...tab.goesTo, effort: undefined }, told: true })
+        this.follow(tab.id)
+      } else if (pick?.told || pick?.to.engine === engine) this.picks.delete(tab.id)
     }
+    for (const id of this.picks.keys()) if (!routes.has(id)) this.picks.delete(id)
     for (const [key, row] of this.pending) {
       const current = routes.get(row.args[0])
       if (!row.chatKey || current?.chatKey !== row.chatKey || row.conversationId || !current.conversationId) continue
       const item = this.current(key)
-      if (!item || item.conversationId || item.chatKey !== current.chatKey || item.engine !== current.engine) continue
+      if (!item || item.conversationId || item.chatKey !== current.chatKey || item.engine !== this.destination(row.args[0])?.engine) continue
       item.conversationId = current.conversationId
       this.save(key, item)
     }

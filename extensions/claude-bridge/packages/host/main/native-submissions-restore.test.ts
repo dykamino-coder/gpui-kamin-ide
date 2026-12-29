@@ -60,7 +60,7 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
   if (mode.startsWith('switch')) {
     await vi.waitFor(() => expect(restore).toHaveBeenCalledWith('new', [original, later], ['one', 'two']))
     expect(rescue).not.toHaveBeenCalled()
-    expect(port.notice).toHaveBeenCalledWith('new', expect.stringMatching(/engine changed/i))
+    expect(port.notice).toHaveBeenCalledWith('new', expect.stringMatching(/for another engine/i))
   }
   if (mode === 'close') {
     second.observe({ kind: 'event', channel: 'tab:closed', args: ['new'] })

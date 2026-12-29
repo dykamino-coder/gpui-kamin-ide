@@ -38,6 +38,8 @@ import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { tabActivity } from '../../signals/ui'
+import { toasts } from '../../signals/toasts'
+import { beginEngineSwitch, endEngineSwitch } from '../../signals/engine-switch'
 import { REPLAY_STALL_MS, setReplayProgress } from '../../signals/replay-progress'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -73,6 +75,7 @@ beforeEach(async () => {
   })
   f.sent.mockClear()
   f.warm.mockClear()
+  toasts.value = []
   id = 'held-send-' + ++serial
   tabs.value = [{ id, status: 'connected', engine: 'claude', dormant: true } as TabInfo]
   activeTabId.value = id
@@ -84,6 +87,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  endEngineSwitch(id)
   setReplayProgress(id, null)
   await act(() => render(null, root))
   root.remove()
@@ -156,6 +160,43 @@ describe('Enter while the chat still loads', () => {
     expect(f.sent).toHaveBeenCalledOnce()
     expect(JSON.stringify(f.sent.mock.calls[0])).toContain('hello after restart')
     expect(notice()).toBeNull()
+    // Emptying the input it was sent from is no change of the held message.
+    expect(field().value).toBe('')
+    expect(toasts.peek()).toEqual([])
+  })
+
+  it.each(['moved', 'refused'])('a message held while the chat goes to a picked engine: %s', async (outcome) => {
+    beginEngineSwitch(id, 'codex', 'gpt-6.3-astra', 'ChatGPT')
+    await type('for the picked engine')
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    await act(() => {
+      endEngineSwitch(id)
+      if (outcome === 'moved') tabs.value = tabs.value.map((tab) => ({ ...tab, engine: 'codex' }))
+      setReplayProgress(id, null)
+    })
+    await tick()
+    expect(f.sent).toHaveBeenCalledTimes(outcome === 'moved' ? 1 : 0)
+    expect(field().value).toBe(outcome === 'moved' ? '' : 'for the picked engine')
+    expect(notice()).toBeNull()
+    expect(toasts.peek()).toHaveLength(outcome === 'moved' ? 0 : 1)
+  })
+
+  it('a pick made after Enter takes the held message along', async () => {
+    await type('written before the pick')
+    await act(() => setReplayProgress(id, 10))
+    await enter()
+    await act(() => { beginEngineSwitch(id, 'codex', 'gpt-6.3-astra', 'ChatGPT') })
+    await tick()
+    expect(notice()).not.toBeNull()
+    await act(() => {
+      endEngineSwitch(id)
+      tabs.value = tabs.value.map((tab) => ({ ...tab, engine: 'codex' }))
+      setReplayProgress(id, null)
+    })
+    await tick()
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(toasts.peek()).toEqual([])
   })
 
   // Live after a restart: Enter came before the wake had connected the

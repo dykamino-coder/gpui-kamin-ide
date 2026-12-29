@@ -47,8 +47,9 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
   'mcp:todo-check': 'ignore',
   'mcp:permission-check': 'ignore',
   'mcp:progress': 'ignore',
-  'mcp:response': 'ignore',
-  'mcp:denied': 'ignore',
+  // The bytes of an attachment the next engine is given with the chat.
+  'mcp:response': 'pass',
+  'mcp:denied': 'pass',
   'elicitation:response': 'ignore',
   'jsonl:subagent-select': 'ignore',
   'mcp:register-external-tools': 'ignore',
@@ -57,6 +58,8 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
   'session:drawn': 'ignore',
   // Nothing runs, so there is no console: the page says when it starts.
   'session:console-request': 'ignore',
+  // The chat moves from its files, without its engine.
+  'session:switch-engine': 'pass',
   'client-elicitation:request': 'pass',
   'client-elicitation:cancel': 'pass',
   'hook:response': 'pass',

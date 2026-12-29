@@ -1,6 +1,7 @@
 import type { DeliveryScope, HostFrame, ClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import type { QueueEntry } from '@kamin/bridge-submissions'
-import type { Address, DraftRef } from '../submission-window'
+import type { Address } from '../submission-address'
+import type { DraftRef } from '../submission-window'
 import { WorkspacePresentation } from '../presentation'
 import { deliveryKey } from '../submission-state'
 import { HostDelivery } from '../host-delivery'

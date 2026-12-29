@@ -19,7 +19,7 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
   const views = tab.window.webContents
   const leavingConversation = () => {
     tab.engine.unsentEffort = undefined
-    tab.engine.unsentPick = null
+    tab.engine.unsentPick = tab.engine.sentPick = null
   }
   return {
     label: `tab ${tabId}`,

@@ -3,6 +3,12 @@ import { WebSocket as WS } from 'ws'
 
 type ErrorSocket = Pick<WS, 'readyState' | 'send' | 'close'>
 
+/** Why a chat did not open, whether or not the reason ends its own sentence. */
+export function retryOpening(what: string, error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error)
+  return `${what}: ${reason.replace(/[.\s]+$/, '')}. Retry opening the chat.`
+}
+
 /** A rejected action leaves the authenticated session and its CLI alive. */
 export function sendActionError(ws: ErrorSocket, error: string): void {
   if (ws.readyState === WS.OPEN) sendFrameNow(ws, { type: 'session:error', error, fatal: false })

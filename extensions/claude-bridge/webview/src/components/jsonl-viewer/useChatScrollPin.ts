@@ -213,6 +213,8 @@ export function useChatScrollPin(
       // Follow if pinned, leaving the saved place for useRestoredPlace.
       if (opts?.onlyIfPinned) return motion.land(true)
       upIntentAt = -Infinity // the click came after the wheel
+      // The place a chat opens at is given up: held on, it took the view back.
+      restoringRef.current?.end()
       motion.cancel()
       el.scrollTop = el.scrollHeight
       pin(true, el)

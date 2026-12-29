@@ -100,6 +100,8 @@ export class AntigravityStartGuard {
     const { session } = chat
     if (!session) return
     chat.refused = true
+    // The chat opens anew: no client joins a session that is being stopped.
+    session.state = 'exiting'
     chat.control?.refuseStartup(unsent)
     beforeError()
     sendToClient(session.ws, {

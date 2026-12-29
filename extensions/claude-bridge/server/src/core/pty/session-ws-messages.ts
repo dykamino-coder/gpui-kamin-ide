@@ -1,15 +1,12 @@
 // The way of a client's message to its handler: what a socket answers at once,
 // what waits for a start, an engine switch or a wake, and what is refused with
 // its text.
-import { randomUUID } from 'node:crypto'
 import { warnLog } from '../logging'
 import type { ClientToServerMsg } from '../types/ws'
 import { publishClaudePermissions } from './claude-permissions'
 import { changePermissionMode } from './permission-mode-change'
-import { sendActionError } from './session-error'
 import { hibernationBlocker } from './session-hibernation'
 import { pluginsPending } from './session-plugin-change'
-import { inputBudget } from './session-input-budget'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { getSession } from './session-manager'
@@ -18,6 +15,7 @@ import type { ChatSocket } from './session-ws-chat'
 import type { SocketMessage } from './session-ws-context'
 import { dispatchSocketMessage } from './session-ws-dispatch'
 import { actionInSleep, URGENT_WAKE } from './session-ws-policy'
+import { confirmQueued, holdWhileWaiting, returnedBySwitch } from './session-ws-waiting'
 
 /** Messages that begin or end a session binding themselves. */
 const STARTS = new Set(['session:create', 'session:resume', 'session:end'])
@@ -100,60 +98,9 @@ export async function receiveSocketMessage(socket: ChatSocket, raw: Buffer | str
   }
 }
 
-/** Input waiting for a wake or switch reserves its budget first or goes back
- *  to the client with the reason (false). */
-function holdWhileWaiting(socket: ChatSocket, msg: ClientToServerMsg): (() => void) | false | undefined {
-  if (msg.type !== 'session:submitText' && msg.type !== 'session:input') return undefined
-  const { asleep } = socket.sleep
-  if (!asleep && !socket.engineSwitch) return undefined
-  if (msg.type === 'session:input' && isTerminalResponseInput(msg.data)) return undefined
-  const id = socket.authenticatedSessionId
-  const owner = asleep?.session ?? (id ? getSession(id) : undefined)
-  if (!owner) return undefined
-  const budget = inputBudget(owner)
-  const text = typeof msg.data === 'string' ? msg.data : ''
-  if (msg.type === 'session:input') {
-    const reserved = budget.reserve(Buffer.byteLength(text))
-    if (typeof reserved !== 'string') return reserved.release
-    sendActionError(socket.ws, reserved)
-    return false
-  }
-  const key = `waiting:${msg.submissionId ?? randomUUID()}`
-  const refused = budget.hold(key, text)
-  if (!refused) return () => budget.settle(key)
-  if (msg.submissionId)
-    sendToClient(socket.ws, {
-      type: 'session:submission',
-      sessionId: owner.id,
-      id: msg.submissionId,
-      text,
-      state: 'cancelled',
-      rejected: true,
-      cancelable: false,
-      warning: refused,
-      createdAt: Date.now(),
-    })
-  else sendActionError(socket.ws, refused)
-  return false
-}
-
-/** The message is confirmed at once; it waits in order for the CLI. */
-function confirmQueued(socket: ChatSocket, sessionId: string, msg: ClientToServerMsg): void {
-  if (msg.type !== 'session:submitText' || !msg.submissionId) return
-  sendToClient(socket.ws, {
-    type: 'session:submission',
-    sessionId,
-    id: msg.submissionId,
-    text: msg.data,
-    state: 'queued',
-    cancelable: false,
-    createdAt: Date.now(),
-  })
-}
-
 async function handleMessage(socket: ChatSocket, msg: ClientToServerMsg): Promise<void> {
   if (msg.type === 'session:change-claude-permission-mode') return changeMode(socket, msg)
-  const { sleep, deliveries } = socket
+  const { sleep } = socket
   if (sleep.asleep && !meetsSleep(socket, msg)) return
   if ((socket.cliPending || sleep.asleep) && msg.type === 'jsonl:subagent-select')
     void socket.openingAgent.select(msg.agentId)
@@ -161,18 +108,44 @@ async function handleMessage(socket: ChatSocket, msg: ClientToServerMsg): Promis
     socket.heldForStart.set(msg.submissionId, msg.data)
     confirmQueued(socket, socket.cliPending, msg)
   }
+  const place = waits(socket, msg) ? socket.line.take() : undefined
+  try {
+    // What an earlier message starts (a switch, say) holds the later ones again.
+    do if (!(await gatesOpen(socket, msg))) return
+    while (place && !stopsStart(socket, msg) && (await place.turn()))
+    const handled = dispatchSocketMessage(socket, msg)
+    place?.leave()
+    await handled
+  } finally {
+    place?.leave()
+  }
+}
+
+/** The message goes on only after a start, a switch or a wake. */
+function waits(socket: ChatSocket, msg: ClientToServerMsg): boolean {
+  const { asleep, waking } = socket.sleep
+  if (heldByGate(socket, msg)) return !stopsStart(socket, msg)
+  return !!asleep && actionInSleep(msg, asleep.session, !!waking) === 'wake'
+}
+
+const heldByGate = (socket: ChatSocket, msg: ClientToServerMsg): boolean =>
+  !!socket.engineSwitch && !SWITCH_COMPLETIONS.has(msg.type) && !readsNow(socket, msg)
+
+/** False when the message ends here: answered, refused or remembered. */
+async function gatesOpen(socket: ChatSocket, msg: ClientToServerMsg): Promise<boolean> {
   // An earlier waiter can start another switch as the previous gate opens.
-  while (socket.engineSwitch && !SWITCH_COMPLETIONS.has(msg.type) && !readsNow(socket, msg)) {
-    await socket.engineSwitch.catch(() => {})
-    if (!socket.open) return
+  while (heldByGate(socket, msg)) {
+    if (stopsStart(socket, msg)) break
+    const outcome = await socket.engineSwitch!.catch(() => {})
+    if (!socket.open) return false
+    if (returnedBySwitch(socket, msg, outcome)) return false
     const lost = socket.restartLost ?? socket.startLost
     if (lost && !socket.authenticatedSessionId && !STARTS.has(msg.type)) {
-      deliveries.reject(msg, lost)
-      return
+      socket.deliveries.reject(msg, lost)
+      return false
     }
   }
-  if (sleep.asleep && !(await passSleep(socket, msg))) return
-  await dispatchSocketMessage(socket, msg)
+  return !socket.sleep.asleep || passSleep(socket, msg)
 }
 
 /** A message for a sleeping chat, before it waits for anything: false when that
@@ -210,11 +183,27 @@ async function passSleep(socket: ChatSocket, msg: ClientToServerMsg): Promise<bo
       await sleep.release(msg.type)
       return socket.open
     case 'wake':
-      if (await (socket.engineSwitch ?? sleep.wake(URGENT_WAKE.has(msg.type)))) return socket.open
-      socket.deliveries.reject(msg, socket.startLost ?? 'The chat could not wake. Retry opening the chat.')
-      return false
+      return wakeFor(socket, msg)
   }
 }
+
+/** The chat wakes for the message, or goes on with another engine picked meanwhile. */
+async function wakeFor(socket: ChatSocket, msg: ClientToServerMsg): Promise<boolean> {
+  const { sleep } = socket
+  while (sleep.asleep) {
+    const outcome = await (socket.engineSwitch ?? sleep.wake(URGENT_WAKE.has(msg.type)))
+    if (!socket.open || returnedBySwitch(socket, msg, outcome)) return false
+    // A pick of another engine may have stopped this wake: the message then waits for that one.
+    if (outcome === false && !socket.engineSwitch) break
+  }
+  if (!sleep.asleep && socket.authenticatedSessionId) return true
+  socket.deliveries.reject(msg, socket.startLost ?? 'The chat could not wake. Retry opening the chat.')
+  return false
+}
+
+/** A pick of another engine does not wait for the engine it leaves to start. */
+const stopsStart = (socket: ChatSocket, msg: ClientToServerMsg): boolean =>
+  msg.type === 'session:switch-engine' && socket.engineSwitch === socket.startGate
 
 /** Claude takes some permission modes only at its start: the chat then sleeps
  *  and wakes in the new one. */

@@ -1727,7 +1727,7 @@ var init_settings_file = __esm({
       }
       /** Read inside the write queue so another edit cannot replace a field
        *  between this one reading its value and committing its change. */
-      change(edit, follow) {
+      change(edit, follow2) {
         let previous;
         return this.commit(async () => {
           let data;
@@ -1745,9 +1745,9 @@ var init_settings_file = __esm({
             data = this.restore?.().value ?? {};
           }
           return await edit(data) === false ? void 0 : data;
-        }, follow && (async () => {
+        }, follow2 && (async () => {
           try {
-            await follow();
+            await follow2();
           } catch (error) {
             try {
               if (previous !== void 0) await replaceFile(this.file, previous);
@@ -1848,10 +1848,10 @@ function readOwn(name) {
   const stored = ownFile(name).read();
   return stored === void 0 || stored === "unreadable" ? {} : stored;
 }
-async function changeOwn(name, edit, follow) {
+async function changeOwn(name, edit, follow2) {
   const target = ownFile(name);
   try {
-    await target.change(edit, follow);
+    await target.change(edit, follow2);
   } catch (error) {
     if (error instanceof AggregateError || error instanceof Error && "code" in error) throw error;
     throw new Error(`${import_path6.default.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error });
@@ -55947,6 +55947,7 @@ var ConversationIdentity = class {
 };
 
 // ../packages/client/session/core-base.ts
+var DISCONNECTED_NOTICE = "This chat is disconnected. Choose Reconnect to see the models.";
 var CoreBase = class {
   constructor(host, socket, conversationId, log, heartbeat, handoff) {
     this.host = host;
@@ -56048,6 +56049,19 @@ var CoreBase = class {
     this.link.establishFailures = 0;
     this.link.attempt = 0;
     this.reconnectNow();
+  }
+  /** The person acts in a chat that has no session: it opens now, and what held or delayed it is over. */
+  openNow() {
+    this.identity.retry();
+    this.host.closeChoice();
+    this.link.establishFailures = 0;
+    this.link.attempt = 0;
+    this.redial();
+  }
+  /** Why the chat is closed until the person acts in it: another window took it, or they disconnected it. */
+  staysClosed() {
+    if (this.heldRefusal === SESSION_TAKEN_NOTICE) return SESSION_TAKEN_NOTICE;
+    return this.link.intentional && !this.reconnectAfterHandoff ? DISCONNECTED_NOTICE : null;
   }
   reconnectNow() {
     if (this.link.intentional) return;
@@ -59428,6 +59442,16 @@ function switchTimingFields(value2) {
 
 // ../packages/client/host/session-frames.ts
 init_wire_versions();
+function switchRefused(ctx, error) {
+  emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+    inPlace: true,
+    engineNotice: `Could not switch the agent: ${error}`
+  });
+}
+var leavingFields = (ctx, engine) => ctx.leavesEngine?.(engine) ? { leaving: true } : {};
+function pickAfterEnd(ctx, error) {
+  if (ctx.leavesEngine?.() && !ctx.pickGoesOn?.()) switchRefused(ctx, error);
+}
 function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
@@ -59455,15 +59479,18 @@ function sessionFrame(msg, ctx) {
       if (settingsDir) ctx.setSettingsDir(settingsDir);
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
+      const leaving = leavingFields(ctx, engine);
       if (msg.effort || msg.model || engine || engineNotice) {
         emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
           sessionId: msg.sessionId,
           effort: msg.effort,
           model: msg.model,
           ...engine ? { engine } : {},
-          ...engineNotice ? { engineNotice } : {}
+          ...engineNotice ? { engineNotice } : {},
+          ...leaving
         });
       }
+      if (ctx.givesUpPick?.(engine)) switchRefused(ctx, "the connection was lost before the server answered.");
       ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
@@ -59482,7 +59509,8 @@ function sessionFrame(msg, ctx) {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
-        ...engine ? { engine } : {}
+        ...engine ? { engine } : {},
+        ...leavingFields(ctx, engine)
       });
       ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
@@ -59498,15 +59526,17 @@ function sessionFrame(msg, ctx) {
       ctx.setState({ status: "disconnected" });
       ctx.noteSessionExit(msg.code);
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
+      pickAfterEnd(ctx, "The agent stopped.");
       break;
     case "session:error": {
       const refused2 = classifySessionError(msg);
       if (refused2.kind === "configuration") ctx.rejectConfiguration(refused2.error);
       else if (refused2.kind === "action")
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error, ...leavingFields(ctx) });
       else {
         ctx.noteRefusal(refused2.error, refused2.retry);
         ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
+        pickAfterEnd(ctx, refused2.error);
       }
       break;
     }
@@ -59526,18 +59556,20 @@ function sessionFrame(msg, ctx) {
       if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      const leaving = !msg.engineSwitch && engine ? leavingFields(ctx, engine) : {};
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
         ...engine ? { engine } : {},
         ...rules.switchTimingFields(msg.engineSwitch),
-        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
+        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {},
+        ...leaving
       });
       if (engine) ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
+      if ((msg.engineSwitch || engine) && !leaving.leaving) ctx.settleEngineSwitch?.(true);
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     }
@@ -59547,10 +59579,7 @@ function sessionFrame(msg, ctx) {
       break;
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
-        inPlace: true,
-        engineNotice: `Could not switch the agent: ${msg.error}`
-      });
+      switchRefused(ctx, msg.error);
       break;
     default:
       return false;
@@ -60316,6 +60345,10 @@ var TabHooks = class {
   onSessionInfo = null;
   // The server told this tab the user's main agent (agent:preferences).
   onAgentPreferences = null;
+  /** The person picked a model: messages still held for the chat go to its engine. */
+  enginePicked;
+  /** The chat's session runs the engine it goes to. */
+  engineSettled;
   /** An explicit close can ask for proof that the terminal never took queued ids. */
   closingQueue;
   // Optional callback when session title arrives from server
@@ -60451,10 +60484,13 @@ function createHandlerCtx(host) {
     noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
     noteCollaboration: (value2) => permissions.noteCollaboration(value2),
     noteSessionEngine: (value2, model) => {
-      if (frame.type === "session:created" && value2) engine.settleEngineSwitch(value2 === engine.host.config.engine);
+      if (frame.type === "session:created" && value2) engine.reopened(value2);
       engine.noteSessionEngine(value2, model);
     },
     settleEngineSwitch: (ok) => engine.settleEngineSwitch(ok),
+    leavesEngine: (value2) => engine.leaves(value2),
+    givesUpPick: (value2) => !!engine.sentPick?.repeated && engine.leaves(value2),
+    pickGoesOn: () => core.pickGoesOn(),
     notifySessionInfo: (effort, model) => engine.noteSessionInfo(effort, model, frame),
     notifyActivity: (working, hookDriven) => {
       if (hookDriven && !working) history.stopImageProgress();
@@ -60584,7 +60620,7 @@ function tabCoreHost(tab) {
   const views = tab.window.webContents;
   const leavingConversation = () => {
     tab.engine.unsentEffort = void 0;
-    tab.engine.unsentPick = null;
+    tab.engine.unsentPick = tab.engine.sentPick = null;
   };
   return {
     label: `tab ${tabId}`,
@@ -60717,7 +60753,10 @@ function failTabSession(tab, error, awaitClosed) {
       (msg, send) => tab.tools.hook(msg, send),
       () => {
       },
-      () => link.scheduleReconnect()
+      // The person may have opened the chat again meanwhile.
+      () => {
+        if (!link.socket) link.scheduleReconnect();
+      }
     );
     return;
   }
@@ -60796,6 +60835,7 @@ function coreCtx(tab) {
       core.refused(error, retry);
     },
     noteSessionExit: (code) => core.exited(code),
+    pickGoesOn: () => start.goesOn(),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {
@@ -60869,11 +60909,19 @@ var TabEngine = class {
   lastEffort = null;
   unsentEffort;
   unsentPick = null;
+  /** A pick of another engine the server has not answered. */
+  sentPick = null;
   switchUndo = null;
   heldModelLists = /* @__PURE__ */ new Map();
   /** A pick or a model list request waits for the session. */
   get unsent() {
-    return !!this.unsentEffort || !!this.unsentPick || this.heldModelLists.size > 0;
+    return !!this.unsentEffort || !!(this.unsentPick ?? this.sentPick) || this.heldModelLists.size > 0;
+  }
+  /** The person picked another engine than `running`, the chat's own (or one not
+   *  known yet), and the chat has not moved: its own engine is not started for it. */
+  leaves(running2 = this.engine) {
+    const picked = (this.unsentPick ?? this.sentPick)?.picked;
+    return !!picked && picked !== running2;
   }
   changeEffort(effort) {
     if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false;
@@ -60882,23 +60930,31 @@ var TabEngine = class {
     return true;
   }
   changeModel(model, picked, shownTurn) {
+    this.pick({ model, picked, shownTurn, requestId: newId() });
+  }
+  pick(pick2) {
+    const { model, picked, shownTurn, requestId } = pick2;
     const engine = picked ?? this.getEngine();
     const switching = engine !== this.getEngine();
     if (switching && this.switchUndo) return;
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, requestId, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
     if (!sent) {
-      this.unsentPick = { model, picked, shownTurn };
+      this.unsentPick = pick2;
+      this.host.picked();
+      if (this.leaves()) this.host.openAsleep();
       return;
     }
     this.unsentPick = null;
     if (switching) {
+      this.sentPick = pick2;
       this.unsentEffort = void 0;
       this.switchUndo ??= { engine: this.host.config.engine, chosenModel: this.chosenModel };
       this.host.config = { ...this.host.config, engine };
     }
     this.chosenModel = model;
+    this.host.picked();
   }
   updateBasePrompt() {
     const basePrompt = this.host.basePrompt();
@@ -60908,12 +60964,35 @@ var TabEngine = class {
   settleEngineSwitch(ok) {
     const undo = this.switchUndo;
     this.switchUndo = null;
+    this.sentPick = null;
     if (ok || !undo) return;
     this.host.config = { ...this.host.config, engine: undo.engine };
     this.chosenModel = undo.chosenModel;
   }
+  /** The chat opened again before the answer to a pick came: the engine it is
+   *  on now is the answer. One that has not moved is asked once more. */
+  reopened(engine) {
+    const pick2 = this.sentPick;
+    const moved2 = engine === this.host.config.engine;
+    this.settleEngineSwitch(moved2);
+    if (pick2 && !moved2 && !pick2.repeated) this.unsentPick = { ...pick2, repeated: true };
+  }
+  /** The engine the chat had refused its start or ended before the answer to a pick
+   *  came: the pick waits for the chat to open again. False when it already did once. */
+  keepPick() {
+    const pick2 = this.unsentPick ?? this.sentPick;
+    this.settleEngineSwitch(false);
+    this.unsentPick = pick2 && !pick2.repeated ? { ...pick2, repeated: true } : null;
+    return !!this.unsentPick;
+  }
   getEngine() {
     return this.engine ?? this.host.legacyEngine;
+  }
+  /** The engine a pick takes the chat to, until the chat is on it. */
+  goesTo() {
+    const pick2 = this.unsentPick ?? this.sentPick;
+    const engine = pick2?.picked ?? (this.host.authenticated() ? void 0 : this.host.config.engine);
+    return engine && engine !== this.getEngine() ? { engine, model: pick2?.model ?? this.chosenModel } : void 0;
   }
   hasConsole() {
     const id = this.getEngine();
@@ -60932,7 +61011,8 @@ var TabEngine = class {
       engine,
       ...preferences ? { preferences: true } : {}
     });
-    if (!sent && hold2) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
+    if (!sent && hold2 && this.host.look(engine))
+      this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
     return sent;
   }
   setDefaultEngine(engine) {
@@ -60965,9 +61045,9 @@ var TabEngine = class {
     this.pendingModel = null;
     const pick2 = this.unsentPick;
     this.unsentPick = null;
-    if (!pick2) return;
-    const otherEngine = !!pick2.picked && pick2.picked !== this.getEngine();
-    if (otherEngine || sameEngine && model !== pick2.model) this.changeModel(pick2.model, pick2.picked, pick2.shownTurn);
+    const otherEngine = !!pick2?.picked && pick2.picked !== this.getEngine();
+    if (pick2 && (otherEngine || sameEngine && model !== pick2.model)) this.pick(pick2);
+    if (!this.goesTo()) this.host.settled();
   }
   getLastModel() {
     return this.lastModel ?? historyModel(this.host.entries(), this.getEngine(), cachePosition) ?? null;
@@ -62395,7 +62475,11 @@ function tabEngine(tab) {
     engines: () => tabHooks.engines,
     basePrompt: () => tabHooks.getBasePrompt?.(tab.config.cwd),
     entries: () => tab.history.cachedJsonlEntries,
-    infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model)
+    infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model),
+    picked: () => tabHooks.enginePicked?.(tab.tabId),
+    settled: () => tabHooks.engineSettled?.(tab.tabId),
+    openAsleep: () => tab.start.openAsleep(),
+    look: (engine) => tab.start.look(engine)
   }, tab.config);
 }
 function tabHistory(tab) {
@@ -62416,6 +62500,7 @@ function tabHistory(tab) {
 }
 
 // ../packages/client/host/tab-start.ts
+init_page_events();
 init_chat_stored_entries();
 init_tools_projection();
 var TabStart = class {
@@ -62436,6 +62521,12 @@ var TabStart = class {
   hooks;
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   toRead = false;
+  /** The next start runs no engine, whatever waits for one: a message wakes the chat. */
+  asleep = false;
+  /** The chat was last opened with no engine, and none has started since. */
+  opensAsleep = false;
+  /** The socket that has said how the chat starts. */
+  said = null;
   /** Send the initial session:create/resume once external MCP tools are ready,
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
@@ -62468,12 +62559,15 @@ var TabStart = class {
     const { token, cwd } = tab.config;
     const shared3 = hostStartFields(this.basePrompt(), tabHooks.getExternalToolSchemas?.(cwd) ?? [], host);
     tab.identity.starting();
+    this.said = sock;
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() };
     const resumeId = tab.identity.resumeTarget();
     if (resumeId) {
       const taskOwner = tools.mcp.owner;
+      const attach = this.mayStayAsleep();
+      this.opensAsleep = !attach && this.startsAsleep();
       tab.core.sendRaw({
-        ...this.mayStayAsleep() ? { attachOnly: true, taskOwner } : this.toRead && this.nothingWaits() ? { startAsleep: true, taskOwner } : {},
+        ...attach ? { attachOnly: true, taskOwner } : this.opensAsleep ? { startAsleep: true, taskOwner } : {},
         ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
           ...policyFields,
           ...configPending ? { configPending: true, configOnAttach: true } : this.hookFields(),
@@ -62488,6 +62582,46 @@ var TabStart = class {
       } }));
     }
     tab.link.armEstablish();
+  }
+  /** The person acts in a stored chat that has no session, without a word to its
+   *  engine: they pick another one. The chat opens with no engine, now, whatever
+   *  its last start ended with; a start of the engine they leave is not waited for. */
+  openAsleep() {
+    const { tab } = this;
+    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return;
+    this.asleep = true;
+    if (tab.ws && tab.ws !== this.said) return;
+    tab.core.openNow();
+  }
+  /** The person opened the menu of models, which is no act in the chat: one that another
+   *  window holds, or that they disconnected, stays so, and the menu says it. */
+  look(engine) {
+    const { core, window: window10, tabId } = this.tab;
+    const error = core.staysClosed();
+    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], error });
+    else this.openAsleep();
+    return !error;
+  }
+  /** The chat has a session, or sleeps on the server. */
+  opened(engineRuns) {
+    this.toRead = this.asleep = false;
+    if (engineRuns) this.opensAsleep = false;
+  }
+  /** The chat's engine refused its start, or ended. A pick of another engine does not
+   *  hang on that: the chat opens without it, and the pick goes out. False when there
+   *  is no way on: the chat was opened so already, and `error` answers the pick. */
+  goesOn() {
+    const { engine } = this.tab;
+    const kept2 = !this.opensAsleep && engine.leaves();
+    if (!engine.keepPick() || !kept2) {
+      engine.unsentPick = null;
+      return false;
+    }
+    this.openAsleep();
+    return true;
+  }
+  startsAsleep() {
+    return this.asleep || this.tab.engine.leaves() || this.toRead && this.nothingWaits();
   }
   /** Resume another saved conversation on the open socket. */
   resume(conversationId) {
@@ -62886,7 +63020,8 @@ var TabSession = class {
       this.console.started(msg);
     }
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
-      this.hibernating = this.start.toRead = false;
+      this.hibernating = false;
+      this.start.opened(msg.type !== "session:created");
       this.tools.mcp.owner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";
@@ -62926,8 +63061,7 @@ var SessionTab = class {
   getSettingsDir() {
     return this.session.settingsDir;
   }
-  /** The CLI conversation id — also the JSONL's basename on the server, so a
-   *  download can name its file WITHOUT first fetching the transcript. */
+  /** The CLI conversation id, also the name of the transcript on the server. */
   getConversationId() {
     return this.session.identity.conversationId;
   }
@@ -63153,6 +63287,9 @@ var SessionTab = class {
   }
   getEngine() {
     return this.session.engine.getEngine();
+  }
+  goesTo() {
+    return this.session.engine.goesTo();
   }
   hasConsole() {
     return this.session.engine.hasConsole();
@@ -66193,7 +66330,7 @@ function publishChangedComponents(tabs2) {
     for (const upload2 of uploads3.values())
       void upload2().catch((error) => console.warn("[components] Changed components were not published:", String(error)));
   };
-  const follow = () => {
+  const follow2 = () => {
     const wanted = /* @__PURE__ */ new Map();
     for (const { config: { cwd } } of started3()) {
       wanted.set(HOME, () => new FolderWatch(bridgeHome().root, "", () => publish2(HOME), trees));
@@ -66209,8 +66346,8 @@ function publishChangedComponents(tabs2) {
     }
     for (const [key2, open] of wanted) if (!watches.has(key2)) watches.set(key2, open());
   };
-  const unfollow = tabs2.onDidChangeTabs(follow);
-  follow();
+  const unfollow = tabs2.onDidChangeTabs(follow2);
+  follow2();
   return () => {
     unfollow();
     for (const watch of watches.values()) watch.close();
@@ -67472,12 +67609,12 @@ var PluginRegistry = class {
     this.plugins[key2] = [{ ...row2, sourceRevision }, ...rest];
     await this.writeRegistry();
   }
-  writeRegistry(follow) {
+  writeRegistry(follow2) {
     return changeOwn("installedPlugins", (data) => {
       this.assertCurrent();
       data.version = 2;
       data.plugins = this.plugins;
-    }, follow);
+    }, follow2);
   }
   assertCurrent() {
     if (revision2(this.installed) !== this.revision) throw new Error("Installed plugins changed. Retry the operation.");
@@ -73558,6 +73695,7 @@ var ConnectionManager = class extends SessionTab {
 var chatReaders = /* @__PURE__ */ new WeakMap();
 function tabInfo(tab) {
   const connection = tab.connection.getState();
+  const next = tab.connection.goesTo?.();
   return {
     id: tab.id,
     cwd: tab.config.cwd ?? "",
@@ -73582,6 +73720,7 @@ function tabInfo(tab) {
     dormant: tab.waits === "dormant" || void 0,
     asks: tab.asks || void 0,
     engine: tab.connection.getEngine(),
+    goesTo: next && { engine: next.engine, model: next.model ?? void 0 },
     workspacePermission: tab.connection.getWorkspacePermission(),
     permissionSelection: tab.connection.getPermissionSelection(),
     permissionPending: tab.connection.permissionPending?.() || void 0,
@@ -73760,7 +73899,10 @@ var TabActs = class {
     return this.awake(tabId)?.changeEffort(effort) ?? false;
   }
   changeModel(tabId, model, engine, shownTurn) {
-    this.awake(tabId)?.changeModel(model, engine, shownTurn);
+    const chat = this.awake(tabId);
+    const before = chat?.goesTo()?.engine;
+    chat?.changeModel(model, engine, shownTurn);
+    if (before !== chat?.goesTo()?.engine) this.open.tellListChanged();
   }
   /** An engine's model list belongs to the account, not to a chat: a chat
    *  without a socket (dormant) asks over another open chat. With none open,
@@ -73771,8 +73913,8 @@ var TabActs = class {
     if (own.requestEngineModels(engine, preferences)) return;
     for (const { connection } of this.open.byId.values())
       if (connection !== own && connection.requestEngineModels(engine, preferences)) return;
-    own.requestEngineModels(engine, preferences, true);
     wakeTab(this.open, tabId);
+    own.requestEngineModels(engine, preferences, true);
   }
   resize(tabId, cols, rows3) {
     this.connection(tabId)?.resize(cols, rows3);
@@ -75645,18 +75787,6 @@ var DEFAULT_WINDOW_LIMITS = {
   identities: 4096,
   identitiesTotal: 2e4
 };
-function submissionAddress(target, supplied) {
-  if (supplied === void 0) {
-    return { conversation: target.conversation, engine: target.engine, cwd: target.cwd, ...target.chatKey && { chatKey: target.chatKey } };
-  }
-  const { conversationId, engine, cwd, chatKey } = supplied;
-  if (chatKey !== void 0 && (typeof chatKey !== "string" || !/^conversation-[a-f0-9-]{36}$/.test(chatKey))) throw new Error("Invalid chat key");
-  if (typeof conversationId !== "string" || conversationId.length > 1024 || typeof engine !== "string" || !engine || engine.length > 128 || typeof cwd !== "string" || cwd.length > 32768) throw new Error("Invalid submission address");
-  return { conversation: conversationId, engine, cwd, ...typeof chatKey === "string" && { chatKey } };
-}
-function matches2(route, target) {
-  return (route.chatKey ? route.chatKey === target.chatKey && (!route.conversation || route.conversation === target.conversation) : !!route.conversation && route.conversation === target.conversation && route.cwd === target.cwd) && route.engine === target.engine;
-}
 function finished2(receipt) {
   return receipt.committed === true || receipt.state === "cancelled" || receipt.state === "read" || receipt.state === "uncertain" || receipt.fallbackQueue?.consumed === true || receipt.fallbackQueue?.dismissed === true;
 }
@@ -76410,20 +76540,103 @@ function closingQueue(journal, tab, session) {
   };
 }
 
-// ../packages/host/host-delivery.ts
+// ../packages/host/delivery-returns.ts
 init_submission_contract();
+var BACK = "Your queued messages are back in the input.";
+var DeliveryReturns = class {
+  constructor(journal, port, active4, chat) {
+    this.journal = journal;
+    this.port = port;
+    this.active = active4;
+    this.chat = chat;
+  }
+  journal;
+  port;
+  active;
+  chat;
+  returning = /* @__PURE__ */ new WeakSet();
+  has(delivery) {
+    return this.returning.has(delivery);
+  }
+  rescue(rows3) {
+    if (!rows3.length || !this.active()) return;
+    return Promise.all(bySelection(rows3).map((group) => {
+      const { cwd, engine, model, effort } = group[0].delivery;
+      return this.restore(this.port.rescue({ cwd, engine, model, effort }), group, true);
+    })).then(() => {
+    });
+  }
+  async restore(tab, rows3, separate = false, reason2 = "") {
+    const destination = this.chat.capture(tab);
+    if (!destination) return;
+    if (!separate && rows3.some((h) => !this.chat.belongs(tab, h.delivery))) return this.rescue(rows3);
+    for (const h of rows3) {
+      this.returning.add(h.delivery);
+      h.delivery.returning = true;
+      h.delivery.returnTo = this.port.draftOwner?.(tab) ?? tab;
+      delete h.delivery.attempt;
+      if (separate) this.journal.detach(h);
+    }
+    try {
+      if (!await this.journal.save() || !this.active()) return;
+      if (!this.chat.belongs(tab, destination)) {
+        if (!separate) await this.rescue(rows3);
+        return;
+      }
+      const drafts = rows3.map((h) => h.source ?? { text: withoutBridgeContext(h.receipt.text), attachments: [] });
+      if (!await this.port.restore(tab, drafts, rows3.map((h) => h.id))) return;
+      if (this.active() && this.chat.belongs(tab, destination)) {
+        if (separate) {
+          const { engine, model, effort } = rows3[0].delivery;
+          this.port.notice?.(tab, "The original chat closed. Check this draft before sending.", { engine, model, effort });
+        } else if (rows3.some((h) => h.delivery.engine !== destination.engine))
+          this.port.notice?.(tab, `${reason2 || "The message was for another engine."} ${BACK}`);
+        this.journal.returns.track(tab);
+      }
+      confirmReturns(this.journal, new Set(rows3.map((h) => h.delivery)));
+      await this.journal.save();
+    } finally {
+      for (const h of rows3) this.returning.delete(h.delivery);
+    }
+  }
+};
+
+// ../packages/host/submission-address.ts
+function submissionAddress(target, supplied) {
+  if (supplied === void 0) {
+    return { conversation: target.conversation, engine: target.engine, cwd: target.cwd, ...target.chatKey && { chatKey: target.chatKey } };
+  }
+  const { conversationId, engine, cwd, chatKey } = supplied;
+  if (chatKey !== void 0 && (typeof chatKey !== "string" || !/^conversation-[a-f0-9-]{36}$/.test(chatKey))) throw new Error("Invalid chat key");
+  if (typeof conversationId !== "string" || conversationId.length > 1024 || typeof engine !== "string" || !engine || engine.length > 128 || typeof cwd !== "string" || cwd.length > 32768) throw new Error("Invalid submission address");
+  return { conversation: conversationId, engine, cwd, ...typeof chatKey === "string" && { chatKey } };
+}
+function follow(route, { leaving, engine, model, effort }) {
+  return leaving && route.engine === leaving ? { ...route, engine, model, effort } : route;
+}
+function readdress(waiting5, { engine, model, effort }) {
+  const left = waiting5.filter((delivery) => !delivery.returning && delivery.engine !== engine);
+  for (const delivery of left) Object.assign(delivery, { engine, model, effort });
+  return left.length > 0;
+}
+function matches2(route, target) {
+  return (route.chatKey ? route.chatKey === target.chatKey && (!route.conversation || route.conversation === target.conversation) : !!route.conversation && route.conversation === target.conversation && route.cwd === target.cwd) && route.engine === target.engine;
+}
+
+// ../packages/host/host-delivery.ts
 var HostDelivery = class {
   constructor(journal, port, active4) {
     this.journal = journal;
     this.port = port;
     this.active = active4;
+    this.returns = new DeliveryReturns(journal, port, active4, this);
   }
   journal;
   port;
   active;
   windows = /* @__PURE__ */ new Map();
   running = /* @__PURE__ */ new Map();
-  returning = /* @__PURE__ */ new WeakSet();
+  returns;
   preparing = /* @__PURE__ */ new Set();
   waiting = /* @__PURE__ */ new Set();
   target(tab) {
@@ -76435,13 +76648,13 @@ var HostDelivery = class {
   capture(tab, supplied) {
     const target = this.target(tab);
     if (!target) return;
-    const route = { ...submissionAddress(target, supplied), ...selection(supplied ?? target) };
+    const route = follow({ ...submissionAddress(target, supplied), ...selection(supplied ?? target) }, target);
     const chatKey = this.journal.chats.lookup(route) ?? (!route.conversation && !target.conversation ? target.chatKey : void 0);
     return chatKey ? { ...route, chatKey } : route;
   }
   current(tab, route) {
     const target = this.target(tab);
-    return target && matches2(route, target);
+    return target && matches2(follow(route, target), target);
   }
   belongs(tab, route) {
     const key2 = this.journal.chats.lookup(route);
@@ -76457,7 +76670,7 @@ var HostDelivery = class {
     held2.receipt.actions = ["cancel"];
   }
   local(tab) {
-    return this.journal.submissions.of(tab).filter((h) => !!h.delivery && canReturn(h.delivery) && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed && h.receipt.state === "queued" && !this.returning.has(h.delivery));
+    return this.journal.submissions.of(tab).filter((h) => !!h.delivery && canReturn(h.delivery) && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed && h.receipt.state === "queued" && !this.returns.has(h.delivery));
   }
   async dispatch(tab, id) {
     const route = this.journal.submissions.get(tab, id)?.delivery;
@@ -76471,19 +76684,31 @@ var HostDelivery = class {
     const rows3 = this.journal.submissions.of(tab);
     if (rows3.some(awaitsAnswer)) this.waiting.add(tab);
     if (this.local(tab).length) queueMicrotask(() => {
-      const target = this.target(tab);
-      if (target && this.local(tab).some((h) => !h.delivery.returning && matches2(h.delivery, target))) this.port.wake(tab);
+      if (this.local(tab).some((h) => !h.delivery.returning && this.current(tab, h.delivery))) this.port.wake(tab);
       void this.pump(tab);
     });
   }
   retry(held2, inventory) {
-    const route = held2.delivery;
-    const target = this.target(held2.tabId);
-    if (!route || !target || target.session !== inventory.sessionId || !matches2(route, target) || !canReplay(route.attempt, inventory, held2.id, route.chatKey ?? route.conversation, target.chatKey ?? target.conversation)) return;
+    const route = held2.delivery, target = this.target(held2.tabId);
+    if (!route || !target || target.session !== inventory.sessionId || !matches2(follow(route, target), target) || !canReplay(route.attempt, inventory, held2.id, route.chatKey ?? route.conversation, target.chatKey ?? target.conversation)) return;
     this.windows.set(held2.tabId, { session: target.session, generation: inventory.receiptWindow });
-    delete route.attempt;
+    delete Object.assign(route, follow(route, target)).attempt;
     Object.assign(held2.receipt, { state: "queued", actions: ["cancel"], cancelable: true, warning: void 0 });
     this.journal.changed(held2);
+  }
+  /** The person picked the engine the chat goes on with: what waits here goes there too. */
+  picked(tab) {
+    const target = this.target(tab);
+    if (target && readdress(this.local(tab).map((h) => h.delivery).filter((route) => this.belongs(tab, route)), target)) this.journal.persist();
+  }
+  /** The chat has a session, or is on the engine it goes to: only that one is given a message. */
+  attached(tab, created = true, reason2) {
+    const session = this.target(tab)?.session;
+    if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some((h) => h.delivery?.attempt?.session === session && !h.delivery.attempt.answered)) this.waiting.delete(tab);
+    if (created && session && !this.windows.has(tab) && this.local(tab).length) setTimeout(() => {
+      void this.pump(tab);
+    }, 1e3).unref();
+    else void this.pump(tab, reason2);
   }
   settled(tab) {
     this.waiting.delete(tab);
@@ -76497,15 +76722,7 @@ var HostDelivery = class {
     this.journal.chats.close(tab);
     this.windows.delete(tab);
     this.waiting.delete(tab);
-    void this.rescue(this.local(tab));
-  }
-  rescue(rows3) {
-    if (!rows3.length || !this.active()) return;
-    return Promise.all(bySelection(rows3).map((group) => {
-      const { cwd, engine, model, effort } = group[0].delivery;
-      return this.restore(this.port.rescue({ cwd, engine, model, effort }), group, true);
-    })).then(() => {
-    });
+    void this.returns.rescue(this.local(tab));
   }
   observe(channel, args) {
     const [tab, item2] = args;
@@ -76533,13 +76750,9 @@ var HostDelivery = class {
         for (const h of this.local(tab)) h.delivery.returning = true;
         this.waiting.delete(tab);
       }
-      const session = this.target(tab)?.session;
-      if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some((h) => h.delivery?.attempt?.session === session && !h.delivery.attempt.answered)) this.waiting.delete(tab);
-      if (session && item2?.sessionId && !this.windows.has(tab) && this.local(tab).length)
-        setTimeout(() => {
-          void this.pump(tab);
-        }, 1e3).unref();
-      else void this.pump(tab);
+      const refused2 = item2?.engineNotice && !item2.sessionId && !item2.leaving && this.local(tab).some((h) => !this.current(tab, h.delivery));
+      if (refused2) item2.returns = true;
+      this.attached(tab, !!item2?.sessionId, refused2 ? item2.engineNotice : void 0);
     }
   }
   control(channel, args) {
@@ -76548,63 +76761,30 @@ var HostDelivery = class {
     if (channel === "session:escape") {
       const rows3 = this.local(tab);
       const session = this.target(tab)?.session;
-      if (rows3.length) return this.restore(tab, rows3).then(() => !!session && this.target(tab)?.session === session);
+      if (rows3.length) return this.returns.restore(tab, rows3).then(() => !!session && this.target(tab)?.session === session);
     }
     if (channel !== "submission-action") return;
     const held2 = this.local(tab).find((row2) => row2.id === id);
     if (!held2) return;
-    if (action === "cancel") return this.restore(tab, [held2]).then(() => false);
+    if (action === "cancel") return this.returns.restore(tab, [held2]).then(() => false);
     if (action === "steer") {
       held2.delivery.steer = true;
       return Promise.resolve(this.journal.save()).then(() => false);
     }
     return Promise.resolve(false);
   }
-  async restore(tab, rows3, separate = false) {
-    const destination = this.capture(tab);
-    if (!destination) return;
-    if (!separate && rows3.some((h) => !this.belongs(tab, h.delivery))) return this.rescue(rows3);
-    for (const h of rows3) {
-      this.returning.add(h.delivery);
-      h.delivery.returning = true;
-      h.delivery.returnTo = this.port.draftOwner?.(tab) ?? tab;
-      delete h.delivery.attempt;
-      if (separate) this.journal.detach(h);
-    }
-    try {
-      if (!await this.journal.save() || !this.active()) return;
-      if (!this.belongs(tab, destination)) {
-        if (!separate) await this.rescue(rows3);
-        return;
-      }
-      const drafts = rows3.map((h) => h.source ?? { text: withoutBridgeContext(h.receipt.text), attachments: [] });
-      if (!await this.port.restore(tab, drafts, rows3.map((h) => h.id))) return;
-      if (this.active() && this.belongs(tab, destination)) {
-        if (separate) {
-          const { engine, model, effort } = rows3[0].delivery;
-          this.port.notice?.(tab, "The original chat closed. Check this draft before sending.", { engine, model, effort });
-        } else if (rows3.some((h) => h.delivery.engine !== destination.engine))
-          this.port.notice?.(tab, "The engine changed. Your queued messages are back in the input.");
-        this.journal.returns.track(tab);
-      }
-      confirmReturns(this.journal, new Set(rows3.map((h) => h.delivery)));
-      await this.journal.save();
-    } finally {
-      for (const h of rows3) this.returning.delete(h.delivery);
-    }
-  }
-  pump(tab) {
+  pump(tab, reason2) {
     if (!this.local(tab).length || !this.active()) return;
     const previous = this.running.get(tab);
-    if (previous) return previous.then(() => this.pump(tab));
+    if (previous) return previous.then(() => this.pump(tab, reason2));
     const target = this.target(tab);
     if (!target) return;
     const rows3 = this.local(tab);
     const orphaned = rows3.filter((h) => !this.belongs(tab, h.delivery));
-    if (orphaned.length) return this.rescue(orphaned)?.then(() => this.pump(tab));
+    if (orphaned.length) return this.returns.rescue(orphaned)?.then(() => this.pump(tab));
     const changed2 = rows3.filter((h) => h.delivery.returning || !matches2(h.delivery, target) || !h.delivery.chatKey && !h.delivery.conversation && !target.session);
     if (!changed2.length && (!target.session || this.waiting.has(tab))) return;
-    const work = changed2.length ? this.restore(tab, changed2) : this.transmit(tab, target, rows3);
+    const work = changed2.length ? this.returns.restore(tab, changed2, false, reason2) : this.transmit(tab, target, rows3);
     const done = work.finally(() => this.running.delete(tab));
     this.running.set(tab, done);
     return changed2.length && rows3.length > changed2.length ? done.then(() => this.pump(tab)) : done;
@@ -76621,7 +76801,7 @@ var HostDelivery = class {
     for (const h of rows3) {
       this.preparing.delete(h);
       const current3 = this.target(tab);
-      if (!saved || disconnected || !current3 || h.delivery.returning || current3.session !== session || !matches2(h.delivery, current3) || this.returning.has(h.delivery) || h.receipt.state !== "queued" || this.journal.submissions.get(tab, h.id) !== h) {
+      if (!saved || disconnected || !current3 || h.delivery.returning || current3.session !== session || !matches2(h.delivery, current3) || this.returns.has(h.delivery) || h.receipt.state !== "queued" || this.journal.submissions.get(tab, h.id) !== h) {
         delete h.delivery.attempt;
         if (!saved) this.journal.giveBack(h, "Not sent. Could not save the delivery attempt.");
         continue;
@@ -76980,7 +77160,7 @@ function acceptSent(submissions, drafts, channel, args, address2) {
     }
   }
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
-  const current3 = () => !address2 || submissions.delivery?.current(tabId, address2);
+  const current3 = () => !address2 || submissions.delivery?.belongs(tabId, address2);
   const draft2 = source && current3() ? drafts?.sentFrom(tabId, source) : void 0;
   const finish = (accepted2) => {
     if (!accepted2 || !source || !current3()) return accepted2;
@@ -77174,16 +77354,18 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
       target: (id) => {
         const tab = tabs2.getTab(id);
         if (!tab) return;
-        const c = tab.connection;
+        const c = tab.connection, engine = c.getEngine(), next = c.goesTo();
         return {
           chatKey: tab.restoredKey,
           continuedFrom: tab.predecessor ? [tab.predecessor] : void 0,
           model: tab.model,
           effort: tab.effort,
           conversation: tab.conversationId ?? c.getConversationId() ?? "",
-          engine: c.getEngine(),
+          engine,
           cwd: tab.config.cwd ?? "",
-          session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : void 0
+          ...next && { leaving: engine, engine: next.engine, model: next.model ?? void 0, effort: void 0 },
+          // The engine it leaves is given nothing written for the next one: no answer is owed for it there.
+          session: !next && c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : void 0
         };
       },
       wake,
@@ -77204,6 +77386,8 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
   });
   chatReaders.set(tabs2.hooks, (id) => submissions.record(id));
   tabs2.hooks.messageWaits = (tab) => submissions.delivery?.waits(tab) ?? false;
+  tabs2.hooks.enginePicked = (tab) => submissions.delivery?.picked(tab);
+  tabs2.hooks.engineSettled = (tab) => submissions.delivery?.attached(tab);
   tabs2.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session);
   bindSentDrafts(submissions, drafts, notice);
   ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
