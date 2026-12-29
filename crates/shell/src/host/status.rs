@@ -154,7 +154,7 @@ pub fn request_status(tx: Sender<ShellEvent>) {
                             let cid = c.get("id").and_then(Value::as_str)?;
                             // ВСЕ вью контейнера, в порядке манифеста:
                             // тело панели рисует их стопкой
-                            let views: Vec<crate::activity::DynView> = snap
+                            let mut views: Vec<crate::activity::DynView> = snap
                                 .get("views")
                                 .and_then(Value::as_array)
                                 .map(|vs| {
@@ -176,11 +176,17 @@ pub fn request_status(tx: Sender<ShellEvent>) {
                                                     .to_string(),
                                                 webview: v.get("type").and_then(Value::as_str)
                                                     == Some("webview"),
+                                                own_head: v.get("head").and_then(Value::as_str)
+                                                    == Some("page"),
                                             })
                                         })
                                         .collect()
                                 })
                                 .unwrap_or_default();
+                            let one = views.len() == 1;
+                            for view in &mut views {
+                                view.own_head &= one && view.webview;
+                            }
                             Some(crate::activity::DynTool {
                                 id: cid.to_string(),
                                 label: c

@@ -1,13 +1,21 @@
 //! What every panel is made of: its head, its small buttons, its tabs, the
 //! switch between two views and the field.
 
+mod fit;
+mod over;
 mod tab;
 pub(crate) mod tree;
 
-pub(crate) use tab::{TAB_GAP, close, label, pinned, tab, tab_strip, tab_width, tabs, unsaved};
+pub(crate) use fit::{FitTabs, Unused, fit_tabs};
+pub(crate) use over::over_page;
+pub(crate) use tab::{
+    TAB_GAP, bare_width, close, label, named_width, pinned, tab, tab_strip, tab_width, tabs,
+    unsaved,
+};
 
 use crate::colors::rgba;
 use crate::ui::activate::Activate;
+use crate::ui::follow::Follow;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
@@ -196,11 +204,7 @@ pub(crate) fn switch_item(
         .whitespace_nowrap()
         .cursor_pointer()
         .text_color(if on { bright } else { rgba(p.text_muted) })
-        .child(
-            div()
-                .when(!on, |d| d.group_hover(id, move |s| s.text_color(bright)))
-                .child(text.into()),
-        )
+        .child(div().follow("name", id, bright).child(text.into()))
 }
 
 /// The ground of a field; a line of the accent stands around it while it is

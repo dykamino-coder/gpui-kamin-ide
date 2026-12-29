@@ -3,9 +3,9 @@
 use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
+use crate::icon_theme::{file_img, folder_img};
 use crate::ui::activate::Activate;
 use crate::ui::ds::state::{DesignAction, DesignState};
-use crate::icon_theme::{file_img, folder_img};
 use crate::ui::pane::tree;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -48,21 +48,27 @@ pub(crate) fn sample_tree(
             file_img(name, p)
         };
         let tx = tx.clone();
-        tree::line(id.clone(), strip.clone(), path.matches('/').count() as f32, chosen, p)
-            .child(tree::lead(tree::Lead::of(folder, open(path)), p))
-            .child(picture.flex_shrink_0().size(px(tree::ICON)))
-            .child(tree::name(name, id, None, p))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(px(m::FS_XS))
-                    .text_color(rgba(p.text_muted))
-                    .child(size),
-            )
-            .on_press(move |_, _| {
-                let action = DesignAction::TreeClick(path.to_string(), folder);
-                let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(action)));
-            })
+        tree::line(
+            id.clone(),
+            strip.clone(),
+            path.matches('/').count() as f32,
+            chosen,
+            p,
+        )
+        .child(tree::lead(tree::Lead::of(folder, open(path)), p))
+        .child(picture.flex_shrink_0().size(px(tree::ICON)))
+        .child(tree::name(name, id, None, p))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(m::FS_XS))
+                .text_color(rgba(p.text_muted))
+                .child(size),
+        )
+        .on_press(move |_, _| {
+            let action = DesignAction::TreeClick(path.to_string(), folder);
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(action)));
+        })
     });
     div()
         .w_full()
@@ -71,8 +77,6 @@ pub(crate) fn sample_tree(
         .rounded(px(m::RADIUS_MD))
         .border_1()
         .border_color(rgba(p.line))
-        .child(
-            strip.around(div().flex().flex_col().children(lines)),
-        )
+        .child(strip.around(div().flex().flex_col().children(lines)))
         .into_any_element()
 }

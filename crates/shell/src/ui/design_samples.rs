@@ -52,7 +52,10 @@ pub fn sample_context_menu(p: &Palette) -> AnyElement {
     let more = ui_icon("chevron-right", 14.0).text_color(rgba(list.p.glass.ink_3));
     let rows = [
         list.item("hide", "Hide").icon("eye-off").press(|_, _| {}),
-        list.item("move", "Move to").icon("arrow-right").tail(more).press(|_, _| {}),
+        list.item("move", "Move to")
+            .icon("arrow-right")
+            .tail(more)
+            .press(|_, _| {}),
     ];
     div()
         .w(px(200.0))

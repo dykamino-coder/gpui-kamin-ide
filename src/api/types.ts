@@ -78,6 +78,10 @@ export interface RegistryView {
    *  `customize`-located container renders its views as a TOC tree (each view is
    *  a separate page) — KaminIDE extension over stock `contributes.views`. */
   icon?: string
+  /** "page": the page fills the whole panel and draws in its head beside the
+   *  tabs, in the place `--kamin-head-left` / `--kamin-head-right` leave (their
+   *  height is `--kamin-head`). Manifest key: `kaminHead`. */
+  head?: "page"
 }
 
 export interface RegistryViewContainer {

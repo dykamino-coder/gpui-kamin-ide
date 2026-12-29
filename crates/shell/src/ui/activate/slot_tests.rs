@@ -32,6 +32,7 @@ impl Render for Slots {
                 0,
                 false,
                 false,
+                false,
                 &self.tx,
                 p,
             ))

@@ -100,7 +100,15 @@ impl RootView {
             return Some(body);
         }
         let (name, _) = crate::activity::lookup_any(&id).unwrap_or_default();
-        let head = crate::ui::pane::head(p).child(crate::ui::pane::title(name, p));
+        let (head, title) = (crate::ui::pane::head(p), crate::ui::pane::title(name, p));
+        if let Some(page) = crate::activity::page_head(&id) {
+            // Its page does not get what is pressed on the title.
+            let title = title.occlude().into_any_element();
+            let unused = Default::default();
+            let panel = crate::ui::pane::over_page(page, head, title, unused, None, body);
+            return Some(panel);
+        }
+        let head = head.child(title);
         let body = div().flex_1().min_h(px(0.)).child(body);
         let panel = div().flex().flex_col().size_full().min_h(px(0.));
         Some(panel.child(head).child(body).into_any_element())

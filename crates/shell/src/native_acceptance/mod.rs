@@ -57,6 +57,7 @@ pub(crate) fn tool(id: &str) -> Option<crate::activity::DynTool> {
             id: VIEW.into(),
             name: "Synthetic provider".into(),
             webview: true,
+            own_head: false,
         }],
     })
 }

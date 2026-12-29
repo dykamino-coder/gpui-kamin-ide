@@ -21,6 +21,7 @@ impl Render for Panel {
                 id: "v:1".into(),
                 name: "Tree".into(),
                 webview: false,
+                own_head: false,
             };
             let tree = view.contributed_tree_section(&dyn_view, view.theme.palette());
             let content = div()

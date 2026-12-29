@@ -29,17 +29,11 @@ export function ChatHeaderStrip(): JSX.Element | null {
   const sessionName = activeTab?.sessionTitle || activeTab?.folderName || activeTab?.label || ''
 
   return (
-    <div
-      class="chat-header"
-      id="chat-header"
-      // Two deliberate rows (the `.chat-header` class is already flex-column):
-      //  1) connection status (left) + session control buttons (right),
-      //  2) plan progress, centered (context/cost moved under the input).
-      // Splitting the chrome from the telemetry keeps the strip readable when the
-      // chat panel is narrow, where a single row used to overflow/clip.
-      style="flex-direction:column;align-items:stretch;gap:5px;padding:8px 10px 8px 16px"
-    >
-      <div style="display:flex;align-items:center;gap:var(--space-2);min-width:0">
+    // The row stands in the head of the panel, beside the tabs of the program,
+    // where the program leaves a place for it (`--kamin-head-left`/`-right`);
+    // the progress of a plan is a row of its own under it.
+    <div class="chat-header" id="chat-header">
+      <div class="chat-header-row">
         <ConnectionStatusBadge
           status={status}
           error={activeTab?.error}
@@ -51,7 +45,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
         />
         <SessionMenu key={tabId} tabId={tabId} title={sessionName || 'Session'} connected={connected}
           conversationId={activeTab?.conversationId} />
-        <div class="header-btn-group" style="margin-left:auto;flex:none">
+        <div class="header-btn-group" style="margin-left:auto">
           {/* Reconnect is always available (re-opens the WS → server --resume's the
               same conversation). Disconnect only makes sense while connected — it
               drops the WS, which makes the server kill the Claude CLI process. */}
@@ -62,9 +56,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
       {/* Context, tokens, cost and Compact live in the row under the chat input
           (UsageLimitsRow); only the plan progress stays up here, when a plan exists. */}
       {activePlan.value && (
-        <div style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px var(--space-3);min-width:0">
-          <PlanProgress />
-        </div>
+        <div class="chat-header-plan"><PlanProgress /></div>
       )}
     </div>
   )

@@ -7,6 +7,9 @@ pub struct DynView {
     pub name: String,
     /// `contributes.views[].type == "webview"`; иначе — TreeDataProvider-вью.
     pub webview: bool,
+    /// The page fills the panel and draws in its head beside the tabs. Only
+    /// for the one view of a container.
+    pub own_head: bool,
 }
 /// Contributed тул (view-контейнер расширения из registry: activitybar/
 /// auxiliarybar): id контейнера, label/icon (codicon-имя) контейнера и ВСЕ
@@ -34,6 +37,12 @@ pub fn dyn_tools_list() -> Vec<DynTool> {
 /// Тул-одиночка: существует ровно в одном слоте. Открыть копию в другой
 /// панели нельзя — только перетащить. Сейчас это ВСЕ contributed-тулы (вью
 /// расширений: вебвью один, второй экземпляр нечем наполнить).
+/// The page that draws in the head of the panel where the tool `id` stands.
+pub fn page_head(id: &str) -> Option<String> {
+    let tools = dyn_tools().lock().unwrap();
+    let view = tools.iter().find(|t| t.id == id)?.views.first()?;
+    view.own_head.then(|| view.id.clone())
+}
 /// Есть ли id в реестре contributed (без клонирования записи).
 pub fn dyn_has(id: &str) -> bool {
     dyn_tools().lock().unwrap().iter().any(|t| t.id == id)

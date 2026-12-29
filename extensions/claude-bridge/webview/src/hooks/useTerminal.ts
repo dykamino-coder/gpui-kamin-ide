@@ -15,6 +15,7 @@ import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/termi
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
+import { followConsoleFont } from './terminal-font'
 import { enableTerminalRenderer } from './terminal-renderer'
 
 /** True once the terminal buffer holds ANY non-blank line — used to keep the
@@ -117,6 +118,10 @@ export function useTerminal(tabId: string): TerminalRefs {
     } catch { /* malformed historical snapshot */ }
 
     const disposeRenderer = enableTerminalRenderer(terminal)
+    const leaveFont = followConsoleFont(terminal, document.fonts, () => {
+      // A hidden console is fitted when it is shown.
+      if (container.clientWidth > 0 && container.clientHeight > 0) fitAddon.fit()
+    })
 
     // Forward terminal input to server
     terminal.onData((data: string) => {
@@ -188,6 +193,7 @@ export function useTerminal(tabId: string): TerminalRefs {
       // the addon, but explicit dispose surfaces WebGL context release
       // immediately so a fast tab-recreate doesn't pile up zombie GL
       // contexts.
+      leaveFont()
       disposeRenderer()
       disposeConsole()
       try { serializeAddon.dispose() } catch { /* ignore */ }

@@ -72,11 +72,14 @@ fn html_reply(
         kamin_theme::current_palette(),
         kamin_theme::current_is_light(),
     );
+    let head = super::page_head::block(view_id);
     let motion = super::gpu_mode::reduced_motion_block();
     reply(
         "text/html",
-        format!("<script>window.__kaminIncarnation={incarnation};</script>{theme}{motion}{html}")
-            .into_bytes(),
+        format!(
+            "<script>window.__kaminIncarnation={incarnation};</script>{theme}{head}{motion}{html}"
+        )
+        .into_bytes(),
     )
 }
 

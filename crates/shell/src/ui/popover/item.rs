@@ -4,6 +4,7 @@ use super::menu::{ICON, Menu, ROW_H, ROW_RADIUS};
 use crate::colors::rgba;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::focusable;
+use crate::ui::follow::Follow;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::Ground;
 use gpui::prelude::*;
@@ -154,7 +155,7 @@ impl Item {
             .min_w(px(0.0))
             .truncate()
             .text_color(quiet)
-            .group_hover(group.clone(), move |s| s.text_color(bright))
+            .follow("name", group.clone(), bright)
             .child(self.label);
         let ground = match (self.off, self.ground) {
             (true, _) => Ground::Own,

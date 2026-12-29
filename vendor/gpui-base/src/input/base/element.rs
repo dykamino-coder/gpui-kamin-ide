@@ -2,8 +2,9 @@ use crate::input::{InputExtras as _, InputModeKind};
 use gpui::Corners;
 use gpui::Half;
 use gpui::{
-    AnyElement, App, Bounds, Edges, Element, ElementId, ElementInputHandler, Entity,
-    GlobalElementId, ContentMask};
+    AnyElement, App, Bounds, ContentMask, Edges, Element, ElementId, ElementInputHandler, Entity,
+    GlobalElementId,
+};
 use gpui::{
     HighlightStyle, Hitbox, HitboxBehavior, Hsla, InteractiveElement, IntoElement, LayoutId,
     LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Path, Pixels,
@@ -2128,7 +2129,10 @@ impl<M: InputModeKind> TextElement<M> {
                     let s = abs.start.max(cursor);
                     let e = abs.end.min(cursor + run.len);
                     if e > s {
-                        line_runs.push(TextRun { len: e - s, ..run.clone() });
+                        line_runs.push(TextRun {
+                            len: e - s,
+                            ..run.clone()
+                        });
                     }
                     cursor += run.len;
                     jx += 1;
@@ -3129,6 +3133,22 @@ impl<M: InputModeKind> Element for TextElement<M> {
             editor_style.background
         };
 
+        // KaminIDE patch: the text ends at the gutter. Upstream lets it run
+        // under the gutter and paints an opaque colour over it, so an editor
+        // could not stand on a ground that is seen through it.
+        let gutter_bounds = prepaint.line_numbers.is_some().then(|| {
+            editor_gutter_bounds(
+                input_bounds,
+                prepaint.last_layout.line_number_width,
+                prepaint.ghost_lines_height,
+                editor_paddings,
+            )
+        });
+        if let (Some(gutter), Some(color)) = (gutter_bounds, editor_style.editor_gutter_background)
+        {
+            window.paint_quad(fill(gutter, color));
+        }
+
         // Paint active line
         let mut offset_y = px(0.);
         if let Some(line_numbers) = prepaint.line_numbers.as_ref() {
@@ -3140,16 +3160,16 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 .zip(prepaint.last_layout.visible_buffer_lines.iter())
             {
                 let is_active = prepaint.current_row == Some(buffer_line);
-                let p = point(input_bounds.origin.x, origin.y + offset_y);
                 let height = line_height * lines.len() as f32;
-                // Paint the current line background
-                if is_active {
-                    if let Some(bg_color) = active_line_color {
-                        window.paint_quad(fill(
-                            Bounds::new(p, size(bounds.size.width, height)),
-                            bg_color,
-                        ));
-                    }
+                // From side to side in one piece: a colour that is seen
+                // through would be twice as strong where two pieces meet.
+                if let (true, Some(bg_color)) = (is_active, active_line_color) {
+                    let left = input_bounds.left() - editor_paddings.left;
+                    let right = input_bounds.right() + editor_paddings.right;
+                    window.paint_quad(fill(
+                        Bounds::new(point(left, origin.y + offset_y), size(right - left, height)),
+                        bg_color,
+                    ));
                 }
                 offset_y += height;
             }
@@ -3166,17 +3186,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
             px(0.)
         };
 
-        // KaminIDE patch: the text ends at the gutter. Upstream lets it run
-        // under the gutter and paints an opaque colour over it, so an editor
-        // could not stand on a ground that is seen through it.
-        let gutter_bounds = prepaint.line_numbers.is_some().then(|| {
-            editor_gutter_bounds(
-                input_bounds,
-                prepaint.last_layout.line_number_width,
-                prepaint.ghost_lines_height,
-                editor_paddings,
-            )
-        });
         let beside_gutter = gutter_bounds.map(|gutter| {
             let mut bounds = window.content_mask().bounds;
             let left = bounds.left().max(gutter.right());
@@ -3185,173 +3194,167 @@ impl<M: InputModeKind> Element for TextElement<M> {
             ContentMask { bounds }
         });
         let cursor_row_y = window.with_content_mask(beside_gutter, |window| {
-        // Paint glyph backgrounds
-        //
-        // gpui's `paint` only draws glyphs, underlines, and strikethroughs, so decoration
-        // backgrounds need their own pass. It runs ahead of the indent guides, selections,
-        // and text so a highlighted range sits under them instead of covering them.
-        let mut offset_y = invisible_top_padding;
-        for (line, &buffer_line) in prepaint
-            .last_layout
-            .lines
-            .iter()
-            .zip(prepaint.last_layout.visible_buffer_lines.iter())
-        {
-            let p = point(
-                origin.x + prepaint.last_layout.line_number_width + scroll_offset,
-                origin.y + offset_y,
-            );
+            // Paint glyph backgrounds
+            //
+            // gpui's `paint` only draws glyphs, underlines, and strikethroughs, so decoration
+            // backgrounds need their own pass. It runs ahead of the indent guides, selections,
+            // and text so a highlighted range sits under them instead of covering them.
+            let mut offset_y = invisible_top_padding;
+            for (line, &buffer_line) in prepaint
+                .last_layout
+                .lines
+                .iter()
+                .zip(prepaint.last_layout.visible_buffer_lines.iter())
+            {
+                let p = point(
+                    origin.x + prepaint.last_layout.line_number_width + scroll_offset,
+                    origin.y + offset_y,
+                );
 
-            line.paint_background(
-                p,
-                line_height,
-                text_align,
-                Some(prepaint.last_layout.content_width),
-                window,
-                cx,
-            );
+                line.paint_background(
+                    p,
+                    line_height,
+                    text_align,
+                    Some(prepaint.last_layout.content_width),
+                    window,
+                    cx,
+                );
 
-            offset_y += line.size(line_height).height;
+                offset_y += line.size(line_height).height;
 
-            // Ghost lines shift every later line down.
-            if Some(buffer_line) == prepaint.current_row {
-                offset_y += prepaint.ghost_lines_height;
-            }
-        }
-
-        // Paint indent guides
-        if let Some(path) = prepaint.indent_guides_path.take() {
-            window.paint_path(path, editor_style.border.opacity(0.85));
-        }
-
-        // Application decorations sit below the user's selection.
-        for (path, color) in &prepaint.range_decoration_fills {
-            window.paint_path(path.clone(), *color);
-        }
-        for (path, color) in &prepaint.range_decoration_frames {
-            window.paint_path(path.clone(), *color);
-        }
-
-        // Paint selections
-        if window.is_window_active() && !is_minimap {
-            let secondary_selection = Hsla {
-                s: 0.1,
-                ..editor_style.selection
-            };
-            for (path, is_active) in prepaint.search_match_paths.iter() {
-                window.paint_path(path.clone(), secondary_selection);
-
-                if *is_active {
-                    window.paint_path(path.clone(), editor_style.selection);
+                // Ghost lines shift every later line down.
+                if Some(buffer_line) == prepaint.current_row {
+                    offset_y += prepaint.ghost_lines_height;
                 }
             }
 
-            for path in prepaint.selection_paths.drain(..) {
-                window.paint_path(path, editor_style.selection);
+            // Paint indent guides
+            if let Some(path) = prepaint.indent_guides_path.take() {
+                window.paint_path(path, editor_style.border.opacity(0.85));
             }
 
-            // Paint hover highlight
-            if let Some(path) = prepaint.hover_highlight_path.take() {
-                window.paint_path(path, secondary_selection);
+            // Application decorations sit below the user's selection.
+            for (path, color) in &prepaint.range_decoration_fills {
+                window.paint_path(path.clone(), *color);
             }
-        }
-
-        // Paint document colors
-        for (path, color) in prepaint.document_color_paths.iter() {
-            let color = if disabled { color.opacity(0.5) } else { *color };
-            window.paint_path(path.clone(), color);
-        }
-
-        // Paint text with inline completion ghost line support
-        let mut offset_y = invisible_top_padding;
-        let ghost_lines = &prepaint.ghost_lines;
-        let has_ghost_lines = !ghost_lines.is_empty();
-
-        // Track the y-position of the cursor row for positioning the first line suffix
-        let mut cursor_row_y = None;
-
-        for (line, &buffer_line) in prepaint
-            .last_layout
-            .lines
-            .iter()
-            .zip(prepaint.last_layout.visible_buffer_lines.iter())
-        {
-            let row = buffer_line;
-            let line_y = origin.y + offset_y;
-            let p = point(
-                origin.x + prepaint.last_layout.line_number_width + (scroll_offset),
-                line_y,
-            );
-
-            // Paint the actual line
-            _ = line.paint(
-                p,
-                line_height,
-                text_align,
-                Some(prepaint.last_layout.content_width),
-                window,
-                cx,
-            );
-            offset_y += line.size(line_height).height;
-
-            if Some(row) == prepaint.current_row {
-                cursor_row_y = Some(line_y);
+            for (path, color) in &prepaint.range_decoration_frames {
+                window.paint_path(path.clone(), *color);
             }
 
-            // After the cursor row, paint ghost lines (which shifts subsequent content down)
-            if has_ghost_lines && Some(row) == prepaint.current_row {
-                let ghost_x = origin.x + prepaint.last_layout.line_number_width;
+            // Paint selections
+            if window.is_window_active() && !is_minimap {
+                let secondary_selection = Hsla {
+                    s: 0.1,
+                    ..editor_style.selection
+                };
+                for (path, is_active) in prepaint.search_match_paths.iter() {
+                    window.paint_path(path.clone(), secondary_selection);
 
-                for ghost_line in ghost_lines {
-                    let ghost_p = point(ghost_x, origin.y + offset_y);
+                    if *is_active {
+                        window.paint_path(path.clone(), editor_style.selection);
+                    }
+                }
 
-                    // Paint semi-transparent background for ghost line
-                    let ghost_bounds = Bounds::new(
-                        ghost_p,
-                        size(
-                            bounds.size.width - prepaint.last_layout.line_number_width,
+                for path in prepaint.selection_paths.drain(..) {
+                    window.paint_path(path, editor_style.selection);
+                }
+
+                // Paint hover highlight
+                if let Some(path) = prepaint.hover_highlight_path.take() {
+                    window.paint_path(path, secondary_selection);
+                }
+            }
+
+            // Paint document colors
+            for (path, color) in prepaint.document_color_paths.iter() {
+                let color = if disabled { color.opacity(0.5) } else { *color };
+                window.paint_path(path.clone(), color);
+            }
+
+            // Paint text with inline completion ghost line support
+            let mut offset_y = invisible_top_padding;
+            let ghost_lines = &prepaint.ghost_lines;
+            let has_ghost_lines = !ghost_lines.is_empty();
+
+            // Track the y-position of the cursor row for positioning the first line suffix
+            let mut cursor_row_y = None;
+
+            for (line, &buffer_line) in prepaint
+                .last_layout
+                .lines
+                .iter()
+                .zip(prepaint.last_layout.visible_buffer_lines.iter())
+            {
+                let row = buffer_line;
+                let line_y = origin.y + offset_y;
+                let p = point(
+                    origin.x + prepaint.last_layout.line_number_width + (scroll_offset),
+                    line_y,
+                );
+
+                // Paint the actual line
+                _ = line.paint(
+                    p,
+                    line_height,
+                    text_align,
+                    Some(prepaint.last_layout.content_width),
+                    window,
+                    cx,
+                );
+                offset_y += line.size(line_height).height;
+
+                if Some(row) == prepaint.current_row {
+                    cursor_row_y = Some(line_y);
+                }
+
+                // After the cursor row, paint ghost lines (which shifts subsequent content down)
+                if has_ghost_lines && Some(row) == prepaint.current_row {
+                    let ghost_x = origin.x + prepaint.last_layout.line_number_width;
+
+                    for ghost_line in ghost_lines {
+                        let ghost_p = point(ghost_x, origin.y + offset_y);
+
+                        // Paint semi-transparent background for ghost line
+                        let ghost_bounds = Bounds::new(
+                            ghost_p,
+                            size(
+                                bounds.size.width - prepaint.last_layout.line_number_width,
+                                line_height,
+                            ),
+                        );
+                        window.paint_quad(fill(ghost_bounds, editor_background));
+
+                        // Paint ghost line text
+                        _ = ghost_line.paint(
+                            ghost_p,
                             line_height,
-                        ),
-                    );
-                    window.paint_quad(fill(ghost_bounds, editor_background));
-
-                    // Paint ghost line text
-                    _ = ghost_line.paint(
-                        ghost_p,
-                        line_height,
-                        text_align,
-                        Some(prepaint.last_layout.content_width),
-                        window,
-                        cx,
-                    );
-                    offset_y += line_height;
+                            text_align,
+                            Some(prepaint.last_layout.content_width),
+                            window,
+                            cx,
+                        );
+                        offset_y += line_height;
+                    }
                 }
             }
-        }
 
-        for element in &mut prepaint.token_elements {
-            element.paint(window, cx);
-        }
-
-        // Paint blinking cursors (shared blink state for all carets)
-        if focused && show_cursor && !is_minimap {
-            for cursor_info in prepaint.cursor_infos_with_scroll() {
-                window.paint_quad(fill(cursor_info.bounds, editor_style.caret));
+            for element in &mut prepaint.token_elements {
+                element.paint(window, cx);
             }
-        }
-        cursor_row_y
+
+            // Paint blinking cursors (shared blink state for all carets)
+            if focused && show_cursor && !is_minimap {
+                for cursor_info in prepaint.cursor_infos_with_scroll() {
+                    window.paint_quad(fill(cursor_info.bounds, editor_style.caret));
+                }
+            }
+            cursor_row_y
         });
 
         // Paint line numbers
         let mut offset_y = px(0.);
-        if let (Some(line_numbers), Some(gutter_bounds)) =
-            (prepaint.line_numbers.as_ref(), gutter_bounds)
-        {
+        if let Some(line_numbers) = prepaint.line_numbers.as_ref() {
             offset_y += invisible_top_padding;
-
-            if let Some(gutter_bg) = editor_style.editor_gutter_background {
-                window.paint_quad(fill(gutter_bounds, gutter_bg));
-            }
 
             // Each item is the normal lines.
             for (lines, &buffer_line) in line_numbers
@@ -3359,22 +3362,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 .zip(prepaint.last_layout.visible_buffer_lines.iter())
             {
                 let p = point(input_bounds.origin.x, origin.y + offset_y);
-                let is_active = prepaint.current_row == Some(buffer_line);
-
-                let height = line_height * lines.len() as f32;
-                // paint active line number background
-                if is_active {
-                    if let Some(bg_color) = active_line_color {
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                point(gutter_bounds.origin.x, p.y),
-                                size(gutter_bounds.size.width, height),
-                            ),
-                            bg_color,
-                        ));
-                    }
-                }
-
                 for line in lines {
                     _ = line.paint(p, line_height, TextAlign::Left, None, window, cx);
                     offset_y += line_height;
@@ -3881,6 +3868,69 @@ mod tests {
                 for (caret, original) in carets.iter().zip(baseline) {
                     assert_eq!(caret.bounds.left(), original.bounds.left() - px(60.));
                 }
+            }
+        });
+    }
+
+    /// KaminIDE patch: the editor stands on a ground that is seen through it.
+    #[gpui::test]
+    fn a_clear_editor_marks_the_line_once_and_keeps_the_text_out_of_the_gutter(
+        cx: &mut TestAppContext,
+    ) {
+        let (editor, window) = decoration_editor(cx, &"wide text ".repeat(80), false);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        // A selection is painted in the field that has the keyboard.
+        cx.update(|window, cx| {
+            window.activate_window();
+            let field = gpui::Focusable::focus_handle(editor.read(cx), cx);
+            window.focus(&field, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let mark = gpui::hsla(0.6, 1., 0.5, 0.1);
+            editor.update(cx, |state, cx| {
+                state.set_editor_style(crate::input::InputEditorStyle {
+                    editor_active_line: Some(mark),
+                    selection: gpui::hsla(0.1, 1., 0.5, 1.),
+                    ..Default::default()
+                });
+                state.set_selected_range(0..800, cx);
+            });
+            window.draw(cx).clear(cx);
+            editor.update(cx, |state, cx| {
+                state.deferred_scroll_offset = Some(point(px(-300.), px(0.)));
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+
+            let scale = window.scale_factor();
+            let (gutter, input, scrolled) = {
+                let state = editor.read(cx);
+                let numbers = state.last_layout.as_ref().unwrap().line_number_width;
+                let input = state.input_bounds;
+                (
+                    input.left() + numbers,
+                    input,
+                    state.scroll_handle.offset().x,
+                )
+            };
+            assert!(scrolled < px(-100.), "the text is scrolled: {scrolled:?}");
+
+            let quads = window.painted_quads();
+            let marks = quads.iter().filter(|quad| quad.background == mark.into());
+            let marks: Vec<_> = marks.map(|quad| quad.bounds).collect();
+            assert_eq!(marks.len(), 1, "one piece from side to side: {marks:?}");
+            assert!(marks[0].left() <= input.left().scale(scale));
+            assert!(marks[0].right() >= input.right().scale(scale));
+
+            let paths = window.painted_paths();
+            assert!(!paths.is_empty(), "the selection is painted");
+            for path in paths {
+                assert!(
+                    path.bounds.left() < gutter.scale(scale),
+                    "it goes on to the left"
+                );
+                assert_eq!(path.content_mask.bounds.left(), gutter.scale(scale));
             }
         });
     }

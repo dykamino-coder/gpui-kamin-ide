@@ -64,6 +64,7 @@ pub mod file_tree;
 pub mod find_in_files;
 pub mod fmenu;
 pub mod focus_ring;
+pub(crate) mod follow;
 pub(crate) mod glyph_spinner;
 pub mod icon;
 pub mod icons;

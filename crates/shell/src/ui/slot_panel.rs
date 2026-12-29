@@ -4,7 +4,7 @@
 //! Тело активного тула строит вызывающий (root.rs) — сюда приходит готовым.
 
 use crate::ui::activity::tile::drop_placeholder;
-use crate::ui::slot_tabs::{dots, strip, tab};
+use crate::ui::slot_tabs::{dots, strip, tab, widths};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -50,6 +50,48 @@ pub(crate) fn open_tool_btn(
         .into_any_element()
 }
 
+/// The tabs of the slot as its head has room for them. `drag_over`: where the
+/// dragged tab `dragging` would stand.
+fn fitting(
+    slot: PanelSlot,
+    state: &PanelState,
+    drag_over: Option<usize>,
+    dragging: Option<&str>,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> pane::FitTabs {
+    const PLACE: f32 = 36.0;
+    let (ids, active) = (state.pinned.clone(), state.active.clone());
+    let place = drag_over.map_or(0.0, |_| PLACE + pane::TAB_GAP);
+    let (names, chosen) = (ids.clone(), active.clone());
+    let widths = move |window: &mut gpui::Window| {
+        widths(slot, &names, chosen.as_ref(), window).map(|width| width + place)
+    };
+    let (dragging, tx, p) = (dragging.map(str::to_string), tx.clone(), p.clone());
+    pane::fit_tabs(widths, move |tight| {
+        let tabs = div()
+            .id(SharedString::from(format!("tabs-{}", slot.as_str())))
+            .flex()
+            .items_center()
+            .gap(px(pane::TAB_GAP))
+            .size_full()
+            .overflow_x_scroll();
+        let place = |i| {
+            (drag_over == Some(i)).then(|| drop_placeholder(PLACE, 30.0, &p).into_any_element())
+        };
+        let parts = ids.iter().enumerate().flat_map(|(i, id)| {
+            let active = active.as_ref() == Some(id);
+            let dragged = dragging.as_ref() == Some(id);
+            let tab = tab(slot, id, i, active, tight && !active, dragged, &tx, &p);
+            place(i).into_iter().chain([tab])
+        });
+        tabs.children(parts)
+            // Вставка в КОНЕЦ (overIndex == pinned.len())
+            .children(place(ids.len()))
+            .into_any_element()
+    })
+}
+
 /// Панель-слот: tabbar (pinned>0) + body|placeholder.
 #[allow(clippy::too_many_arguments)]
 pub fn slot_panel(
@@ -68,37 +110,19 @@ pub fn slot_panel(
     let mut col = div().flex().flex_col().size_full().min_h(px(0.));
 
     // The head stays without tabs too: its menu adds a tool.
-    let mut tabs = div()
-        .id(SharedString::from(format!("tabs-{}", slot.as_str())))
-        .flex()
-        .items_center()
-        .gap(px(pane::TAB_GAP))
-        .flex_1()
-        .min_w(px(0.))
-        .overflow_x_scroll();
-    for (i, id) in state.pinned.iter().enumerate() {
-        if drag_over == Some(i) {
-            tabs = tabs.child(drop_placeholder(36.0, 30.0, p));
+    let tabs = fitting(slot, state, drag_over, dragging, tx, p);
+    let unused = tabs.unused();
+    let tabs = pane::tabs(strip(slot), tabs);
+    let dots = dots(slot, picker_up, tx, p);
+    let page = state.active.as_deref().and_then(crate::activity::page_head);
+    let body = match (page, body) {
+        (Some(page), Some(body)) => {
+            let tabs = tabs.into_any_element();
+            return pane::over_page(page, pane::tab_head(p), tabs, unused, Some(dots), body);
         }
-        tabs = tabs.child(tab(
-            slot,
-            id,
-            i,
-            state.active.as_deref() == Some(id.as_str()),
-            dragging == Some(id.as_str()),
-            tx,
-            p,
-        ));
-    }
-    // Вставка в КОНЕЦ (overIndex == pinned.len())
-    if drag_over == Some(state.pinned.len()) {
-        tabs = tabs.child(drop_placeholder(36.0, 30.0, p));
-    }
-    col = col.child(
-        pane::tab_head(p)
-            .child(pane::tabs(strip(slot), tabs))
-            .child(dots(slot, picker_up, tx, p)),
-    );
+        (_, body) => body,
+    };
+    col = col.child(pane::tab_head(p).child(tabs).child(dots));
 
     let content: AnyElement = match body {
         Some(el) => el,

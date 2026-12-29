@@ -78,11 +78,7 @@ pub(crate) fn sample_input(
         .rounded(px(10.0))
         .bg(rgba(p.raise))
         .border_1()
-        .border_color(rgba(if focused {
-            p.accent_primary
-        } else {
-            p.line
-        }))
+        .border_color(rgba(if focused { p.accent_primary } else { p.line }))
         .text_size(px(m::FS_MD))
         // `color: var(--text-primary)` — цвет НАБРАННОГО текста
         .text_color(rgba(p.text_primary));

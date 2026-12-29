@@ -74,6 +74,7 @@ mod occlusion;
 mod open_shared;
 mod outbox;
 mod page_frame;
+pub(crate) mod page_head;
 mod pointer;
 mod pointer_state;
 mod popup;

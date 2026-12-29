@@ -41,13 +41,9 @@ impl ContribItem {
         })
     }
 }
-/// Текст с `$(icon)`-токенами → children (глифы codicon + текст-куски).
-fn rich_text(
-    text: &str,
-    base: gpui::Rgba,
-    group: &SharedString,
-    hover: gpui::Rgba,
-) -> Vec<AnyElement> {
+/// Текст с `$(icon)`-токенами → children (глифы codicon + текст-куски). Their
+/// colour is that of the item.
+fn rich_text(text: &str) -> Vec<AnyElement> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find("$(") {
@@ -58,14 +54,7 @@ fn rich_text(
         if let Some(end) = after.find(')') {
             let name = &after[2..end];
             if let Some(glyph) = crate::ui::codicon_map::codicon_by_name(name) {
-                // `.item:hover { color: text-primary }` наследуется и
-                // глифом-codicon
-                out.push(
-                    codicon(glyph, 14.0)
-                        .text_color(base)
-                        .group_hover(group.clone(), move |st| st.text_color(hover))
-                        .into_any_element(),
-                );
+                out.push(codicon(glyph, 14.0).into_any_element());
             }
             rest = &after[end + 1..];
         } else {
@@ -102,10 +91,8 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
         })
         .unwrap_or(rgba(p.text_muted));
     let hover_fg = rgba(p.text_primary);
-    let group = SharedString::from(format!("sbi-g-{}", it.id));
     let mut el = div()
         .id(SharedString::from(format!("sbi-{}", it.id)))
-        .group(group.clone())
         // Свой регион досье 118: раньше и оно, и 116/119/120 указывали на
         // общий `status-bar`, то есть на кроп всей полосы
         .relative()
@@ -116,7 +103,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
         .gap(px(7.0))
         .px(px(super::item::SIDE))
         .text_color(fg)
-        .children(rich_text(&it.text, fg, &group, hover_fg));
+        .children(rich_text(&it.text));
     // Тултип — только у КЛИКАБЕЛЬНОГО элемента: некликабельный в оригинале
     // это `<button disabled>`, он гасит pointer-события, и `data-tooltip`
     // не показывается

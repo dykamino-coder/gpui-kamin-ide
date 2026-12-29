@@ -176,6 +176,7 @@ pub(crate) fn submit(body: String) -> &'static str {
         if !crate::web::document_ready(id, incarnation, document) {
             return "cancelled";
         }
+        crate::web::page_head::repeat(id);
         replay(&super::webview_owner::key(id));
         return "ok";
     }

@@ -13,7 +13,7 @@ pub mod registry;
 pub use registry::{dyn_tool, intern, is_singleton, lookup_any, static_id};
 pub mod dyn_tools;
 
-pub use dyn_tools::{DynTool, DynView, dyn_tools_list, set_dyn_tools};
+pub use dyn_tools::{DynTool, DynView, dyn_tools_list, page_head, set_dyn_tools};
 
 /// Регион тела, хостящий тулзы (порядок = activity.ts PanelSlot).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

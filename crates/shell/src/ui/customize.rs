@@ -93,13 +93,9 @@ pub fn customize_panel(
                 )], p))
                 .into_any_element()
         }
-        "design" => crate::ui::design_panel::design_panel(
-            design,
-            design_input,
-            design_input_focused,
-            tx,
-            p,
-        ),
+        "design" => {
+            crate::ui::design_panel::design_panel(design, design_input, design_input_focused, tx, p)
+        }
         "extensions" => crate::ui::extensions_panel::extensions_panel(
             None, extensions, ext_icons, ext_status, tx, p,
         ),

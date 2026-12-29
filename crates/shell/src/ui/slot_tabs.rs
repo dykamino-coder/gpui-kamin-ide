@@ -25,11 +25,37 @@ pub(crate) fn strip(slot: PanelSlot) -> crate::ui::motion::glide::Strip {
     pane::tab_strip(&format!("tabs-{}", slot.as_str()))
 }
 
+fn side(slot: PanelSlot) -> f32 {
+    if slot == PanelSlot::Main { 16.0 } else { 14.0 }
+}
+
+/// How wide the tabs `ids` are with all names and with that of the active one.
+pub(crate) fn widths(
+    slot: PanelSlot,
+    ids: &[String],
+    active: Option<&String>,
+    window: &mut gpui::Window,
+) -> [f32; 2] {
+    let known = ids.iter().filter_map(|id| Some((id, lookup_any(id)?.0)));
+    known.fold([0.0; 2], |[all, one], (id, name)| {
+        let gap = if all > 0.0 { pane::TAB_GAP } else { 0.0 };
+        let named = pane::named_width(&name, side(slot), window);
+        let short = if active == Some(id) {
+            named
+        } else {
+            pane::bare_width(side(slot))
+        };
+        [all + gap + named, one + gap + short]
+    })
+}
+
 pub(crate) fn tab(
     slot: PanelSlot,
     id: &str,
     index: usize,
     active: bool,
+    // Without its name.
+    tight: bool,
     // `.tabDragging { opacity: .3 }` (`BottomTabBar.module.css:69`)
     is_dragging: bool,
     tx: &Sender<ShellEvent>,
@@ -42,7 +68,7 @@ pub(crate) fn tab(
     let key = SharedString::from(format!("st-{}-{id}", slot.as_str()));
     let bright = rgba(p.text_primary);
     let ink = if active { bright } else { rgba(p.text_muted) };
-    let side = if slot == PanelSlot::Main { 16.0 } else { 14.0 };
+    let side = side(slot);
     let t = pane::tab(key.clone(), strip(slot), active, p)
         .tooltip(crate::ui::tooltip::tooltip(label.clone()))
         .when(is_dragging, |t| t.opacity(0.3))
@@ -57,7 +83,7 @@ pub(crate) fn tab(
             key.clone(),
             bright,
         ))
-        .child(pane::label(label, key, active, p));
+        .when(!tight, |t| t.child(pane::label(label, key, active, p)));
     let t = tool_gestures(t, slot, id, index, tx, move |at| {
         bounds_of(strip_tab_key(slot, index))
             .is_some_and(|[left, _, width, _]| f32::from(at.x) > left + width / 2.0)

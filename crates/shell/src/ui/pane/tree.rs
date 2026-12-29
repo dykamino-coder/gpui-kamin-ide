@@ -131,12 +131,14 @@ pub(crate) fn name(
     line: SharedString,
     ink: Option<gpui::Rgba>,
     p: &Palette,
-) -> Div {
+) -> Stateful<Div> {
     let bright = rgba(p.text_primary);
+    // A text knows of the pointer only with an id
     div()
         .flex_1()
         .min_w(px(0.))
         .overflow_hidden()
+        .id("name")
         .map(|name| match ink {
             Some(ink) => name.text_color(ink),
             None => name.group_hover(line, move |s| s.text_color(bright)),

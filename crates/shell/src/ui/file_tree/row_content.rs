@@ -18,9 +18,7 @@ pub(crate) fn label(
 ) -> gpui::Stateful<gpui::Div> {
     let ink = ink(deco, p);
     let tip = (deco.and_then(|d| d.tooltip.clone())).unwrap_or_else(|| path.to_string());
-    tree::name(name.to_string(), row.clone(), ink, p)
-        .id(SharedString::from(format!("lbl:{row}")))
-        .tooltip(crate::ui::tooltip::tooltip(tip))
+    tree::name(name.to_string(), row.clone(), ink, p).tooltip(crate::ui::tooltip::tooltip(tip))
 }
 
 fn ink(deco: Option<&Deco>, p: &Palette) -> Option<gpui::Rgba> {

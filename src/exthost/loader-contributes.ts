@@ -38,13 +38,14 @@ export function applyStaticContributions(registry: Registry, manifest: Record<st
       }
     }
   }
-  const views = contributes.views as Record<string, { id: string; name: string; type?: string; icon?: string }[]> | undefined
+  const views = contributes.views as Record<string, { id: string; name: string; type?: string; icon?: string; kaminHead?: string }[]> | undefined
   if (views) {
     for (const [containerId, list] of Object.entries(views)) {
       for (const v of list) {
         const view: RegistryView = { id: v.id, name: v.name, containerId }
         if (v.type === "webview") view.type = "webview"
         if (typeof v.icon === "string") view.icon = v.icon
+        if (v.kaminHead === "page") view.head = "page"
         out.push(registry.registerView(view))
         // VS Code-parity: `<viewId>.focus` reveals + focuses the view.
         out.push(registerViewFocusCommand(registry, v.id, containerId))

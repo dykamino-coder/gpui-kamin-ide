@@ -1,5 +1,6 @@
 //! Глифы активности: phosphor/codicon и подписи.
 
+use crate::ui::follow::Follow;
 use crate::ui::motion::turn::swapping;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, px, svg};
@@ -74,7 +75,7 @@ pub fn tool_glyph_group_hover(
     }
     crate::ui::icon::codicon_str(codicon_glyph(icon), codicon_px)
         .text_color(color)
-        .group_hover(group, move |s| s.text_color(hover))
+        .follow("glyph", group, hover)
         .into_any_element()
 }
 /// То же, но с РАЗНЫМИ кеглями веток: у оригинала svg-иконка тула — 18

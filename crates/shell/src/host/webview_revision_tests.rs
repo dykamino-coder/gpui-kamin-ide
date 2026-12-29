@@ -154,6 +154,7 @@ fn host_audit_r7_a4_project_round_trip_resets_ui_by_old_owner(cx: &mut TestAppCo
                 id: id.into(),
                 name: "Tools".into(),
                 webview: true,
+                own_head: false,
             };
             // Both successful readiness and exhausted retry state belong to A.
             root.apply(ShellEvent::Term(TermEvent::WebviewAlive(a.clone())), cx);

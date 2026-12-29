@@ -1,6 +1,7 @@
 //! A tab in the head of a panel: of a tool, of a file, of a shell.
 
 use crate::colors::rgba;
+use crate::ui::follow::Follow;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
@@ -8,6 +9,7 @@ use gpui::{Div, SharedString, Stateful, Window, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
+pub(crate) const TAB_HEIGHT: f32 = 30.0;
 /// Between two tabs.
 pub(crate) const TAB_GAP: f32 = 2.0;
 const PAD: f32 = 10.0;
@@ -44,7 +46,7 @@ pub(crate) fn tab(id: SharedString, strip: Strip, active: bool, p: &Palette) -> 
         .flex_shrink_0()
         .items_center()
         .gap(px(GAP))
-        .h(px(30.0))
+        .h(px(TAB_HEIGHT))
         .px(px(PAD))
         .rounded(px(m::RADIUS_SM))
         .text_size(px(m::FS_TAB))
@@ -59,13 +61,12 @@ pub(crate) fn label(
     tab: SharedString,
     active: bool,
     p: &Palette,
-) -> Div {
-    let bright = rgba(p.text_primary);
+) -> Stateful<Div> {
+    let color = if active { p.text_primary } else { p.text_muted };
     div()
         .whitespace_nowrap()
-        .when(!active, |d| {
-            d.group_hover(tab, move |s| s.text_color(bright))
-        })
+        .text_color(rgba(color))
+        .follow("name", tab, rgba(p.text_primary))
         .child(name.into())
 }
 
@@ -112,6 +113,18 @@ pub(crate) fn close(
                 .text_color(ink)
                 .group_hover(id, move |s| s.text_color(bright)),
         )
+}
+
+/// How wide a tab with only an icon is.
+pub(crate) fn bare_width(icon: f32) -> f32 {
+    PAD + icon + PAD
+}
+
+/// How wide a tab with only an icon and a name is.
+pub(crate) fn named_width(name: &str, icon: f32, window: &mut Window) -> f32 {
+    let weight = gpui::FontWeight(crate::ui::typo::UI_WEIGHT);
+    let name = crate::ui::text_fit::measure_as(name, m::FS_TAB, weight, window);
+    PAD + icon + GAP + name + PAD
 }
 
 /// How wide the tab of a file is.

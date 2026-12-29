@@ -26,7 +26,7 @@
     },
     "views": {
       "claudeBridge": [
-        { "id": "claudeBridgeChat", "name": "Claude", "type": "webview", "kaminScope": "window" }
+        { "id": "claudeBridgeChat", "name": "Claude", "type": "webview", "kaminScope": "window", "kaminHead": "page" }
       ],
       "claudeBridgePlan": [
         { "id": "claudeBridgePlanView", "name": "Plan", "type": "webview", "kaminScope": "window" }

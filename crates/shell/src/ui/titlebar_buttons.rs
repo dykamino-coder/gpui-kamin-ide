@@ -4,6 +4,7 @@ use crate::colors::rgba;
 use crate::probe::registry::probe_area;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
+use crate::ui::follow::Follow;
 use crate::ui::icon::{CHROME_CLOSE, CHROME_MAXIMIZE, CHROME_MINIMIZE, CHROME_RESTORE, codicon};
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
@@ -180,7 +181,7 @@ pub(crate) fn action_button(
             div()
                 .text_size(px(m::FS_LINE))
                 .text_color(ink)
-                .group_hover(group, move |s| s.text_color(bright))
+                .follow("name", group, bright)
                 .child(name)
         }));
     crate::ui::focus_ring::focusable(

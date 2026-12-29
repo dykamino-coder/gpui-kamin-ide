@@ -96,9 +96,7 @@ pub(crate) fn sample_tab_strip(
                     .child(label),
             );
         if active {
-            t = t
-                .bg(rgba(p.raise))
-                .text_color(rgba(p.text_primary));
+            t = t.bg(rgba(p.raise)).text_color(rgba(p.text_primary));
         } else {
             // `.tab:hover` — bg-surface 50 % + text-primary; ховера у семпла
             // не было вовсе
@@ -180,9 +178,7 @@ pub(crate) fn sample_icon_column(
                 glyph_color,
             ));
         if active {
-            b = b
-                .bg(rgba(p.raise))
-                .text_color(rgba(p.text_primary));
+            b = b.bg(rgba(p.raise)).text_color(rgba(p.text_primary));
         } else {
             // `.btn:hover` — bg-surface 50 % + text-primary
             b = b.hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)));

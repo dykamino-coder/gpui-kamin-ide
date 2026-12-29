@@ -2,6 +2,7 @@
 
 use crate::colors::rgba;
 use crate::ui::activate::Activate;
+use crate::ui::follow::Follow;
 use crate::ui::icon::ui_icon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -52,11 +53,7 @@ pub(crate) fn item(
                 .group_hover(id.clone(), move |s| s.text_color(bright)),
         ),
     };
-    let el = el.child(
-        div()
-            .child(label.into())
-            .group_hover(id, move |s| s.text_color(bright)),
-    );
+    let el = el.child(div().child(label.into()).follow("name", id, bright));
     let Some(run) = run else {
         return el.into_any_element();
     };
