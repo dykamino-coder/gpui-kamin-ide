@@ -34,7 +34,7 @@ export interface NativeSubmissionsContext {
    *  filed by chat and a chat's comes back when a tab is bound to it. */
   storage?: SubmissionStorage
   /** Settle restored receipts against the local mirror before showing them. */
-  transcriptOnDisk?: (tabId: string) => Promise<readonly QueueEntry[]>
+  transcriptOnDisk?: (tabId: string, since: number) => Promise<readonly QueueEntry[]>
   /** Attaches a dormant tab to its conversation, as the user's first act in
    *  it does: restored unconfirmed messages are settled by the server's list. */
   attach?: (tabId: string) => void

@@ -27,6 +27,13 @@ export function isFinal(receipt: SubmissionUpdate): boolean {
   return !!receipt.committed || !!receipt.rejected || receipt.state === 'read' || receipt.state === 'cancelled'
 }
 
+/** The engine has the message, by its stored row or its own word. A doubt about
+ *  it (a lost server, a restarted host) ends here, with its warning and actions. */
+export function delivered<T extends SubmissionUpdate>(receipt: T): T {
+  if (receipt.state !== 'uncertain') return { ...receipt, committed: true, actions: [] }
+  return { ...receipt, state: 'read', committed: true, cancelable: false, retryable: false, actions: [], warning: undefined }
+}
+
 export type SubmissionEnd =
   | { end: 'delivered' }
   | { end: 'returned'; warning: string; restore?: WorkspaceDraft }
@@ -43,7 +50,7 @@ export function endSubmission<T extends SubmissionUpdate>(receipt: T, how: Submi
   if (receipt.committed || receipt.rejected || receipt.state === 'cancelled') return receipt
   switch (how.end) {
     case 'delivered':
-      return { ...receipt, committed: true, actions: [] }
+      return delivered(receipt)
     case 'returned':
       return {
         ...receipt,

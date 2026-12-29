@@ -7,6 +7,7 @@ import { optimisticPrompts, rememberOptimisticPrompt, settle, settledIds } from 
 import { receiptForQueue } from './submission-receipt'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import {
+  delivered,
   draftAttachmentKinds,
   endSubmission,
   isFinal,
@@ -127,7 +128,7 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
   // History can arrive before the UUID. Resolve it before deciding whether
   // to enqueue a fallback, and stop at the first match from the newest end.
   if (item.uuid && !item.committed && transcriptHasUuid(jsonlEntriesByTab.peek().get(tabId) ?? [], item.uuid))
-    item.committed = true
+    Object.assign(item, delivered(item))
   if (
     item.committed ||
     item.rejected ||

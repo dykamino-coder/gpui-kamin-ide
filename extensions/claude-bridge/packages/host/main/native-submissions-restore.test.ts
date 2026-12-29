@@ -203,11 +203,26 @@ it('a restored receipt the transcript on disk already shows is settled before an
   await disk
   await Promise.resolve()
 
-  expect(shown(after.published, 'tab-new').some((r) => r.state === 'uncertain' && !r.committed)).toBe(false)
+  expect(shown(after.published, 'tab-new').filter((r) => r.state === 'uncertain')).toEqual([])
   const [settled] = receipts(after.ledger.snapshot(), 'tab-new')
-  expect(settled).toMatchObject({ id: 'm1', committed: true })
+  // Nothing of the doubt is left for a page to draw (INC-2026-0381).
+  expect(settled).toMatchObject({ id: 'm1', state: 'read', committed: true, actions: [] })
+  expect(settled.warning).toBeUndefined()
   // The barrier against a second delivery stays.
   expect(await after.ledger.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab-new', 'run the migration tests', 'm1'] })).toBe(false)
+})
+
+it('a message an earlier run filed as delivered and doubted at once comes back as delivered', async () => {
+  await sentBeforeRestart('answered long ago')
+  const file = path.join(dir, 'workspace-submissions-v2.json')
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+  Object.assign(state.submissions[0].receipt, { state: 'uncertain', committed: true, uuid: 'row-1', actions: ['dismiss'], warning: 'doubt' })
+  fs.writeFileSync(file, JSON.stringify(state))
+  const after = host(new Map([['tab-new', 'chat-a']]), async () => [])
+  after.ledger.bound('tab-new')
+  const [restored] = receipts(after.ledger.snapshot(), 'tab-new')
+  expect(restored).toMatchObject({ id: 'm1', state: 'read', committed: true, actions: [] })
+  expect(restored.warning).toBeUndefined()
 })
 
 it('a restored receipt the transcript on disk does not show is shown as uncertain once checked', async () => {

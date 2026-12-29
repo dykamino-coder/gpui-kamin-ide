@@ -43,6 +43,7 @@ export {
 } from './submission-queue.js'
 export {
   isFinal,
+  delivered,
   endSubmission,
   obsoleteSubmission,
   reconcileReturn,

@@ -15,7 +15,7 @@ export interface HistoryTodos {
   settle?(): void
 }
 export interface HistorySocket { readyState: number; pause(): void; resume(): void }
-import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror.js'
+import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMessagesSince, replayFromMirror } from './chat-history-mirror.js'
 import { keepWithinLimits, recordsAdded, recordsCleared, toolUsageHistory } from './chat-history-memory.js'
 import { getViewSnapshot, replayJsonlToRenderer, type ViewSnapshot } from './chat-history-replay.js'
 import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
@@ -99,7 +99,7 @@ export class ChatHistoryStore {
 
   async getMirrorCursor(): Promise<HistoryCursor | null> { return getMirrorCursor.call(this) }
 
-  async readMirrorTail(maxRecords: number): Promise<unknown[]> { return readMirrorTail.call(this, maxRecords) }
+  async readMessagesSince(since: number): Promise<unknown[]> { return readMessagesSince.call(this, since) }
 
   async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> { return loadOlderPage.call(this, beforePos, count, range) }
 
