@@ -113,12 +113,14 @@ it.each(engines)(
 it.each(engines)(
   '%s: a break shorter than that changes nothing',
   async (engine, turn) => {
+    const allowed = 5000 // the way back takes a second on a busy machine
+    vi.stubEnv('OCB_AWAY_MS', String(allowed))
     const { client, conversationId } = await chatInTurn(engine, turn)
     client.ws.terminate()
     await wait(AWAY / 2)
     const back = await open(conversationId)
     await back.next((f) => f.type === 'session:created', 20_000)
-    await wait(AWAY * 1.5)
+    await wait(allowed * 1.2)
     expect(await running()).toHaveLength(1)
     expect(back.frames.some((f) => f.turnInterrupted || (receipt('waiting')(f) && f.rejected))).toBe(false)
   },

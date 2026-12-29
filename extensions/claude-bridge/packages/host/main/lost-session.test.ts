@@ -165,3 +165,13 @@ it('sent again under the first list, it stays on its way when the new list begin
   expect(chat.row()).toMatchObject({ state: 'queued' })
   expect(chat.sent).toHaveLength(2)
 })
+
+// Why the server repeats the ids in its new list.
+it.each([[['one'], 'queued'], [[], 'uncertain']])('a message known a moment ago is %j in the next list: %s', async (second, state) => {
+  const chat = await lost('window')
+  chat.connect('second')
+  chat.list(['one'], 'window', true)
+  chat.list(second as string[], 'next')
+  await chat.ledger.flush()
+  expect(chat.row()?.state).toBe(state)
+})

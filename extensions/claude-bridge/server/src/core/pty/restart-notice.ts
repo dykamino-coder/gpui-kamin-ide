@@ -12,6 +12,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
 import { lastUuidIn } from '../conversation/log-read'
 import { warnLog } from '../logging'
+import { readHistoryPage } from './jsonl-page'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
 import { latestTurnMessage } from './submission-receipts'
@@ -53,6 +54,15 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
     out.push(entry, ...notices.filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid))
   }
   return out
+}
+
+/** The notices of the rows a client holds up to `pos`: it may have been away as they were written, and its copy of
+ *  the chat has only the transcript's own rows. */
+export async function noticesBefore(transcript: string, pos: number): Promise<JsonlEntry[]> {
+  const notices = noticesOf(transcript)
+  if (!notices.length) return []
+  const held = new Set((await readHistoryPage(transcript, pos)).records.map((row) => row.uuid))
+  return notices.filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
 }
 
 /** Called before a session is stopped. For one in a turn (or one whose agents work in the background): the

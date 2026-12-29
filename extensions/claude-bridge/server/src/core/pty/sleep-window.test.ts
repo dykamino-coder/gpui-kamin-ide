@@ -63,7 +63,7 @@ it('a session that ended without its client says what became of every message, o
   said('late', 'read', { committed: true })
   settle()
 
-  const frames: Record<string, any>[] = []
+  const frames: Record<string, unknown>[] = []
   const ws = { readyState: 1, bufferedAmount: 0, send: (text: string) => void frames.push(JSON.parse(text)) }
   const open = () =>
     publishOpeningWindow(ws as unknown as WebSocket, {

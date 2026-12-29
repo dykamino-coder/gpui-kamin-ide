@@ -10,8 +10,10 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
 import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { readLogEntriesWithSwitches } from '../conversation/switched-log'
+import type { HistoryEnd } from './transcript-touch'
 import { TURN_INTERRUPTED, interruptedTurn } from './restart-notice'
 import { transcriptFrames } from './session-jsonl-wiring'
+import { JsonlWatcher } from './jsonl-watcher'
 import { freezeTurnState } from './session-publication'
 import { forgetQueueReceipt, publishSubmission, recordSubmissionRow, registerSubmission } from './submission-receipts'
 
@@ -81,6 +83,41 @@ it('keeps the client on the turn it saw when the stopped CLI reports idle before
   record?.()
   expect(frames.filter((frame) => frame.type === 'session:activity').map((frame) => frame.isWorking)).toEqual([true])
   expect(frames.at(-1)).toMatchObject({ type: 'jsonl:entries' })
+})
+
+/** What a client is sent that holds the file up to cursor. */
+async function shownTo(history: ConstructorParameters<typeof JsonlWatcher>[10]) {
+  const rows: JsonlEntry[] = []
+  const frames = transcriptFrames('claude', false, 's1')
+  let done = () => {}
+  const complete = new Promise<void>((resolve) => (done = resolve))
+  const watcher: JsonlWatcher = new JsonlWatcher(
+    0,
+    (entries, replay) => rows.push(...(frames.entries(entries, replay, file).entries as JsonlEntry[])) > 0,
+    (status) => status.replayComplete && done(),
+    ...([undefined, undefined, undefined, undefined, undefined, undefined, undefined] as const),
+    history,
+  )
+  watcher.start(file)
+  await complete
+  const end = watcher.historyEnd() as HistoryEnd
+  watcher.stop()
+  return { end, rows: rows.map((row) => (row as { subtype?: string }).subtype ?? row.uuid) }
+}
+
+it('tells a client that comes back with every row of the cut turn, once', async () => {
+  const { end } = await shownTo({ mode: 'paged' })
+  interruptedTurn(session('turn').live)?.()
+  const back = await shownTo({ mode: 'paged', cursor: end })
+  expect(back.rows).toEqual([TURN_INTERRUPTED])
+  // The session's own watcher goes on from what the opening has shown.
+  expect((await shownTo({ mode: 'paged', cursor: back.end, continued: true })).rows).toEqual([])
+  // Its copy of the chat has no service rows: after the next turn it still learns of this one.
+  const next = { type: 'user', uuid: 'u2', parentUuid: 'a1', message: { role: 'user', content: 'go on' } }
+  fs.appendFileSync(file, JSON.stringify(next) + '\n')
+  expect((await shownTo({ mode: 'paged', cursor: end })).rows).toEqual([TURN_INTERRUPTED, 'u2'])
+  const { end: all } = await shownTo({ mode: 'paged' })
+  expect((await shownTo({ mode: 'paged', cursor: all })).rows).toEqual([TURN_INTERRUPTED])
 })
 
 const retryOf = (frames: Record<string, unknown>[]) =>
