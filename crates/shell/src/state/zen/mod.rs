@@ -111,6 +111,11 @@ impl RootView {
             return;
         }
         let active = self.active_session().cloned();
+        if !on && active.is_some() {
+            // The person goes on typing in the same chat, as on the way in.
+            self.pending_keyboard_view =
+                Some(crate::host::webview_documents::CHAT_VIEW_ID.to_owned());
+        }
         self.zen.on = on;
         self.zen.held = None;
         if on {
