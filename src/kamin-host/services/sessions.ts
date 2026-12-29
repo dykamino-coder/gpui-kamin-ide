@@ -213,37 +213,30 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
   const session = id === null ? null : state().sessions.find((s) => s.id === id)
   if (session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
-    if (session) {
-      const metadata = { ...session.metadata }
-      delete metadata.closeWhenIdle
-      patchSession(session.id, { lastOpened: Date.now(), open: true, metadata })
-    }
+    if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
     emit(true)
   }
   return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
 }
 
-/** One snapshot for a strip change. Only an explicit disconnect may end busy work.
- *  The extension checks the live connection, which can be ahead of session metadata. */
-function closeTabs(match: (row: KaminSession) => boolean, batch: boolean): SessionsSnapshot {
+/** Publish one strip change and one selection. Bridge owns SessionEnd for
+ *  each open → closed transition, whether the user chose one chat or many. */
+function closeTabs(match: (row: KaminSession) => boolean): SessionsSnapshot {
   const current = state()
   let changed = false
+  let switchTab = false
   const rows = current.sessions.map(row => {
     if (!match(row)) return row
     changed = true
-    const metadata = { ...row.metadata }
-    if (batch) metadata.closeWhenIdle = true
-    else delete metadata.closeWhenIdle
-    return { ...row, open: false, metadata }
+    if (row.id === current.activeSessionId) switchTab = true
+    return { ...row, open: false }
   })
   if (!changed) return snapshot()
   current.sessions = rows
-  const active = current.activeSessionId
-  const switchTab = active !== null && !rows.some(row => row.id === active && row.open)
   if (switchTab) current.activeSessionId = rows.find(row => row.open)?.id ?? null
   emit(switchTab)
   return snapshot()
 }
 
-export const deactivateSession = (id: string): SessionsSnapshot => closeTabs(row => row.id === id, false)
-export const closeUnpinned = (): SessionsSnapshot => closeTabs(row => !!row.open && !row.pinned, true)
+export const deactivateSession = (id: string): SessionsSnapshot => closeTabs(row => row.id === id)
+export const closeUnpinned = (): SessionsSnapshot => closeTabs(row => !!row.open && !row.pinned)

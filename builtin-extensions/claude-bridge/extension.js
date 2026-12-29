@@ -57085,9 +57085,6 @@ var TabElicitations = class {
   // Keep answers until the server acknowledges them or lists the question as
   // closed. A successful socket send alone cannot prove server receipt.
   answers = /* @__PURE__ */ new Map();
-  get busy() {
-    return !!(this.pending.size || this.answers.size || this.saving.size);
-  }
   has(requestId) {
     return this.pending.has(requestId);
   }
@@ -59803,9 +59800,6 @@ function waitForSessionClosed(sock, runHook2, onMessage = () => {
 var MAX_REFUSAL_RESTORES = 64;
 var RefusalRestores = class {
   items = /* @__PURE__ */ new Map();
-  get empty() {
-    return this.items.size === 0;
-  }
   note(id, checked) {
     if (!id || this.items.has(id)) return;
     this.items.set(id, checked);
@@ -63081,6 +63075,7 @@ var SessionTab = class {
   isIdentityHeld() {
     return this.session.identity.hold !== null;
   }
+  // ── Connection ──────────────────────────────────────────
   /** Uploads this machine's hooks for a session start; unset: nothing to upload. */
   get prepareHookSnapshot() {
     return this.session.start.upload;
@@ -63088,6 +63083,7 @@ var SessionTab = class {
   set prepareHookSnapshot(upload2) {
     this.session.start.upload = upload2;
   }
+  /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   get openToRead() {
     return this.session.start.toRead;
   }
@@ -63113,11 +63109,6 @@ var SessionTab = class {
   disconnect(opts = {}) {
     this.session.disconnect(opts);
   }
-  /** A batch must never act on stale activity in the shell snapshot. */
-  canSleep() {
-    const t = this.session;
-    return t.start.nothingWaits() && !t.core.handoffWait && t.restores.empty && !t.elicitations.busy && !t.tools.mcp.permissions.size && !this.isIdentityHeld();
-  }
   /** Final teardown. Only an explicit tab close ends the server CLI. */
   dispose(opts = {}) {
     const { session } = this;
@@ -63131,15 +63122,19 @@ var SessionTab = class {
     core.handoffWait = void 0;
     session.history.clearJsonlCache();
   }
+  /** The connection state as the views get it. */
   getState() {
     return this.session.connection.shown();
   }
+  /** The tab's own state (includes 'authenticated'). */
   getExtendedState() {
     return { ...this.session.connection.state };
   }
+  /** Explicit user choice: bind this tab to a new conversation. */
   chooseNewConversation() {
     this.session.core.chooseNewConversation();
   }
+  /** Explicit user choice: resume the stored conversation again. */
   retryStoredConversation() {
     this.session.core.retryStoredConversation();
   }
@@ -63286,6 +63281,7 @@ var SessionTab = class {
   finishPlanMode(nativeExit = false) {
     this.session.permissions.finishPlanMode(nativeExit);
   }
+  // ── Engine and model ────────────────────────────────────
   get lastEffort() {
     return this.session.engine.lastEffort;
   }
@@ -74096,19 +74092,18 @@ var TabManager = class {
     emitPageEvent(this.open.window.webContents, "bridge:console-reset", tabId);
     tab.connection.reconnect();
   }
-  /** Clear before a batch so closeTab never wakes the next tab in the batch. */
-  clearSelection() {
-    if (this.open.activeId) this.getTab(this.open.activeId)?.connection.setRendererMuted(true);
-    this.open.activeId = null;
-    this.open.tellSwitched(null);
-  }
+  /** Close every open tab. Used when the user swaps tokens — the in-memory
+   *  tabs belong to the old token's server-side sessions and can't be reused. */
   closeAllTabs() {
     const ids = Array.from(this.open.byId.keys());
     this.open.activeId = null;
     for (const id of ids) this.closeTab(id);
     if (ids.length > 0) this.open.tellSwitched(null);
   }
-  closeTab(tabId, mode = "end") {
+  /** Close any tab, active or not. Idempotent: an id this host does not hold
+   *  still gets `tab:closed`, so a view that kept a row the host had already
+   *  dropped (a child respawn, a lost event) converges instead of keeping it. */
+  closeTab(tabId) {
     const { byId, window: window10 } = this.open;
     const tab = byId.get(tabId);
     if (!tab) {
@@ -74117,7 +74112,7 @@ var TabManager = class {
     }
     tab.waits = void 0;
     this.onTabClosing?.(tab);
-    tab.connection.dispose({ endSession: mode === "end" });
+    tab.connection.dispose({ endSession: true });
     this.onTabClosed?.(tab);
     closeOwnedNotices(tabNoticeOwner(tabId));
     byId.delete(tabId);
@@ -83890,7 +83885,11 @@ var SessionsBridge = class {
   deleteSession(id) {
     return deleteNativeSession(this.host, id, this.pairs.tabs.get(id), (tabId) => this.forgetTab(tabId));
   }
-  /** A disconnect may end the CLI. Closing the strip parks busy tabs instead. */
+  /** React to session list changes: a session turning `open:false` = the user
+   *  disconnected it → free its Bridge tab (server PTY + WS); a removed session
+   *  = deleted → close its tab entirely. `changed` also fires for our own
+   *  metadata writes (status/working/title), which keep `open` truthy, so those
+   *  are ignored — we act only on an explicit `open === false`. */
   onSessionsChanged(e) {
     const tm = this.host.getTabManager();
     for (const s of e.removed) {
@@ -83902,18 +83901,18 @@ var SessionsBridge = class {
       this.closedSessions.delete(s.id);
     }
     if (e.removed.length) this.drafts()?.prune();
-    const active4 = tm.getActiveTabId();
-    if (active4 && e.changed.some((s) => s.open === false && s.metadata?.closeWhenIdle && this.pairs.tabs.get(s.id) === active4)) {
-      tm.clearSelection();
-    }
+    const close = [];
     for (const s of e.changed) {
-      if (s.open !== false) continue;
-      const tabId = this.pairs.tabs.get(s.id);
-      const tab = tabId && tm.getTab(tabId);
-      if (!tabId || !tab) continue;
-      if (s.metadata?.closeWhenIdle && (s.metadata.bridgeWorking || s.metadata.bridgeAsks || tab.asks || tab.waits === "syncing" || this.drafts()?.busy?.(tabId) || !tab.connection.canSleep())) continue;
-      if (s.metadata?.closeWhenIdle) tm.closeTab(tabId, "detach");
-      else tm.closeTab(tabId);
+      const tabId = s.open === false && this.pairs.tabs.get(s.id);
+      if (tabId && tm.getTab(tabId)) close.push(tabId);
+    }
+    if (close.length > 1) {
+      const active4 = tm.getActiveTabId();
+      const i = active4 ? close.indexOf(active4) : -1;
+      if (i >= 0) close.push(...close.splice(i, 1));
+    }
+    for (const tabId of close) {
+      tm.closeTab(tabId);
       this.forgetTab(tabId);
     }
   }

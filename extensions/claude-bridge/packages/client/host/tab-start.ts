@@ -169,7 +169,7 @@ export class TabStart<S extends TabSocket> {
     return this.tab.core.automatic && this.tab.muted && !!this.tab.tabHooks.onNotRunning && this.nothingWaits()
   }
 
-  nothingWaits(): boolean {
+  private nothingWaits(): boolean {
     const { tab } = this
     return !tab.turn.open && tab.core.desk.idle && !tab.tools.mcp.calls.size && !tab.engine.unsent
       && !tab.tabHooks.messageWaits?.(tab.tabId) && !tab.permissions.permissionPending() && !tab.tools.shells().some((shell) => shell.running)

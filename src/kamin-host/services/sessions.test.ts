@@ -222,14 +222,12 @@ it("closes only open unpinned sessions in one snapshot and reassesses pins at ex
   expect(snap.sessions.filter(s => s.open).map(s => s.id)).toEqual([pin.id])
   expect(snap.sessions).toHaveLength(4)
   const row = (id: string) => snap.sessions.find(s => s.id === id)
-  expect(row(active.id)?.metadata).toMatchObject({ bridgeWorking: true, closeWhenIdle: true })
-  expect(row(first.id)?.metadata?.closeWhenIdle).toBe(true)
-  expect(row(sleeping.id)?.metadata?.closeWhenIdle).toBeUndefined()
+  expect(row(active.id)).toMatchObject({ open: false, metadata: { bridgeWorking: true } })
+  expect(row(first.id)?.open).toBe(false)
+  expect(row(sleeping.id)).toEqual({ ...sleeping, open: false })
   sessions.closeUnpinned()
   expect(bc).toHaveBeenCalledTimes(1)
-  sessions.setActiveSession(active.id)
-  sessions.deactivateSession(active.id)
-  expect(sessions.listSessions().sessions.find(s => s.id === active.id)?.metadata?.closeWhenIdle).toBeUndefined()
+
 })
 
 it("leaves no selection without open pins and keeps an active pinned chat", () => {

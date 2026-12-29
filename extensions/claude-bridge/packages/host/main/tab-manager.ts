@@ -155,21 +155,21 @@ export class TabManager {
     tab.connection.reconnect()
   }
 
-  /** Clear before a batch so closeTab never wakes the next tab in the batch. */
-  clearSelection(): void {
-    if (this.open.activeId) this.getTab(this.open.activeId)?.connection.setRendererMuted(true)
-    this.open.activeId = null
-    this.open.tellSwitched(null)
-  }
-
+  /** Close every open tab. Used when the user swaps tokens — the in-memory
+   *  tabs belong to the old token's server-side sessions and can't be reused. */
   closeAllTabs(): void {
     const ids = Array.from(this.open.byId.keys())
+    // Bulk close must not lazily connect the next tab on its way to closing it.
     this.open.activeId = null
     for (const id of ids) this.closeTab(id)
+    // One sequenced "no active tab" for the whole batch, not one per close.
     if (ids.length > 0) this.open.tellSwitched(null)
   }
 
-  closeTab(tabId: string, mode: 'end' | 'detach' = 'end'): void {
+  /** Close any tab, active or not. Idempotent: an id this host does not hold
+   *  still gets `tab:closed`, so a view that kept a row the host had already
+   *  dropped (a child respawn, a lost event) converges instead of keeping it. */
+  closeTab(tabId: string): void {
     const { byId, window } = this.open
     const tab = byId.get(tabId)
     if (!tab) {
@@ -181,7 +181,7 @@ export class TabManager {
     // announces a conversation ID. Their cleanup must not depend on identity.
     this.onTabClosing?.(tab)
     // Only a permanent close releases the tab’s local subscriptions and history.
-    tab.connection.dispose({ endSession: mode === 'end' })
+    tab.connection.dispose({ endSession: true })
     this.onTabClosed?.(tab)
     // Every notice this tab owns ends with it (a pending choice settles
     // `undefined`, so nothing acts on the closed tab afterwards).

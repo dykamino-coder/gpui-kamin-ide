@@ -162,7 +162,10 @@ export class SessionsBridge {
     )
     // Free the Bridge tab when its owning KaminIDE session is deactivated
     // ("Disconnect — free from memory") or deleted. Without this the tab's
-    // connection stays alive. A closed chat may be outside the selection.
+    // WebSocket to the server + the server-side CLI stay fully alive until the
+    // reaper's idle timeout, so "free from memory" wouldn't actually free
+    // anything. onDidChangeActiveSession never reports this — the deactivated
+    // session simply stops being active — so we watch the full list.
     this.subs.push(kaminide.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)))
   }
 
@@ -242,7 +245,7 @@ export class SessionsBridge {
     return deleteNativeSession(this.host, id, this.pairs.tabs.get(id), (tabId) => this.forgetTab(tabId))
   }
 
-  /** A disconnect may end the CLI. Closing the strip parks busy tabs instead. */
+  /** Only explicit open:false ends a live session. Metadata updates never do. */
   private onSessionsChanged(e: kaminide.SessionsChangeEvent): void {
     const tm = this.host.getTabManager()
     for (const s of e.removed) {
@@ -254,21 +257,20 @@ export class SessionsBridge {
       this.closedSessions.delete(s.id)
     }
     if (e.removed.length) this.drafts()?.prune()
-    const active = tm.getActiveTabId()
-    if (active && e.changed.some(s => s.open === false && s.metadata?.closeWhenIdle && this.pairs.tabs.get(s.id) === active)) {
-      tm.clearSelection()
-    }
+    // End the active tab last so fallback cannot wake another closing tab.
+    // Normal SessionEnd hands off queued messages before we forget the binding.
+    const close: string[] = []
     for (const s of e.changed) {
-      if (s.open !== false) continue
-      const tabId = this.pairs.tabs.get(s.id)
-      const tab = tabId && tm.getTab(tabId)
-      if (!tabId || !tab) continue
-      // The binding stays live for the outbox, replies and the next selection.
-      if (s.metadata?.closeWhenIdle && (s.metadata.bridgeWorking || s.metadata.bridgeAsks ||
-        tab.asks || tab.waits === 'syncing' || this.drafts()?.busy?.(tabId) || !tab.connection.canSleep())) continue
-      // Never send session:end from a batch, even if the last activity frame is late.
-      if (s.metadata?.closeWhenIdle) tm.closeTab(tabId, 'detach')
-      else tm.closeTab(tabId)
+      const tabId = s.open === false && this.pairs.tabs.get(s.id)
+      if (tabId && tm.getTab(tabId)) close.push(tabId)
+    }
+    if (close.length > 1) {
+      const active = tm.getActiveTabId()
+      const i = active ? close.indexOf(active) : -1
+      if (i >= 0) close.push(...close.splice(i, 1))
+    }
+    for (const tabId of close) {
+      tm.closeTab(tabId)
       this.forgetTab(tabId)
     }
   }

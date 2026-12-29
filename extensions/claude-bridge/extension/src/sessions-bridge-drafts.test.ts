@@ -166,27 +166,32 @@ it('closing a tab keeps the draft of a chat still in the strip; deleting the cha
   expect(draft(start().getActiveTabId()!)).toBe('')
 })
 
-it.each(['agent', 'question', 'outbox', 'idle'])('closing the strip parks %s and retains its draft', async kind => {
+it('ends working and idle sessions once and retains both drafts without switching through the batch', async () => {
   const tm = start()
-  const id = tm.getActiveTabId()!
-  await type(id, 'unsent')
+  const ids = [tm.getActiveTabId()!]
+  await type(ids[0], 'first draft')
+  k.active = k.sessions[1]
+  k.activeListener?.(k.active)
+  ids.push(tm.getActiveTabId()!)
+  await type(ids[1], 'second draft')
   await settle()
-  const connection = tm.getTab(id)!.connection
-  connection.canSleep = () => kind !== 'outbox'
-  const s = k.active
-  s.open = false
-  s.metadata = { closeWhenIdle: true, bridgeWorking: kind === 'agent', bridgeAsks: kind === 'question' }
+  const clients = ids.map(id => tm.getTab(id)!.connection)
+  const switched = vi.spyOn(tm, 'switchTab')
+  k.sessions[1].metadata = { bridgeWorking: true, bridgeAsks: true }
+  for (const row of k.sessions) row.open = false
   k.active = undefined
-  k.sessionsListener?.({ added: [], removed: [], changed: [s] })
+  k.sessionsListener?.({ added: [], removed: [], changed: [...k.sessions].reverse() })
+  expect(switched).not.toHaveBeenCalled()
   expect(tm.getActiveTabId()).toBeNull()
-  expect(!!tm.getTab(id)).toBe(kind !== 'idle')
-  if (kind !== 'idle') expect(connection.dispose).not.toHaveBeenCalled()
-  else expect(connection.dispose).toHaveBeenCalledWith({ endSession: false })
+  expect(tm.listTabs()).toHaveLength(0)
+  for (const client of clients) {
+    expect(client.dispose).toHaveBeenCalledExactlyOnceWith({ endSession: true })
+  }
   await settle()
-  s.open = true
-  k.active = s
-  k.activeListener?.(s)
-  const next = tm.getActiveTabId()!
-  expect(next === id).toBe(kind !== 'idle')
-  expect(draft(next)).toBe('unsent')
+  for (const [i, row] of k.sessions.entries()) {
+    row.open = true
+    k.active = row
+    k.activeListener?.(row)
+    expect(draft(tm.getActiveTabId()!)).toBe(i ? 'second draft' : 'first draft')
+  }
 })

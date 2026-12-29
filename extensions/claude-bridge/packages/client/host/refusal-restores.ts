@@ -14,8 +14,6 @@ export interface RefusalRestore extends CheckedDraft { id: string }
 export class RefusalRestores {
   private items = new Map<string, CheckedDraft>()
 
-  get empty(): boolean { return this.items.size === 0 }
-
   note(id: string, checked: CheckedDraft): void {
     if (!id || this.items.has(id)) return
     this.items.set(id, checked)
