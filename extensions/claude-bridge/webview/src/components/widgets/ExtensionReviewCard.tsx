@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ExtensionAction, ExtensionReview, ExtensionRun } from '@kamin/bridge-contracts/extension-review'
 import { WidgetHeader } from './WidgetHeader'
@@ -41,9 +42,9 @@ function Runs({ review }: { review: ExtensionReview }) {
       <div class={styles.runsHead}>
         <strong>{review.action === 'disable' || review.action === 'remove' ? 'It ran on your computer' : 'It runs on your computer'}: {runs.length}</strong>
         {runs.length > 1 && (
-          <button type="button" class={styles.toggle} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          <Button size="compact" variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
             {open ? 'Show the first' : `Show all ${runs.length}`}
-          </button>
+          </Button>
         )}
       </div>
       <ul id={id}>
@@ -80,8 +81,8 @@ export function ExtensionReviewCard({ review, requestId, answered, answer }: {
         {review.notes?.map(note => <div class={styles.line} key={note}>{note}</div>)}
       </WidgetBody>
       <WidgetActions>
-        <button class="widget-btn accept" onClick={() => answer(true)} disabled={answered}>{verb}</button>
-        <button class="widget-btn deny" onClick={() => answer(false)} disabled={answered}>Deny</button>
+        <Button variant="primary" class="widget-btn accept" onClick={() => answer(true)} disabled={answered}>{verb}</Button>
+        <Button variant="danger" class="widget-btn deny" onClick={() => answer(false)} disabled={answered}>Deny</Button>
       </WidgetActions>
     </div>
   )

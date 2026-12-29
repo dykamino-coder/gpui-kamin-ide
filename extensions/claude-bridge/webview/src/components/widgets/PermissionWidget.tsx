@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { PermissionDecision, PermissionRequest } from '@kamin/bridge-contracts/types'
 import { submitQuestion } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
@@ -57,9 +58,9 @@ export function PermissionWidget({ tabId, request, answered }: PermissionWidgetP
         <PermissionInputSummary key={request.requestId} input={request.input} />
       </WidgetBody>
       <WidgetActions>
-        <button class="widget-btn accept" onClick={handleAllowOnce} disabled={answered}>Allow</button>
-        <button class={`widget-btn accept ${styles.allowAlways}`} onClick={handleAllowSession} disabled={answered}>Always</button>
-        <button class="widget-btn deny" onClick={handleDeny} disabled={answered}>Deny</button>
+        <Button variant="primary" class="widget-btn accept" onClick={handleAllowOnce} disabled={answered}>Allow</Button>
+        <Button class="widget-btn" onClick={handleAllowSession} disabled={answered}>Always</Button>
+        <Button variant="danger" class="widget-btn deny" onClick={handleDeny} disabled={answered}>Deny</Button>
       </WidgetActions>
     </div>
   )

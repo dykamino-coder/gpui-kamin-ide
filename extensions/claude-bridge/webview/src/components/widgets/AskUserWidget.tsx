@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { questionTitle } from './question-title'
 import { choiceDraft } from './question-draft'
 import { submitQuestion } from '../../signals/widgets'
@@ -165,25 +166,25 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
         {isPlan ? (
           <>
             {feedback ? (
-              <button class="widget-btn" onClick={() => respond('Requested changes: ' + feedback)} disabled={answered}>Request changes</button>
+              <Button class="widget-btn" onClick={() => respond('Requested changes: ' + feedback)} disabled={answered}>Request changes</Button>
             ) : (
               <>
-                <button class="widget-btn accept" onClick={() => respond(PLAN_APPROVED)} disabled={answered}>Approve</button>
-                <button class="widget-btn deny" onClick={() => respond(PLAN_REJECTED)} disabled={answered}>Reject</button>
+                <Button variant="primary" class="widget-btn accept" onClick={() => respond(PLAN_APPROVED)} disabled={answered}>Approve</Button>
+                <Button variant="danger" class="widget-btn deny" onClick={() => respond(PLAN_REJECTED)} disabled={answered}>Reject</Button>
               </>
             )}
           </>
         ) : (
           <>
             {isMulti && activeTab.value < items.length - 1 && (
-              <button class="widget-btn" onClick={() => { activeTab.value = Math.min(items.length - 1, activeTab.value + 1) }}>
+              <Button class="widget-btn" onClick={() => { activeTab.value = Math.min(items.length - 1, activeTab.value + 1) }}>
                 Next →
-              </button>
+              </Button>
             )}
-            <button class="widget-btn accept" onClick={handleSubmit} disabled={!allAnswered || answered} style={!allAnswered ? 'opacity:0.5;cursor:not-allowed' : ''}>
+            <Button variant="primary" class="widget-btn accept" onClick={handleSubmit} disabled={!allAnswered || answered}>
               Submit{isMulti ? ` (${items.filter((q, i) => { const a = answers.value[i]!; return !!a.text.trim() || optionDone(q, a) }).length}/${items.length})` : ''}
-            </button>
-            <button class="widget-btn dismiss" onClick={handleSkip} disabled={answered}>Skip</button>
+            </Button>
+            <Button class="widget-btn dismiss" onClick={handleSkip} disabled={answered}>Skip</Button>
           </>
         )}
       </WidgetActions>

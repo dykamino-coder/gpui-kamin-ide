@@ -350,28 +350,12 @@
 .widget-schema-field {
   margin-bottom: 8px;
 }
-.widget-schema-field label {
-  display: block;
+.widget-schema-field [role="group"] label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--fs-sm);
-  color: var(--text-secondary);
-  margin-bottom: 4px;
-}
-.widget-schema-field input,
-.widget-schema-field textarea,
-.widget-schema-field select {
-  width: 100%;
-  background: var(--bg-raised);
-  border: 1px solid var(--control-border);
-  color: var(--text-primary);
-  padding: 7px 11px;
-  border-radius: 10px;
-  font-size: var(--fs-md);
-  outline: none;
-}
-.widget-schema-field input:focus,
-.widget-schema-field textarea:focus,
-.widget-schema-field select:focus {
-  border-color: var(--accent-primary);
+  margin-bottom: var(--space-1);
 }
 .widget-actions {
   display: flex;
@@ -379,23 +363,6 @@
   padding: 10px 16px 14px;
   flex-shrink: 0;
 }
-.widget-btn {
-  height: 30px;
-  padding: 0 13px;
-  border: none;
-  border-radius: 9px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-.widget-btn:hover { background: var(--bg-overlay); }
-.widget-btn:active { transform: scale(0.985); }
-.widget-btn.accept { background: var(--pill); color: var(--pill-ink); }
-.widget-btn.accept:hover { background: var(--pill-hover); }
-.widget-btn.deny { background: color-mix(in srgb, var(--accent-red) 14%, transparent); color: var(--accent-red); }
-.widget-btn.deny:hover { background: color-mix(in srgb, var(--accent-red) 22%, transparent); }
 
 /* ─── Browse Plugins Panel ───────────── */
 
