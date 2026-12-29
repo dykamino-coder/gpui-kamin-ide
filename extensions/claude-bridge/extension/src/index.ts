@@ -153,7 +153,7 @@ export function activate(context: vscode.ExtensionContext): void {
         // Only the Console panel draws a chat's terminal; the others get no output of a chat with hooks.
         const attached = host.attach(view.webview, role, {
           untilReady: true, agents: viewId === "claudeBridgeAgentsView", console: viewId === "claudeBridgeConsoleView",
-          ...(sessionId ? { chat: () => sessionsBridge.chatOf(sessionId) } : {}),
+          ...(sessionId ? { one: chatViews.of(sessionId) } : {}),
         })
         if (viewId === 'claudeBridgeConsoleView') permissionConsole.attach(view)
         // Tie the fan-out registration to THIS view's lifetime, not the

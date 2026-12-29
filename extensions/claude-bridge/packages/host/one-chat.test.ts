@@ -16,17 +16,19 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 import { pageHostOf, settle, type TestFrame } from './bridge-host.test-support'
 import { tellChat } from './one-chat'
 
+const ONE = { chat: () => 'a', name: () => 'Harbour' }
+const LISTED = { id: 'a', name: 'Harbour' }
 function pages() {
   const f = pageHostOf({ tabs: {
     getTab: (id: string) => (['a', 'b'].includes(id) ? { id } : undefined),
     getConnection: (id: string) => (['a', 'b'].includes(id) ? {} : undefined),
     tabListSnapshot: () => ({ revision: 3, generation: 1, tabs: [{ id: 'a' }, { id: 'b' }] }),
   } })
-  return { ...f, usual: f.attach('chat'), own: f.attach('chat', { chat: () => 'a' }) }
+  return { ...f, usual: f.attach('chat'), own: f.attach('chat', { one: ONE }) }
 }
 const told = (page: { seen: TestFrame[] }) => page.seen.map(({ channel, args }) => [channel, args[0]])
 
-it('gives a page of one chat what is of that chat or of none, and the usual page everything', async () => {
+it('gives a page of one chat, under the name of its tab, what is of that chat or of none, and the usual page everything', async () => {
   const f = pages()
   f.host.broadcast('session-stats', 'a', {})
   f.host.broadcast('session-stats', 'b', {})
@@ -36,7 +38,7 @@ it('gives a page of one chat what is of that chat or of none, and the usual page
   f.host.broadcast('tab:list-changed', [{ id: 'a' }, { id: 'b' }], 4)
   f.host.broadcast('toast:show', 'hello')
   await settle()
-  expect(told(f.own)).toEqual([['session-stats', 'a'], ['tab:list-changed', [{ id: 'a' }]], ['toast:show', 'hello']])
+  expect(told(f.own)).toEqual([['session-stats', 'a'], ['tab:list-changed', [LISTED]], ['toast:show', 'hello']])
   expect(f.usual.seen).toHaveLength(7)
 })
 
@@ -48,9 +50,9 @@ it('starts such a page on its chat, whichever is in front', async () => {
     return f.own.seen.find((frame) => frame.kind === 'invoke-reply' && frame.generation === channel)?.result
   }
   const start = await ask('view:start')
-  expect(start).toMatchObject({ tabs: [{ id: 'a' }], persisted: [], activeTabId: 'a', kept: true })
+  expect(start).toMatchObject({ tabs: [LISTED], persisted: [], activeTabId: 'a', kept: true })
   expect(start).not.toHaveProperty('activeSwitch')
-  expect(await ask('tab:list')).toEqual([{ id: 'a' }])
+  expect(await ask('tab:list')).toEqual([LISTED])
   expect(await ask('tab:get-active')).toBe('a')
 })
 
@@ -66,7 +68,7 @@ it('keeps such a page from choosing the chat of the window or saying which one i
 
 it('tells the page of a chat that its session has got another tab', async () => {
   const f = pages()
-  tellChat(f.host, f.own.view as never, 'a')
+  tellChat(f.host, f.own.view as never, ONE)
   await settle()
-  expect(told(f.own)).toEqual([['tab:list-changed', [{ id: 'a' }]], ['tab:switched', 'a']])
+  expect(told(f.own)).toEqual([['tab:list-changed', [LISTED]], ['tab:switched', 'a']])
 })

@@ -4,7 +4,7 @@ import type * as vscode from 'vscode'
 import { projectForChat } from '@kamin/bridge-contracts/chat-preview'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { projectForTools } from '@kamin/bridge-client/transcript'
-import { frameOfChat } from './one-chat'
+import { frameOfChat, type OneChat } from './one-chat'
 import { CHAT_ONLY_CHANNELS, CUSTOMIZE_ONLY_CHANNELS, HEAVY_SESSION_CHANNELS, STREAMING_ONLY_CHANNELS } from './view-channels'
 
 /** A webview's panel family. Mirrors the webview-side WebviewRole. */
@@ -29,7 +29,7 @@ export interface ViewOptions {
    *  older version, until its sync says otherwise. */
   packs?: boolean
   /** Shows one chat for good, this one (one-chat.ts). */
-  chat?: () => string | undefined
+  one?: OneChat
 }
 
 interface AttachedView extends ViewOptions {
@@ -65,7 +65,7 @@ export class AttachedViews {
 
   /** The pages that show the active chat; `uncovered`: where no other panel of the page covers it. */
   chats(uncovered = false): vscode.Webview[] {
-    return [...this.attached].filter(([, page]) => page.role === 'chat' && !page.chat && !(uncovered && page.chatCovered)).map(([view]) => view)
+    return [...this.attached].filter(([, page]) => page.role === 'chat' && !page.one && !(uncovered && page.chatCovered)).map(([view]) => view)
   }
 
   coverChat(view: vscode.Webview, covered: boolean): void {
@@ -131,8 +131,8 @@ export class AttachedViews {
   byChat(views: readonly vscode.Webview[]): Map<string | undefined, vscode.Webview[]> {
     const groups = new Map<string | undefined, vscode.Webview[]>()
     for (const view of views) {
-      const chat = this.attached.get(view)?.chat
-      const id = chat ? chat() ?? '' : undefined
+      const one = this.attached.get(view)?.one
+      const id = one ? one.chat() ?? '' : undefined
       groups.set(id, [...groups.get(id) ?? [], view])
     }
     return groups
@@ -141,8 +141,8 @@ export class AttachedViews {
   /** What the page gets of the frame; undefined: it is of a chat the page does
    *  not show. */
   meant(view: vscode.Webview, frame: HostFrame): HostFrame | undefined {
-    const chat = this.attached.get(view)?.chat
-    return chat ? frameOfChat(frame, chat(), this.isChat) : frame
+    const one = this.attached.get(view)?.one
+    return one ? frameOfChat(frame, one, this.isChat) : frame
   }
 
   /** The frame with what the page's role draws of its transcript records. */

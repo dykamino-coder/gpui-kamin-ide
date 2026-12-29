@@ -1,8 +1,7 @@
 //! Where the chats of the Zen mode stand: up to three equal columns, one chat
 //! after another. A chat with nobody under it reaches down to the bottom.
 
-/// Between the chats and around them.
-pub(crate) const GAP: f32 = 12.0;
+pub(crate) use kamin_metrics::ZEN_GAP as GAP;
 /// A chat is never narrower or lower than this while the window allows it.
 const LEAST_W: f32 = 380.0;
 const LEAST_H: f32 = 380.0;

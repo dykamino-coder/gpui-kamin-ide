@@ -47,6 +47,7 @@ export interface TabInfo extends PermissionState {
   /** The person picked this engine, and the chat has not moved to it yet. */
   goesTo?: { engine: AgentEngine; model?: string }
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
+  name?: string // the chat's tab in the program, for the page that shows only this chat
   conversationId?: string // CLI conversation UUID (for resume dedup)
   /** Older ids the server has explicitly continued in this open chat. */
   chatKey?: string

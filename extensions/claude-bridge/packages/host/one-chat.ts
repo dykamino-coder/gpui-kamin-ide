@@ -11,34 +11,37 @@ import type { StartState } from './shared/types'
 type Listed = { id: string }
 
 /** What a page of `chat` gets of a frame to every page; undefined: nothing. */
-export function frameOfChat(frame: HostFrame, chat: string | undefined, isChat: (id: string) => boolean): HostFrame | undefined {
+export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string) => boolean): HostFrame | undefined {
   if (frame.kind !== 'event' || !Array.isArray(frame.args)) return frame
+  const chat = page.chat()
   const args = frame.args as unknown[]
   const [first] = args
   switch (frame.channel) {
     // Which chat the window has in front is no matter of this page.
     case 'tab:switched': return undefined
-    case 'tab:list-changed': return { ...frame, args: [only(first, chat), ...args.slice(1)] } as HostFrame
+    case 'tab:list-changed': return { ...frame, args: [only(first, page), ...args.slice(1)] } as HostFrame
     case 'tab:created': return (first as Listed | undefined)?.id === chat ? frame : undefined
     case 'tab:closed': return first === chat ? frame : undefined
   }
   return typeof first === 'string' && first !== chat && isChat(first) ? undefined : frame
 }
 
-/** A page as this file knows it; `chat`: it shows one for good. */
-type Page = { chat?: () => string | undefined } | undefined
+/** A page that shows one chat for good; `name`: what the program calls the chat. */
+export interface OneChat { chat: () => string | undefined; name?: () => string | undefined }
+type Page = { one?: OneChat } | undefined
 
 /** The answer of a call that tells of all chats, as the page may have it. */
 export function answerOfChat(page: Page, channel: string, result: unknown): unknown {
-  if (!page?.chat) return result
-  const chat = page.chat()
+  if (!page?.one) return result
+  const { one } = page
+  const chat = one.chat()
   switch (channel) {
     case 'view:start': {
       const { activeSwitch: _, ...start } = result as StartState
-      return { ...start, tabs: only(start.tabs, chat), persisted: [], activeTabId: chat ?? null }
+      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null }
     }
-    case 'tab:list': return only(result, chat)
-    case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, chat) }
+    case 'tab:list': return only(result, one)
+    case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }
     case 'tab:get-active': return chat ?? null
   }
   return result
@@ -51,16 +54,22 @@ const OF_THE_WINDOW: ReadonlySet<string> = new Set(['tabs:save-state', 'tab:swit
  *  are the window's, and the page knows one chat. The answer it gets instead;
  *  undefined: it may. */
 export function refusedToChat(page: Page, channel: string | undefined): { ok: true } | undefined {
-  return page?.chat && OF_THE_WINDOW.has(channel ?? '') ? { ok: true } : undefined
+  return page?.one && OF_THE_WINDOW.has(channel ?? '') ? { ok: true } : undefined
 }
 
 /** The page shows this chat now: its session has got another tab. */
-export function tellChat(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, chat: string): void {
-  const { tabs, revision, generation } = host.getTabManager().tabListSnapshot()
-  void host.sendTo(view, pageEventFrame('tab:list-changed', only(tabs, chat) as typeof tabs, revision, generation) as HostFrame)
-  void host.sendTo(view, pageEventFrame('tab:switched', chat) as HostFrame)
+export function tellChat(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, page: OneChat): void {
+  tellName(host, view, page)
+  void host.sendTo(view, pageEventFrame('tab:switched', page.chat() ?? null) as HostFrame)
 }
 
-function only(list: unknown, chat: string | undefined): Listed[] {
-  return Array.isArray(list) ? (list as Listed[]).filter(({ id }) => id === chat) : []
+/** The list as it is, with the name the program gives the chat now. */
+export function tellName(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, page: OneChat): void {
+  const { tabs, revision, generation } = host.getTabManager().tabListSnapshot()
+  void host.sendTo(view, pageEventFrame('tab:list-changed', only(tabs, page) as typeof tabs, revision, generation) as HostFrame)
+}
+
+function only(list: unknown, page: OneChat): Listed[] {
+  const [chat, name] = [page.chat(), page.name?.()]
+  return Array.isArray(list) ? (list as Listed[]).filter(({ id }) => id === chat).map(tab => name ? { ...tab, name } : tab) : []
 }

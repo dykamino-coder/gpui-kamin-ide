@@ -12,7 +12,9 @@ use kamin_theme::Palette;
 /// Kept free of chats while the canvas scrolls.
 pub(super) const LANE: f32 = 56.0;
 const WIDTH: f32 = 36.0;
-const MARK: f32 = 9.0;
+const MARK: f32 = 6.0;
+/// The canvas starts this far inside of the lane.
+const SIDE: f32 = 4.0;
 
 impl RootView {
     /// Points of the lane for one point of the canvas.
@@ -48,12 +50,12 @@ impl RootView {
             let Place { x, y, w, h } = *place;
             div()
                 .absolute()
-                .left(px(
-                    6.0 + (x + w / 2.0) / (width - LANE) * (WIDTH - 12.0) - MARK / 2.0
-                ))
+                .left(px(SIDE
+                    + (x + w / 2.0) / (width - LANE) * (WIDTH - 2.0 * SIDE)
+                    - MARK / 2.0))
                 .top(px((y + h / 2.0) * share - MARK / 2.0))
                 .size(px(MARK))
-                .rounded(px(3.0))
+                .rounded(px(2.0))
                 .bg(color(id).unwrap_or_else(|| {
                     if self.active_session() == Some(id) {
                         rgba(p.accent_primary)

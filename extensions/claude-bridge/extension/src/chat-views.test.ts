@@ -2,13 +2,13 @@
 // is on screen.
 import { expect, it, vi } from 'vitest'
 
-const ide = vi.hoisted(() => ({ all: [] as { id: string; open: boolean }[], changed: undefined as (() => void) | undefined }))
+const ide = vi.hoisted(() => ({ all: [] as { id: string; open: boolean; name?: string }[], changed: undefined as (() => void) | undefined }))
 vi.mock('kaminide', () => ({ sessions: {
   get all() { return ide.all },
   onDidChangeSessions: (listener: () => void) => { ide.changed = listener; return { dispose() { ide.changed = undefined } } },
 } }))
-const tell = vi.hoisted(() => vi.fn())
-vi.mock('@kamin/bridge-host/one-chat', () => ({ tellChat: tell }))
+const tell = vi.hoisted(() => ({ tellChat: vi.fn(), tellName: vi.fn() }))
+vi.mock('@kamin/bridge-host/one-chat', () => tell)
 import { ChatViews } from './chat-views'
 
 function fixture() {
@@ -67,5 +67,19 @@ it('follows the session to another tab and tells the page', () => {
   f.tabs.set('a', 'tab-new')
   f.sessions.onBound!('a', 'tab-new')
   expect(f.acts.showBeside.mock.calls).toEqual([['tab-a', true], ['tab-a', false], ['tab-new', true]])
-  expect(tell).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'tab-new')
+  expect(tell.tellChat).toHaveBeenCalledOnce()
+  expect(tell.tellChat.mock.calls[0][2].chat()).toBe('tab-new')
+})
+
+it('tells the page of a chat its new name, once', () => {
+  ide.all = [{ id: 'a', open: true, name: 'Session 1' }]
+  const f = fixture()
+  f.views.show('a', f.page(true).view)
+  ide.changed!()
+  expect(tell.tellName).not.toHaveBeenCalled()
+  ide.all = [{ id: 'a', open: true, name: 'Harbour' }]
+  ide.changed!()
+  ide.changed!()
+  expect(tell.tellName).toHaveBeenCalledOnce()
+  expect(tell.tellName.mock.calls[0][2].name()).toBe('Harbour')
 })

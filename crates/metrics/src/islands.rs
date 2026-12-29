@@ -43,6 +43,10 @@ pub fn gap() -> f32 {
     8.0 * separation()
 }
 
+/// Between the chats of the Zen mode and around them. The strip over them starts
+/// where they do.
+pub const ZEN_GAP: f32 = 12.0;
+
 /// Largest animated edge on one panel.
 pub const ISLAND_RADIUS: f32 = 15.0;
 
