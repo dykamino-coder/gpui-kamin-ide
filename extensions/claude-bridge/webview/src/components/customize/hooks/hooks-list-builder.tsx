@@ -69,15 +69,8 @@ export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
-      style={`
-        width:100%;text-align:left;display:flex;flex-direction:column;gap:4px;
-        padding:8px 12px;border:none;cursor:pointer;
-        background:${selected ? 'var(--bg-surface)' : 'transparent'};
-        border-radius:var(--radius-sm);
-        transition:background var(--transition-fast);
-      `}
-      onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = 'var(--tint-muted-soft)' }}
-      onMouseLeave={(e) => { if (!selected) e.currentTarget.style.background = 'transparent' }}
+      class={selected ? 'hook-row selected' : 'hook-row'}
+      style="width:100%;text-align:left;display:flex;flex-direction:column;gap:4px;padding:8px 12px;border:none;cursor:pointer;background:transparent"
     >
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <strong style="color:var(--text-primary);font-size:var(--fs-sm)">{eventDescription(fh.event)}</strong>

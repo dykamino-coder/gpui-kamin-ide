@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CopyDeclaration } from './CopyDeclaration'
@@ -117,7 +118,6 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     })
   }
 
-  const secondaryButton = 'padding:6px 14px;background:transparent;border:1px solid var(--tint-surface-medium);color:var(--text-primary);border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:500'
 
   return (
     <div style="
@@ -190,14 +190,13 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                   >
                     {h.event}
                   </label>
-                  <button
-                    type="button"
+                  <Button variant="ghost"
                     aria-expanded={open}
                     onClick={() => { toggleDetails(h.hash) }}
-                    style="grid-column:3;grid-row:1;padding:2px 6px;background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:var(--fs-xs);border-radius:var(--radius-sm);white-space:nowrap"
+                    style="grid-column:3;grid-row:1"
                   >
                     {open ? 'Hide' : 'Details'}
-                  </button>
+                  </Button>
                   <label
                     for={checkboxId}
                     data-hook-body
@@ -245,36 +244,29 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
         </div>
 
         <div style="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--hook-approval-pad) var(--space-4);border-top:1px solid var(--tint-surface-soft);flex-wrap:wrap">
-          <button
-            type="button"
+          <Button variant="ghost"
             onClick={() => setSelection({
               approvalKey: pendingApprovalKey,
               hashes: allSelected ? new Set() : new Set(reviewableHashes),
             })}
             disabled={saving || reviewableHashes.length === 0}
-            style="margin-right:auto;padding:6px 4px;background:transparent;border:none;color:var(--pill);cursor:pointer;font-size:var(--fs-sm);white-space:nowrap"
+            style="margin-right:auto"
           >
             {allSelected ? 'Clear selection' : 'Select all'}
-          </button>
+          </Button>
           <div data-hook-actions class={styles.actions} style="display:flex;gap:var(--space-2);flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap">
-          <button type="button" onClick={notNow} disabled={saving} style={`${secondaryButton};border-color:transparent;white-space:nowrap`}>
+          <Button variant="ghost" onClick={notNow} disabled={saving}>
             Not now
-          </button>
-          <button type="button" onClick={rejectAll} disabled={saving} style={`${secondaryButton};white-space:nowrap`}>
+          </Button>
+          <Button variant="danger" onClick={rejectAll} disabled={saving}>
             Reject all
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button variant="primary"
             onClick={approveSelected}
             disabled={saving || selected.size === 0}
-            style={`padding:6px 14px;border:none;border-radius:var(--radius-md);font-size:var(--fs-sm);font-weight:600;white-space:nowrap;${
-              selected.size === 0
-                ? 'background:var(--bg-surface);color:var(--text-disabled);cursor:default'
-                : 'background:var(--pill);color:var(--pill-ink);cursor:pointer'
-            }`}
           >
             {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}
-          </button>
+          </Button>
           </div>
         </div>
       </div>

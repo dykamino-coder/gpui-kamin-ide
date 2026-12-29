@@ -1,3 +1,5 @@
+import { Field, TextArea } from '../../ui/Field'
+import { Button } from '../../ui/Button'
 import { sampleTool } from './hook-display'
 import type { JSX } from 'preact'
 import { useState, useMemo } from 'preact/hooks'
@@ -160,44 +162,27 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
           <strong style="color:var(--text-primary)">{event}</strong>
           {matcher && <> · matcher <code style="background:var(--bg-base);padding:1px 6px;border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:var(--fs-xs)">{matcher}</code></>}
         </div>
-        <button
-          type="button"
-          onClick={regenSample}
-          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary)"
-        >
+        <Button onClick={regenSample}>
           <i class="fas fa-rotate" /> Regenerate sample
-        </button>
+        </Button>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:4px">
-        <label style="font-size:var(--fs-sm);color:var(--text-secondary);font-weight:600">
-          Stdin payload (JSON, fed to the hook on stdin)
-        </label>
-        <textarea
+      <Field
+        label="Stdin payload (JSON, fed to the hook on stdin)"
+        hint={<>Edit any field — e.g. for redact's bash-guard set <code>tool_name: "Bash"</code> + <code>tool_input.command</code>.</>}
+      >
+        <TextArea
           value={payloadText}
           onInput={(e) => setPayloadText(e.currentTarget.value)}
           spellcheck={false}
-          style="
-            width:100%;min-height:220px;background:var(--bg-raised);
-            border:1px solid var(--control-border);border-radius:10px;
-            color:var(--text-primary);padding:var(--space-2) var(--space-3);
-            font-family:var(--font-mono);font-size:var(--fs-sm);resize:vertical;
-          "
+          style="min-height:220px;font-family:var(--font-mono)"
         />
-        <div style="font-size:var(--fs-xs);color:var(--text-muted)">
-          Edit any field — e.g. for redact's bash-guard set <code>tool_name: "Bash"</code> + <code>tool_input.command</code>.
-        </div>
-      </div>
+      </Field>
 
       <div style="display:flex;justify-content:flex-end;gap:var(--space-2)">
-        <button
-          type="button"
-          onClick={run}
-          disabled={running}
-          style="padding:8px 16px;background:var(--accent-yellow);border:none;border-radius:var(--radius-sm);color:var(--pill-ink);cursor:pointer;font-weight:600;opacity:1"
-        >
+        <Button variant="primary" onClick={run} disabled={running}>
           {running ? <><i class="fas fa-spinner fa-spin" /> Running…</> : <><i class="fas fa-play" /> Run hook</>}
-        </button>
+        </Button>
       </div>
 
       {result && (
@@ -277,14 +262,9 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
       >
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-4)">
           <h2 style="margin:0;font-size:var(--fs-xl);color:var(--text-primary)">Test hook</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            style="background:transparent;border:none;color:var(--text-muted);cursor:pointer;font-size:var(--fs-lg);padding:4px 8px"
-            data-tooltip="Close"
-          >
+          <Button headerLabel="Close" onClick={onClose}>
             <i class="fas fa-times" />
-          </button>
+          </Button>
         </div>
         {body}
       </div>
