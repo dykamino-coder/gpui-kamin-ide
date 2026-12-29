@@ -76733,8 +76733,8 @@ var HostDelivery = class {
     }
     if (channel === "session:submission") {
       if (Array.isArray(item2?.known)) {
-        const local = this.local(tab);
-        if (local.length) item2.known = [.../* @__PURE__ */ new Set([...item2.known, ...local.map((h) => h.id)])];
+        const ours = this.journal.submissions.of(tab).filter((h) => h.delivery && !h.delivery.attempt?.answered && !h.receipt.committed && h.receipt.state === "queued");
+        if (ours.length) item2.known = [.../* @__PURE__ */ new Set([...item2.known, ...ours.map((h) => h.id)])];
       }
       if (item2?.receiptWindow && item2.sessionId) {
         this.windows.set(tab, { session: item2.sessionId, generation: item2.receiptWindow });
