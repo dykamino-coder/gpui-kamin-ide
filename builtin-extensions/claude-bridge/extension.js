@@ -3871,7 +3871,8 @@ var init_submission_validation = __esm({
       restore: optional(draft),
       snapshot: optional(boolean),
       committed: optional(boolean),
-      cutIn: optional(boolean)
+      cutIn: optional(boolean),
+      takenBack: optional(boolean)
     };
   }
 });
@@ -73137,7 +73138,7 @@ var DeliveryReturns = class {
     return Promise.all(bySelection(rows3).map(async (group) => {
       const { cwd, engine, model, effort } = group[0].delivery;
       try {
-        await this.restore(await this.port.rescue({ cwd, engine, model, effort }), group, true);
+        await this.restore(await this.port.rescue({ cwd, engine, model, effort }), group, { separate: true });
       } finally {
         for (const h of group) this.returning.delete(h.delivery);
       }
@@ -73149,7 +73150,7 @@ var DeliveryReturns = class {
     h.delivery.returning = true;
     delete h.delivery.attempt;
   }
-  async restore(tab, rows3, separate = false, reason2 = "") {
+  async restore(tab, rows3, { separate = false, asked: asked3 = false, reason: reason2 = "" } = {}) {
     const destination = this.chat.capture(tab);
     if (!destination) return;
     if (!separate && rows3.some((h) => !this.chat.belongs(tab, h.delivery))) return this.rescue(rows3);
@@ -73164,7 +73165,7 @@ var DeliveryReturns = class {
         return;
       }
       const drafts = rows3.map((h) => h.source ?? { text: withoutBridgeContext(h.receipt.text), attachments: [] });
-      if (!await this.port.restore(tab, drafts, rows3.map((h) => h.id))) return;
+      if (!await this.port.restore(tab, drafts, rows3.map((h) => h.id), asked3)) return;
       if (this.active() && this.chat.belongs(tab, destination)) {
         if (!separate && rows3.some((h) => h.delivery.engine !== destination.engine))
           this.port.notice?.(tab, `${reason2 || "The message was for another engine."} ${BACK}`);
@@ -74902,6 +74903,11 @@ var ReturnMarker = class _ReturnMarker {
   lookup(id) {
     return this.hashes.size ? this.hashes.get(digest(id)) : void 0;
   }
+  /** They are not in the draft any more: the next start must not take them for returned. */
+  without(ids) {
+    const gone = new Set(ids.map(digest));
+    return new _ReturnMarker(new Map([...this.hashes].filter(([hash]) => !gone.has(hash))));
+  }
   acknowledge() {
     this.hashes.clear();
   }
@@ -75240,7 +75246,8 @@ var WorkspaceDrafts = class {
       return {};
     });
   }
-  async update(id, revision3, input, batch) {
+  /** `beside`: messages that leave this draft for a card of their own. `saved` hears of the revision before a reader. */
+  async update(id, revision3, input, batch, { beside = [], saved } = {}) {
     if (!idValid(id)) throw new Error("Invalid draft session");
     if (!Number.isSafeInteger(revision3) || revision3 < 0) throw new Error("Invalid draft revision");
     if (!object3(input) || typeof input.text !== "string" || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
@@ -75258,10 +75265,10 @@ var WorkspaceDrafts = class {
       const state = {
         revision: before.revision + 1,
         value: next,
-        returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned,
+        returned: returned ? ReturnMarker.from(returned, before.returned) : beside.length ? before.returned?.without(beside) : before.returned,
         notice: isActive(next) ? this.arriving.get(key2) ?? before.notice : void 0
       };
-      await this.save(key2, state);
+      await this.save(key2, state, void 0, () => saved?.(before.revision, state.revision));
       this.arriving.delete(key2);
       return { accepted: true, state: this.wire(state, items2 !== void 0) };
     });
@@ -75355,7 +75362,7 @@ var WorkspaceDrafts = class {
     this.forget(id);
     await syncParent(file);
   }
-  async save(id, state, from) {
+  async save(id, state, from, saved) {
     const { revision: revision3, value: draft2 } = state;
     const manifest = this.files.get(draft2.attachments).hash;
     const data = await encodeDraft({ version: 3, id, returned: state.returned?.toJSON(), notice: state.notice, revision: revision3, text: draft2.text, manifest });
@@ -75365,6 +75372,7 @@ var WorkspaceDrafts = class {
       await import_node_fs75.default.promises.mkdir(this.directory, { recursive: true, mode: 448 });
       await replaceFile(this.path(id), data.json);
       this.states[id] = state;
+      saved?.();
       finish(true);
     } catch (error) {
       finish(false);
@@ -75381,6 +75389,86 @@ var WorkspaceDrafts = class {
 
 // ../packages/host/refusal-restores.ts
 init_submission_contract();
+
+// ../packages/host/kept-message.ts
+init_submission_contract();
+function keptMessage(id, value2, why, reason2 = NEWER_INPUT, size = "") {
+  return {
+    id,
+    state: "cancelled",
+    rejected: true,
+    cancelable: false,
+    kept: { bytes: Buffer.byteLength(value2.text), preview: value2.text.slice(0, KEPT_PREVIEW_CHARS), files: value2.attachments.length },
+    warning: [whyRefused(why), waits(reason2), size].filter(Boolean).join(" ")
+  };
+}
+var sameDraft = (a, b) => a.text === b.text && JSON.stringify(a.attachments.map(({ path: path137 }) => path137)) === JSON.stringify(b.attachments.map(({ path: path137 }) => path137));
+function whyRefused(warning) {
+  if (typeof warning !== "string" || !warning) return "";
+  return warning.replace(/^Returned to your input: /, "Not sent: ").replace(/[^.!?…]$/, "$&.");
+}
+function waits(reason2) {
+  if (reason2 === NEWER_INPUT) return "";
+  return `The input could not take it: ${reason2.replace(/[^.!?…]$/, "$&.")} Clear or shorten the input first.`;
+}
+function notWritten(error) {
+  const { code } = Object(error);
+  if (code === "ENOSPC") return "the disk is full.";
+  if (code) return `its file could not be written (${code}).`;
+  return error instanceof Error ? error.message : String(error);
+}
+
+// ../packages/host/returned-over.ts
+var ReturnedOverDrafts = class {
+  chains = /* @__PURE__ */ new Map();
+  put(owner3, before, revision3, items2, over = before) {
+    const chain = this.at(owner3, before);
+    this.chains.set(owner3, { over: chain?.over ?? over, revision: revision3, items: [...chain?.items ?? [], ...items2.map((item2) => ({ ...item2, revision: revision3 }))] });
+  }
+  /** The host cleared the draft of a message that was sent. No page wrote that, and nothing is left
+   *  of the text at `before` either: a page may have typed on before it heard of that revision. */
+  cleared(owner3, before, revision3) {
+    this.put(owner3, before, revision3, [], before - 1);
+  }
+  /** What came back over `base` and made exactly this revision, but for what the person took back. */
+  beside(owner3, revision3, base) {
+    const chain = this.chains.get(owner3);
+    if (!chain || chain.revision !== revision3 || typeof base !== "number" || base < chain.over) return void 0;
+    return chain.items.filter((item2) => !item2.asked && item2.revision > base);
+  }
+  /** The returns that made exactly this revision. */
+  at(owner3, revision3) {
+    const chain = this.chains.get(owner3);
+    return chain?.revision === revision3 ? chain : void 0;
+  }
+  /** The draft state a page is told, with what came back into it. `beside`: this host can keep
+   *  a message beside the draft; else every one of them joins the text. */
+  tell(owner3, state, beside) {
+    const chain = this.at(owner3, state.revision);
+    if (!chain) return state;
+    return {
+      ...state,
+      over: chain.over,
+      returned: chain.items.map(({ revision: revision3, value: value2, asked: asked3 }) => ({ revision: revision3, value: value2, ...(asked3 || !beside) && { asked: true } }))
+    };
+  }
+  forget(owner3) {
+    this.chains.delete(owner3);
+  }
+};
+async function saveBeside(items2, write2, keep, undo) {
+  for (const item2 of items2) keep(item2);
+  let saved = false;
+  try {
+    const result = await write2(items2.map(({ id }) => id));
+    saved = result.accepted;
+    return result;
+  } finally {
+    if (!saved) for (const item2 of items2) await undo(item2);
+  }
+}
+
+// ../packages/host/refusal-restores.ts
 var WorkspaceRefusalRestores = class {
   /** `claim` takes the draft the tab's connection kept for this refusal. */
   constructor(drafts, claim, announce2, notice = () => {
@@ -75403,6 +75491,7 @@ var WorkspaceRefusalRestores = class {
   /** Open tabs seen here, each under the owner of its draft. */
   tabs = /* @__PURE__ */ new Map();
   blocks = /* @__PURE__ */ new Map();
+  over = new ReturnedOverDrafts();
   /** The draft revision of its owner when each message was sent (bounded). */
   sentAt = /* @__PURE__ */ new Map();
   owner(tabId) {
@@ -75420,7 +75509,7 @@ var WorkspaceRefusalRestores = class {
   }
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  async put(tabId, owner3, value2, batch, asked3, sentAt) {
+  async put(tabId, owner3, value2, batch, asked3, sentAt, items2 = [{ id: batch.ids[0], value: value2, asked: asked3 }], tries = 4) {
     const files3 = this.drafts.storeForOwner?.();
     const store4 = files3 ?? this.drafts;
     const current3 = () => this.owner(tabId) === owner3 && files3 === this.drafts.storeForOwner?.();
@@ -75433,25 +75522,53 @@ var WorkspaceRefusalRestores = class {
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
     const update = reuse ? { text: next.draft.text } : next.draft;
-    const result = await store4.update(owner3, state.revision, update, batch);
-    if (!result.accepted) return "conflict";
+    const result = await store4.update(
+      owner3,
+      state.revision,
+      update,
+      batch,
+      { saved: (before, after) => this.over.put(owner3, before, after, items2) }
+    );
+    if (!result.accepted) return tries && current3() ? this.put(tabId, owner3, value2, batch, asked3, sentAt, items2, tries - 1) : "conflict";
     this.blocks.set(owner3, next.block);
-    const announced = asked3 ? result.state : { ...result.state, returned: value2 };
     if (!current3()) return "put";
     try {
-      this.announce(tabId, announced);
+      this.announce(tabId, this.tell(owner3, result.state));
     } catch (error) {
       console.warn("[bridge] Could not announce restored draft", error);
     }
     return "put";
   }
-  /** One draft write for the entire fallback queue, before dismissing any row. */
-  async returnQueue(tabId, items2, ids) {
+  /** The state of a draft for a page, with what came back into it. */
+  tell(owner3, state) {
+    return this.over.tell(owner3, state, !!this.kept);
+  }
+  /** A page saves what was typed over revision `over`: a refusal that came back since waits
+   *  beside the draft, as it would had that text been saved in time. */
+  async save(tabId, typed, write2) {
+    const kept2 = this.kept, returned = this.over.beside(this.owner(tabId), typed.revision, typed.over);
+    if (!kept2 || !returned) return write2();
+    return saveBeside(returned.filter(({ value: value2 }) => value2.text !== typed.text || value2.attachments.length), write2, ({ id, value: value2, warning, told: told2 }) => {
+      kept2.keep(tabId, id, value2);
+      kept2.notice(tabId, { ...keptMessage(id, value2, warning), restore: value2 });
+      if (told2) this.notice(tabId, "");
+    }, ({ id }) => this.resolveOnce(tabId, id, "discard"));
+  }
+  /** One draft write for the entire fallback queue, before dismissing any row. `asked`: by the person, now. */
+  async returnQueue(tabId, items2, ids, asked3 = true) {
     const owner3 = this.owner(tabId);
     try {
       const text8 = items2.map((item2) => item2.text).filter(Boolean).join("\n");
       const attachments = items2.flatMap((item2) => item2.attachments);
-      if (await this.put(tabId, owner3, { text: text8, attachments }, { kind: "queue", ids }, true) === "put") return true;
+      if (await this.put(
+        tabId,
+        owner3,
+        { text: text8, attachments },
+        { kind: "queue", ids },
+        true,
+        void 0,
+        items2.map((value2, i) => ({ id: ids[i], value: value2, asked: asked3 }))
+      ) === "put") return true;
     } catch (error) {
       console.warn("[bridge] Could not restore queued messages", error);
     }
@@ -75512,6 +75629,7 @@ var WorkspaceRefusalRestores = class {
       this.tabs.delete(tabId2);
       if ([...this.tabs.values()].includes(owner4)) return;
       this.blocks.delete(owner4);
+      this.over.forget(owner4);
       this.once.forget(owner4);
       for (const key2 of this.sentAt.keys()) if (JSON.parse(key2)[0] === owner4) this.sentAt.delete(key2);
       return;
@@ -75554,7 +75672,15 @@ var WorkspaceRefusalRestores = class {
     let reason2;
     let size = "";
     try {
-      const put3 = await this.put(tabId, owner3, value2, batch, false, sentAt);
+      const asked3 = update.takenBack === true, put3 = await this.put(
+        tabId,
+        owner3,
+        value2,
+        batch,
+        asked3,
+        sentAt,
+        [{ id: update.id, value: value2, asked: asked3, warning: update.warning, told: !!told2 && !checked.unrestored.length }]
+      );
       if (put3 === "put" || put3 === "keep" && !this.kept && await this.put(tabId, owner3, value2, batch, true) === "put") {
         if (owner3 !== this.owner(tabId)) return;
         if (told2 && !checked.unrestored.length) this.notice(tabId, told2);
@@ -75563,32 +75689,16 @@ var WorkspaceRefusalRestores = class {
       }
       reason2 = put3 === "keep" ? NEWER_INPUT : "the input changed meanwhile";
     } catch (error) {
-      reason2 = error instanceof Error ? error.message : String(error);
+      reason2 = notWritten(error);
       const bytes = Buffer.byteLength(value2.text);
       if (bytes + Buffer.byteLength(this.drafts.get(owner3).value.text) > MAX_DRAFT_BYTES) size = `The message is ${formatBytes(bytes)}.`;
     }
     if (owner3 !== this.owner(tabId)) return;
     this.kept?.keep(tabId, update.id, checked.draft);
     for (const id of earlier) await this.resolveOnce(tabId, id, "discard");
-    this.kept?.notice(tabId, {
-      id: update.id,
-      state: "cancelled",
-      rejected: true,
-      cancelable: false,
-      kept: { bytes: Buffer.byteLength(value2.text), preview: value2.text.slice(0, KEPT_PREVIEW_CHARS), files: value2.attachments.length },
-      warning: [whyRefused(update.warning), waits(reason2), size].filter(Boolean).join(" ")
-    });
+    this.kept?.notice(tabId, keptMessage(update.id, value2, update.warning, reason2, size));
   }
 };
-var sameDraft = (a, b) => a.text === b.text && JSON.stringify(a.attachments.map(({ path: path137 }) => path137)) === JSON.stringify(b.attachments.map(({ path: path137 }) => path137));
-function whyRefused(warning) {
-  if (typeof warning !== "string" || !warning) return "";
-  return warning.replace(/^Returned to your input: /, "Not sent: ").replace(/[^.!?…]$/, "$&.");
-}
-function waits(reason2) {
-  if (reason2 === NEWER_INPUT) return "";
-  return `The input could not take it: ${reason2.replace(/[^.!?…]$/, "$&.")} Clear or shorten the input first.`;
-}
 
 // ../packages/host/main/ipc/draft-notices.ts
 init_host_compat();
@@ -75660,30 +75770,31 @@ function registerDraftsIPC(ctx) {
     const read = () => {
       if (store4 !== drafts() || key2 !== chats3.key(tab)) throw new Error("The chat changed while reading its draft");
       void notices2.tell(tab);
-      return store4.get(key2);
+      return refusals.tell(key2, store4.get(key2));
     };
     const wait2 = busy(tab);
     return wait2 ? wait2.then(read, read) : read();
   });
   const inFlight2 = /* @__PURE__ */ new Map();
-  ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2) => {
+  ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2, over) => {
     const tabId = String(id);
     const store4 = drafts(), key2 = chats3.key(tabId);
     const currentOwner = () => store4 === drafts() && (key2 === tabId || key2 === chats3.key(tabId));
-    let result = await store4.update(key2, revision3, value2);
+    const write2 = (beside) => store4.update(key2, revision3, value2, void 0, { ...beside && { beside } });
+    let result = over === void 0 ? await write2() : await refusals.save(tabId, { revision: revision3, over, text: String(value2?.text) }, write2);
     if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
     if (result.accepted) published2(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
     if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store4.get(key2).value) === sent.digest) {
-      const cleared = await store4.update(key2, result.state.revision, { text: "", attachments: [] });
+      const cleared = await store4.update(key2, result.state.revision, { text: "", attachments: [] }, void 0, clearing(key2));
       if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
       }
     }
-    return result;
+    return result.accepted ? result : { accepted: false, state: refusals.tell(key2, result.state) };
   });
   const byTab = {
     storeForOwner: drafts,
@@ -75707,6 +75818,7 @@ function registerDraftsIPC(ctx) {
       throw new Error("Unknown draft or message");
     return refusals.resolve(tabId, id, action);
   });
+  const clearing = (key2) => ({ saved: (before, after) => refusals.over.cleared(key2, before, after) });
   const boundListeners = [];
   const guard = (what, run2) => {
     const warn = (error) => console.warn(`[bridge] Could not ${what}`, error);
@@ -75752,7 +75864,7 @@ function registerDraftsIPC(ctx) {
     sent: (tabId, id) => guard("note a sent message", () => refusals.sent(tabId, id)),
     recovering: (tabId, notice) => notices2.expect(tabId, notice),
     returned: (tabId) => drafts().returned(chats3.key(tabId)),
-    returnQueue: (tabId, items2, ids) => refusals.returnQueue(tabId, items2, ids),
+    returnQueue: (...args) => refusals.returnQueue(...args),
     chat: (tabId) => chats3.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener);
@@ -75780,7 +75892,7 @@ function registerDraftsIPC(ctx) {
       return guard("clear the draft of a sent message", async () => {
         const store4 = drafts(), key2 = chats3.key(tabId), state = store4.get(key2);
         if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return;
-        const result = await store4.update(key2, sent.revision, { text: "", attachments: [] });
+        const result = await store4.update(key2, sent.revision, { text: "", attachments: [] }, void 0, clearing(key2));
         if (result.accepted && store4 === drafts() && key2 === chats3.key(tabId)) ctx.published(tabId, result.state);
       });
     }
@@ -76951,12 +77063,12 @@ var HostDelivery = class {
     if (channel === "session:escape") {
       const rows3 = this.local(tab);
       const session = this.target(tab)?.session;
-      if (rows3.length) return this.returns.restore(tab, rows3).then(() => !!session && this.target(tab)?.session === session);
+      if (rows3.length) return this.returns.restore(tab, rows3, { asked: true }).then(() => !!session && this.target(tab)?.session === session);
     }
     if (channel !== "submission-action") return;
     const held2 = this.local(tab).find((row2) => row2.id === id);
     if (!held2) return;
-    if (action === "cancel") return this.returns.restore(tab, [held2]).then(() => false);
+    if (action === "cancel") return this.returns.restore(tab, [held2], { asked: true }).then(() => false);
     if (action === "steer") {
       held2.delivery.steer = true;
       return Promise.resolve(this.journal.save()).then(() => false);
@@ -76974,7 +77086,7 @@ var HostDelivery = class {
     if (orphaned.length) return this.returns.rescue(orphaned)?.then(() => this.pump(tab));
     const changed2 = rows3.filter((h) => h.delivery.returning || !matches2(h.delivery, target) || !h.delivery.chatKey && !h.delivery.conversation && !target.session);
     if (!changed2.length && (!target.session || this.waiting.has(tab))) return;
-    const work = changed2.length ? this.returns.restore(tab, changed2, false, reason2) : this.transmit(tab, target, rows3);
+    const work = changed2.length ? this.returns.restore(tab, changed2, { reason: reason2 }) : this.transmit(tab, target, rows3);
     const done = work.finally(() => this.running.delete(tab));
     this.running.set(tab, done);
     return changed2.length && rows3.length > changed2.length ? done.then(() => this.pump(tab)) : done;
@@ -77597,9 +77709,9 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
       draftOwner: drafts.chat,
       send: (tab, text8, id, source) => tabs2.getConnection(tab)?.submitText(text8, id, source, true) ?? false,
       steer: (tab, id) => tabs2.acts.submissionAction(tab, id, "steer"),
-      restore: (tab, items2, ids) => {
+      restore: (tab, ...returned) => {
         drafts.forgetSent(tab);
-        return drafts.returnQueue(tab, items2, ids);
+        return drafts.returnQueue(tab, ...returned);
       },
       rescue: ({ cwd, engine, model, effort }) => recover({
         ...config(),
