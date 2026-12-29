@@ -83,6 +83,7 @@ export function retryingState<F>({ delay, attempt, at }: RetryPlan, prev: Extend
     nextRetryAt: at,
     retryAttempt: attempt,
     transportFailure: prev.transportFailure,
+    closeCode: prev.closeCode,
   }
 }
 /** Single mapper for live events and list snapshots. Keeping it pure prevents

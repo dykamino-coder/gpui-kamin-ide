@@ -1,5 +1,14 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.10 / Bridge 6.3.287 delivery — 2026-12-28
+
+Release commit `0a744c8c7`, published in [kaminide-v1.1.10](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.10). The candidate started eight times of eight with its chat loaded. The published 1.1.9 updated itself to it on a hosted Windows machine with two unsaved files.
+
+- Closed by this release: [0230](runtime-issues/INC-2026-0230.md), [0298](runtime-issues/INC-2026-0298.md), [0333](runtime-issues/INC-2026-0333.md), [0335](runtime-issues/INC-2026-0335.md), [0352](runtime-issues/INC-2026-0352.md), [0353](runtime-issues/INC-2026-0353.md), [0354](runtime-issues/INC-2026-0354.md), [0355](runtime-issues/INC-2026-0355.md), [0356](runtime-issues/INC-2026-0356.md), [0357](runtime-issues/INC-2026-0357.md), [0360](runtime-issues/INC-2026-0360.md), [0362](runtime-issues/INC-2026-0362.md), [0363](runtime-issues/INC-2026-0363.md), [0364](runtime-issues/INC-2026-0364.md). [0361](runtime-issues/INC-2026-0361.md) is an accepted limit.
+- In main for the next release, checked live: [0367](runtime-issues/INC-2026-0367.md), [0368](runtime-issues/INC-2026-0368.md), [0369](runtime-issues/INC-2026-0369.md), [0372](runtime-issues/INC-2026-0372.md), [0374](runtime-issues/INC-2026-0374.md), [0375](runtime-issues/INC-2026-0375.md), [0376](runtime-issues/INC-2026-0376.md), [0377](runtime-issues/INC-2026-0377.md), [0378](runtime-issues/INC-2026-0378.md).
+- In main for the next release: [0365](runtime-issues/INC-2026-0365.md), [0366](runtime-issues/INC-2026-0366.md), [0370](runtime-issues/INC-2026-0370.md), [0371](runtime-issues/INC-2026-0371.md), [0373](runtime-issues/INC-2026-0373.md).
+- Not checked live: Antigravity, which has no sign-in on the test server, what needs a turn of ChatGPT before 2027-01-03, dragging nodes in a tree of an extension, a network disk and AMD graphics.
+
 ## KaminIDE 1.1.9 / Bridge 6.3.286 delivery — 2026-12-28
 
 Release commit `67a8fa9cb`, published in [kaminide-v1.1.9](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.9). The candidate started eight times of eight with its chat loaded.

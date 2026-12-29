@@ -150,6 +150,12 @@ export class TabSession<S extends TabSocket = TabSocket> {
 
   /** Update the state and tell the views and the host. */
   setState(state: ExtendedConnectionState): void {
+    this.enterState(state)
+    this.connection.publishState()
+  }
+
+  /** The state without telling the views: another one follows in the same step. */
+  enterState(state: ExtendedConnectionState): void {
     const { connection, link, history, tools } = this
     const next = nextState(connection.state, state, this.identity.hold !== null, link.intentional)
     if (next.status !== 'authenticated' || next.sessionId !== connection.state.sessionId) {
@@ -167,7 +173,6 @@ export class TabSession<S extends TabSocket = TabSocket> {
       this.commands.reset()
       tools.mcp.lost()
     }
-    connection.publishState()
   }
 
   disconnect(opts: DisconnectOptions = {}): void {

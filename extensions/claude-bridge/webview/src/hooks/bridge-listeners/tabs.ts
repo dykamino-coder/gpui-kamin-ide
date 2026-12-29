@@ -166,7 +166,8 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     tabs.value = applied.tabs
     // A replay ends with the connection sending it: the published tree stays,
     // the staged batches go, and the next connection replays again.
-    if (applied.accepted && (state.status === 'disconnected' || state.status === 'error')) {
+    // A scheduled retry says that too: the connection it follows is gone.
+    if (applied.accepted && (state.status === 'disconnected' || state.status === 'error' || state.nextRetryAt !== undefined)) {
       cancelPrompt(tabId)
       forgetCompaction(tabId)
       clearStreamRetry(tabId)
