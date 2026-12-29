@@ -1,12 +1,22 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.12 / Bridge 6.3.289 delivery — 2026-12-30
+
+Release commit `f55d43f5f`, published in [kaminide-v1.1.12](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.12). The candidate started eight times of eight with its chat loaded. The published server image answers in a Claude chat and a ChatGPT chat.
+
+- Closed by this release: [0382](runtime-issues/INC-2026-0382.md), [0383](runtime-issues/INC-2026-0383.md), [0384](runtime-issues/INC-2026-0384.md), [0385](runtime-issues/INC-2026-0385.md).
+- Closed by the live round on its candidate: [0337](runtime-issues/INC-2026-0337.md), [0349](runtime-issues/INC-2026-0349.md).
+- Published, but a check is missing, named in the card: [0281](runtime-issues/INC-2026-0281.md).
+- Found by the live pass and not fixed yet: a question answered while the page of its chat was hidden can stay open on that page. Owner: opcode2, next: its card together with the fix.
+- Not checked live: Antigravity, which has no sign-in on the test server, a restart of the program for an update while an agent works, a network disk and AMD graphics.
+
 ## KaminIDE 1.1.11 / Bridge 6.3.288 delivery — 2026-12-29
 
 Release commit `cced23e02`, published in [kaminide-v1.1.11](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.11). The candidate started eight times of eight with its chat loaded.
 
 - Closed by this release: [0365](runtime-issues/INC-2026-0365.md), [0366](runtime-issues/INC-2026-0366.md), [0367](runtime-issues/INC-2026-0367.md), [0368](runtime-issues/INC-2026-0368.md), [0369](runtime-issues/INC-2026-0369.md), [0370](runtime-issues/INC-2026-0370.md), [0371](runtime-issues/INC-2026-0371.md), [0372](runtime-issues/INC-2026-0372.md), [0373](runtime-issues/INC-2026-0373.md), [0374](runtime-issues/INC-2026-0374.md), [0375](runtime-issues/INC-2026-0375.md), [0376](runtime-issues/INC-2026-0376.md), [0377](runtime-issues/INC-2026-0377.md), [0378](runtime-issues/INC-2026-0378.md), [0379](runtime-issues/INC-2026-0379.md), [0380](runtime-issues/INC-2026-0380.md), [0381](runtime-issues/INC-2026-0381.md).
 - Published, but a check is missing, named in the card: [0281](runtime-issues/INC-2026-0281.md).
-- Found by the live pass and not fixed yet: a message sent into a sleeping chat while the server stops answering can stay on "Sending…"; a chat whose first turn was stopped forgets the picked model after both sides restart. Owner: maintainer, next: their cards together with the fixes.
+- Found by the live pass and fixed in 1.1.12: a message sent into a sleeping chat while the server stops answering can stay on "Sending…" ([0382](runtime-issues/INC-2026-0382.md)); a chat whose first turn was stopped forgets the picked model after both sides restart ([0384](runtime-issues/INC-2026-0384.md)).
 - Not checked live: Antigravity, which has no sign-in on the test server, a network disk and AMD graphics.
 
 ## KaminIDE 1.1.10 / Bridge 6.3.287 delivery — 2026-12-28
@@ -23,7 +33,7 @@ Release commit `0a744c8c7`, published in [kaminide-v1.1.10](https://github.com/d
 Release commit `67a8fa9cb`, published in [kaminide-v1.1.9](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.9). The candidate started eight times of eight with its chat loaded.
 
 - Closed by this release: [0253](runtime-issues/INC-2026-0253.md), [0280](runtime-issues/INC-2026-0280.md), [0304](runtime-issues/INC-2026-0304.md), [0318](runtime-issues/INC-2026-0318.md), [0322](runtime-issues/INC-2026-0322.md), [0328](runtime-issues/INC-2026-0328.md), [0334](runtime-issues/INC-2026-0334.md), [0346](runtime-issues/INC-2026-0346.md), [0347](runtime-issues/INC-2026-0347.md), [0348](runtime-issues/INC-2026-0348.md), [0350](runtime-issues/INC-2026-0350.md), [0351](runtime-issues/INC-2026-0351.md), [0358](runtime-issues/INC-2026-0358.md), [0359](runtime-issues/INC-2026-0359.md).
-- Published, but a check is missing, named in each card: [0281](runtime-issues/INC-2026-0281.md), [0289](runtime-issues/INC-2026-0289.md), [0323](runtime-issues/INC-2026-0323.md), [0337](runtime-issues/INC-2026-0337.md), [0343](runtime-issues/INC-2026-0343.md), [0349](runtime-issues/INC-2026-0349.md).
+- Published, but a check is missing, named in each card: [0281](runtime-issues/INC-2026-0281.md), [0289](runtime-issues/INC-2026-0289.md), [0323](runtime-issues/INC-2026-0323.md), [0343](runtime-issues/INC-2026-0343.md). [0337](runtime-issues/INC-2026-0337.md) and [0349](runtime-issues/INC-2026-0349.md) passed on the candidate of 1.1.12.
 - Accepted for the next release in [#2556](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2556): [0230](runtime-issues/INC-2026-0230.md) (records missed without a mark), [0333](runtime-issues/INC-2026-0333.md), [0335](runtime-issues/INC-2026-0335.md), [0361](runtime-issues/INC-2026-0361.md), [0363](runtime-issues/INC-2026-0363.md), [0352](runtime-issues/INC-2026-0352.md), [0353](runtime-issues/INC-2026-0353.md), [0354](runtime-issues/INC-2026-0354.md), [0356](runtime-issues/INC-2026-0356.md), [0357](runtime-issues/INC-2026-0357.md), [0360](runtime-issues/INC-2026-0360.md), [0298](runtime-issues/INC-2026-0298.md), [0355](runtime-issues/INC-2026-0355.md), [0362](runtime-issues/INC-2026-0362.md).
 - Checked live on the candidate of that release: [0230](runtime-issues/INC-2026-0230.md), [0298](runtime-issues/INC-2026-0298.md), [0363](runtime-issues/INC-2026-0363.md).
 - New: [0366](runtime-issues/INC-2026-0366.md), a tab character has no width in the editor. The fix comes after 1.1.10; owner: opcode2, next: its pull request.
@@ -41,7 +51,7 @@ Release commit `c28988b8f`, published in [kaminide-v1.1.8](https://github.com/dy
 
 ## Draft recovery — 2026-12-27
 
-- [INC-0337](runtime-issues/INC-2026-0337.md) Verify Enter and reload while a returned message or another page’s draft awaits a choice.
+- [INC-0337](runtime-issues/INC-2026-0337.md) Enter and reload while a refused message or another page’s draft awaits a choice: passed on Windows on 2026-12-30.
 
 - [INC-2026-0340](runtime-issues/INC-2026-0340.md) — Cancel can lose a waiting message during CLI startup. The stand owner will verify draft recovery after a model change.
 
