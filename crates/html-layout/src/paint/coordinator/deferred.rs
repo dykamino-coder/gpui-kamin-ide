@@ -166,7 +166,7 @@ deferred!(
         pass.jobs.admit(Positioned {
             captures,
             record,
-            ..Positioned::element(this.key, child, window.paint_ctx())
+            ..Positioned::element(this.key, child, window.raster_paint_ctx(&pass.raster))
         });
     },
     |this: &PaintLast, child: AnyElement, window: &Window| {
@@ -178,7 +178,7 @@ deferred!(
         let Some(pass) = current(window).filter(|_| replayed) else {
             return Some(child);
         };
-        let job = Positioned::element(this.key, child, window.paint_ctx());
+        let job = Positioned::element(this.key, child, window.raster_paint_ctx(&pass.raster));
         pass.jobs
             .admit_in(&window.paint_scope_id(), job)
             .map(|job| match job.paint {

@@ -176,7 +176,7 @@ pub(super) fn readmit(
                 pass.jobs.admit(Positioned {
                     key: job.key,
                     paint: PositionedPaint::Replay(job.clone()),
-                    context: window.paint_ctx(),
+                    context: window.raster_paint_ctx(&pass.raster),
                     captures,
                     record,
                 });

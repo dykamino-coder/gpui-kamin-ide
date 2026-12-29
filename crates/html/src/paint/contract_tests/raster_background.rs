@@ -109,6 +109,36 @@ fn box_child_callback_selects_background_inside_existing_opacity_scope() {
     }
 }
 
+/// The text of a box that left for the queue lies on the same background as it
+/// did in its place in the tree.
+#[test]
+fn a_queued_box_keeps_the_background_under_its_text() {
+    use crate::{paint::coordinator::PaintLast, text::raster::Background};
+    use gpui::{IntoElement, ParentElement, Styled, div};
+    use std::{cell::Cell, rc::Rc};
+
+    let painted = Rc::new(Cell::new(false));
+    let observed = painted.clone();
+    draw_at_scale(Some(1.0), || {
+        let child = canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                let background = window.raster_context::<Background>();
+                assert_eq!(background.map(|b| b.bounds.size.width), Some(px(50.0)));
+                observed.set(true);
+            },
+        )
+        .size_full();
+        let mut parent = div()
+            .size(px(50.0))
+            .bg(gpui::rgb(0xffffff))
+            .child(PaintLast::new(child.into_any_element()));
+        parent.style().snap_to_device_pixels = Some(true);
+        super::collect(vec![parent.into_any_element()])
+    });
+    assert!(painted.get());
+}
+
 #[test]
 fn background_scope_unwind_restores_outer_raster_identity() {
     use crate::text::raster::Background;
