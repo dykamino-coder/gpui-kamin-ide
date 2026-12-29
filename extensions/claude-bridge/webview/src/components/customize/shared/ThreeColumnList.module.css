@@ -38,6 +38,7 @@
 .items {
   flex: 1;
   overflow-y: auto;
+  background: var(--page-ground);
   padding: 0 0 8px;
 }
 

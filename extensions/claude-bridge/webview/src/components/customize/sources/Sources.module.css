@@ -39,7 +39,7 @@
 }
 .search:focus-visible { outline: 2px solid var(--pill); outline-offset: -1px; }
 
-.list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+.list { flex: 1; min-height: 0; overflow-y: auto; background: var(--page-ground); padding-bottom: 8px; }
 .list > .warning { margin: 8px 16px; }
 
 .head {

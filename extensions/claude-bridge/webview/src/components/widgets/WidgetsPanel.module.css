@@ -5,6 +5,7 @@
   padding: 8px var(--chat-pad-x) 12px;
   max-height: 50vh;
   overflow-y: auto;
+  background: var(--page-ground);
   flex-shrink: 0;
   max-width: calc(var(--chat-max-width) + var(--chat-pad-x) * 2);
   width: 100%;

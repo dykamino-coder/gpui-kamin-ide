@@ -61,7 +61,7 @@
   width: 18px;
   height: 18px;
   background: var(--accent-red);
-  color: var(--bg-primary);
+  color: var(--pill-ink);
   border: 2px solid var(--bg-surface);
   border-radius: 50%;
   cursor: pointer;

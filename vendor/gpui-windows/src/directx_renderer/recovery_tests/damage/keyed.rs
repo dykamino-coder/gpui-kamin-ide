@@ -143,6 +143,36 @@ fn a_veil_has_no_halo_around_its_text() {
     });
 }
 
+/// The dark label of a white button does not let the ground through.
+#[test]
+fn a_label_near_the_ground_stays_the_ink_it_is() {
+    let ground = [130.0, 90.0, 110.0];
+    let labels = [([19.0, 19.0, 21.0], [244.0, 243.0, 239.0]), ([255.0; 3], [24.0, 24.0, 27.0])];
+    devices(|r, name| {
+        for (key, (ink, paint)) in KEYS.into_iter().zip(labels) {
+            // Letters of ten rows in the middle of a button of twenty-four.
+            let at = |x: u32, y: u32| match y {
+                11..=20 => mix(paint, ink, stem(x)),
+                4..=27 => paint,
+                _ => key,
+            };
+            let under = image(r, page(|_, _| ground));
+            let over = image(r, page(at));
+            let drawn =
+                frame(r, [sprite(under, None, 0.0, 32.0), sprite(over, Some(key), 0.0, 32.0)]);
+            for (x, y) in (4..28).flat_map(|x| (6..26).map(move |y| (x, y))) {
+                let (got, want) = (rgb(&drawn, x, y), at(x, y));
+                for c in 0..3 {
+                    assert!(
+                        (got[c] - want[c]).abs() <= 1.0,
+                        "{name} key {key:?} at {x},{y}: {got:?} for {want:?}"
+                    );
+                }
+            }
+        }
+    });
+}
+
 /// Where the frame already is what the page was painted on, nothing changes.
 #[test]
 fn over_its_own_ground_a_page_is_itself() {

@@ -5,6 +5,7 @@
   gap: 12px;
   padding: 16px 24px 24px;
   overflow-y: auto;
+  background: var(--page-ground);
   flex: 1;
   align-content: start;
 }

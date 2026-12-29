@@ -6,6 +6,7 @@
 use kamin_theme::{Color, Palette};
 
 use super::{hx, ra};
+use crate::web::page_ground::ink;
 
 /// `--kamin-<name>` and its colour. The ground of a page gives way to the panel,
 /// so what is raised in it is a veil, as in the panels; `pop` is for what lies
@@ -26,14 +27,14 @@ fn page_colours(p: &Palette) -> Vec<(String, String)> {
         ("ink-3", p.text_muted),
         ("ink-off", p.text_disabled),
         ("pill", p.pill),
-        ("pill-ink", p.pill_ink),
+        ("pill-ink", ink(p, p.pill_ink)),
         ("pill-ink-2", p.pill_ink_2),
         ("switch-thumb", p.switch_thumb()),
         ("switch-off", p.glass.off),
         ("accent", p.accent_primary),
         ("accent-action", p.accent_action),
         ("accent-action-hover", p.accent_action_hover),
-        ("accent-action-fg", p.accent_action_fg),
+        ("accent-action-fg", ink(p, p.accent_action_fg)),
         ("blue", p.accent_blue),
         ("sapphire", p.accent_sapphire),
         ("red", p.accent_red),

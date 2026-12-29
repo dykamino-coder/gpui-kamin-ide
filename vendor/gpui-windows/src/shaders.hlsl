@@ -1828,7 +1828,9 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
 // the pixels around is the ink of a stroke at full coverage. A faint colour that
 // two neighbours share is a veil: it lets the ground through as a wash of white
 // or black of that strength would, beside a letter as well as far from it, and
-// the letters on it are read against it.
+// the letters on it are read against it. A label on a button can have an ink near
+// the key: a pixel with one strong colour above and below it lies on paint, and
+// nothing is seen through it.
 static const float KEYED_FULL = 0.25;
 // A veil is this faint; from there on it is taken more and more for paint.
 static const float VEIL_FAINT = 0.12;
@@ -1902,6 +1904,27 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput
     if (!lone) {
         under = page;
     }
+    float3 rows[6];
+    float3 paint = page;
+    [unroll]
+    for (int n = 0; n < 6; n++) {
+        int2 texel = at + int2((n % 3 - 1) * 5, n < 3 ? -6 : 6);
+        rows[n] = on_key(
+            t_sprite.Load(int3(tile_first + clamp(texel, int2(0, 0), tile_last), 0)), key);
+        if (strongest(abs(rows[n] - key)) > strongest(abs(paint - key))) {
+            paint = rows[n];
+        }
+    }
+    int painted = 0;
+    int faint = 0;
+    [unroll]
+    for (int r = 0; r < 6; r++) {
+        painted += same_level(rows[r], paint) ? 1 : 0;
+        faint += strongest(abs(rows[r] - key)) <= VEIL_NONE ? 1 : 0;
+    }
+    if (painted >= 3 && faint <= 1 && strongest(abs(paint - key)) > VEIL_NONE) {
+        output.foreground = float4(page, 1.0);
+    }
     float3 ink = float3(KEYED_FULL, KEYED_FULL, KEYED_FULL);
     [unroll]
     for (int k = 0; k < 21; k++) {
@@ -1912,6 +1935,7 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput
         * (1.0 - saturate(abs(page - under) / ink));
     // With no ink around, what is neither flat nor the key is the rim of a veil.
     kept = min(lerp(kept, most, veiled(inkiest)), most);
+    kept *= 1.0 - output.foreground.a;
 
     float distance = quad_sdf(local_position, sprite.bounds, sprite.corner_radii);
     float coverage = sprite.opacity * saturate(0.5 - distance)

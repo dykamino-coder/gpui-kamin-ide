@@ -194,7 +194,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
           type="button"
           onClick={run}
           disabled={running}
-          style="padding:8px 16px;background:var(--accent-yellow);border:none;border-radius:var(--radius-sm);color:var(--bg-mantle);cursor:pointer;font-weight:600;opacity:1"
+          style="padding:8px 16px;background:var(--accent-yellow);border:none;border-radius:var(--radius-sm);color:var(--pill-ink);cursor:pointer;font-weight:600;opacity:1"
         >
           {running ? <><i class="fas fa-spinner fa-spin" /> Running…</> : <><i class="fas fa-play" /> Run hook</>}
         </button>
