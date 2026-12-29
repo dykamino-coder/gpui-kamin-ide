@@ -143,8 +143,11 @@ export class HostDelivery {
         void this.pump(tab)
       }
       if (item?.id && item.sessionId) {
-        const attempt = this.journal.submissions.get(tab, item.id)?.delivery?.attempt
-        if (attempt) attempt.answered = true
+        const route = this.journal.submissions.get(tab, item.id)?.delivery
+        if (route?.attempt) {
+          route.attempt.answered = true
+          delete route.returning
+        }
       }
     }
     if (channel === 'connection-state-changed' || channel === 'session-restarted') {
@@ -165,7 +168,7 @@ export class HostDelivery {
     if (channel === 'session:escape') {
       const rows = this.local(tab)
       const session = this.target(tab)?.session
-      const lost = this.recalled.adrift(tab, this.target(tab)?.session, this.waiting.has(tab))
+      const lost = this.recalled.take(tab, session, this.waiting.has(tab))
       if (!lost.length && !rows.length) return
       return (lost.length ? this.recalled.recall(lost) : Promise.resolve())
         .then(() => rows.length ? this.returns.restore(tab, rows, { asked: true }) : undefined)
@@ -173,8 +176,8 @@ export class HostDelivery {
     }
     if (channel !== 'submission-action') return
     const held = this.local(tab).find(row => row.id === id)
-    const lost = action === 'cancel' && this.recalled.adrift(tab, this.target(tab)?.session, this.waiting.has(tab)).find(row => row.id === id)
-    if (lost) return this.recalled.recall([lost]).then(() => false)
+    const lost = action === 'cancel' ? this.recalled.take(tab, this.target(tab)?.session, this.waiting.has(tab), id as string) : []
+    if (lost.length) return this.recalled.recall(lost).then(() => false)
     if (!held) return
     if (action === 'cancel') return this.returns.restore(tab, [held], { asked: true }).then(() => false)
     if (action === 'steer') {

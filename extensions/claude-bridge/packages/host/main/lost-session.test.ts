@@ -14,7 +14,7 @@ afterEach(async () => { vi.useRealTimers(); await flushStateWrites(); fs.rmSync(
 type Row = { id: string; state: string; warning?: string; actions?: string[] }
 
 /** A chat whose message `one` left for session `first`, which is gone. */
-async function lost(window?: string) {
+async function lost(window?: string, pressed?: [string, unknown[]]) {
   const target = { conversation: 'chat', engine: 'claude', cwd: '/project', session: 'first' as string | undefined }
   const sent: string[] = [], returned: string[] = []
   const ledger: NativeSubmissions = new NativeSubmissions({
@@ -39,6 +39,7 @@ async function lost(window?: string) {
   connect('first')
   list([], window)
   await ledger.submitMessage('tab', 'the first', 'one')
+  if (pressed) await ledger.delivery!.control(...pressed)
   target.session = undefined
   say('connection-state-changed', { status: 'connecting' })
   const row = (id = 'one') => ledger.snapshot().filter(frame => frame.channel === 'session:submission')
@@ -99,3 +100,12 @@ it('taken back while the connection is away, but it arrived: the row goes on wit
   expect(chat.row()).toMatchObject({ state: 'queued' })
   expect(chat.row()?.warning).toBeUndefined()
 })
+
+it.each([['submission-action', ['tab', 'one', 'cancel']], ['session:escape', ['tab']]] as const)(
+  '%s just before the connection turns out dead keeps the message from going out again', async (channel, args) => {
+    const chat = await lost('window', [channel, [...args]])
+    chat.connect('second')
+    chat.list([], 'window')
+    await vi.waitFor(() => expect(chat.returned).toEqual(['the first']))
+    expect(chat.sent).toEqual(['first:one'])
+  })

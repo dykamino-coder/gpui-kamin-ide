@@ -11,17 +11,25 @@ export class RecalledMessages {
   private readonly recalled = new WeakSet<Delivery>()
   constructor(private readonly journal: SubmissionJournal) {}
 
-  /** They left on a connection that is gone, and the chat's new one has not said whether they arrived. */
-  adrift(tab: string, session: string | undefined, away: boolean): Held[] {
-    return this.journal.submissions.of(tab).filter(h => inFlight(h) && h.receipt.state === 'queued' &&
-      (away || h.delivery!.attempt!.session !== session))
+  /** Those that left on a connection that is gone, when the chat's new one has not said whether they arrived. One on
+   *  a connection that seems alive is for the server to return. If that connection turns out dead, the press counts. */
+  take(tab: string, session: string | undefined, away: boolean, id?: string): Held[] {
+    const own = this.journal.submissions.of(tab).filter(h => inFlight(h) && h.receipt.state === 'queued' && (!id || h.id === id))
+    const lost = own.filter(h => away || h.delivery!.attempt!.session !== session)
+    for (const h of own) if (!lost.includes(h)) this.mark(h)
+    if (own.length > lost.length) this.journal.persist()
+    return lost
+  }
+
+  private mark(h: Held): void {
+    h.delivery!.returning = true
+    this.recalled.add(h.delivery!)
   }
 
   /** One that proves not to have arrived goes to the input, not to the agent. */
   async recall(rows: Held[]): Promise<void> {
     for (const h of rows) {
-      h.delivery!.returning = true
-      this.recalled.add(h.delivery!)
+      this.mark(h)
       Object.assign(h.receipt, { warning: RECALLED, cancelable: false, actions: [] })
       this.journal.changed(h)
     }

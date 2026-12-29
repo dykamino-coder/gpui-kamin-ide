@@ -76947,15 +76947,23 @@ var RecalledMessages = class {
   journal;
   /** In this run. */
   recalled = /* @__PURE__ */ new WeakSet();
-  /** They left on a connection that is gone, and the chat's new one has not said whether they arrived. */
-  adrift(tab, session, away) {
-    return this.journal.submissions.of(tab).filter((h) => inFlight2(h) && h.receipt.state === "queued" && (away || h.delivery.attempt.session !== session));
+  /** Those that left on a connection that is gone, when the chat's new one has not said whether they arrived. One on
+   *  a connection that seems alive is for the server to return. If that connection turns out dead, the press counts. */
+  take(tab, session, away, id) {
+    const own = this.journal.submissions.of(tab).filter((h) => inFlight2(h) && h.receipt.state === "queued" && (!id || h.id === id));
+    const lost = own.filter((h) => away || h.delivery.attempt.session !== session);
+    for (const h of own) if (!lost.includes(h)) this.mark(h);
+    if (own.length > lost.length) this.journal.persist();
+    return lost;
+  }
+  mark(h) {
+    h.delivery.returning = true;
+    this.recalled.add(h.delivery);
   }
   /** One that proves not to have arrived goes to the input, not to the agent. */
   async recall(rows3) {
     for (const h of rows3) {
-      h.delivery.returning = true;
-      this.recalled.add(h.delivery);
+      this.mark(h);
       Object.assign(h.receipt, { warning: RECALLED, cancelable: false, actions: [] });
       this.journal.changed(h);
     }
@@ -77117,8 +77125,11 @@ var HostDelivery = class {
         void this.pump(tab);
       }
       if (item2?.id && item2.sessionId) {
-        const attempt = this.journal.submissions.get(tab, item2.id)?.delivery?.attempt;
-        if (attempt) attempt.answered = true;
+        const route = this.journal.submissions.get(tab, item2.id)?.delivery;
+        if (route?.attempt) {
+          route.attempt.answered = true;
+          delete route.returning;
+        }
       }
     }
     if (channel === "connection-state-changed" || channel === "session-restarted") {
@@ -77137,14 +77148,14 @@ var HostDelivery = class {
     if (channel === "session:escape") {
       const rows3 = this.local(tab);
       const session = this.target(tab)?.session;
-      const lost2 = this.recalled.adrift(tab, this.target(tab)?.session, this.waiting.has(tab));
+      const lost2 = this.recalled.take(tab, session, this.waiting.has(tab));
       if (!lost2.length && !rows3.length) return;
       return (lost2.length ? this.recalled.recall(lost2) : Promise.resolve()).then(() => rows3.length ? this.returns.restore(tab, rows3, { asked: true }) : void 0).then(() => !!session && this.target(tab)?.session === session);
     }
     if (channel !== "submission-action") return;
     const held2 = this.local(tab).find((row2) => row2.id === id);
-    const lost = action === "cancel" && this.recalled.adrift(tab, this.target(tab)?.session, this.waiting.has(tab)).find((row2) => row2.id === id);
-    if (lost) return this.recalled.recall([lost]).then(() => false);
+    const lost = action === "cancel" ? this.recalled.take(tab, this.target(tab)?.session, this.waiting.has(tab), id) : [];
+    if (lost.length) return this.recalled.recall(lost).then(() => false);
     if (!held2) return;
     if (action === "cancel") return this.returns.restore(tab, [held2], { asked: true }).then(() => false);
     if (action === "steer") {
