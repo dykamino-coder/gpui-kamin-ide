@@ -23,6 +23,7 @@ pub(super) fn static_source_probe(
     }
     let spot = SpotCell::default();
     spot.set(Spot {
+        lifted_margin: e.marks.lifted_margin,
         fixed_axes: (x_set, y_set),
         rtl: inherited.wm().rtl(),
         vertical: inherited.wm().vertical(),
@@ -31,11 +32,5 @@ pub(super) fn static_source_probe(
         ..Default::default()
     });
     out.push(spot_probe(spot.clone(), true, None, &opts.cx));
-    recorder.spot(
-        e.node_id,
-        &spot,
-        opts.cx.position.line_box.clone(),
-        &e.style.used(),
-        opts.cx.vcx(),
-    );
+    recorder.spot(e.node_id, &spot, opts.cx.position.line_box.clone());
 }

@@ -18,7 +18,7 @@ pub use self::alignment::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, JustifyContent,
     JustifyItems, JustifySelf,
 };
-pub use self::available_space::AvailableSpace;
+pub use self::available_space::{AvailableSpace, SizeLimit};
 pub use self::compact_length::CompactLength;
 pub use self::kamin_scrollbars::{RootGutter, ScrollbarLayout};
 pub use self::dimension::{
@@ -952,12 +952,10 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
     /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
     pub item_is_replaced: bool,
-    /// KaminIDE patch: `max-width`/`max-height` given as `min-content` /
-    /// `max-content` (css-sizing-3 §3.2). `max_size` cannot hold these
-    /// keywords; a flex container measures them for its items.
-    pub item_max_size_keywords: Size<Option<AvailableSpace>>,
-    /// Explicit intrinsic min-width/min-height for flex items.
-    pub item_min_size_keywords: Size<Option<AvailableSpace>>,
+    /// KaminIDE patch: preserve the keyword until the flex parent has margins and a basis.
+    pub item_max_size_keywords: Size<Option<SizeLimit>>,
+    /// Intrinsic or stretch minimum sizes of flex items.
+    pub item_min_size_keywords: Size<Option<SizeLimit>>,
     /// Is it a compressible replaced element that is not a replaced element (a form control with
     /// an intrinsic size)? <https://drafts.csswg.org/css-sizing-3/#compressible>
     pub item_is_compressible_replaced: bool,
@@ -1227,14 +1225,8 @@ impl<S: CheapCloneStr> Style<S> {
         item_is_table: false,
         item_fit_content_inline: false,
         item_is_replaced: false,
-        item_max_size_keywords: Size {
-            width: None,
-            height: None,
-        },
-        item_min_size_keywords: Size {
-            width: None,
-            height: None,
-        },
+        item_max_size_keywords: Size { width: None, height: None },
+        item_min_size_keywords: Size { width: None, height: None },
         item_is_compressible_replaced: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
@@ -1939,12 +1931,16 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     }
     #[inline(always)]
     fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        self.item_max_size_keywords
+        self.item_max_size_keywords.map(|k| k.and_then(SizeLimit::measurement))
     }
     /// Explicit intrinsic minima, independently measured by flex layout.
     #[inline(always)]
     fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        self.item_min_size_keywords
+        self.item_min_size_keywords.map(|k| k.and_then(SizeLimit::measurement))
+    }
+    fn stretch_limits(&self) -> [Size<bool>; 2] {
+        [self.item_min_size_keywords, self.item_max_size_keywords]
+            .map(|limits| limits.map(|k| k == Some(SizeLimit::Stretch)))
     }
 }
 
@@ -1986,6 +1982,9 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
         (*self).min_size_keywords()
+    }
+    fn stretch_limits(&self) -> [Size<bool>; 2] {
+        (*self).stretch_limits()
     }
 }
 
@@ -2297,14 +2296,8 @@ mod tests {
             item_is_table: false,
             item_fit_content_inline: false,
             item_is_replaced: false,
-            item_max_size_keywords: Size {
-                width: None,
-                height: None,
-            },
-            item_min_size_keywords: Size {
-                width: None,
-                height: None,
-            },
+            item_max_size_keywords: Size { width: None, height: None },
+            item_min_size_keywords: Size { width: None, height: None },
             item_is_compressible_replaced: false,
             box_sizing: Default::default(),
             #[cfg(feature = "float_layout")]

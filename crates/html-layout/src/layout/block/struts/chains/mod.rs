@@ -4,12 +4,12 @@ use super::through::ThroughCache;
 use super::through::adjoin;
 use super::through::float_only_wrapper;
 use super::through::strut_of;
-use super::{Strut, inline_axis_edges, margin_or_bail, top_edge_open_at};
+use super::{Strut, margin_or_bail, top_edge_open_at};
 use crate::dom::Node;
 use crate::dom::whitespace::blank_text;
 use crate::layout::block::containing::with_inner_dimensions;
 use crate::layout::block::sizing::BoxDimensions;
-use crate::layout::box_kind::{atomic_inline, in_flow, inline_marked_block, replaced_inline};
+use crate::layout::box_kind::{atomic_inline, in_flow, inline_marked_block, phantom_inline};
 use crate::layout::float::clear::bfc_no_fit;
 use crate::layout::float::initial_letter::px_margin_w;
 use crate::style::values::value::Len;
@@ -44,16 +44,28 @@ pub(crate) fn leading_chain(
                 Node::Text(_) => return Some(s),
                 Node::Element(ch) => ch,
             };
+            // Floats and absolutely positioned boxes are not in flow and do not break
+            // adjoining (CSS 2.1 §8.3.1, §9.3.1). Checked BEFORE the inline branch: an
+            // out-of-flow inline tag with text or replaced atom creates no line box,
+            // yet the inline check broke the chain and the first block's margin did
+            // not collapse into `body`.
+            if crate::style::flow::out_of_flow(&ch.style.used()) {
+                let side = ch.style.used().reset_box_layout.float.unwrap_or(0);
+                if side != 0 {
+                    adjoining_left |= side < 0;
+                    adjoining_right |= side > 0;
+                    let w = px_margin_w(&ch.style.used()).unwrap_or(0.0);
+                    adjoining_floats = Some(adjoining_floats.map_or(w, |v| v.min(w)));
+                }
+                continue;
+            }
             // Блочный псевдоэлемент (`::after { display: flow-root }`) —
             // блочный ребёнок, его поле примыкает; см. `inline_marked_block`.
             if ch.inline && !inline_marked_block(ch) {
                 // Пустой `<span>` прозрачен, замещаемый атом рождает строку;
                 // пустой строчный с полем/отступом/рамкой по строчной оси — не
                 // фантом, строка есть (css-inline-3 §invisible-line-boxes).
-                if ch.children.is_empty()
-                    && !replaced_inline(&ch.tag)
-                    && !inline_axis_edges(&ch.style.used())
-                {
+                if phantom_inline(c, Some(vcx)) {
                     continue;
                 }
                 return Some(s);
@@ -62,30 +74,7 @@ pub(crate) fn leading_chain(
             if atomic_inline(&ch.style.used()) {
                 return Some(s);
             }
-            // Плавающий и абсолютный в потоке не участвуют и примыкания не рвут.
             if !in_flow(&ch.style.used()) {
-                if ch
-                    .style
-                    .used()
-                    .reset_box_layout
-                    .float
-                    .is_some_and(|f| f != 0)
-                {
-                    adjoining_left |= ch
-                        .style
-                        .used()
-                        .reset_box_layout
-                        .float
-                        .is_some_and(|f| f < 0);
-                    adjoining_right |= ch
-                        .style
-                        .used()
-                        .reset_box_layout
-                        .float
-                        .is_some_and(|f| f > 0);
-                    let w = px_margin_w(&ch.style.used()).unwrap_or(0.0);
-                    adjoining_floats = Some(adjoining_floats.map_or(w, |v| v.min(w)));
-                }
                 continue;
             }
             // Клиренс разделяет поля (§8.3.1): дальше по цепи примыкание не
@@ -153,75 +142,6 @@ pub(crate) fn leading_chain(
                     vcx,
                     |inner| inner,
                 );
-                children = &ch.children;
-                parent = next;
-                continue 'level;
-            }
-
-            return Some(s);
-        }
-        return Some(s);
-    }
-}
-
-/// Хвостовая цепочка примыкающих НИЖНИХ полей — зеркало `leading_chain`.
-///
-/// В схлопывании она НЕ участвует: поднимать её наружу нельзя —
-/// вглубь подъём уходил мимо ещё неизвестной высоты родителя. Для
-/// `margin-trim: block-end` этой опасности нет: наружу ничего не поднимается,
-/// поля только гасятся, и цепочка ограничена последним ребёнком в потоке.
-pub(crate) fn trailing_chain(
-    children: &[Node],
-    eat: &mut ZeroPaths,
-    vcx: crate::layout::block::margins::MarginCx<'_>,
-) -> Option<Strut> {
-    let mut cache = ThroughCache::default();
-    let mut parent = 0;
-    let mut children = children;
-    let mut s = strut_of(0.0);
-    'level: loop {
-        for (i, c) in children.iter().enumerate().rev() {
-            let ch = match c {
-                Node::Text(t) if blank_text(t) => continue,
-                Node::Text(_) => return Some(s),
-                Node::Element(ch) => ch,
-            };
-            if ch.inline && !inline_marked_block(ch) {
-                if ch.children.is_empty()
-                    && !replaced_inline(&ch.tag)
-                    && !inline_axis_edges(&ch.style.used())
-                {
-                    continue;
-                }
-                return Some(s);
-            }
-            if atomic_inline(&ch.style.used()) {
-                return Some(s);
-            }
-            if !in_flow(&ch.style.used()) {
-                continue;
-            }
-            s = adjoin(
-                s,
-                strut_of(margin_or_bail(
-                    ch.style.used().reset_box_layout.margin.bottom,
-                    &ch.style.used(),
-                    vcx,
-                )?),
-            );
-
-            if let Some(t) = cache.get(ch, false, vcx) {
-                s = adjoin(s, t);
-                eat.add(parent, i, true);
-
-                continue;
-            }
-            let next = eat.add(parent, i, false);
-            // Заданная высота или нижняя рамка/отступ отрезают цепочку: поле
-            // внука к краю контейнера уже не примыкает.
-            if ch.style.used().reset_box_layout.height.is_none()
-                && top_edge_open_at(ch, vcx.collapse.width)
-            {
                 children = &ch.children;
                 parent = next;
                 continue 'level;

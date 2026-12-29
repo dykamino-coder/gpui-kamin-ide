@@ -83,21 +83,11 @@ pub(super) fn build_band_kid(
         }
         return opts.cx.contracts.build.element(&copy, inherited, opts);
     }
-    // Доля ширины — от СОДЕРЖАЩЕГО БЛОКА (§10.2), а каркас пробы
-    // шириной в окно: решаем её здесь.
-    // `Pct(1.0)` — это и `100%`, и `stretch` (`value.rs` пишет
-    // ключевое слово долей): `stretch` заполняет ОКНО рядом с
-    // флоатом (css-sizing-4 §4.1, Blink — доступный размер из
-    // возможности, `block_layout_algorithm.cc`
-    // `child_available_inline_size`), и его оставляем каркасу
-    // (`bfc-next-to-float-1`); `100%` рядом с флоатом не влез бы
-    // ни в какое окно, а ниже флоатов окно и есть содержащий блок.
-    if let Some(Len::Pct(k)) = copy.style.used().reset_box_layout.width
-        && cb > 0.0
-        && (float || k != 1.0)
-        && !vertical
-    {
-        copy.style.used_mut().reset_box_layout.width = Some(Len::Px(k * cb));
+    // Percentages use the containing block. Stretch fills the space
+    // left to the probe after the host has applied the margins.
+    if cb > 0.0 && !vertical {
+        let used = copy.style.used_mut();
+        used.resolve_inline_percentages(cb, vcx);
     }
     // Доля ВЫСОТЫ — от высоты содержащего блока, когда она задана
     // точками (§10.5). Ребёнок хоста раскладывается своим корнем

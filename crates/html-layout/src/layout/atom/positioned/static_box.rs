@@ -1,6 +1,7 @@
 //! Абсолютный строчный атом с обеими свободными осями.
 
 use crate::dom::Element;
+use crate::layout::atom::control::control_atom;
 use crate::layout::build_contracts::Effect;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::anchor;
@@ -54,7 +55,8 @@ pub(in crate::layout::atom) fn static_position_atom(
                 _ => opts.cx.contracts.build.replaced(&copy, None, &opts.cx),
             })
         }
-        _ => None,
+        // A bare styled box would lose the checkbox or the field itself.
+        _ => control_atom(e, &merged, inherited, opts),
     };
     let inner = opts.cx.contracts.build.styled_box(e, &merged, &opts.cx);
     let inner = inner.children(super::children::children(e, &positioned, opts));
@@ -80,6 +82,7 @@ pub(in crate::layout::atom) fn static_position_atom(
     // позиция — правый край, заместитель вешается правым краем на точку
     // распорки. Начало новой строки — только у блочного.
     spot.set(crate::layout::positioned::containing_block::Spot {
+        lifted_margin: e.marks.lifted_margin,
         hole: None,
         next_line: (!inline_level).then(|| line_height_px(inherited, opts)),
         rtl: inherited.wm().rtl(),
@@ -94,13 +97,7 @@ pub(in crate::layout::atom) fn static_position_atom(
         ..Default::default()
     });
     if let Some(recorder) = &opts.cx.position.geometry_record {
-        recorder.spot(
-            e.node_id,
-            &spot,
-            opts.cx.position.line_box.clone(),
-            &e.style.used(),
-            opts.cx.vcx(),
-        );
+        recorder.spot(e.node_id, &spot, opts.cx.position.line_box.clone());
     }
     let probe = crate::layout::positioned::containing_block::spot_probe(
         spot.clone(),

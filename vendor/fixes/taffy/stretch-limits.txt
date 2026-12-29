@@ -1,0 +1,1 @@
+Resolve flex item stretch limits against the available margin box before transferring min/max constraints across an aspect ratio.

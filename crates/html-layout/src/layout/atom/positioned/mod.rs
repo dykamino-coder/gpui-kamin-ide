@@ -30,18 +30,12 @@ pub(super) fn absolute_atom(
     let vcx = opts.cx.vcx();
     let mut merged = box_style(inherited, &e.style, vcx);
     anchor::prepare_inline_abs(&mut merged, e, inherited, &opts.cx);
-    // Содержащий блок — позиционированный СТРОЧНЫЙ предок в этом абзаце
-    // (CSS 2.1 §10.1 п.4): края по обеим осям считает `lines.rs` от
-    // прямоугольника его фрагментов, коробка идёт без пустышки и слоёв.
+    // The nearest positioned inline supplies the size on both axes.
+    // Insets only determine which coordinates use the static position.
     let offer = opts.cx.position.inline_cb.as_ref();
     let inline_cb = offer.is_some_and(|o| o.take())
         && e.style.used().reset_positioned.position
-            == Some(crate::style::computed::Position::Absolute)
-        && (edge_set(e.style.used().reset_positioned.inset.left)
-            || edge_set(e.style.used().reset_positioned.inset.right))
-        && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom))
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0;
+            == Some(crate::style::computed::Position::Absolute);
     if inline_cb && let Some(o) = offer {
         o.note_taken();
     }
@@ -69,10 +63,12 @@ pub(super) fn absolute_atom(
     // Тот же список, что и у обычного пути: у замещаемых детей-блоков
     // нет, и блочная ветка давала пустую коробку — картинка с краями
     // не рисовалась вовсе.
+    // A form control is a replaced box with its own natural size too.
     if matches!(
         e.tag.as_str(),
         "svg" | "img" | "canvas" | "video" | "embed" | "object" | "iframe"
-    ) {
+    ) || crate::layout::box_kind::native_control(&e.tag)
+    {
         return replaced_abs_atom(inherited, e, opts, &merged, inline_cb, stretched);
     }
     // Якорный заместитель прозрачен для раскладки (отдаёт `layout_id`
@@ -88,7 +84,7 @@ pub(super) fn absolute_atom(
         e.node_id, &merged, inner, opts,
     );
     let inner = anchor::place::place_in_context(inner, &merged, inherited, &opts.cx);
-    if anchor::trials::inline::is_root(e, opts) {
+    if inline_cb || anchor::trials::inline::is_root(e, opts) {
         return Some(inner);
     }
     // Незамещаемая коробка с РОВНО ОДНОЙ заданной осью — тем же щупом, что
@@ -127,13 +123,7 @@ pub(super) fn absolute_atom(
             ..Default::default()
         });
         if let Some(recorder) = &opts.cx.position.geometry_record {
-            recorder.spot(
-                e.node_id,
-                &spot,
-                opts.cx.position.line_box.clone(),
-                &e.style.used(),
-                opts.cx.vcx(),
-            );
+            recorder.spot(e.node_id, &spot, opts.cx.position.line_box.clone());
         }
         let probe = crate::layout::positioned::containing_block::spot_probe(
             spot.clone(),

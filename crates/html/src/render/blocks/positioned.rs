@@ -61,6 +61,7 @@ pub(crate) fn static_position_layer(
         wm.rtl()
     };
     spot.set(crate::layout::positioned::containing_block::Spot {
+        lifted_margin: e.marks.lifted_margin,
         rtl,
         vertical: wm.vertical(),
         vertical_rl: wm.block_rl(),
@@ -193,7 +194,12 @@ pub(crate) fn static_position_layer(
                 kept
             };
             let contiguous = below && out.len() == below_run_end;
-            let holder = div().relative().w_full().h_0().flex_shrink_0();
+            let holder = div()
+                .relative()
+                .top(px(e.marks.lifted_margin))
+                .w_full()
+                .h_0()
+                .flex_shrink_0();
             // Recorded in place, the static position of an `rtl` parent is
             // its inline-end edge (CSS 2.1 §10.3.7), as `spot_place` anchors
             // the late layer's box.

@@ -41,14 +41,12 @@ impl InlineCbOffer {
     }
 }
 
-/// Отметить куски-абсолюты с краями (`OverlayAt::edges`) содержимого
-/// строчной коробки `e`, у которых содержащего блока ещё нет: ближайший
-/// позиционированный предок — она.
+/// Bind each absolute to its nearest inline containing block, including
+/// boxes that need the fragment only for percentage resolution.
 pub(super) fn mark_inline_cb(pieces: Vec<Piece>, e: &Element) -> Vec<Piece> {
-    if !pieces
-        .iter()
-        .any(|p| matches!(p, Piece::Overlay(_, how) if how.edges && how.cb.is_none()))
-    {
+    if !pieces.iter().any(
+        |p| matches!(p, Piece::Overlay(_, how) if how.inline_insets.is_some() && how.cb.is_none()),
+    ) {
         return pieces;
     }
     static CB_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
@@ -72,19 +70,21 @@ pub(super) fn mark_inline_cb(pieces: Vec<Piece>, e: &Element) -> Vec<Piece> {
     let mut out = Vec::with_capacity(pieces.len() + 2);
     out.push(marker(true));
     out.extend(pieces.into_iter().map(|p| match p {
-        Piece::Overlay(el, how) if how.edges && how.cb.is_none() => Piece::Overlay(
-            el,
-            OverlayAt {
-                cb: Some(InlineCb {
-                    id,
-                    start: 0,
-                    end: 0,
-                    pad,
-                    shift: (0.0, 0.0),
-                }),
-                ..how
-            },
-        ),
+        Piece::Overlay(el, how) if how.inline_insets.is_some() && how.cb.is_none() => {
+            Piece::Overlay(
+                el,
+                OverlayAt {
+                    cb: Some(InlineCb {
+                        id,
+                        start: 0,
+                        end: 0,
+                        pad,
+                        shift: (0.0, 0.0),
+                    }),
+                    ..how
+                },
+            )
+        }
         other => other,
     }));
     out.push(marker(false));

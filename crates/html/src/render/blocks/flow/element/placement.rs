@@ -10,7 +10,6 @@ use static_probe::static_source_probe;
 
 use super::finish_element;
 use crate::hooks::IntoHooked;
-use crate::layout::block::struts::margin_px;
 use crate::paint::stacking::layered;
 use crate::render::blocks::flow::BelowRun;
 use gpui::{AnyElement, IntoElement};
@@ -48,6 +47,7 @@ pub(crate) fn place_element(
     let built = if to_icb || to_cb {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
+            lifted_margin: e.marks.lifted_margin,
             fixed_axes: (x_set, y_set),
             preserve_cb_geometry: to_cb,
             viewport_static: to_icb,
@@ -56,28 +56,6 @@ pub(crate) fn place_element(
                 &opts.cx.position.state,
             )
             .is_some(),
-            free_margin: (
-                if x_set {
-                    0.0
-                } else {
-                    margin_px(
-                        e.style.used().reset_box_layout.margin.left,
-                        &e.style.used(),
-                        opts.cx.vcx(),
-                    )
-                    .unwrap_or(0.0)
-                },
-                if y_set {
-                    0.0
-                } else {
-                    margin_px(
-                        e.style.used().reset_box_layout.margin.top,
-                        &e.style.used(),
-                        opts.cx.vcx(),
-                    )
-                    .unwrap_or(0.0)
-                },
-            ),
             rtl: inherited.wm().rtl(),
             vertical: inherited.wm().vertical(),
             vertical_rl: inherited.wm().block_rl(),
@@ -96,13 +74,7 @@ pub(crate) fn place_element(
             ..Default::default()
         });
         if let Some(recorder) = &opts.cx.position.geometry_record {
-            recorder.spot(
-                e.node_id,
-                &spot,
-                opts.cx.position.line_box.clone(),
-                &e.style.used(),
-                opts.cx.vcx(),
-            );
+            recorder.spot(e.node_id, &spot, opts.cx.position.line_box.clone());
         }
         let mut source_paint = None;
         let paged = opts.paged_build().filter(|_| to_icb && fixed);

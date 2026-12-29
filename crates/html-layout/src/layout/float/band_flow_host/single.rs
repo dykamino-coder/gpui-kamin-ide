@@ -26,7 +26,7 @@ pub(super) async fn build(
     let Node::Element(node) = children.next()? else {
         return None;
     };
-    if children.next().is_some() {
+    if children.next().is_some() || margin_offset(node) != 0. {
         return None;
     }
     let c = node.style.used();

@@ -31,3 +31,28 @@ impl CssSizingKeyword {
         }
     }
 }
+
+impl super::Style {
+    // KaminIDE patch: retain stretch as a limit keyword until the parent
+    // resolves margins. Intrinsic limits still require content measurement.
+    pub(crate) fn apply_sizing_keywords(&self, out: &mut taffy::style::Style, scale_factor: f32) {
+        if let Some(keyword) = self.sizing_keywords[0] {
+            out.size.width = keyword.to_native(scale_factor);
+        }
+        if let Some(keyword) = self.sizing_keywords[1] {
+            out.size.height = keyword.to_native(scale_factor);
+        }
+        let limits = |keywords: [Option<CssSizingKeyword>; 2]| {
+            use taffy::style::SizeLimit;
+            let [width, height] = keywords.map(|keyword| match keyword {
+                Some(CssSizingKeyword::MinContent) => Some(SizeLimit::Measure(taffy::AvailableSpace::MinContent)),
+                Some(CssSizingKeyword::MaxContent) => Some(SizeLimit::Measure(taffy::AvailableSpace::MaxContent)),
+                Some(CssSizingKeyword::Stretch) => Some(SizeLimit::Stretch),
+                _ => None,
+            });
+            taffy::Size { width, height }
+        };
+        out.item_min_size_keywords = limits(self.min_sizing_keywords);
+        out.item_max_size_keywords = limits(self.max_sizing_keywords);
+    }
+}

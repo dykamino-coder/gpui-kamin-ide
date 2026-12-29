@@ -112,50 +112,39 @@ impl Paragraph {
                 }
             }
             for (at, el, how) in placed.iter_mut() {
-                // Абсолют от строчного содержащего блока: края считает
-                // раскладка от коробки размером в этот блок (`inline_cb_rect`).
-                if let Some(cb) = how.cb.filter(|_| !rotated) {
-                    let s = (*at as isize + cb.start).max(0) as usize;
-                    let e = (*at as isize + cb.end).max(0) as usize;
-                    if let Some(r) = self.inline_cb_rect(&segs, s, e, cb.pad, bounds) {
-                        use gpui::{ParentElement, Styled};
-                        let inner = std::mem::replace(el, gpui::Empty.into_any_element());
-                        *el = gpui::div()
-                            .relative()
-                            .w(r.size.width)
-                            .h(r.size.height)
-                            .child(inner)
-                            .into_any_element();
-                        el.layout_as_root(
-                            gpui::size(
-                                gpui::AvailableSpace::Definite(r.size.width),
-                                gpui::AvailableSpace::Definite(r.size.height),
-                            ),
-                            window,
-                            _cx,
-                        );
-                        let o = point(r.origin.x + px(cb.shift.0), r.origin.y + px(cb.shift.1));
-                        el.prepaint_at(o, window, _cx);
-                        continue;
-                    }
-                }
                 // An inline-level box after a forced break with nothing after
                 // it: its hypothetical box is alone on the NEXT line, which
                 // the paragraph never formed (CSS 2.1 §10.6.4;
                 // `hypothetical-inline-alone-on-second-line`).
                 let past_break = !rotated
-                    && !self.wrap.rtl
+                    && (!self.wrap.rtl || how.cb.is_some())
                     && self.lines.last().is_some_and(|l| *at >= l.range.end)
                     && self.text.get(..*at).is_some_and(|t| {
                         t.trim_end_matches([' ', '\u{feff}', '\u{200b}'])
                             .ends_with('\n')
                     });
                 let next = &(how.next_line || past_break);
-                let origin = if *next {
+                let mut origin = if *next {
                     self.next_line_point(*at, bounds)
                 } else {
                     self.point_of(&segs, *at, bounds)
                 };
+                origin.y += px(how.lifted_margin);
+                if !rotated
+                    && let Some((r, hang_right)) =
+                        self.absolute_frame(&segs, *at, how, bounds, origin, *next)
+                {
+                    use gpui::{ParentElement, Styled};
+                    let inner = std::mem::replace(el, gpui::Empty.into_any_element());
+                    let mut frame = gpui::div().relative().w(r.size.width).h(r.size.height);
+                    if hang_right {
+                        frame = frame.flex().flex_col().items_end();
+                    }
+                    *el = frame.child(inner).into_any_element();
+                    el.layout_as_root(r.size.map(gpui::AvailableSpace::Definite), window, _cx);
+                    el.prepaint_at(r.origin, window, _cx);
+                    continue;
+                }
                 // Повёрнутый абзац: до-поворотная y — блочная ось экрана.
                 // Коробка ложится краем туда же, куда глиф соседнего текста:
                 // глиф — целая часть физической точки (`paint_glyph`), а

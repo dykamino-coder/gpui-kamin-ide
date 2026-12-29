@@ -104,3 +104,24 @@ pub(super) fn resolve(
 #[cfg(test)]
 #[path = "../tree/flex_intrinsic_limits_tests.rs"]
 mod tests;
+
+/// KaminIDE patch: stretch fills the margin box (CSS Sizing 4 section 4.1).
+/// Convert to the sizing box before ratio transfer and border-box adjustment.
+pub(super) fn resolve_limit(
+    size: Size<crate::style::LengthPercentageAuto>,
+    stretch: Size<bool>,
+    basis: Size<Option<f32>>,
+    margins: Size<f32>,
+    adjustment: Size<f32>,
+    calc: impl Fn(*const (), f32) -> f32,
+) -> Size<Option<f32>> {
+    use crate::util::MaybeResolve;
+    let mut resolved = size.maybe_resolve(basis, calc);
+    if stretch.width {
+        resolved.width = basis.width.map(|w| (w - margins.width - adjustment.width).max(0.0));
+    }
+    if stretch.height {
+        resolved.height = basis.height.map(|h| (h - margins.height - adjustment.height).max(0.0));
+    }
+    resolved
+}

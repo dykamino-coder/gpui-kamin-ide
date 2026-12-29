@@ -137,7 +137,7 @@ pub(super) fn prepare_float_nodes(
         && let Node::Element(w) = &nodes[a]
         && let Some((left, right, min_w)) = float_only_wrapper(w)
         && let Some(b) =
-            (a + 1..nodes.len()).find(|&k| !is_blank(&nodes[k]) && !phantom_inline(&nodes[k]))
+            (a + 1..nodes.len()).find(|&k| !is_blank(&nodes[k]) && !phantom_inline(&nodes[k], None))
         && let Node::Element(n) = &nodes[b]
         && (match n.style.used().reset_box_layout.clear {
             Some(0) => true,
