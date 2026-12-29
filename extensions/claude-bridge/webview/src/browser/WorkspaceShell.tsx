@@ -1,3 +1,4 @@
+import { Button } from '../components/ui/Button'
 import { Strip } from '../components/ui/Strip'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
@@ -95,23 +96,23 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end)
   }
   return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} ref={frame} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
-    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><button aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></button></div>)}</div>
+    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}</div>
     <header class="ws-topbar">
       <div class="ws-logo" title="KBridge"><Mark size={32} /></div>
-      <button class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></button>
+      <Button size="bare" class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></Button>
       <SessionTabs onOpen={closeDrawer} />
-      <button class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command<kbd>Ctrl Shift P</kbd></button>
-      {!compact && <button class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></button>}
-      <button class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></button>
+      <Button size="bare" class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command<kbd>Ctrl Shift P</kbd></Button>
+      {!compact && <Button size="bare" class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></Button>}
+      <Button size="bare" class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></Button>
     </header>
     <CommandPalette commands={commands} />
     <div class="ws-body">
       <nav class="ws-rail" aria-label="Workspace navigation">
         <Strip items=".ws-rail > button" />
-        <button class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-gear" /></button>
-        <button class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></button>
-        <button class="ws-icon" aria-label="More workspace actions" onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></button>
-        {more && <div class="ws-more-menu"><button onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</button><button onClick={() => { showSettings(); setMore(false) }}>Settings</button><button onClick={signOut}>Sign out</button></div>}
+        <Button size="bare" class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-gear" /></Button>
+        <Button size="bare" class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></Button>
+        <Button size="bare" class="ws-icon" aria-label="More workspace actions" onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></Button>
+        {more && <div class="ws-more-menu"><Button size="bare" onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</Button><Button size="bare" onClick={() => { showSettings(); setMore(false) }}>Settings</Button><Button size="bare" onClick={signOut}>Sign out</Button></div>}
       </nav>
       {(compact ? drawer : state.sidebarVisible) && <div class="ws-sidebar-frame">
         <div hidden={settings}><SessionSidebar onOpen={closeDrawer} /></div>
@@ -127,9 +128,9 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       </main>
       <nav class="ws-right-rail" aria-label="Panels">
         <Strip items=".ws-right-rail > button" fixed />
-        <button class={panelClass('chat')} title="KBridge Chat" aria-label="Show KBridge Chat" onClick={() => showPanel('chat')}><i class="far fa-comment" /></button>
-        <button class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></button>
-        <button class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></button>
+        <Button size="bare" class={panelClass('chat')} title="KBridge Chat" aria-label="Show KBridge Chat" onClick={() => showPanel('chat')}><i class="far fa-comment" /></Button>
+        <Button size="bare" class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></Button>
+        <Button size="bare" class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></Button>
       </nav>
     </div>
   </div>
