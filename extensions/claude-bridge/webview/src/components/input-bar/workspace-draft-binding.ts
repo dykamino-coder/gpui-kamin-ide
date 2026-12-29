@@ -30,7 +30,8 @@ export function bindWorkspaceDraft(port: InputDraftPort, tabId: string, el: HTML
   })
   const unsubscribe = pendingAttachments.subscribe(flush)
   el?.addEventListener('input', flush)
-  // Capture precedes the browser entry's pagehide transport disposal.
+  // Every input is saved at once; this is for a field changed without one. `pagehide` listeners
+  // run in the order they were added, so the connection may be closed by now.
   window.addEventListener('pagehide', flush, true)
   return () => {
     flush()
