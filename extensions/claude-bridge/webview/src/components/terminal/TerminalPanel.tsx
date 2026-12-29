@@ -57,19 +57,17 @@ export function TerminalPanel({ visible, showResizeHandle = true, fill = false }
   }, [])
 
   const flexCenter = visible && !showResizeHandle
-  const panelStyle = fill
-    ? 'width:100%;flex:1;max-width:none;margin:0;background:transparent'
-    : flexCenter
-      ? 'width:100%;max-width:800px;flex:1;margin:0 auto'
-      : `width:${width}px`
+  const panelStyle = flexCenter
+    ? 'width:100%;max-width:800px;flex:1;margin:0 auto'
+    : `width:${width}px`
 
   return (
     <>
       {visible && showResizeHandle && <TerminalResizeHandle onResize={handleResize} />}
       <div
         ref={panelRef}
-        class={`${styles.panel} ${visible ? styles.visible : ''}`}
-        style={panelStyle}
+        class={[styles.panel, visible && styles.visible, fill && styles.fill].filter(Boolean).join(' ')}
+        style={fill ? undefined : panelStyle}
       >
         {allTabs.filter(tab => warm.has(tab.id)).map(tab => (
           <TerminalContainer

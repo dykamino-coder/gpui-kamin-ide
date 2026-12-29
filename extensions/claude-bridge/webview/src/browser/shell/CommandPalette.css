@@ -41,6 +41,11 @@
   background: transparent;
   font-size: var(--fs-md);
 }
+/* В палитре фокус всегда у единственного поля, выбор в списке ведёт aria-activedescendant. */
+.workspace-palette-input-row input:focus {
+  outline: none;
+  box-shadow: none;
+}
 .workspace-palette-input-row kbd {
   padding: 0 6px;
   border-radius: 6px;
