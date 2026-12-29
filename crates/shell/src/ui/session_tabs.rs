@@ -63,6 +63,16 @@ fn tab_widths(row: f32, count: usize, has_plug: bool) -> (f32, f32) {
     (plain, chosen)
 }
 
+/// A strip too narrow for a single chip keeps the entire list in the menu.
+fn slots(total: usize, width: f32) -> usize {
+    let tab = CHIP_MIN_W + CHIP_GAP;
+    if total as f32 * tab <= width {
+        total
+    } else {
+        ((width - OVERFLOW_W) / tab).floor() as usize
+    }
+}
+
 /// Keep the current chat in the strip and offer the rest in the overflow menu.
 #[allow(clippy::too_many_arguments)]
 pub fn session_tabs(
@@ -86,18 +96,13 @@ pub fn session_tabs(
 
     // Сколько чипов влезает (место под overflow-кнопку при переполнении)
     let total = open.len();
-    // Влезаемость считаем по MIN-ширине: до неё чипы сжимает flex
-    let usable_w = available_w.max(CHIP_MIN_W);
-    let fit_all = (total as f32) * (CHIP_MIN_W + CHIP_GAP) <= usable_w;
-    let fit = if fit_all {
-        total
-    } else {
-        (((usable_w - OVERFLOW_W) / (CHIP_MIN_W + CHIP_GAP)).floor() as usize).clamp(1, total)
-    };
+    let fit = slots(total, available_w);
+    let fit_all = fit == total;
     // Активная всегда на экране: если она за границей — подтянуть в конец видимых
     let mut visible: Vec<&Session> = open.iter().take(fit).copied().collect();
     let mut hidden: Vec<&Session> = open.iter().skip(fit).copied().collect();
-    if let Some(aid) = active_id
+    if fit > 0
+        && let Some(aid) = active_id
         && !visible.iter().any(|s| s.id == aid)
         && let Some(pos) = hidden.iter().position(|s| s.id == aid)
     {
@@ -181,6 +186,15 @@ pub fn session_tabs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overflow_can_hold_every_tab_including_the_active_one() {
+        for count in 1..=20 {
+            assert_eq!(slots(count, 0.0), 0);
+            assert_eq!(slots(count, OVERFLOW_W), 0);
+            assert_eq!(slots(count, OVERFLOW_W + CHIP_MIN_W + CHIP_GAP), 1);
+        }
+    }
 
     #[test]
     fn selected_chat_keeps_room_for_its_title_without_hiding_a_neighbour() {

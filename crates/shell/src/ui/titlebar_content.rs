@@ -69,7 +69,7 @@ pub(crate) fn tabs_slot(
         .flex_1()
         .min_w(px(0.))
         .h_full()
-        .px(px(m::SPACE_2))
+        .px(px(if state.room.full() { m::SPACE_2 } else { 0.0 }))
         .children(tabs.map(|tabs| {
             div()
                 .flex()
@@ -77,22 +77,24 @@ pub(crate) fn tabs_slot(
                 .size_full()
                 .overflow_hidden()
                 .child(tabs)
-                .child(action_button(
-                    "new-session",
-                    "New session…",
-                    p,
-                    false,
-                    {
-                        let tx = state.tx.clone();
-                        move |_, _| {
-                            let (x, y) = centre("new-session");
-                            let _ = tx.try_send(ShellEvent::ToggleNewSessionMenu(x, y));
-                        }
-                    },
-                    (ui_icon("plus", 16.0), None),
-                    Some(crate::ui::tabs::chip_style::TABS),
-                ))
-                .child(div().flex_1().min_w(px(24.0)).h_full())
+                .when(state.room.full(), |row| {
+                    row.child(action_button(
+                        "new-session",
+                        "New session…",
+                        p,
+                        false,
+                        {
+                            let tx = state.tx.clone();
+                            move |_, _| {
+                                let (x, y) = centre("new-session");
+                                let _ = tx.try_send(ShellEvent::ToggleNewSessionMenu(x, y));
+                            }
+                        },
+                        (ui_icon("plus", 16.0), None),
+                        Some(crate::ui::tabs::chip_style::TABS),
+                    ))
+                    .child(div().flex_1().min_w(px(24.0)).h_full())
+                })
         }))
         .text_color(rgba(p.text_muted))
         .into_any_element()

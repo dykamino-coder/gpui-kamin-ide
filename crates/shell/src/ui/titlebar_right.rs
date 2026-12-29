@@ -24,24 +24,28 @@ pub(crate) fn right_cluster(p: &Palette, state: &TitlebarState, window: &Window)
         .gap(px(m::SPACE_1))
         .h_full()
         .child(strip.ground())
-        .child(action_button(
-            "layout-toggles",
-            "Layout panels",
-            p,
-            state.layout_popover_open,
-            send(crate::host_link::ShellEvent::ToggleLayoutPopover),
-            (ui_icon("layout-panel-left", 16.0), None),
-            Some(strip),
-        ))
-        .child(action_button(
-            "devtools",
-            "Open the developer tools",
-            p,
-            false,
-            send(crate::host_link::ShellEvent::TitlebarDevtools),
-            (ui_icon("bug", 16.0), Some("DevTools")),
-            Some(strip),
-        ))
+        .when(state.room.tools(), |row| {
+            row.child(action_button(
+                "layout-toggles",
+                "Layout panels",
+                p,
+                state.layout_popover_open,
+                send(crate::host_link::ShellEvent::ToggleLayoutPopover),
+                (ui_icon("layout-panel-left", 16.0), None),
+                Some(strip),
+            ))
+        })
+        .when(state.room.full(), |row| {
+            row.child(action_button(
+                "devtools",
+                "Open the developer tools",
+                p,
+                false,
+                send(crate::host_link::ShellEvent::TitlebarDevtools),
+                (ui_icon("bug", 16.0), Some("DevTools")),
+                Some(strip),
+            ))
+        })
         .child(controls(maximized, p).ml(px(6.0)))
         .child(strip.over(control_signs(maximized, p)))
         .into_any_element()

@@ -16,7 +16,34 @@ thread_local! {
 }
 use crate::probe::registry::probe_area;
 
+// At the smallest size keep the sidebar toggle, overflow and all three
+// native buttons. Allow for the island gap, inset and device rounding.
+const CAPTION: f32 = 3.0 * super::titlebar_buttons::CONTROL_W + 6.0;
+const MIN_STRIP: f32 = CAPTION + m::ICON_BUTTON_TITLEBAR + 56.0 + 4.0 * m::SPACE_2 + 6.0;
+
+pub(crate) fn sidebar_width(viewport: f32, requested: f32) -> f32 {
+    requested.min((viewport - m::LEFT_RAIL_WIDTH - MIN_STRIP).max(m::SIDEBAR_MIN_WIDTH))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Room(f32);
+
+impl Room {
+    pub(crate) fn new(viewport: f32, sidebar: Option<f32>) -> Self {
+        Self(viewport - m::LEFT_RAIL_WIDTH - sidebar.map_or(0.0, |w| sidebar_width(viewport, w)))
+    }
+
+    pub(super) fn tools(self) -> bool {
+        self.0 >= MIN_STRIP + 3.0 * m::ICON_BUTTON_TITLEBAR
+    }
+
+    pub(crate) fn full(self) -> bool {
+        self.0 >= MIN_STRIP + 7.0 * m::ICON_BUTTON_TITLEBAR
+    }
+}
+
 pub struct TitlebarState {
+    pub(crate) room: Room,
     /// The choice of the person.
     pub sidebar_visible: bool,
     /// Something stands at the left now: the sidebar or the menu of Customize.
@@ -82,4 +109,20 @@ pub fn titlebar(
         .child(crate::ui::titlebar_content::tabs_slot(p, &state, tabs))
         .child(crate::ui::tabs::chip_style::TABS.layer())
         .child(crate::ui::titlebar_right::right_cluster(p, &state, window))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_large_saved_sidebar_at_maximum_zoom_still_leaves_room_for_the_caption() {
+        for percent in 85..=150 {
+            let viewport = 800.0 * 100.0 / percent as f32;
+            let room = Room::new(viewport, Some(800.0));
+            assert!(room.0 >= MIN_STRIP - 0.01);
+            assert!(!room.tools());
+            assert!(Room::new(viewport, None).tools());
+        }
+        assert_eq!(sidebar_width(1600.0, 300.0), 300.0);
+    }
 }
