@@ -116,6 +116,7 @@ export class NativeSubmissions {
   keptDraft(tabId: string, id: string) { return this.account.active() ? this.presentation.keptDraft(tabId, id) : undefined }
   keptIds(tabId: string) { return this.account.active() ? this.presentation.keptIds(tabId) : [] }
   openQuestions(): HostFrame[] { return this.account.active() ? this.presentation.openQuestions() : [] }
+  standingQuestions() { return this.account.active() ? this.presentation.standingQuestions() : [] }
   /** Which cards wait for an answer may have changed. */
   onQuestions(changed: () => void): void { this.changed = changed }
   unsettledQuestions(tabId: string) { return this.account.active() ? this.presentation.unsettledQuestions(tabId) : [] }

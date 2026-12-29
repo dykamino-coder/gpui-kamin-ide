@@ -4349,6 +4349,10 @@ var init_question_ledger = __esm({
       open() {
         return [...this.questions.values()].filter((question) => !question.answered).map((question) => question.frame);
       }
+      /** Which cards have no receipt yet, answered or not. */
+      standing() {
+        return [...this.questions.values()].map(({ kind, tabId, requestId }) => [kind, tabId, requestId]);
+      }
       /** The cards of one tab without a receipt: open ones, and those whose answer nobody has taken yet. */
       unsettled(tabId) {
         return [...this.questions.values()].filter((question) => question.tabId === tabId).map((question) => question.frame);
@@ -76857,6 +76861,9 @@ var WorkspacePresentation = class {
   openQuestions() {
     return this.questions.open();
   }
+  standingQuestions() {
+    return this.questions.standing();
+  }
   unsettledQuestions(tabId) {
     return this.questions.unsettled(tabId);
   }
@@ -77454,6 +77461,9 @@ var NativeSubmissions = class {
   openQuestions() {
     return this.account.active() ? this.presentation.openQuestions() : [];
   }
+  standingQuestions() {
+    return this.account.active() ? this.presentation.standingQuestions() : [];
+  }
   /** Which cards wait for an answer may have changed. */
   onQuestions(changed2) {
     this.changed = changed2;
@@ -77929,7 +77939,14 @@ var STREAMING_ONLY_CHANNELS = /* @__PURE__ */ new Set([
   "streaming-delta",
   "streaming-status"
 ]);
-var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set(["tab:switched", "tab:list-changed"]);
+var RESYNC_ON_REVEAL_CHANNELS = /* @__PURE__ */ new Set([
+  "tab:switched",
+  "tab:list-changed",
+  "permission-resolved",
+  "elicitation-resolved",
+  "ask-user-resolved",
+  "mcp-elicitation-resolved"
+]);
 var CHAT_ONLY_CHANNELS = /* @__PURE__ */ new Set(["commands:snapshot", "commands:output"]);
 var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test-log-cleared", "logs:entry", "logs:cleared"]);
 
@@ -78295,6 +78312,8 @@ function catchUp(host, views, parts, sink) {
     const waitedFor = host.waitedFor?.(views);
     for (const frame of waitedFor ? usedReceipts(frames, waitedFor) : frames) send(frame.channel, ...frame.args);
   }
+  const standing = parts.delivery && !parts.bracket ? host.standingQuestions?.() : void 0;
+  if (standing) send("questions:standing", standing);
   if (parts.bracket) send("workspace:snapshot-end");
 }
 function* windowFrames(tabs2, id) {
@@ -79551,6 +79570,10 @@ var PageHost = class {
   /** The question cards still waiting for an answer. */
   openQuestions() {
     return this.submissions?.openQuestions() ?? [];
+  }
+  /** Every card without a receipt. */
+  standingQuestions() {
+    return this.submissions?.standingQuestions();
   }
   /** What a page that lost everything gets back besides its transcript: the
    *  questions still waiting, every message's delivery state and the latest
