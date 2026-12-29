@@ -1,12 +1,10 @@
 //! The page of the output channels: their list and what the chosen one says.
 
 use crate::events::CzEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::choices::Choices;
 pub use crate::ui::logs::system::system_panel;
-use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
-use gpui::{AnyElement, Entity, SharedString, div, px};
+use gpui::{AnyElement, Entity, div, px};
 use gpui_component::input::InputState;
 use gpui_component::scroll::ScrollableElement as _;
 use kamin_metrics as m;
@@ -18,7 +16,7 @@ use crate::host_link::ShellEvent;
 use crate::output_log::{OutputChannel, OutputChannels};
 
 /// The channels share a highlight and the ground of the shown one.
-const CHANNELS: Strip = Strip::new("log-channels", Axis::Down, m::RADIUS_ITEM);
+const CHANNELS: Choices = Choices::list("log-channels");
 
 /// The channels at the left, the shown one at the right.
 pub fn logs_panel(
@@ -76,32 +74,18 @@ pub fn logs_panel(
 fn channel_row(c: &OutputChannel, shown: bool, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     let (tx, key) = (tx.clone(), c.key.clone());
     let id = format!("och-{}", c.key);
-    let bright = rgba(p.text_primary);
-    let ground = Ground::of(shown, rgba(p.bg_surface), rgba(p.raise));
-    let row = div().id(SharedString::from(id.clone()));
     CHANNELS
-        .cell(row, id.clone(), ground)
-        .focus_ring(&id, m::RADIUS_ITEM, rgba(p.accent_primary))
+        .item(id, shown, p, move || {
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::SelectOutputChannel(key.clone())));
+        })
         .tooltip(crate::ui::tooltip::tooltip(format!(
             "{} · {}",
             c.extension_id, c.name
         )))
-        .flex()
         .flex_col()
         .flex_shrink_0()
         .px(px(m::SPACE_3))
         .py(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_ITEM))
-        .cursor_pointer()
-        .text_color(if shown {
-            bright
-        } else {
-            rgba(p.text_secondary)
-        })
-        .hover(move |s| s.text_color(bright))
-        .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::Cz(CzEvent::SelectOutputChannel(key.clone())));
-        })
         .child(div().text_size(px(m::FS_LINE)).child(c.name.clone()))
         .child(
             div()

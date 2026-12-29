@@ -4,10 +4,9 @@
 //! [Ln, Col]), капы 100 файлов / 200 строк + «Show more».
 
 use crate::events::CzEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use crate::ui::problem_filters::{FILE_CAP_STEP, ROW_CAP};
 pub use crate::ui::problems_diag::Diag;
+use crate::ui::problems_rows::ROWS;
 use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::*;
@@ -72,8 +71,7 @@ pub fn problems_panel(
         .id("problems-body")
         .flex()
         .flex_col()
-        .flex_1()
-        .min_h(px(0.))
+        .size_full()
         .overflow_y_scrollbar()
         .text_size(px(m::FS_SM));
 
@@ -121,32 +119,22 @@ pub fn problems_panel(
     if hidden_files > 0 {
         let tx = tx.clone();
         list_el = list_el.child(
-            div()
-                .id("prob-show-more")
-                .focus_ring("prob-show-more", 4.0, rgba(p.accent_primary))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .w_full()
-                .px(px(10.0))
-                .py(px(6.0))
-                .text_size(px(m::FS_XS))
-                .text_color(rgba(p.text_muted))
-                .cursor_pointer()
-                .hover({
-                    let hb = rgba(p.raise);
-                    move |s| s.bg(hb).text_color(rgba(p.text_primary))
-                })
-                .on_press(move |_, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::Cz(CzEvent::ProblemsShowMore));
-                })
-                .child(codicon("\u{ea7c}", 16.0)) // ellipsis: у `.showMore` кегля нет
-                .child(format!(
-                    "Show {} more files ({} hidden)",
-                    hidden_files.min(FILE_CAP_STEP),
-                    hidden_files
-                )),
+            ROWS.item("prob-show-more", false, p, move || {
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::ProblemsShowMore));
+            })
+            .items_center()
+            .gap(px(6.0))
+            .w_full()
+            .px(px(10.0))
+            .py(px(6.0))
+            .text_size(px(m::FS_XS))
+            .text_color(rgba(p.text_muted))
+            .child(codicon("\u{ea7c}", 16.0)) // ellipsis: у `.showMore` кегля нет
+            .child(format!(
+                "Show {} more files ({} hidden)",
+                hidden_files.min(FILE_CAP_STEP),
+                hidden_files
+            )),
         );
     }
 
@@ -156,6 +144,15 @@ pub fn problems_panel(
         .size_full()
         .min_h(px(0.))
         .child(header)
-        .child(list_el)
+        .child(
+            ROWS.around(list_el)
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_hidden(),
+        )
         .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "problems_tests.rs"]
+mod tests;

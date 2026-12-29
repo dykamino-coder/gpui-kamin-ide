@@ -3,7 +3,7 @@
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::pane;
-use crate::ui::problem_filters::count_btn;
+use crate::ui::problem_filters::{FILTERS, count_btn};
 use gpui::prelude::*;
 use kamin_theme::Palette;
 use smol::channel::Sender;
@@ -28,10 +28,10 @@ pub(crate) fn header(
             p,
         )
     };
-    pane::tool_head(alone, p)
-        .relative()
-        .child(crate::probe::registry::probe_area("problems-header"))
-        .child(pane::title("Problems", p))
+    let filters = gpui::div()
+        .flex()
+        .items_center()
+        .gap(gpui::px(kamin_metrics::SPACE_1))
         .child(count(
             0,
             "circle-x",
@@ -45,5 +45,10 @@ pub(crate) fn header(
             warnings,
             rgba(p.accent_yellow),
             "Filter warnings",
-        ))
+        ));
+    pane::tool_head(alone, p)
+        .relative()
+        .child(crate::probe::registry::probe_area("problems-header"))
+        .child(pane::title("Problems", p))
+        .child(FILTERS.around(filters).flex_shrink_0())
 }
