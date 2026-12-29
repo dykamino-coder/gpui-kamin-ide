@@ -52,10 +52,22 @@ pub(super) fn before_layout(id: &str) -> u32 {
 
 /// What the window takes away from the page; a site stays as it is.
 pub(super) fn key(id: &str) -> Option<gpui::Rgba> {
+    // The ground of the panels and the one before it, of the window's thread.
+    thread_local!(static LAST: std::cell::Cell<Option<([u8; 3], [u8; 3])>> = const { std::cell::Cell::new(None) });
     super::is_clear(id).then(|| {
-        let [r, g, b] = levels(current_palette()).map(|v| f32::from(v) / 255.0);
-        gpui::Rgba { r, g, b, a: 1.0 }
+        let (now, before) = follow(LAST.get(), levels(current_palette()));
+        LAST.set(Some((now, before)));
+        gpui::page_ground(now, before)
     })
+}
+
+/// A page keeps showing the ground before until it has painted the new one.
+fn follow(last: Option<([u8; 3], [u8; 3])>, now: [u8; 3]) -> ([u8; 3], [u8; 3]) {
+    match last {
+        Some((was, before)) if was == now => (now, before),
+        Some((was, _)) => (now, was),
+        None => (now, now),
+    }
 }
 
 #[cfg(test)]
@@ -71,6 +83,17 @@ mod tests {
             ..kamin_theme::DARK
         };
         assert_eq!(css(&black), "#010101");
+    }
+
+    #[test]
+    fn the_ground_before_goes_along_until_the_next_change() {
+        let (a, b, c) = ([12; 3], [252; 3], [40; 3]);
+        let first = follow(None, a);
+        assert_eq!(first, (a, a));
+        let second = follow(Some(first), b);
+        assert_eq!(second, (b, a));
+        assert_eq!(follow(Some(second), b), (b, a));
+        assert_eq!(follow(Some(second), c), (c, b));
     }
 
     #[test]

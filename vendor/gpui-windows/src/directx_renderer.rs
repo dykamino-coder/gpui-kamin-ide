@@ -1814,10 +1814,10 @@ impl DirectXRenderer {
         };
         let pipeline = &self.pipelines.poly_sprites;
         for (keyed, first, len) in keyed_sprites::program_runs(sprites, start) {
-            let (fragment, blend) = if keyed {
+            let (vertex, fragment, blend) = if keyed {
                 self.pipelines.keyed_sprites.get(&devices.device)?
             } else {
-                (&pipeline.fragment, &pipeline.blend_state)
+                (&pipeline.vertex, &pipeline.fragment, &pipeline.blend_state)
             };
             pipeline.draw_range_textured(
                 &devices.device_context,
@@ -1829,7 +1829,7 @@ impl DirectXRenderer {
                 slice::from_ref(&self.globals.sampler),
                 first as u32,
                 len as u32,
-                fragment,
+                (vertex, fragment),
                 blend,
             )?;
         }
@@ -2833,13 +2833,13 @@ impl<T> PipelineState<T> {
             sampler,
             first_instance,
             instance_count,
-            &self.fragment,
+            (&self.vertex, &self.fragment),
             &self.blend_state,
         )
     }
 
-    /// KaminIDE patch: the textured range drawn by `fragment` through `blend`
-    /// (`keyed_sprites`).
+    /// KaminIDE patch: the textured range drawn by a vertex and a fragment
+    /// program through `blend` (`keyed_sprites`).
     #[allow(clippy::too_many_arguments)]
     fn draw_range_textured(
         &self,
@@ -2849,7 +2849,7 @@ impl<T> PipelineState<T> {
         sampler: &[Option<ID3D11SamplerState>],
         first_instance: u32,
         instance_count: u32,
-        fragment: &ID3D11PixelShader,
+        (vertex, fragment): (&ID3D11VertexShader, &ID3D11PixelShader),
         blend: &ID3D11BlendState,
     ) -> Result<()> {
         anyhow::ensure!(
@@ -2862,7 +2862,7 @@ impl<T> PipelineState<T> {
             device_context,
             slice::from_ref(&self.view),
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
-            &self.vertex,
+            vertex,
             fragment,
             blend,
         );

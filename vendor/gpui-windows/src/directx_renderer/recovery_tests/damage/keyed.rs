@@ -10,14 +10,14 @@ use gpui::{
 const SIDE: u32 = 32;
 const KEYS: [[f32; 3]; 2] = [[12.0, 12.0, 14.0], [252.0, 252.0, 251.0]];
 
-fn colour(c: [f32; 3]) -> Rgba {
-    Rgba { r: c[0] / 255.0, g: c[1] / 255.0, b: c[2] / 255.0, a: 1.0 }
+fn level(c: [f32; 3]) -> [u8; 3] {
+    c.map(|v| v as u8)
 }
 
 fn sprite(tile: gpui::AtlasTile, key: Option<[f32; 3]>, y: f32, h: f32) -> PolychromeSprite {
     let at = scaled(0.0, y, SIDE as f32, h);
     PolychromeSprite {
-        wash: key.map_or_else(Rgba::default, colour),
+        wash: key.map_or_else(Rgba::default, |k| gpui::page_ground(level(k), level(k))),
         pattern: Default::default(),
         corner_clip: Default::default(),
         order: 0,
@@ -143,6 +143,30 @@ fn a_veil_has_no_halo_around_its_text() {
     });
 }
 
+/// A filled line of a console does not harden the veil of the line above it.
+#[test]
+fn a_veil_with_text_stays_a_veil_next_to_paint() {
+    let (key, ground) = (KEYS[0], [130.0, 70.0, 60.0]);
+    let veil = key.map(|v| v + 43.0);
+    let at = |x: u32, y: u32| match y {
+        8..=16 => mix(veil, [243.0; 3], stem(x)),
+        0..=19 => veil,
+        _ => [244.0, 120.0, 122.0],
+    };
+    devices(|r, name| {
+        let under = image(r, page(|_, _| ground));
+        let over = image(r, page(at));
+        let drawn = frame(r, [sprite(under, None, 0.0, 32.0), sprite(over, Some(key), 0.0, 32.0)]);
+        let away = rgb(&drawn, 16, 3);
+        for (x, y) in (6..26).flat_map(|x| (17..20).map(move |y| (x, y))) {
+            let got = rgb(&drawn, x, y);
+            for c in 0..3 {
+                assert!((got[c] - away[c]).abs() <= 3.0, "{name} at {x},{y}: {got:?} for {away:?}");
+            }
+        }
+    });
+}
+
 /// The dark label of a white button does not let the ground through.
 #[test]
 fn a_label_near_the_ground_stays_the_ink_it_is() {
@@ -173,6 +197,26 @@ fn a_label_near_the_ground_stays_the_ink_it_is() {
                         "{name} key {key:?} at {x},{y}: {got:?} for {want:?}"
                     );
                 }
+            }
+        }
+    });
+}
+
+/// The window has another theme already, the page has not painted it yet.
+#[test]
+fn a_page_behind_a_change_of_theme_keeps_giving_its_old_ground_away() {
+    let ground = [190.0, 205.0, 170.0];
+    devices(|r, name| {
+        for (now, before) in [(KEYS[1], KEYS[0]), (KEYS[0], KEYS[1])] {
+            for (painted, late) in [(before, true), (now, false)] {
+                let under = image(r, page(|_, _| ground));
+                let ink = [120.0, 60.0, 200.0];
+                let text = image(r, page(|x, y| if y == 10 { ink } else { mix(painted, ink, stem(x)) }));
+                let mut over = sprite(text, Some(now), 0.0, 32.0);
+                over.wash = gpui::page_ground(level(now), level(before));
+                let drawn = frame(r, [sprite(under, None, 0.0, 32.0), over]);
+                assert_eq!(rgb(&drawn, 8, 20), ground, "{name} now {now:?} late {late}");
+                assert_eq!(rgb(&drawn, 4, 20), ink, "{name} now {now:?} late {late}");
             }
         }
     });

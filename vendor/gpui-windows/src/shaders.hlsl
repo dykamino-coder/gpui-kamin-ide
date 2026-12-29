@@ -1820,7 +1820,7 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
 // KaminIDE patch: an opaque page whose ground is seen through (`SPRITE_KEYED`).
 //
 // Chromium colours the edges of its letters only on a ground it knows, so the
-// page is drawn on one flat colour, the key (`PolychromeSprite::wash`), and the
+// page is drawn on one flat colour, the key (`ground_of`), and the
 // key is replaced here by what the frame already holds. A page pixel is
 //     page = key * kept + ink * (1 - kept)
 // in each channel, with a `kept` of its own for each: the coverage of coloured
@@ -1829,16 +1829,25 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
 // two neighbours share is a veil: it lets the ground through as a wash of white
 // or black of that strength would, beside a letter as well as far from it, and
 // the letters on it are read against it. A label on a button can have an ink near
-// the key: a pixel with one strong colour above and below it lies on paint, and
+// the key: a pixel with one strong colour around and beside it lies on paint, and
 // nothing is seen through it.
 static const float KEYED_FULL = 0.25;
 // A veil is this faint; from there on it is taken more and more for paint.
 static const float VEIL_FAINT = 0.12;
 static const float VEIL_NONE = 0.30;
 
-PolychromeSpriteVertexOutput keyed_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
-    return polychrome_sprite_vertex(vertex_id, instance_id);
-}
+struct KeyedSpriteVertexOutput {
+    nointerpolation uint sprite_id: TEXCOORD0;
+    nointerpolation float3 key: TEXCOORD1;
+    float4 position: SV_Position;
+    float4 clip_distance: SV_ClipDistance;
+};
+
+struct KeyedSpriteFragmentInput {
+    nointerpolation uint sprite_id: TEXCOORD0;
+    nointerpolation float3 key: TEXCOORD1;
+    float4 position: SV_Position;
+};
 
 float3 on_key(float4 page, float3 key) {
     return page.rgb + key * (1.0 - page.a);
@@ -1852,6 +1861,34 @@ bool same_level(float3 a, float3 b) {
     return strongest(abs(a - b)) < 0.5 / 255.0;
 }
 
+// The ground this frame of the page was painted on: the page follows a change of
+// theme a few frames after the window (`gpui::page_ground`).
+float3 ground_of(PolychromeSprite sprite) {
+    float3 now = sprite.wash.rgb;
+    uint packed = uint(sprite.wash.a);
+    float3 before = float3((packed >> 16) & 255u, (packed >> 8) & 255u, packed & 255u) / 255.0;
+    int2 last = int2(sprite.tile.bounds.size) - 1;
+    int votes = 0;
+    [unroll]
+    for (int i = 0; i < 9; i++) {
+        int2 texel = int2(sprite.tile.bounds.origin) + last * int2(i % 3, i / 3) / 2;
+        float4 page = t_sprite.Load(int3(texel, 0));
+        votes += same_level(page.rgb, before) ? 1 : 0;
+        votes -= same_level(page.rgb, now) ? 1 : 0;
+    }
+    return votes > 0 ? before : now;
+}
+
+KeyedSpriteVertexOutput keyed_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
+    PolychromeSpriteVertexOutput sprite = polychrome_sprite_vertex(vertex_id, instance_id);
+    KeyedSpriteVertexOutput output;
+    output.sprite_id = sprite.sprite_id;
+    output.key = ground_of(poly_sprites[sprite.sprite_id]);
+    output.position = sprite.position;
+    output.clip_distance = sprite.clip_distance;
+    return output;
+}
+
 float veiled(float off) {
     return saturate((VEIL_NONE - off) / (VEIL_NONE - VEIL_FAINT));
 }
@@ -1862,10 +1899,10 @@ float3 most_kept(float3 page, float3 key) {
     return saturate(min(page / max(key, 1.0 / 255.0), (1.0 - page) / max(1.0 - key, 1.0 / 255.0)));
 }
 
-SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput input) {
+SubpixelSpriteFragmentOutput keyed_sprite_fragment(KeyedSpriteFragmentInput input) {
     input.position.xy += global_origin;
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
-    float3 key = sprite.wash.rgb;
+    float3 key = input.key;
     float2 local_position = untransform(input.position.xy, sprite.transformation);
     float3 page = on_key(tile_texel(local_position, sprite.bounds, sprite.tile), key);
 
@@ -1913,6 +1950,7 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput
     }
     int painted = 0;
     int faint = 0;
+    float3 paint = key;
     [unroll]
     for (int r = 0; r < 6; r++) {
         faint += strongest(abs(rows[r] - key)) <= VEIL_NONE ? 1 : 0;
@@ -1921,10 +1959,26 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput
         for (int q = r + 1; q < 6; q++) {
             equal += same_level(rows[q], rows[r]) ? 1 : 0;
         }
-        painted = max(painted, strongest(abs(rows[r] - key)) > VEIL_NONE ? equal + 1 : 0);
+        if (equal + 1 > painted && strongest(abs(rows[r] - key)) > VEIL_NONE) {
+            painted = equal + 1;
+            paint = rows[r];
+        }
     }
+    // The next line of a console may be filled as well: paint that the pixel
+    // lies on is seen between the strokes too, or on both sides of a bar.
+    bool beside = false;
+    bool near = false;
+    [unroll]
+    for (int b = 0; b < 21; b++) {
+        bool same = same_level(around[b], paint);
+        near = near || same;
+        beside = beside || (same && b / 7 == 1);
+    }
+    bool over = same_level(rows[0], paint) || same_level(rows[1], paint) || same_level(rows[2], paint);
+    bool below = same_level(rows[3], paint) || same_level(rows[4], paint) || same_level(rows[5], paint);
+    bool on_paint = painted >= 3 && faint <= 1 && (beside || (near && over && below));
     // A strong colour of more than one pixel hides the ground by itself.
-    if ((painted >= 3 && faint <= 1) || (!lone && off > VEIL_NONE)) {
+    if (on_paint || (!lone && off > VEIL_NONE)) {
         output.foreground = float4(page, 1.0);
     }
     float3 ink = float3(KEYED_FULL, KEYED_FULL, KEYED_FULL);
@@ -1935,8 +1989,9 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(PolychromeSpriteFragmentInput
     float3 most = most_kept(page, key);
     float3 kept = most_kept(under, key) * veiled(strongest(abs(under - key)))
         * (1.0 - saturate(abs(page - under) / ink));
-    // With no ink around, what is neither flat nor the key is the rim of a veil.
-    kept = min(lerp(kept, most, veiled(inkiest)), most);
+    // With no ink around, what is neither flat nor the key is the rim of a veil,
+    // and keeps as much as the veil does.
+    kept = min(max(kept, most * veiled(inkiest)), most);
     kept *= 1.0 - output.foreground.a;
 
     float distance = quad_sdf(local_position, sprite.bounds, sprite.corner_radii);

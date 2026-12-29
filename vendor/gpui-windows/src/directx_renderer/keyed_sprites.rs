@@ -7,6 +7,7 @@
 use super::*;
 
 pub(super) struct KeyedProgram {
+    vertex: std::cell::OnceCell<ID3D11VertexShader>,
     fragment: std::cell::OnceCell<ID3D11PixelShader>,
     blend: std::cell::OnceCell<ID3D11BlendState>,
     pub(super) executable: String,
@@ -17,6 +18,7 @@ impl KeyedProgram {
         let raw = RawShaderBytes::new(ShaderModule::KeyedSprite, ShaderTarget::Fragment)?;
         Ok(Self {
             executable: super::shader_identity::executable(raw.as_bytes())?,
+            vertex: std::cell::OnceCell::new(),
             fragment: std::cell::OnceCell::new(),
             blend: std::cell::OnceCell::new(),
         })
@@ -25,7 +27,11 @@ impl KeyedProgram {
     pub(super) fn get(
         &self,
         device: &ID3D11Device,
-    ) -> Result<(&ID3D11PixelShader, &ID3D11BlendState)> {
+    ) -> Result<(&ID3D11VertexShader, &ID3D11PixelShader, &ID3D11BlendState)> {
+        if self.vertex.get().is_none() {
+            let raw = RawShaderBytes::new(ShaderModule::KeyedSprite, ShaderTarget::Vertex)?;
+            let _ = self.vertex.set(create_vertex_shader(device, raw.as_bytes())?);
+        }
         if self.fragment.get().is_none() {
             let raw = RawShaderBytes::new(ShaderModule::KeyedSprite, ShaderTarget::Fragment)?;
             let _ = self.fragment.set(create_fragment_shader(device, raw.as_bytes())?);
@@ -34,6 +40,7 @@ impl KeyedProgram {
             let _ = self.blend.set(create_blend(device)?);
         }
         Ok((
+            self.vertex.get().expect("set above"),
             self.fragment.get().expect("set above"),
             self.blend.get().expect("set above"),
         ))

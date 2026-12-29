@@ -2219,7 +2219,7 @@ pub struct PolychromeSprite {
     pub pattern: Size<ScaledPixels>,
     /// KaminIDE patch: the colour the image is mixed with, by its alpha
     /// (`Window::paint_backdrop_image`). Transparent: the image alone. The
-    /// ground of a keyed page (`SPRITE_KEYED`).
+    /// ground of a keyed page (`SPRITE_KEYED`), from `page_ground`.
     pub wash: crate::Rgba,
     /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
     pub corner_clip: CurveId,
@@ -2234,6 +2234,15 @@ pub struct PolychromeSprite {
 #[derive(Clone, Debug)]
 pub struct ExternalTexture(pub(crate) AtlasTile, pub(crate) Option<crate::Rgba>);
 
+/// KaminIDE patch: the ground a page is painted on. After a change of theme the
+/// page shows its last frame until its producer has painted the next one, so
+/// the ground it had `before` goes along, packed into the alpha: the renderer
+/// takes the one it finds along the edges of the frame.
+pub fn page_ground(now: [u8; 3], before: [u8; 3]) -> crate::Rgba {
+    let [r, g, b] = now.map(|v| f32::from(v) / 255.0);
+    crate::Rgba { r, g, b, a: u32::from_be_bytes([0, before[0], before[1], before[2]]) as f32 }
+}
+
 /// KaminIDE patch: the flags and the wash of a sprite that shows a page: on a
 /// flat `ground` that gives way to the frame, or as it is.
 pub(crate) fn page_sprite(ground: Option<crate::Rgba>) -> (u32, crate::Rgba) {
@@ -2245,7 +2254,8 @@ pub(crate) fn page_sprite(ground: Option<crate::Rgba>) -> (u32, crate::Rgba) {
 
 impl ExternalTexture {
     /// KaminIDE patch: the same frame, painted by its producer on the flat
-    /// colour `ground`; that colour gives way to what lies under the sprite.
+    /// colour `ground` (`page_ground`); that colour gives way to what lies
+    /// under the sprite.
     pub fn on_ground(&self, ground: crate::Rgba) -> Self {
         Self(self.0.clone(), Some(ground))
     }
