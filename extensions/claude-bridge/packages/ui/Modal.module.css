@@ -19,7 +19,9 @@
   max-height: min(90vh, 100%);
   overflow: auto;
   color: var(--text-primary);
-  background: var(--bg-pop, var(--bg-secondary));
+  /* sheet-2 is the same colour in embedded pages and the dashboard.
+     Popover and input tokens can coincide, masking the shape of a field. */
+  background: var(--bg-sidebar, var(--bg-secondary));
   border: 1px solid var(--ring);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal, var(--shadow-xl));

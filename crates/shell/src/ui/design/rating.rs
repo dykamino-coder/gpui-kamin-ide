@@ -43,9 +43,8 @@ impl Grades {
         match self.lowest() {
             None => "Review pending",
             Some((3, n)) if n < 8.0 => match sample.split(';').next().unwrap_or_default() {
-                "Tabs to overflow" => "Slow return from the overflow button",
-                "Rows and actions" if sample.contains(';') => "Hover starts late on selection",
-                "Rows and actions" => "Uneven row movement",
+                "Tab to overflow · GPU" => "Hover response starts late",
+                "Glide with row actions · GPU" => "Row feedback starts late",
                 "Join panels" => "Uneven panel movement",
                 "Bridge button colour · Design" => "Button feedback starts late",
                 "Bridge switch · Design" => "Uneven switch movement",
@@ -54,6 +53,7 @@ impl Grades {
             },
             Some((4, n)) if n < 10.0 => match behavior.key {
                 "chat" => "Hover and tooltip cost more",
+                "rows" | "list" => "Row hover costs more in software",
                 "tools" => "Opening the menu costs more",
                 "palette" => "Opening the window costs more",
                 "edit" => "Higher CPU in software rendering",
