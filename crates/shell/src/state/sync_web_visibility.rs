@@ -7,18 +7,23 @@ use super::webview_visibility::{Layout, Slot};
 impl RootView {
     pub(super) fn sync_web_visibility(&mut self) {
         let sessions = self.sessions.as_ref();
-        let layout = Layout {
-            sidebar: self.layout.sidebar_visible,
-            main: self.layout.main_visible,
-            main_bottom: self.layout.main_bottom_visible,
-            file: self.layout.file_panel_visible,
-            file_top: self.layout.file_panel_top_visible,
-            file_bottom: self.layout.file_panel_bottom_visible,
-            right: self.layout_on_screen().right_panel_visible,
-            right_top: self.layout.right_panel_top_visible,
-            right_bottom: self.layout.right_panel_bottom_visible,
-            has_active: sessions.is_some_and(|s| s.active_session_id.is_some()),
-            has_open: sessions.is_some_and(|s| s.sessions.iter().any(|s| s.open)),
+        let zen = self.zen_shown();
+        let layout = if zen {
+            Layout::default()
+        } else {
+            Layout {
+                sidebar: self.layout.sidebar_visible,
+                main: self.layout.main_visible,
+                main_bottom: self.layout.main_bottom_visible,
+                file: self.layout.file_panel_visible,
+                file_top: self.layout.file_panel_top_visible,
+                file_bottom: self.layout.file_panel_bottom_visible,
+                right: self.layout_on_screen().right_panel_visible,
+                right_top: self.layout.right_panel_top_visible,
+                right_bottom: self.layout.right_panel_bottom_visible,
+                has_active: sessions.is_some_and(|s| s.active_session_id.is_some()),
+                has_open: sessions.is_some_and(|s| s.sessions.iter().any(|s| s.open)),
+            }
         };
         let slots = crate::activity::PanelSlot::ALL
             .into_iter()
@@ -68,6 +73,13 @@ impl RootView {
                     .unwrap()
                     .column,
             );
+        }
+        if self.zen.on {
+            let (seen, all) = self.zen.views();
+            if zen {
+                visible.extend(seen);
+            }
+            retained.extend(all);
         }
         crate::web::mark_visible(visible, retained);
     }

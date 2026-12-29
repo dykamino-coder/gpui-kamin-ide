@@ -19,6 +19,21 @@ export class TabActs {
     return this.connection(tabId)
   }
 
+  /** A page that shows only this chat came on screen or left it. */
+  showBeside(tabId: string, shown: boolean): void {
+    this.open.showBeside(tabId, shown)
+  }
+
+  /** Whether the chat has a page of its own on screen. */
+  isBeside(tabId: string): boolean {
+    return this.open.isBeside(tabId)
+  }
+
+  /** Whether the chat is drawn: the active one, or one with a page of its own. */
+  isDrawn(tabId: string): boolean {
+    return this.open.isDrawn(tabId)
+  }
+
   /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
   markAsking(tabId: string, asks: boolean): void {
     const tab = this.open.byId.get(tabId)

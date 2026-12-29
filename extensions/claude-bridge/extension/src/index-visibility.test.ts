@@ -16,7 +16,7 @@ vi.mock('vscode', () => ({
   commands: { registerCommand: vi.fn() },
   Uri: { joinPath: vi.fn() },
 }))
-vi.mock('kaminide', () => ({ window: undefined }))
+vi.mock('kaminide', () => ({ window: undefined, sessions: { all: [], onDidChangeSessions: () => ({ dispose() {} }) } }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/tools/shell-prewarm', () => ({}))
 vi.mock('@kamin/bridge-host/main/mcp/tools/shell-output', () => ({ sweepOutputDirectory: vi.fn() }))

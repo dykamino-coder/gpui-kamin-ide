@@ -203,8 +203,8 @@ pub enum ShellEvent {
     OverlayMove(i32),
     /// Переход фокуса Tab (true) / Shift+Tab (false) — дев-мост probe.
     FocusStep(bool),
-    /// Закрыть просмотрщик файла.
-    /// Тоггл Quick Open (Ctrl+P).
+    /// Every open chat on screen at once.
+    Zen(crate::state::zen::ZenEvent),
     /// Наведение на строку оверлея переносит активный индекс
     /// (`onMouseEnter` оригинала): «qo» | «fif» | «ws».
     OverlayRowHover(&'static str, usize),

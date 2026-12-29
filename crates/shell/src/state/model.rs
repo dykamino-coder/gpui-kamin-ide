@@ -96,7 +96,7 @@ pub struct RootView {
     /// (persist в layout.json ключ sessionOrder).
     pub chip_drag: Option<ChipDrag>,
     pub chip_order: Vec<String>,
-    /// Дропдаун «+» титлбара (folder/no-folder).
+    pub(crate) zen: crate::state::zen::Zen,
     /// «+»-меню (folder/empty): Some((x,y)) = открыт (рисуется в overlay).
     pub new_session_menu: Option<(f32, f32)>,
     /// RMB-меню таба тула: (слот, id, x, y).

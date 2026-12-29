@@ -74,6 +74,26 @@ pub(crate) fn card(p: &'static Palette, content: AnyElement) -> AnyElement {
     framed(lines(p, joined_lines()), joined_lines(), content)
 }
 
+/// A panel that stands alone on the picture, whatever the panels do.
+/// `ring`: its outline when it is the chosen one.
+pub(crate) fn standing(
+    p: &'static Palette,
+    ring: Option<gpui::Rgba>,
+    content: AnyElement,
+) -> AnyElement {
+    let (corners, all) = (Corners::all(px(m::card_radius())), Edges::all(LINE));
+    let ground = div()
+        .absolute()
+        .inset_0()
+        .children(backdrop::surface(corners, p))
+        .child(
+            outline(corners, all, ring.unwrap_or_else(|| rgba(p.ring)))
+                .absolute()
+                .inset_0(),
+        );
+    framed(ground.into_any_element(), all, content)
+}
+
 /// `content` inside the lines of its ground.
 fn framed(ground: AnyElement, inside: Edges<Pixels>, content: AnyElement) -> AnyElement {
     div()

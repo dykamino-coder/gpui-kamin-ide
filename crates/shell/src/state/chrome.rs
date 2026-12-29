@@ -15,11 +15,13 @@ impl RootView {
         window: &mut Window,
         viewport_w: f32,
     ) -> AnyElement {
+        let zen = self.zen_shown();
         titlebar(
             p,
             TitlebarState {
                 sidebar_visible: self.layout.sidebar_visible,
-                sidebar_shown: self.layout.sidebar_visible || self.cz.customize_open,
+                sidebar_shown: !zen && (self.layout.sidebar_visible || self.cz.customize_open),
+                zen,
                 layout_popover_open: self.layout_popover,
                 tx: self.tx.clone(),
             },

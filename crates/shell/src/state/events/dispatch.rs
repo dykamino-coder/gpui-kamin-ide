@@ -150,6 +150,7 @@ impl crate::root::RootView {
             | ShellEvent::CloseWorkspaceSymbols
             | ShellEvent::WorkspaceSymbolsResults { .. } => self.apply_overlays(event, cx),
             ShellEvent::Style(_) => self.apply_style(event, cx),
+            ShellEvent::Zen(_) => self.apply_zen(event, cx),
             ShellEvent::HoverPill { .. } | ShellEvent::DismissHoverPill => {
                 self.apply_sessions(event, cx)
             }

@@ -27,6 +27,8 @@ export interface InboundMessage {
 export interface PageInvokesOptions {
   send(view: vscode.Webview, frame: HostFrame): Promise<boolean>
   event: { sender: WebContents }
+  /** Answers a call the page may not make; undefined: it may. */
+  instead?(view: vscode.Webview, msg: InboundMessage): unknown
   /** The answer a page gets for a handler's result, and what follows that answer. */
   answer(view: vscode.Webview, msg: InboundMessage, result: unknown): { result: unknown; after?: () => void }
   record?: (event: SafeInvokeBoundary) => void
@@ -122,7 +124,7 @@ export class PageInvokes {
         void this.humanWait(msg, waiting, view)
           .catch(error => console.error('[BridgeHost] Could not deliver human-wait state', error))
       }, async () => {
-        const handled = await ipcMain.invokeHandler(msg.channel, this.options.event, ...args)
+        const handled = this.options.instead?.(view, msg) ?? await ipcMain.invokeHandler(msg.channel, this.options.event, ...args)
         trace.handler('resolved')
         const { result, after } = this.options.answer(view, msg, handled)
         await reply({ ok: true, result })

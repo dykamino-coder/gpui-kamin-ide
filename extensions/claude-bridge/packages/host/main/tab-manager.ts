@@ -94,7 +94,7 @@ export class TabManager {
     const label = this.open.labelFor(opts.restored?.label)
     const tab = newTab({ window: this.open.window, hooks: this.hooks, label }, config, opts, tabId, resume)
     this.open.byId.set(tabId, tab)
-    if (opts.background) tab.connection.setRendererMuted(true)
+    if (opts.background) tab.connection.setRendererMuted(!this.open.isDrawn(tabId))
     else this.open.show(tab)
     emitPageEvent(this.open.window.webContents, 'tab:created', tabInfo(tab))
     if (!opts.background) this.open.tellSwitched(tabId)

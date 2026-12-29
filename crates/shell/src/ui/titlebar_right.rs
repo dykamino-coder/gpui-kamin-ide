@@ -24,15 +24,19 @@ pub(crate) fn right_cluster(p: &Palette, state: &TitlebarState, window: &Window)
         .gap(px(m::SPACE_1))
         .h_full()
         .child(strip.ground())
-        .child(action_button(
-            "layout-toggles",
-            "Layout panels",
-            p,
-            state.layout_popover_open,
-            send(crate::host_link::ShellEvent::ToggleLayoutPopover),
-            (ui_icon("layout-panel-left", 16.0), None),
-            Some(strip),
-        ))
+        .child(crate::ui::zen_button::zen_button(state.zen, &state.tx, p))
+        // The panels it shows and hides are not there in the Zen mode.
+        .when(!state.zen, |right| {
+            right.child(action_button(
+                "layout-toggles",
+                "Layout panels",
+                p,
+                state.layout_popover_open,
+                send(crate::host_link::ShellEvent::ToggleLayoutPopover),
+                (ui_icon("layout-panel-left", 16.0), None),
+                Some(strip),
+            ))
+        })
         .child(action_button(
             "devtools",
             "Open the developer tools",

@@ -114,6 +114,7 @@ impl RootView {
             tool_drag: None,
             chip_drag: None,
             chip_order: crate::layout_store::load_string_list("sessionOrder"),
+            zen: super::zen::Zen::saved(),
             new_session_menu: None,
             tool_tab_menu: None,
             fs_undo: Vec::new(),

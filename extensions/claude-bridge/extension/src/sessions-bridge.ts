@@ -8,13 +8,13 @@ import { choiceUpdate, openSessionRecord } from '@kamin/bridge-client/host'
 import { getDisplayedTab, onDisplayedTabChange } from '@kamin/bridge-host/displayed-tab'
 import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { setSessionActivateHandler } from '@kamin/bridge-host/session-activation'
-import { isAgentEngine } from '@kamin/bridge-host/shared/types'
-import { agentForNewChat, bridgeMetaFor, readBridgeMeta, type AgentChoice, type BridgeMeta } from './agent-session'
+import { bridgeMetaFor } from './agent-session'
 import type { BridgeHost } from './bridge-host'
 import { ChatAdoption } from './chat-adoption'
 import { deleteNativeSession } from './delete-native-session'
 import { DisplayGap } from './display-gap'
 import { sessionDraftChats } from './native-draft-chats'
+import { NewChats } from './new-chats'
 import { NativeRespawnState } from './native-respawn-state'
 import { nativeSessionRecord } from './native-session-record'
 import { SessionIndicators } from './session-indicators'
@@ -78,9 +78,7 @@ export class SessionsBridge {
     this.followSessions()
     // A model from the other agent's group opens a new chat on that agent.
     this.onIpc('agent:new-session', (_event: unknown, engine: unknown, model: unknown) => {
-      void this.openAgentChat(engine, model).catch(() => {
-        this.pendingChoice = null
-      })
+      void this.openAgentChat(engine, model).catch(() => {})
     })
     // The gate lives in the chat panel, so an activation before a token is
     // configured does nothing: bind the active session again once there is one.
@@ -297,8 +295,12 @@ export class SessionsBridge {
     this.forgetTab(tabId, true)
   }
 
+  /** A session has got another tab. */
+  onBound: ((sessionId: string, tabId: string) => void) | undefined
+
   private bind(kaminId: string, tabId: string): void {
     this.pairs.bind(kaminId, tabId)
+    this.onBound?.(kaminId, tabId)
     this.recovery?.save()
     this.drafts()?.bound(tabId)
     this.rememberChoice(tabId)
@@ -316,8 +318,24 @@ export class SessionsBridge {
     })
   }
 
+  private readonly newChats = new NewChats(() => this.host)
+
   private drafts(): NativeDrafts | undefined {
     return (this.host as Partial<Pick<BridgeHost, 'getDrafts'>>).getDrafts?.()
+  }
+
+  /** The tab a page of this session shows. */
+  chatOf(sessionId: string): string | undefined {
+    return this.pairs.tabs.get(sessionId)
+  }
+
+  /** The session is on screen beside the active one: it needs its chat. */
+  showBeside(sessionId: string): void {
+    const session = kaminide.sessions.all.find(({ id }) => id === sessionId)
+    if (!session?.open || this.closedSessions.has(sessionId)) return
+    const tabId = this.pairs.tabs.get(sessionId)
+    if (tabId && this.host.getTabManager().getTab(tabId)) this.host.getTabManager().attachDormant(tabId, true)
+    else this.open(session, true, true)
   }
 
   private onActive(s: KaminSession | undefined, userOpened = false): void {
@@ -337,50 +355,27 @@ export class SessionsBridge {
     this.openChat()
   }
 
-  /** A tab for a session that has none: its conversation, or a new one. */
-  private open(s: KaminSession, userOpened: boolean): void {
+  /** A tab for a session that has none: its conversation, or a new one.
+   *  `beside`: the active tab stays the active one. */
+  private open(s: KaminSession, userOpened: boolean, beside = false): void {
     const cfg = this.host.getConfigStore().get()
     if (!cfg.token) return
     const tm = this.host.getTabManager()
-    const record = { ...nativeSessionRecord(s), ...this.newChatChoice(s) }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { toRead: userOpened })
+    const record = { ...nativeSessionRecord(s), ...this.newChats.choice(s) }
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { toRead: userOpened, ...(beside ? { background: true, dormant: true } : {}) })
     // Legacy rows can share a conversation. A deduplicated resume returns
     // its existing tab without switching to it.
     const reused = this.pairs.sessions.has(tabId)
+    if (reused && beside) return // only the person's choice moves a chat
     if (reused) this.forgetTab(tabId, true)
     this.bind(s.id, tabId)
-    if (!reused) return
+    if (!reused && !beside) return
     if (userOpened) tm.attachDormant(tabId, true)
-    tm.switchTab(tabId)
+    if (!beside) tm.switchTab(tabId)
   }
 
-  /** The agent of a session without a conversation; nothing for one that has it. */
-  private newChatChoice(s: KaminSession): Partial<AgentChoice> {
-    const meta = readBridgeMeta(s.metadata)
-    if (meta?.conversationId) return {}
-    const draft = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta
-    const choice = agentForNewChat(draft, this.pendingChoice, this.host.getConfigStore().getDefaultEngine())
-    if (!draft?.engine) this.pendingChoice = null
-    return choice
-  }
-
-  /** "Open a GPT chat" (or back to Claude) from the model selector: a new
-   *  KaminIDE session in the active project whose chat starts on that engine.
-   *  The choice is also held in memory because the host may activate the new
-   *  session before its metadata is written. */
-  private pendingChoice: AgentChoice | null = null
-
-  async openAgentChat(engine: unknown, model: unknown): Promise<void> {
-    // Any engine the server's registry describes, not a list fixed in this build.
-    if (!isAgentEngine(engine) || !this.host.getTabManager().hooks.engines.some((info) => info.id === engine)) return
-    const choice: AgentChoice = { engine, ...(typeof model === 'string' && model ? { model } : {}) }
-    this.pendingChoice = choice
-    const projectId = kaminide.sessions.active?.projectId
-    const session = await kaminide.sessions.createSession(projectId ? { projectId } : {})
-    const meta: BridgeMeta = { conversationId: null, cwd: null, ...choice }
-    await kaminide.sessions.updateSession(session.id, { metadata: { bridge: meta } })
-    kaminide.sessions.setActiveSession(session.id)
-    this.pendingChoice = null
+  openAgentChat(engine: unknown, model: unknown): Promise<void> {
+    return this.newChats.open(engine, model)
   }
 
   dispose(): void {

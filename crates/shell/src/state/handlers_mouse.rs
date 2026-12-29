@@ -65,6 +65,7 @@ impl RootView {
             // A tooltip that came up while it was blocked reports itself again.
             cx.notify();
         }
+        self.zen_moved(e, cx);
         if self.drag.is_some() {
             let vw = f32::from(window.viewport_size().width);
             let vh = f32::from(window.viewport_size().height);
@@ -128,6 +129,7 @@ impl RootView {
     fn mouse_released(&mut self, _: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         let resized = self.drag.is_some();
         self.end_drag();
+        self.zen_released(cx);
         // Доводчик после перетаскивания: через 150мс кадр, на
         // котором размер «замер», — страница подгонит свой размер.
         if resized {

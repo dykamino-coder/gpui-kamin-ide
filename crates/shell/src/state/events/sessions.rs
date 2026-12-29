@@ -46,7 +46,9 @@ impl RootView {
                     .sessions
                     .as_ref()
                     .and_then(|s| s.active_session_id.clone());
-                if prev.as_ref().is_some_and(|pv| *pv != id) {
+                if self.zen_shown() {
+                    self.zen_front(&id);
+                } else if prev.as_ref().is_some_and(|pv| *pv != id) {
                     self.chat_cover = Some((std::time::Instant::now(), None));
                 }
                 if let Some(snap) = self.sessions.as_mut() {

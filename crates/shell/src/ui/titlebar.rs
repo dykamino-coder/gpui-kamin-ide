@@ -22,6 +22,8 @@ pub struct TitlebarState {
     /// Something stands at the left now: the sidebar or the menu of Customize.
     pub sidebar_shown: bool,
     pub layout_popover_open: bool,
+    /// The chats stand where the panels are otherwise.
+    pub zen: bool,
     pub tx: smol::channel::Sender<crate::host_link::ShellEvent>,
 }
 

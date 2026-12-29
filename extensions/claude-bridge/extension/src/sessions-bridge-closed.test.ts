@@ -72,6 +72,19 @@ it('a background alias cannot take a chat, and selecting it reveals the existing
   expect(f.priv.pairs.tabs.size).toBe(0)
 })
 
+it('a session on screen beside the active one opens its chat without a switch, and takes none from another', () => {
+  const f = fixture()
+  f.bridge.showBeside(session.id)
+  expect(f.priv.pairs.tabs.get(session.id)).toBe('tab-1')
+  expect(f.tm.resumeSession).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ background: true, dormant: true }))
+  expect(f.tm.switchTab).not.toHaveBeenCalled()
+
+  const g = fixture()
+  g.priv.onActive({ ...session, id: 'other' }, true)
+  g.bridge.showBeside(session.id)
+  expect(g.priv.pairs.sessions.get('tab-1')).toBe('other')
+})
+
 describe('closed tabs stay closed', () => {
   it('warm pool and config re-activation skip a closed session until the user opens it', () => {
     const f = fixture()

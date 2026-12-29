@@ -25,3 +25,4 @@ mod tree_disk;
 pub mod tree_interaction;
 pub mod tree_listing;
 pub mod webview;
+mod zen;

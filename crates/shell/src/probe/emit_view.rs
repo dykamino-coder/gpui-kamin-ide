@@ -29,6 +29,7 @@ pub(crate) fn emit_view(kind: &str, req: &Value, name: String) -> Option<ShellEv
                 req.get("y").and_then(Value::as_f64).unwrap_or(200.0) as f32,
             ),
         ),
+        "zen" => ShellEvent::Zen(crate::state::zen::ZenEvent::Toggle),
         _ => return None,
     })
 }

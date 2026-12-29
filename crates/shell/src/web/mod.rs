@@ -77,7 +77,7 @@ mod outbox;
 mod page_frame;
 pub(crate) mod page_ground;
 pub(crate) mod page_head;
-mod pointer;
+pub(crate) mod pointer;
 mod pointer_state;
 mod popup;
 mod process;

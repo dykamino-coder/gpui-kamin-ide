@@ -140,16 +140,16 @@ export class ViewFeed {
   }
 
   /** One frame to every page that draws it. */
-  post(frame: HostFrame): void {
-    const channel = typeof frame.channel === 'string' ? frame.channel : ''
+  post(sent: HostFrame): void {
+    const channel = typeof sent.channel === 'string' ? sent.channel : ''
     // A card a hidden page missed is caught up from the open questions.
-    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
-      || QUESTION_CHANNELS.has(channel)
-    const args = frame.kind === 'event' && Array.isArray(frame.args) ? frame.args as unknown[] : undefined
+    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel)
+    const args = sent.kind === 'event' && Array.isArray(sent.args) ? sent.args as unknown[] : undefined
     if (args) this.frames.observe(channel, args)
     for (const view of this.views.all()) {
       if (args && channel === 'tab:closed') this.frames.forgetChat(view, args[0])
-      if (!this.views.renders(view, channel)) continue
+      const frame = this.views.renders(view, channel) && this.views.meant(view, sent)
+      if (!frame) continue
       // Without hooks, pages infer prompt state from the console output.
       if (args && channel === CONSOLE_OUTPUT && !this.views.drawsConsole(view) && !this.frames.outputNeeded(args[0])) continue
       if (this.views.withheld(view, resyncable)) continue
@@ -175,10 +175,10 @@ export class ViewFeed {
   sink(views: Views, syncId?: number): Send {
     for (const view of views) this.frames.forget(view)
     return (channel, ...args) => {
-      const frame = { kind: 'event', channel, args, ...(syncId === undefined ? {} : { syncId }) } as HostFrame
+      const sent = { kind: 'event', channel, args, ...(syncId === undefined ? {} : { syncId }) } as HostFrame
       for (const view of views) {
-        if (!this.reachable(view, frame)) continue
-        this.transport.stream(view, this.views.shown(view, frame), accepted => this.delivered(view, true, accepted, frame))
+        const frame = this.reaching(view, sent)
+        if (frame) this.transport.stream(view, this.views.shown(view, frame), accepted => this.delivered(view, true, accepted, frame))
       }
     }
   }
@@ -194,9 +194,10 @@ export class ViewFeed {
     const runs = new Map(active.map(view => [view, this.resyncs.begin(view)] as const))
     try {
       produce((channel, ...args) => {
-        const frame = { kind: 'event', channel, args } as HostFrame
+        const sent = { kind: 'event', channel, args } as HostFrame
         for (const [view, run] of runs) {
-          if (!this.reachable(view, frame)) continue
+          const frame = this.reaching(view, sent)
+          if (!frame) continue
           run.sent()
           this.transport.stream(view, this.views.shown(view, frame), accepted => {
             if (!accepted) this.frames.miss(view, frame)
@@ -211,12 +212,12 @@ export class ViewFeed {
     }
   }
 
-  /** Whether a catch-up frame can go to the page now; a missed one is remembered. */
-  private reachable(view: vscode.Webview, frame: HostFrame): boolean {
-    if (!this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return false
-    if (!this.resync.isHidden(view)) return true
+  /** The catch-up frame as it can go to the page now; a missed one is remembered. */
+  private reaching(view: vscode.Webview, sent: HostFrame): HostFrame | undefined {
+    const frame = this.views.meant(view, sent)
+    if (!frame || !this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return
+    if (!this.resync.isHidden(view)) return frame
     this.missedBy(view, frame)
-    return false
   }
 
   /** A resyncable frame did not reach the page: its next reveal catches it up. */

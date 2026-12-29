@@ -136,15 +136,7 @@ pub(crate) fn chip(
                 {
                     let id = s.id.clone();
                     let tx = tx.clone();
-                    move || {
-                        let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
-                        let id = id.clone();
-                        let _ = tx.try_send(ShellEvent::HostRpc(
-                            "kamin:sessions:deactivate",
-                            vec![serde_json::json!(id)],
-                            None,
-                        ));
-                    }
+                    move || crate::ui::tabs::chip_action::put_to_sleep(&tx, &id)
                 },
                 // Активный чип: disconnect ВСЕГДА виден (оригинал)
                 is_active,

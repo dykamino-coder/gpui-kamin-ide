@@ -54835,7 +54835,7 @@ var PermissionConsoleFocus = class {
 };
 
 // src/index.ts
-var kaminide10 = __toESM(require("kaminide"), 1);
+var kaminide12 = __toESM(require("kaminide"), 1);
 
 // src/webview-html.ts
 var import_node_fs12 = __toESM(require("node:fs"), 1);
@@ -54872,7 +54872,7 @@ var WORDS = {
   "mcp-elicitation-request": ({ serverName, message }, chat) => [CONNECTOR, [serverName, message].filter(Boolean).join(": ") || chat]
 };
 function chatNotices(tabs2, pageVisible, open) {
-  const onScreen = (tabId) => tabs2.getActiveTabId() === tabId && pageVisible();
+  const onScreen = (tabId) => tabs2.acts.isBeside(tabId) || tabs2.getActiveTabId() === tabId && pageVisible();
   const nameOf = (tabId, otherwise = "Session") => {
     const tab = tabs2.getTab(tabId);
     return tab?.sessionTitle || tab?.label || otherwise;
@@ -63957,11 +63957,11 @@ function registerCoreIpc(context3, configStore, tabs2) {
     showTimedNotice(sev, m, typeof durationMs === "number" ? durationMs : void 0);
   });
   ipcMain.handle("open-workspace-location", async (_e, tabId, destination) => {
-    if (!tabId || tabs2.getActiveTabId() !== tabId) return false;
+    if (!tabId || !tabs2.acts.isDrawn(tabId)) return false;
     const root = tabs2.getTab(tabId)?.config.cwd;
     if (!root) return false;
     const location = await workspaceLocation(root, destination);
-    if (!location || tabs2.getActiveTabId() !== tabId || tabs2.getTab(tabId)?.config.cwd !== root) return false;
+    if (!location || !tabs2.acts.isDrawn(tabId) || tabs2.getTab(tabId)?.config.cwd !== root) return false;
     return await vscode3.commands.executeCommand("kaminide.openTextLocation", location);
   });
   ipcMain.handle("open-external", async (_e, url) => {
@@ -66669,11 +66669,11 @@ var ConfigStore = class {
         this.data.config = { ...this.data.config, ...raw.config };
       }
       const src = raw.savedSessionsByToken ?? {};
-      for (const [key2, sessions11] of Object.entries(src)) {
-        if (!Array.isArray(sessions11) || sessions11.length === 0) continue;
+      for (const [key2, sessions13] of Object.entries(src)) {
+        if (!Array.isArray(sessions13) || sessions13.length === 0) continue;
         const byId = /* @__PURE__ */ new Map();
         for (const s of map[key2] ?? []) if (s?.conversationId) byId.set(s.conversationId, s);
-        for (const s of sessions11) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
+        for (const s of sessions13) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
         map[key2] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a));
         importedTokens++;
       }
@@ -69390,9 +69390,9 @@ function findSignIns({ mark }, signIns, connectors, addressOf) {
   });
 }
 function findAgreements({ mark }, { settings: settings3, connectors }) {
-  const of = (user2, projects, only) => ({
+  const of = (user2, projects, only2) => ({
     user: pick(user2, AGREED_EVERYWHERE),
-    projects: Object.fromEntries(Object.entries(objectOf(projects)).filter(([folder]) => !only || Object.hasOwn(only, folder)).map(([folder, project]) => [folder, pick(objectOf(project), AGREED)]).filter(([, agreed]) => Object.keys(agreed).length))
+    projects: Object.fromEntries(Object.entries(objectOf(projects)).filter(([folder]) => !only2 || Object.hasOwn(only2, folder)).map(([folder, project]) => [folder, pick(objectOf(project), AGREED)]).filter(([, agreed]) => Object.keys(agreed).length))
   });
   const theirs = of(settings3, connectors.projects);
   const folders = objectOf(theirs.projects);
@@ -72652,7 +72652,7 @@ function registerSessionEngineIpc(ctx) {
   const tm = ctx.getTabManager;
   function activeMenuConnection(tabId) {
     const manager = tm();
-    return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : void 0;
+    return manager?.acts.isDrawn(tabId) ? manager.getConnection(tabId) : void 0;
   }
   ipcMain.on(
     "change-permission-mode",
@@ -73222,7 +73222,7 @@ function wakeTab(open, tabId, toRead = false) {
   if (tab?.waits !== "dormant") return false;
   tab.waits = "syncing";
   tab.connection.openToRead = toRead;
-  tab.connection.setRendererMuted(tabId !== open.activeId);
+  tab.connection.setRendererMuted(!open.isDrawn(tabId));
   connectAfterSync(open, tab);
   open.tellListChanged();
   return true;
@@ -73820,12 +73820,29 @@ var OpenTabs = class {
     while (taken2.has(label2));
     return label2;
   }
-  /** The tab becomes the one whose transcript is drawn. */
+  /** Tabs with a page of their own on screen, whichever is the active one. */
+  beside = /* @__PURE__ */ new Set();
+  isBeside(tabId) {
+    return this.beside.has(tabId);
+  }
+  /** Whether the transcript of the tab is drawn somewhere. */
+  isDrawn(tabId) {
+    return tabId === this.activeId || this.beside.has(tabId);
+  }
+  /** The tab becomes the active one, whose transcript is drawn. */
   show(tab) {
     const previous = this.activeId;
-    if (previous && previous !== tab.id) this.byId.get(previous)?.connection.setRendererMuted(true);
     this.activeId = tab.id;
+    if (previous && !this.isDrawn(previous)) this.byId.get(previous)?.connection.setRendererMuted(true);
     tab.connection.setRendererMuted(false);
+  }
+  /** A page of this one tab is on screen now, or no longer. */
+  showBeside(tabId, shown2) {
+    if (shown2 === this.beside.has(tabId)) return;
+    const drawn = this.isDrawn(tabId);
+    if (shown2) this.beside.add(tabId);
+    else this.beside.delete(tabId);
+    if (drawn !== this.isDrawn(tabId)) this.byId.get(tabId)?.connection.setRendererMuted(drawn);
   }
   /** The last switch every view has been told, to repeat it to a view that
    *  missed it (same sequence number: nothing switches again). */
@@ -73864,6 +73881,18 @@ var TabActs = class {
   awake(tabId) {
     wakeTab(this.open, tabId);
     return this.connection(tabId);
+  }
+  /** A page that shows only this chat came on screen or left it. */
+  showBeside(tabId, shown2) {
+    this.open.showBeside(tabId, shown2);
+  }
+  /** Whether the chat has a page of its own on screen. */
+  isBeside(tabId) {
+    return this.open.isBeside(tabId);
+  }
+  /** Whether the chat is drawn: the active one, or one with a page of its own. */
+  isDrawn(tabId) {
+    return this.open.isDrawn(tabId);
   }
   /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
   markAsking(tabId, asks) {
@@ -74046,7 +74075,7 @@ var TabManager = class {
     const label2 = this.open.labelFor(opts.restored?.label);
     const tab = newTab({ window: this.open.window, hooks: this.hooks, label: label2 }, config, opts, tabId, resume);
     this.open.byId.set(tabId, tab);
-    if (opts.background) tab.connection.setRendererMuted(true);
+    if (opts.background) tab.connection.setRendererMuted(!this.open.isDrawn(tabId));
     else this.open.show(tab);
     emitPageEvent(this.open.window.webContents, "tab:created", tabInfo(tab));
     if (!opts.background) this.open.tellSwitched(tabId);
@@ -76467,14 +76496,14 @@ var WorkspacePresentation = class {
     return typeof receipt.text === "string" ? { text: withoutBridgeContext(receipt.text), attachments: [] } : void 0;
   }
   snapshot(scope) {
-    const only = scope && "receipts" in scope;
-    const frames = only ? [] : [...this.latest.values()].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
-    const held2 = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all();
+    const only2 = scope && "receipts" in scope;
+    const frames = only2 ? [] : [...this.latest.values()].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
+    const held2 = scope ? this.submissions.of(only2 ? scope.receipts : scope.shown) : this.submissions.all();
     for (const { tabId, receipt } of held2) {
       if (!this.restored.hides(tabId, receipt.id))
         frames.push({ kind: "event", channel: "session:submission", args: [tabId, { ...receipt, snapshot: true }] });
     }
-    return only ? frames : frames.concat(this.questions.open());
+    return only2 ? frames : frames.concat(this.questions.open());
   }
 };
 
@@ -77471,6 +77500,55 @@ function projectForChat(rows3) {
 // ../packages/host/attached-views.ts
 init_transcript();
 
+// ../packages/host/one-chat.ts
+init_page_events();
+function frameOfChat(frame, chat, isChat) {
+  if (frame.kind !== "event" || !Array.isArray(frame.args)) return frame;
+  const args = frame.args;
+  const [first] = args;
+  switch (frame.channel) {
+    // Which chat the window has in front is no matter of this page.
+    case "tab:switched":
+      return void 0;
+    case "tab:list-changed":
+      return { ...frame, args: [only(first, chat), ...args.slice(1)] };
+    case "tab:created":
+      return first?.id === chat ? frame : void 0;
+    case "tab:closed":
+      return first === chat ? frame : void 0;
+  }
+  return typeof first === "string" && first !== chat && isChat(first) ? void 0 : frame;
+}
+function answerOfChat(page, channel, result) {
+  if (!page?.chat) return result;
+  const chat = page.chat();
+  switch (channel) {
+    case "view:start": {
+      const { activeSwitch: _, ...start } = result;
+      return { ...start, tabs: only(start.tabs, chat), persisted: [], activeTabId: chat ?? null };
+    }
+    case "tab:list":
+      return only(result, chat);
+    case "tab:list-snapshot":
+      return { ...result, tabs: only(result.tabs, chat) };
+    case "tab:get-active":
+      return chat ?? null;
+  }
+  return result;
+}
+var OF_THE_WINDOW = /* @__PURE__ */ new Set(["tabs:save-state", "tab:switch", "chat:bound"]);
+function refusedToChat(page, channel) {
+  return page?.chat && OF_THE_WINDOW.has(channel ?? "") ? { ok: true } : void 0;
+}
+function tellChat(host, view, chat) {
+  const { tabs: tabs2, revision: revision3, generation: generation3 } = host.getTabManager().tabListSnapshot();
+  void host.sendTo(view, pageEventFrame("tab:list-changed", only(tabs2, chat), revision3, generation3));
+  void host.sendTo(view, pageEventFrame("tab:switched", chat));
+}
+function only(list2, chat) {
+  return Array.isArray(list2) ? list2.filter(({ id }) => id === chat) : [];
+}
+
 // ../packages/host/view-channels.ts
 var HEAVY_SESSION_CHANNELS = /* @__PURE__ */ new Set([
   "jsonl-display",
@@ -77493,6 +77571,10 @@ var CUSTOMIZE_ONLY_CHANNELS = /* @__PURE__ */ new Set(["mcp:test-log", "mcp:test
 
 // ../packages/host/attached-views.ts
 var AttachedViews = class {
+  constructor(isChat = () => false) {
+    this.isChat = isChat;
+  }
+  isChat;
   attached = /* @__PURE__ */ new Map();
   /** A transcript frame as each role gets it, made once for all its pages. */
   projected = {};
@@ -77508,9 +77590,9 @@ var AttachedViews = class {
   all() {
     return this.attached.keys();
   }
-  /** The pages that show a transcript; `uncovered`: whose chat no other panel of the page covers. */
+  /** The pages that show the active chat; `uncovered`: where no other panel of the page covers it. */
   chats(uncovered = false) {
-    return [...this.attached].filter(([, page]) => page.role === "chat" && !(uncovered && page.chatCovered)).map(([view]) => view);
+    return [...this.attached].filter(([, page]) => page.role === "chat" && !page.chat && !(uncovered && page.chatCovered)).map(([view]) => view);
   }
   coverChat(view, covered) {
     const page = this.attached.get(view);
@@ -77561,6 +77643,22 @@ var AttachedViews = class {
   drawsConsole(view) {
     const page = this.attached.get(view);
     return !!page?.console || !!page?.shell;
+  }
+  /** The pages by the one chat they show; undefined: whichever is active. */
+  byChat(views) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const view of views) {
+      const chat = this.attached.get(view)?.chat;
+      const id = chat ? chat() ?? "" : void 0;
+      groups.set(id, [...groups.get(id) ?? [], view]);
+    }
+    return groups;
+  }
+  /** What the page gets of the frame; undefined: it is of a chat the page does
+   *  not show. */
+  meant(view, frame) {
+    const chat = this.attached.get(view)?.chat;
+    return chat ? frameOfChat(frame, chat(), this.isChat) : frame;
   }
   /** The frame with what the page's role draws of its transcript records. */
   shown(view, frame) {
@@ -78245,7 +78343,7 @@ var PageInvokes = class {
         if (!this.held.isCurrent(view, ticket)) return;
         void this.humanWait(msg, waiting5, view).catch((error) => console.error("[BridgeHost] Could not deliver human-wait state", error));
       }, async () => {
-        const handled = await ipcMain.invokeHandler(msg.channel, this.options.event, ...args);
+        const handled = this.options.instead?.(view, msg) ?? await ipcMain.invokeHandler(msg.channel, this.options.event, ...args);
         trace.handler("resolved");
         const { result, after } = this.options.answer(view, msg, handled);
         await reply({ ok: true, result });
@@ -78881,14 +78979,15 @@ var ViewFeed = class {
     return (tabId, id) => views.filter((view) => this.frames.takeWaiting(view, tabId, id)).length > 0;
   }
   /** One frame to every page that draws it. */
-  post(frame) {
-    const channel = typeof frame.channel === "string" ? frame.channel : "";
+  post(sent) {
+    const channel = typeof sent.channel === "string" ? sent.channel : "";
     const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel);
-    const args = frame.kind === "event" && Array.isArray(frame.args) ? frame.args : void 0;
+    const args = sent.kind === "event" && Array.isArray(sent.args) ? sent.args : void 0;
     if (args) this.frames.observe(channel, args);
     for (const view of this.views.all()) {
       if (args && channel === "tab:closed") this.frames.forgetChat(view, args[0]);
-      if (!this.views.renders(view, channel)) continue;
+      const frame = this.views.renders(view, channel) && this.views.meant(view, sent);
+      if (!frame) continue;
       if (args && channel === CONSOLE_OUTPUT && !this.views.drawsConsole(view) && !this.frames.outputNeeded(args[0])) continue;
       if (this.views.withheld(view, resyncable)) continue;
       if (this.resync.isHidden(view)) {
@@ -78909,10 +79008,10 @@ var ViewFeed = class {
   sink(views, syncId) {
     for (const view of views) this.frames.forget(view);
     return (channel, ...args) => {
-      const frame = { kind: "event", channel, args, ...syncId === void 0 ? {} : { syncId } };
+      const sent = { kind: "event", channel, args, ...syncId === void 0 ? {} : { syncId } };
       for (const view of views) {
-        if (!this.reachable(view, frame)) continue;
-        this.transport.stream(view, this.views.shown(view, frame), (accepted) => this.delivered(view, true, accepted, frame));
+        const frame = this.reaching(view, sent);
+        if (frame) this.transport.stream(view, this.views.shown(view, frame), (accepted) => this.delivered(view, true, accepted, frame));
       }
     };
   }
@@ -78925,9 +79024,10 @@ var ViewFeed = class {
     const runs = new Map(active4.map((view) => [view, this.resyncs.begin(view)]));
     try {
       produce((channel, ...args) => {
-        const frame = { kind: "event", channel, args };
+        const sent = { kind: "event", channel, args };
         for (const [view, run2] of runs) {
-          if (!this.reachable(view, frame)) continue;
+          const frame = this.reaching(view, sent);
+          if (!frame) continue;
           run2.sent();
           this.transport.stream(view, this.views.shown(view, frame), (accepted) => {
             if (!accepted) this.frames.miss(view, frame);
@@ -78941,12 +79041,12 @@ var ViewFeed = class {
       for (const run2 of runs.values()) run2.produced();
     }
   }
-  /** Whether a catch-up frame can go to the page now; a missed one is remembered. */
-  reachable(view, frame) {
-    if (!this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return false;
-    if (!this.resync.isHidden(view)) return true;
+  /** The catch-up frame as it can go to the page now; a missed one is remembered. */
+  reaching(view, sent) {
+    const frame = this.views.meant(view, sent);
+    if (!frame || !this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return;
+    if (!this.resync.isHidden(view)) return frame;
     this.missedBy(view, frame);
-    return false;
   }
   /** A resyncable frame did not reach the page: its next reveal catches it up. */
   missedBy(view, frame) {
@@ -78988,7 +79088,7 @@ var PageHost = class {
   /** Each chat's draft and the way a refused message goes back into it. */
   drafts;
   event;
-  views = new AttachedViews();
+  views = new AttachedViews((id) => !!this.tabManager.getConnection(id));
   transport;
   feed;
   order = new SubmissionOrder(() => this.submissions?.delivery);
@@ -79008,7 +79108,8 @@ var PageHost = class {
       send: (view, frame) => this.transport.send(view, frame),
       event: this.event,
       record: options.recordInvoke,
-      answer: (view, msg, result) => msg.channel === "view:start" ? this.starting(view, result) : { result }
+      instead: (view, msg) => refusedToChat(this.views.get(view), msg.channel),
+      answer: (view, msg, handled) => this.answer(view, msg.channel, answerOfChat(this.views.get(view), msg.channel, handled))
     });
     this.tabManager = tabs2(this.sink);
   }
@@ -79095,6 +79196,9 @@ var PageHost = class {
   catchUpSink(views, syncId) {
     return this.feed.sink(views, syncId);
   }
+  byChat(views) {
+    return this.views.byChat(views);
+  }
   needsTranscript(view) {
     return this.views.renders(view, "jsonl-entries");
   }
@@ -79134,6 +79238,7 @@ var PageHost = class {
     if (msg.kind === "invoke-human-wait" || msg.kind === "invoke-release" || msg.kind === "invoke-diagnostic")
       return this.invokes.note(msg, source);
     if (typeof msg.channel !== "string") return;
+    if (msg.kind === "send" && refusedToChat(this.views.get(source), msg.channel)) return;
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "invoke") return this.invokes.run(msg, args, source, this.order.before(msg.channel, args));
     if (msg.kind === "send") return this.order.send(msg.channel, args, () => {
@@ -79178,7 +79283,8 @@ var PageHost = class {
       replay: (tabId, mirrorPainted) => catchUp(this, [view], { transcript: { tabId, source: "replay", mirrorPainted } })
     };
   }
-  starting(view, start) {
+  answer(view, channel, result) {
+    if (channel !== "view:start") return { result };
     this.feed.restarted(view);
     const event = this.viewEvent(view);
     return startReply({
@@ -79186,7 +79292,7 @@ var PageHost = class {
       hasChat: (tabId) => !!this.tabManager.getConnection(tabId),
       catchUp: (parts) => catchUp(this, [view], parts),
       requestReplay: (tabId, replay = (rest) => rest) => ipcMain.emit("jsonl:request-replay", { ...event, replay: replay(event.replay) }, tabId)
-    }, start);
+    }, result);
   }
 };
 
@@ -83156,7 +83262,7 @@ function installMcpStatusBar(mgr) {
 }
 
 // src/sessions-bridge.ts
-var kaminide8 = __toESM(require("kaminide"), 1);
+var kaminide9 = __toESM(require("kaminide"), 1);
 init_host_compat();
 init_session_activation();
 
@@ -83326,6 +83432,43 @@ function sessionDraftChats(tabToSession, tm) {
   };
 }
 
+// src/new-chats.ts
+var kaminide4 = __toESM(require("kaminide"), 1);
+var NewChats = class {
+  constructor(host) {
+    this.host = host;
+  }
+  host;
+  /** Held in memory because the host may activate the new session before its
+   *  metadata is written. */
+  pending = null;
+  /** The agent of a session without a conversation; nothing for one that has it. */
+  choice(s) {
+    const meta = readBridgeMeta(s.metadata);
+    if (meta?.conversationId) return {};
+    const draft2 = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
+    const choice = agentForNewChat(draft2, this.pending, this.host().getConfigStore().getDefaultEngine());
+    if (!draft2?.engine) this.pending = null;
+    return choice;
+  }
+  /** "Open a GPT chat" (or back to Claude) from the model selector: a new
+   *  KaminIDE session in the active project whose chat starts on that engine. */
+  async open(engine, model) {
+    if (!isAgentEngine(engine) || !this.host().getTabManager().hooks.engines.some((info) => info.id === engine)) return;
+    const choice = { engine, ...typeof model === "string" && model ? { model } : {} };
+    this.pending = choice;
+    try {
+      const projectId = kaminide4.sessions.active?.projectId;
+      const session = await kaminide4.sessions.createSession(projectId ? { projectId } : {});
+      const meta = { conversationId: null, cwd: null, ...choice };
+      await kaminide4.sessions.updateSession(session.id, { metadata: { bridge: meta } });
+      kaminide4.sessions.setActiveSession(session.id);
+    } finally {
+      this.pending = null;
+    }
+  }
+};
+
 // src/native-respawn-state.ts
 var import_fs34 = __toESM(require("fs"), 1);
 init_state_writer();
@@ -83366,7 +83509,7 @@ var NativeRespawnState = class {
     }
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
-  restore(sessions11, active4) {
+  restore(sessions13, active4) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
@@ -83376,7 +83519,7 @@ var NativeRespawnState = class {
     }
     if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope())
       return false;
-    const nativeSessions = new Map(sessions11.map((s) => [s.id, s]));
+    const nativeSessions = new Map(sessions13.map((s) => [s.id, s]));
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
@@ -83464,10 +83607,10 @@ var NativeRespawnState = class {
 };
 
 // src/native-session-record.ts
-var kaminide4 = __toESM(require("kaminide"), 1);
+var kaminide5 = __toESM(require("kaminide"), 1);
 function nativeSessionRecord(s) {
   const meta = readBridgeMeta(s.metadata);
-  const projectFolder = kaminide4.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? void 0;
+  const projectFolder = kaminide5.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? void 0;
   return {
     // The chat's own folder, as it was opened. The IDE files a chat opened in a
     // folder that is not one of its projects under the open project, and that
@@ -83483,7 +83626,7 @@ function nativeSessionRecord(s) {
 }
 
 // src/session-indicators.ts
-var kaminide5 = __toESM(require("kaminide"), 1);
+var kaminide6 = __toESM(require("kaminide"), 1);
 var KEYS = ["bridgeStatus", "bridgeWorking", "bridgeAsks"];
 var SessionIndicators = class {
   constructor(owners) {
@@ -83526,7 +83669,7 @@ var SessionIndicators = class {
       for (const key2 of KEYS) if (patch[key2] === row2.last[key2]) delete patch[key2];
       if (!Object.keys(patch).length) return;
       Object.assign(row2.last, patch);
-      void kaminide5.sessions.updateSession(row2.owner, { metadata: { ...patch } }).catch((error) => {
+      void kaminide6.sessions.updateSession(row2.owner, { metadata: { ...patch } }).catch((error) => {
         for (const key2 of KEYS) if (row2.last[key2] === patch[key2]) delete row2.last[key2];
         console.warn("[sessions] Could not update session indicators", error);
       });
@@ -83537,8 +83680,8 @@ var SessionIndicators = class {
     const row2 = this.rows.get(tabId);
     this.rows.delete(tabId);
     if (!closed || !row2 || row2.last.bridgeStatus === "disconnected" && !row2.last.bridgeWorking && !row2.last.bridgeAsks) return;
-    if (!kaminide5.sessions.all.some((session) => session.id === row2.owner)) return;
-    void kaminide5.sessions.updateSession(row2.owner, {
+    if (!kaminide6.sessions.all.some((session) => session.id === row2.owner)) return;
+    void kaminide6.sessions.updateSession(row2.owner, {
       metadata: { bridgeStatus: "disconnected", bridgeWorking: false, ...row2.last.bridgeAsks ? { bridgeAsks: false } : {} }
     }).catch((error) => console.warn("[sessions] Could not reset closed session indicators", error));
   }
@@ -83548,17 +83691,17 @@ var SessionIndicators = class {
 };
 
 // src/session-menu.ts
-var kaminide6 = __toESM(require("kaminide"), 1);
+var kaminide7 = __toESM(require("kaminide"), 1);
 var import_node_child_process14 = require("node:child_process");
 var import_node_path107 = require("node:path");
 async function sessionMenu(id, action) {
-  const session = kaminide6.sessions.all.find((s) => s.id === id);
+  const session = kaminide7.sessions.all.find((s) => s.id === id);
   if (!session) return { ok: false, error: "Session no longer available." };
-  const cwd = kaminide6.sessions.projects.find((p) => p.id === session.projectId)?.folderPath;
+  const cwd = kaminide7.sessions.projects.find((p) => p.id === session.projectId)?.folderPath;
   if (action === "state") return { ok: true, pinned: !!session.pinned, hasFolder: !!cwd };
   if (action === "pin" || action === "unpin") {
     const pinned = action === "pin";
-    const updated = await kaminide6.sessions.updateSession(id, { pinned });
+    const updated = await kaminide7.sessions.updateSession(id, { pinned });
     return updated?.pinned === pinned ? { ok: true, pinned } : { ok: false, error: "Could not update pinned state." };
   }
   if (action !== "terminal" && action !== "explorer") return { ok: false, error: "Unknown session action." };
@@ -83623,8 +83766,10 @@ var ViewResync = class {
       const targets = [...this.views];
       this.views.clear();
       if (!targets.length) return;
-      const parts = resyncParts(this.host.getTabManager().activeSwitch().tabId);
-      this.host.runResync(targets, (send) => catchUp(this.host, targets, parts, send));
+      for (const [chat, views2] of this.host.byChat(targets)) {
+        const parts = resyncParts(chat ?? this.host.getTabManager().activeSwitch().tabId);
+        this.host.runResync(views2, (send) => catchUp(this.host, views2, parts, send));
+      }
     }, GATHER_MS);
   }
   dispose() {
@@ -83635,7 +83780,7 @@ var ViewResync = class {
 };
 
 // src/warm-pool.ts
-var kaminide7 = __toESM(require("kaminide"), 1);
+var kaminide8 = __toESM(require("kaminide"), 1);
 var RESTORE_DELAY_MS = 4e3;
 var POOL_MAX = 4;
 var PREFILL_START_MS = 8e3;
@@ -83668,8 +83813,8 @@ var WarmPool = class {
     const cfg = this.host.getConfigStore().get();
     if (!cfg.token) return;
     const tm = this.host.getTabManager();
-    const activeId = kaminide7.sessions.active?.id;
-    const candidates = kaminide7.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closed.has(s.id)).sort((a, b) => b.lastOpened - a.lastOpened);
+    const activeId = kaminide8.sessions.active?.id;
+    const candidates = kaminide8.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closed.has(s.id)).sort((a, b) => b.lastOpened - a.lastOpened);
     const seen = /* @__PURE__ */ new Set();
     let warmed = 0;
     for (const s of candidates) {
@@ -83760,17 +83905,16 @@ var SessionsBridge = class {
     this.followSessions();
     this.onIpc("agent:new-session", (_event, engine, model) => {
       void this.openAgentChat(engine, model).catch(() => {
-        this.pendingChoice = null;
       });
     });
     this.subs.push({ dispose: this.host.getConfigStore().onDidChange(({ token }) => {
       if (!token) return;
-      this.onActive(kaminide8.sessions.active);
+      this.onActive(kaminide9.sessions.active);
       this.warm.schedule();
     }) });
     this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()));
     const respawned = this.storageDir ? this.recover(this.storageDir) : false;
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide8.sessions.active, respawned);
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide9.sessions.active, respawned);
     this.recovery?.save();
     if (!respawned) this.warm.schedule();
   }
@@ -83779,7 +83923,7 @@ var SessionsBridge = class {
     const tm = this.host.getTabManager();
     const update = (tabId, patch) => {
       const kid = this.pairs.sessions.get(tabId);
-      if (kid) void kaminide8.sessions.updateSession(kid, patch);
+      if (kid) void kaminide9.sessions.updateSession(kid, patch);
     };
     this.follow(tm.hooks, "onConversationId", (tabId, conversationId) => {
       const cwd = tm.getTab(tabId)?.config.cwd ?? null;
@@ -83805,29 +83949,29 @@ var SessionsBridge = class {
   followSessions() {
     this.subs.push(setSessionActivateHandler((tabId) => {
       const kid = this.pairs.sessions.get(tabId);
-      if (kid) kaminide8.sessions.setActiveSession(kid);
+      if (kid) kaminide9.sessions.setActiveSession(kid);
     }));
     this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) });
     this.subs.push(
-      kaminide8.sessions.onDidChangeActiveSession((s) => {
+      kaminide9.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true);
         if (s) this.displayGap.activated(s.id);
         this.publishDisplayGap();
       })
     );
-    this.subs.push(kaminide8.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
+    this.subs.push(kaminide9.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
   }
   /** The tabs of a replaced extension host, and what its frames name. True when there were any. */
   recover(storageDir) {
     const tm = this.host.getTabManager();
-    const { sessions: sessions11, tabs: tabs2 } = this.pairs;
+    const { sessions: sessions13, tabs: tabs2 } = this.pairs;
     const recovery = new NativeRespawnState(
       storageDir,
       tm,
       () => this.host.getConfigStore().get(),
-      sessions11,
+      sessions13,
       tabs2,
-      () => kaminide8.sessions.active
+      () => kaminide9.sessions.active
     );
     this.recovery = recovery;
     const previous = recovery.previousTabs();
@@ -83836,7 +83980,7 @@ var SessionsBridge = class {
       if (tm.getTab(tabId) || !native2) return void 0;
       return tabs2.get(native2) ?? null;
     });
-    const respawned = recovery.restore(kaminide8.sessions.all, kaminide8.sessions.active);
+    const respawned = recovery.restore(kaminide9.sessions.all, kaminide9.sessions.active);
     this.subs.push({ dispose: tm.onDidChangeTabs(() => recovery.save()) });
     return respawned;
   }
@@ -83847,7 +83991,7 @@ var SessionsBridge = class {
   regen(tabId, kaminId) {
     const tab = this.host.getTabManager().getTab(tabId);
     if (!tab || tab.connection.isIdentityHeld()) return;
-    if (kaminId) void kaminide8.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
+    if (kaminId) void kaminide9.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
     this.host.regenerateTitle(tabId);
   }
   /** From the native session context menu (host renderer → command). */
@@ -83857,7 +84001,7 @@ var SessionsBridge = class {
   }
   async runSessionMenu(tabId, action) {
     const id = typeof tabId === "string" && this.pairs.sessions.get(tabId);
-    if (!id || this.pairs.tabs.get(id) !== tabId || kaminide8.sessions.active?.id !== id) {
+    if (!id || this.pairs.tabs.get(id) !== tabId || kaminide9.sessions.active?.id !== id) {
       return { ok: false, error: "This session is no longer active." };
     }
     if (action === "delete") {
@@ -83915,14 +84059,14 @@ var SessionsBridge = class {
   /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
    *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
-    const unset = !this.host.getConfigStore().get().token && kaminide8.sessions.active;
+    const unset = !this.host.getConfigStore().get().token && kaminide9.sessions.active;
     if (unset) return this.displayGap.changed(unset.id, true);
     const activeTab2 = this.host.getTabManager().getActiveTabId();
     const kid = activeTab2 && this.pairs.sessions.get(activeTab2);
     if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
   displayGap = new DisplayGap((kid, showing) => {
-    void kaminide8.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+    void kaminide9.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
   });
   /** A tab closed (by anyone): drop its mapping and keep its session closed. */
   noteTabClosed(tabId) {
@@ -83930,8 +84074,11 @@ var SessionsBridge = class {
     if (kid !== void 0) this.closedSessions.add(kid);
     this.forgetTab(tabId, true);
   }
+  /** A session has got another tab. */
+  onBound;
   bind(kaminId, tabId) {
     this.pairs.bind(kaminId, tabId);
+    this.onBound?.(kaminId, tabId);
     this.recovery?.save();
     this.drafts()?.bound(tabId);
     this.rememberChoice(tabId);
@@ -83942,12 +84089,25 @@ var SessionsBridge = class {
     const choice = choiceUpdate(kid, this.host.getTabManager().getTab(tabId), this.lastChoice.get(tabId));
     if (!kid || !choice) return;
     this.lastChoice.set(tabId, choice.key);
-    void kaminide8.sessions.updateSession(kid, {
+    void kaminide9.sessions.updateSession(kid, {
       metadata: { bridgeEngine: choice.engine ?? null, bridgeModel: choice.model ?? null, bridgeEffort: choice.effort ?? null }
     });
   }
+  newChats = new NewChats(() => this.host);
   drafts() {
     return this.host.getDrafts?.();
+  }
+  /** The tab a page of this session shows. */
+  chatOf(sessionId) {
+    return this.pairs.tabs.get(sessionId);
+  }
+  /** The session is on screen beside the active one: it needs its chat. */
+  showBeside(sessionId) {
+    const session = kaminide9.sessions.all.find(({ id }) => id === sessionId);
+    if (!session?.open || this.closedSessions.has(sessionId)) return;
+    const tabId = this.pairs.tabs.get(sessionId);
+    if (tabId && this.host.getTabManager().getTab(tabId)) this.host.getTabManager().attachDormant(tabId, true);
+    else this.open(session, true, true);
   }
   onActive(s, userOpened = false) {
     if (s && !this.adoption.deferSelection(() => this.show(s, userOpened))) this.show(s, userOpened);
@@ -83964,44 +84124,24 @@ var SessionsBridge = class {
     }
     this.openChat();
   }
-  /** A tab for a session that has none: its conversation, or a new one. */
-  open(s, userOpened) {
+  /** A tab for a session that has none: its conversation, or a new one.
+   *  `beside`: the active tab stays the active one. */
+  open(s, userOpened, beside = false) {
     const cfg = this.host.getConfigStore().get();
     if (!cfg.token) return;
     const tm = this.host.getTabManager();
-    const record7 = { ...nativeSessionRecord(s), ...this.newChatChoice(s) };
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record7, { toRead: userOpened });
+    const record7 = { ...nativeSessionRecord(s), ...this.newChats.choice(s) };
+    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record7, { toRead: userOpened, ...beside ? { background: true, dormant: true } : {} });
     const reused = this.pairs.sessions.has(tabId);
+    if (reused && beside) return;
     if (reused) this.forgetTab(tabId, true);
     this.bind(s.id, tabId);
-    if (!reused) return;
+    if (!reused && !beside) return;
     if (userOpened) tm.attachDormant(tabId, true);
-    tm.switchTab(tabId);
+    if (!beside) tm.switchTab(tabId);
   }
-  /** The agent of a session without a conversation; nothing for one that has it. */
-  newChatChoice(s) {
-    const meta = readBridgeMeta(s.metadata);
-    if (meta?.conversationId) return {};
-    const draft2 = isAgentEngine(s.metadata?.bridgeEngine) ? { engine: s.metadata.bridgeEngine } : meta;
-    const choice = agentForNewChat(draft2, this.pendingChoice, this.host.getConfigStore().getDefaultEngine());
-    if (!draft2?.engine) this.pendingChoice = null;
-    return choice;
-  }
-  /** "Open a GPT chat" (or back to Claude) from the model selector: a new
-   *  KaminIDE session in the active project whose chat starts on that engine.
-   *  The choice is also held in memory because the host may activate the new
-   *  session before its metadata is written. */
-  pendingChoice = null;
-  async openAgentChat(engine, model) {
-    if (!isAgentEngine(engine) || !this.host.getTabManager().hooks.engines.some((info) => info.id === engine)) return;
-    const choice = { engine, ...typeof model === "string" && model ? { model } : {} };
-    this.pendingChoice = choice;
-    const projectId = kaminide8.sessions.active?.projectId;
-    const session = await kaminide8.sessions.createSession(projectId ? { projectId } : {});
-    const meta = { conversationId: null, cwd: null, ...choice };
-    await kaminide8.sessions.updateSession(session.id, { metadata: { bridge: meta } });
-    kaminide8.sessions.setActiveSession(session.id);
-    this.pendingChoice = null;
+  openAgentChat(engine, model) {
+    return this.newChats.open(engine, model);
   }
   dispose() {
     if (this.disposed) return;
@@ -84011,7 +84151,7 @@ var SessionsBridge = class {
 };
 
 // src/native-session-titles.ts
-var kaminide9 = __toESM(require("kaminide"), 1);
+var kaminide10 = __toESM(require("kaminide"), 1);
 
 // src/native-title-sync.ts
 var NativeTitleSync = class {
@@ -84084,14 +84224,14 @@ var NativeTitleSync = class {
 function installNativeSessionTitles(host) {
   const sync = new NativeTitleSync();
   const update = () => {
-    const names2 = kaminide9.sessions.all.flatMap((session) => {
+    const names2 = kaminide10.sessions.all.flatMap((session) => {
       const id = readBridgeMeta(session.metadata)?.conversationId;
       if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return [];
       return [{ id, title: session.name.slice(0, 256), source: "custom" }];
     });
     sync.update(host.getConfigStore().get(), names2);
   };
-  const changed2 = kaminide9.sessions.onDidChangeSessions(update);
+  const changed2 = kaminide10.sessions.onDidChangeSessions(update);
   const hooks = host.getTabManager().hooks;
   const previous = hooks.onStatus;
   const status = (...args) => {
@@ -84162,6 +84302,74 @@ var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzDesign"
 ];
 
+// src/chat-views.ts
+var kaminide11 = __toESM(require("kaminide"), 1);
+var chatViewId = (sessionId) => `claudeBridgeChat.${sessionId}`;
+var ChatViews = class {
+  constructor(host, sessions13, register) {
+    this.host = host;
+    this.sessions = sessions13;
+    this.register = register;
+    this.follow();
+    this.subscription = kaminide11.sessions.onDidChangeSessions(() => {
+      this.follow();
+    });
+    sessions13.onBound = (sessionId, tabId) => {
+      const page = this.shown.get(sessionId);
+      if (!page) return;
+      this.draw(sessionId, page);
+      tellChat(this.host, page.view.webview, tabId);
+    };
+  }
+  host;
+  sessions;
+  register;
+  named = /* @__PURE__ */ new Map();
+  shown = /* @__PURE__ */ new Map();
+  subscription;
+  /** The page of a session starts. */
+  show(sessionId, view) {
+    const page = { view };
+    this.shown.set(sessionId, page);
+    this.draw(sessionId, page);
+    const changes = view.onDidChangeVisibility(() => {
+      this.draw(sessionId, page);
+    });
+    return {
+      dispose: () => {
+        changes.dispose();
+        if (this.shown.get(sessionId) === page) this.shown.delete(sessionId);
+        this.drawn(page, void 0);
+      }
+    };
+  }
+  draw(sessionId, page) {
+    if (page.view.visible) this.sessions.showBeside(sessionId);
+    this.drawn(page, page.view.visible ? this.sessions.chatOf(sessionId) : void 0);
+  }
+  drawn(page, tabId) {
+    if (page.tabId === tabId) return;
+    const { acts } = this.host.getTabManager();
+    if (page.tabId) acts.showBeside(page.tabId, false);
+    page.tabId = tabId;
+    if (tabId) acts.showBeside(tabId, true);
+  }
+  /** Every open session has a view, and only those. */
+  follow() {
+    const open = new Set(kaminide11.sessions.all.filter((session) => session.open).map(({ id }) => id));
+    for (const [id, view] of this.named) if (!open.has(id)) {
+      this.named.delete(id);
+      view.dispose();
+    }
+    for (const id of open) if (!this.named.has(id)) this.named.set(id, this.register(chatViewId(id), id));
+  }
+  dispose() {
+    this.subscription.dispose();
+    for (const view of this.named.values()) view.dispose();
+    this.named.clear();
+  }
+};
+
 // src/index.ts
 var CHAT_VIEW_ID = "claudeBridgeChat";
 var TOOLS_VIEWS = /* @__PURE__ */ new Map([
@@ -84173,7 +84381,7 @@ var TOOLS_VIEWS = /* @__PURE__ */ new Map([
 ]);
 function activate(context3) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
-  const kWindow = kaminide10.window;
+  const kWindow = kaminide12.window;
   if (typeof kWindow?.showTransientMessage === "function") {
     configureTransientNotice((message, options, ...items2) => kWindow.showTransientMessage(message, options, ...items2));
   } else {
@@ -84248,7 +84456,7 @@ function activate(context3) {
       panel.warned = false;
     }
   });
-  const registerView = (viewId, htmlFile, role) => {
+  const registerView = (viewId, htmlFile, role, sessionId) => {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
@@ -84265,24 +84473,25 @@ function activate(context3) {
         const attached = host.attach(view.webview, role, {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
-          console: viewId === "claudeBridgeConsoleView"
+          console: viewId === "claudeBridgeConsoleView",
+          ...sessionId ? { chat: () => sessionsBridge.chatOf(sessionId) } : {}
         });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
         const owned = [attached, { dispose: () => reloads.delete(webview) }];
         const visibility = () => host.setWebviewVisible(view.webview, view.visible);
+        if (sessionId) owned.push(chatViews.show(sessionId, view));
         visibility();
         owned.push(view.onDidChangeVisibility(visibility));
         viewLifetimes.bind(view, ...owned);
       }
     };
-    context3.subscriptions.push(
-      vscode9.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
-    );
+    return vscode9.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
   };
+  const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId));
   host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
-  registerView(CHAT_VIEW_ID, "chat.html", "chat");
-  for (const id of TOOLS_VIEWS.keys()) registerView(id, "tools.html", "tools");
-  for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize");
+  context3.subscriptions.push(chatViews, registerView(CHAT_VIEW_ID, "chat.html", "chat"));
+  for (const id of TOOLS_VIEWS.keys()) context3.subscriptions.push(registerView(id, "tools.html", "tools"));
+  for (const id of CUSTOMIZE_VIEW_IDS) context3.subscriptions.push(registerView(id, "customize.html", "customize"));
   context3.subscriptions.push(
     vscode9.commands.registerCommand("claude-bridge.openChat", openChat),
     vscode9.commands.registerCommand("claude-bridge.openTools", openTools),
@@ -84303,11 +84512,11 @@ function activate(context3) {
     vscode9.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // The life of a session. The host's own sessions API creates and activates
     // it, and sessionsBridge then opens the tab.
-    vscode9.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide10.sessions.createSession({
+    vscode9.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide12.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode9.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide10.sessions.setActiveSession(kaminId) : false),
+    vscode9.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide12.sessions.setActiveSession(kaminId) : false),
     vscode9.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
     vscode9.commands.registerCommand(
       "claude-bridge.deleteSession",
