@@ -1,0 +1,53 @@
+/* Dialog frame shared by the embedded pages and the dashboard. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  box-sizing: border-box;
+  padding: var(--space-3);
+  background: var(--overlay-modal, var(--overlay-bg));
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: min(90vh, 100%);
+  overflow: auto;
+  color: var(--text-primary);
+  background: var(--bg-pop, var(--bg-secondary));
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal, var(--shadow-xl));
+  overflow-wrap: anywhere;
+}
+.modal:focus { outline: none; }
+
+.sm { width: 400px; }
+.md { width: 520px; }
+.lg { width: 780px; }
+.wide { width: min(1280px, 92vw); }
+.xl { width: fit-content; }
+
+.header, .footer {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-4) var(--space-5);
+}
+.header { justify-content: space-between; padding-bottom: 0; }
+.title { margin: 0; font-size: var(--fs-lg); font-weight: 560; }
+.body { padding: var(--space-5); overflow: auto; }
+.footer { flex-wrap: wrap; justify-content: flex-end; padding-top: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .overlay { animation: appear var(--motion-fade) var(--ease-enter); }
+  .modal { animation: rise var(--transition-fast); }
+}
+@keyframes appear { from { opacity: 0; } }
+@keyframes rise { from { transform: translateY(var(--space-1)); } }

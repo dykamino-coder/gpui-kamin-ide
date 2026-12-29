@@ -2,6 +2,7 @@
 // The page, header and nested row use the same native button contract.
 import { render } from 'preact'
 import { afterEach, expect, it, vi } from 'vitest'
+import { Modal } from './Modal'
 import { Button } from './Button'
 import { Field, Select, TextInput } from './Field'
 import button from '@kamin/bridge-ui/Button.module.css'
@@ -45,4 +46,36 @@ it('binds both native and shared compact controls without leaking layout props',
   expect([...root.querySelectorAll('label')].map(label => label.control)).toEqual(controls)
   expect(root.querySelectorAll('[compact]')).toHaveLength(0)
   expect(controls.filter(el => el.classList.contains(field.compact!))).toHaveLength(2)
+})
+
+it('keeps mixed selection native, restores focus and separates dialog actions from dismissal', () => {
+  const close = vi.fn()
+  const parent = vi.fn()
+  const trigger = document.createElement('button')
+  document.body.append(trigger, root)
+  trigger.focus()
+  try {
+    render(<div onClick={parent}>
+      <Modal title="Settings" onClose={close} footer={<button>Save</button>}>
+        <Field label="All"><input type="checkbox" ref={box => { if (box) box.indeterminate = true }} /></Field>
+      </Modal>
+    </div>, root)
+    const dialog = root.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(document.activeElement).toBe(dialog)
+    expect(dialog.getAttribute('aria-label')).toBe('Settings')
+    const box = dialog.querySelector('input')!
+    expect(box.classList.contains(field.checkbox!)).toBe(true)
+    expect(box.indeterminate).toBe(true)
+    box.click()
+    expect(box.indeterminate).toBe(false)
+    expect(close).not.toHaveBeenCalled()
+    dialog.parentElement!.click()
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(parent).not.toHaveBeenCalled()
+    render(null, root)
+    expect(document.activeElement).toBe(trigger)
+  } finally {
+    trigger.remove()
+    root.remove()
+  }
 })

@@ -39,3 +39,16 @@ textarea.input { height: auto; resize: vertical; padding-block: var(--space-2); 
 
 select.input { cursor: pointer; }
 .input:disabled { opacity: var(--disabled-opacity); cursor: default; }
+
+/* Preserve the browser's selected, mixed and forced-colour glyphs. */
+.checkbox {
+  flex: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  margin: 0;
+  accent-color: var(--accent-primary, var(--accent-blue));
+  cursor: pointer;
+  transition: opacity var(--transition-fast);
+}
+.checkbox:disabled { cursor: default; opacity: var(--disabled-opacity); }
+.checkbox:focus-visible { outline: 2px solid var(--accent-primary, var(--accent-blue)); outline-offset: 2px; }

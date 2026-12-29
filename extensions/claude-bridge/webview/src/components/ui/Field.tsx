@@ -23,9 +23,11 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
   if (isValidElement(children) &&
       (children.type === TextInput || children.type === TextArea || children.type === Select ||
        children.type === 'input' || children.type === 'select' || children.type === 'textarea')) {
-    const control = children as VNode<{ id?: string }>
+    const control = children as VNode<{ id?: string; type?: string; class?: string; className?: string }>
     htmlFor = control.props.id ?? htmlFor ?? unique
-    children = cloneElement(control, { id: htmlFor })
+    const nativeCheck = control.type === 'input' && control.props.type === 'checkbox'
+    const styled = nativeCheck && !control.props.class && !control.props.className
+    children = cloneElement(control, styled ? { id: htmlFor, class: styles.checkbox } : { id: htmlFor })
   }
   return (
     <div class={styles.field}>

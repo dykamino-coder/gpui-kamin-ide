@@ -1,7 +1,7 @@
 import { ComponentChildren } from 'preact'
 import { useEffect } from 'preact/hooks'
 import button from '@kamin/bridge-ui/Button.module.css'
-import styles from './Modal.module.css'
+import styles from '@kamin/bridge-ui/Modal.module.css'
 
 interface ModalProps {
   isOpen: boolean
@@ -32,7 +32,7 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
   return (
     <div class={styles.overlay} onClick={closeOnOverlay ? onClose : undefined}>
       <div
-        class={`${styles.modal} ${styles[size]}`}
+        class={`${styles.modal} ${styles[size === 'lg' ? 'wide' : size]}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
