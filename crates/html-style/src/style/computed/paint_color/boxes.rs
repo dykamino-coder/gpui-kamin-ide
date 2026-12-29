@@ -11,7 +11,8 @@ pub(super) fn text_box(g: &ResetTextBox) -> bool {
         td_lines,
         // Resolved before paint: decoration records and the text-shadow ink.
         // Text only: the first letter and line style text.
-        first_letter: _,
+        first_letter_frames: _,
+        is_first_letter: _,
         first_letter_own: _,
         first_line: _,
         first_line_own: _,

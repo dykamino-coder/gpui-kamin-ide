@@ -38,9 +38,7 @@ mod emphasis;
 pub use crate::text::inline::emphasis::emphasis_spans;
 
 mod empty_inline;
-mod first_letter;
 mod first_line_background;
-pub use crate::text::inline::first_letter::split_first_letter;
 
 pub(crate) mod bidi_controls;
 mod inline_spacing;

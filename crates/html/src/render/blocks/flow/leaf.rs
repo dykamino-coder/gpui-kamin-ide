@@ -15,7 +15,6 @@ use crate::paint::box_tree::styled::styled_div_with;
 use crate::paint::effects::transform::transformed_node;
 use crate::render::blocks::{context, prepare_children, text_only};
 use crate::render::element::{dispatch_element, merged_style};
-use crate::render::first_letter_scope::Scope;
 use crate::render::paragraph::route::paint_inline_step7;
 use crate::style::computed::{BoxStyle, Position};
 use crate::text::line_trim::Trim;
@@ -70,6 +69,7 @@ fn candidate(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> bool {
     let used = e.style.used();
     let cx = &opts.cx;
     (e.anim.is_none() || used.reset_context.animation.is_none())
+        && used.reset_text_box.first_letter_frames.is_none()
         && e.children.iter().all(|n| matches!(n, Node::Text(_)))
         && !special_tag(e)
         && used.reset_box_layout.display.is_none()
@@ -153,7 +153,7 @@ pub(in crate::render::blocks::flow) fn try_build(
             merged.self_node,
             super::trim::para_flags(Trim::default(), true, true),
         ));
-        let para = Scope::new(&e.children, &merged).paragraph(&e.children, &merged, &child);
+        let para = crate::render::paragraph::route::paragraph_probed(&e.children, &merged, &child);
         d = d.child(paint_inline_step7(para, &child));
     }
     Some(Leaf::Built(transformed_node(

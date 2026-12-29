@@ -62,7 +62,7 @@ pub(super) const SOURCES: &[&str] = &[
     include_str!("../../../../html-layout/src/layout/float/mod.rs"),
     include_str!("../../../../html-layout/src/layout/float/clear.rs"),
     include_str!("../../../../html-layout/src/layout/float/initial_letter/mod.rs"),
-    include_str!("../../../../html-layout/src/layout/float/initial_letter/letter.rs"),
+    include_str!("../../../../html-layout/src/layout/box_tree/first_letter/pattern.rs"),
     include_str!("../../../../html-layout/src/layout/float/initial_letter/leading.rs"),
     include_str!("../../../../html-layout/src/layout/float/wrap/mod.rs"),
     include_str!("../../../../html-layout/src/layout/float/wrap/prepare.rs"),

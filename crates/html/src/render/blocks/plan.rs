@@ -10,7 +10,6 @@ pub(super) struct ChildPlan {
     pub(super) nodes: Vec<Node>,
     /// Indices in `nodes` before which the pending text run closes.
     pub(super) run_breaks: Vec<usize>,
-    pub(super) letter_scope: first_letter_scope::Scope,
     pub(super) ordered_context: bool,
     pub(super) under_tf: bool,
     /// A child is sticky: the flow starts with its probe.
@@ -48,23 +47,16 @@ pub(super) fn prepare(
         inherited.reset_box_layout.display,
         Some(Display::Flex) | Some(Display::InlineFlex)
     );
-    let letter_scope = first_letter_scope::Scope::new(&collapsed, inherited);
-    // An `initial-letter` drop cap becomes a float node BEFORE wrapping: `wrap_floats` then
-    // handles it like an authored float. `::first-letter` does not apply in flex and grid.
+    // Resolve the pseudo before float extraction and anonymous line boxes.
     let collapsed = if ordered_context {
         collapsed
     } else {
-        initial_letter_float(
-            first_letter_descendants::route(
-                first_line_descendants::route(collapsed, inherited),
-                inherited,
-            ),
+        first_letter::wrap(
+            first_line_descendants::route(collapsed, inherited),
             inherited,
             opts,
         )
     };
-    // §8.3.1: the first child's margin adjoins the top margin of its containing block only
-    // when no border or padding separates them and the block starts no formatting context.
     let cb_top_open = !own_context_style(inherited)
         && zero_len(inherited.reset_box_layout.padding.top)
         && zero_len(inherited.borders().top);
@@ -162,7 +154,6 @@ pub(super) fn prepare(
     ChildPlan {
         nodes: collapsed,
         run_breaks,
-        letter_scope,
         ordered_context,
         under_tf,
         sticky,

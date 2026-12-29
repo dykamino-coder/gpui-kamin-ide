@@ -1,8 +1,6 @@
 //! Блочный поток: дети блока в элементы (blocks).
 
 use crate::layout::options::RenderOpts;
-use crate::render::first_letter_descendants;
-use crate::render::first_letter_scope;
 use crate::render::first_line_descendants;
 use crate::style::computed::formatting_context::own_context_style;
 mod prepare_children;
@@ -18,7 +16,7 @@ use crate::interactive::sticky::sticky_probe;
 use crate::layout::block::sizing::BoxDimensions;
 mod context;
 use crate::layout::block::struts::zero_len;
-use crate::layout::float::initial_letter::initial_letter_float;
+use crate::layout::box_tree::first_letter;
 use crate::layout::float::wrap::wrap_floats;
 use crate::layout::replaced::replaced_used_style;
 use crate::paint::stacking::by_layer;
@@ -112,7 +110,6 @@ async fn build(
         &plan.nodes,
         plan.run_breaks.clone(),
         out,
-        plan.letter_scope,
         inherited,
         opts,
         plan.ordered_context,

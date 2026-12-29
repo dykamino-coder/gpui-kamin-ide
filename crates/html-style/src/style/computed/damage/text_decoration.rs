@@ -30,7 +30,7 @@ pub(super) fn same_layout_text_box(a: &ResetTextBox, b: &ResetTextBox) -> bool {
         letter_spacing_after text_shadow_raw text_shadow_none
         vertical_shift vertical_shift_pct vertical_shift_px vertical_shift_len
         vertical_align_text vertical_align_base
-        first_letter first_letter_excluded first_letter_own first_line first_line_own
+        first_letter_frames is_first_letter first_letter_excluded first_letter_own first_line first_line_own
         initial_letter
     }
 }

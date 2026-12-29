@@ -23,7 +23,9 @@ pub fn style_first_line(
     for p in pieces {
         match p {
             Piece::Text { style: ref own, .. } if own.reset_context.inline_control => out.push(p),
-            Piece::Text { text, style: own } if seen < at => {
+            Piece::Text { text, style: own }
+                if seen < at && !own.reset_text_box.is_first_letter =>
+            {
                 let dress = |base: &BoxStyle| {
                     let mut c = base.clone();
                     c.overlay_font_size(style);

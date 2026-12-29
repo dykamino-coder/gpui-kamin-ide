@@ -1,6 +1,4 @@
-//! Сохраняемый кадр документа: коробка области просмотра, которую неизменный
-//! документ повторяет из прошлого кадра без сборки, раскладки, prepaint и
-//! краски.
+//! Reuse the recorded viewport when the document and frame inputs are unchanged.
 //!
 //! Вход — опции хоста (`RenderOpts`), выход — один элемент размера области
 //! просмотра. Кадр повторяется, только если все его входы прежние: то же
@@ -43,6 +41,8 @@ mod content_resize_tests;
 mod counters;
 #[cfg(test)]
 mod decor_repaint_tests;
+#[cfg(test)]
+mod first_letter_tests;
 #[cfg(test)]
 mod hover_repaint_tests;
 #[cfg(test)]

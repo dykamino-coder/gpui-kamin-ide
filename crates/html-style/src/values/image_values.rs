@@ -67,7 +67,6 @@ fn style(c: &Computed, urls: &mut HashSet<String>) {
         c.reset_generated.marker_layer.as_deref(),
         c.reset_text_box.first_line.as_deref(),
         c.reset_text_box.first_line_own.as_deref(),
-        c.reset_text_box.first_letter.as_deref(),
         c.reset_text_box.first_letter_own.as_deref(),
     ]
     .into_iter()

@@ -32,6 +32,15 @@ impl Text {
         }
     }
 
+    /// Slice a text leaf in a layout plan without changing its source identity.
+    pub fn fragment(&self, bytes: std::ops::Range<usize>) -> Self {
+        Self {
+            text: self.text[bytes].to_owned(),
+            source: self.source,
+            first: self.first,
+        }
+    }
+
     /// The source text node this text starts with, glued or not: the key of
     /// the flow that publishes it (`BoxTree` flows).
     pub fn first_source(&self) -> Option<TextId> {
