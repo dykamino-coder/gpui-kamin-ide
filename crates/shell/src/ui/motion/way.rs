@@ -11,6 +11,8 @@ use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Way {
+    /// A passive hint has already waited for the hover delay.
+    Fade,
     /// From the side it lies on, inside a sheet with corners of this radius.
     Page { radius: f32 },
     /// A quarter of a circle.
@@ -36,6 +38,7 @@ pub(super) struct Step {
 impl Way {
     pub(super) fn seconds(self) -> f32 {
         match self {
+            Self::Fade => motion::MOTION_FADE as f32 / 1000.0,
             Self::Page { .. } => motion::MOTION_PAGE as f32 / 1000.0,
             Self::Fold => motion::MOTION_FOLD as f32 / 1000.0,
             Self::Swap => motion::MOTION_SWAP as f32 / 1000.0,
@@ -64,6 +67,7 @@ pub(super) fn bezier([x1, y1, x2, y2]: [f32; 4], x: f32) -> f32 {
 impl Step {
     fn sample(&self) -> LiveSample {
         let (opacity, transform) = match self.way {
+            Way::Fade => (self.done, TransformationMatrix::unit()),
             Way::Page { .. } => {
                 let left = (1.0 - self.done).powi(3);
                 let mut transform = TransformationMatrix::unit();
@@ -107,6 +111,7 @@ impl LiveEffect for Moving {
     fn reach(&self, ink: Bounds<ScaledPixels>) -> Option<Bounds<ScaledPixels>> {
         let step = self.0.borrow();
         let out: Point<ScaledPixels> = match step.way {
+            Way::Fade => return Some(ink),
             Way::Page { .. } => point(px(FAR), px(0.0)).scale(step.scale),
             // The corners of a square that turns and overshoots.
             Way::Fold | Way::Swap => point(ink.size.width * 0.3, ink.size.height * 0.3),
@@ -143,7 +148,7 @@ mod tests {
 
     #[test]
     fn at_the_end_everything_stands_in_its_place() {
-        for way in [Way::Page { radius: 16.0 }, Way::Fold, Way::Swap] {
+        for way in [Way::Page { radius: 16.0 }, Way::Fold, Way::Swap, Way::Fade] {
             let end = step(way, 1.0);
             assert!(end.opacity > 0.999);
             let [[a, b], [c, d]] = end.transform.rotation_scale;
@@ -151,6 +156,19 @@ mod tests {
             assert!(b.abs() < 1e-3 && c.abs() < 1e-3);
             let [x, y] = end.transform.translation;
             assert!(x.abs() < 0.1 && y.abs() < 0.1, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn a_passive_hint_fades_in_place_without_an_extra_hold() {
+        let way = Way::Fade;
+        assert_eq!(way.seconds(), motion::MOTION_FADE as f32 / 1000.0);
+        for i in 0..=10 {
+            let progress = i as f32 / 10.0;
+            let sample = step(way, progress);
+            assert_eq!(sample.opacity, progress);
+            assert_eq!(sample.transform.translation, [0.0, 0.0]);
+            assert_eq!(sample.transform.rotation_scale, [[1.0, 0.0], [0.0, 1.0]]);
         }
     }
 
