@@ -1,3 +1,4 @@
+import modal from '@kamin/bridge-ui/Modal.module.css'
 import field from '@kamin/bridge-ui/Field.module.css'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
@@ -121,13 +122,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
 
   return (
-    <div style="
-      position:fixed;inset:0;background:var(--overlay-deep);
-      display:flex;align-items:center;justify-content:center;
-      z-index:var(--z-modal);padding:var(--hook-approval-overlay-pad);box-sizing:border-box;
-      --hook-approval-overlay-pad:clamp(var(--space-2),3vw,var(--space-4));
-      --hook-approval-pad:clamp(var(--space-3),4vw,var(--space-5));
-    ">
+    <div class={modal.overlay}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -135,14 +130,11 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
         aria-labelledby="plugin-hook-approval-title"
         aria-describedby="plugin-hook-approval-description"
         tabIndex={-1}
-        style="
-          background:var(--bg-mantle);border-radius:var(--radius-lg);outline:none;
-          width:min(640px,100%);max-height:calc(100vh - 2 * var(--hook-approval-overlay-pad));
-          display:flex;flex-direction:column;box-shadow:var(--shadow-modal);box-sizing:border-box;
-        "
+        class={modal.modal}
+        style="width:640px"
       >
-        <div style="padding:var(--hook-approval-pad) var(--hook-approval-pad) var(--space-3)">
-          <h2 id="plugin-hook-approval-title" style="margin:0 0 6px;font-size:var(--fs-lg);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere">
+        <div class={modal.header} style="display:block">
+          <h2 id="plugin-hook-approval-title" class={modal.title} style="margin-bottom:var(--space-2)">
             Allow hooks from {owner.project ? 'the project ' : ''}{owner.name}?
           </h2>
           <p id="plugin-hook-approval-description" style="margin:0;color:var(--text-secondary);font-size:var(--fs-sm);line-height:var(--lh-base)">
@@ -154,7 +146,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
           </p>
         </div>
 
-        <div style="flex:1;min-height:0;overflow-y:auto;padding:0 var(--hook-approval-pad)">
+        <div class={modal.body}>
           {pending.hooks.map((h, index) => {
             const danger = looksDangerous(h.handler)
             const reviewable = isReviewableHandler(h.handler)
@@ -244,7 +236,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
           })}
         </div>
 
-        <div style="display:flex;gap:var(--space-2);align-items:center;padding:var(--space-3) var(--hook-approval-pad) var(--space-4);border-top:1px solid var(--tint-surface-soft);flex-wrap:wrap">
+        <div class={modal.footer}>
           <Button variant="ghost" size="compact"
             onClick={() => setSelection({
               approvalKey: pendingApprovalKey,
@@ -255,19 +247,19 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
           >
             {allSelected ? 'Clear selection' : 'Select all'}
           </Button>
-          <div data-hook-actions class={styles.actions} style="display:flex;gap:var(--space-2);flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap">
-          <Button variant="ghost" onClick={notNow} disabled={saving}>
-            Not now
-          </Button>
-          <Button variant="danger" onClick={rejectAll} disabled={saving}>
-            Reject all
-          </Button>
-          <Button variant="primary"
-            onClick={approveSelected}
-            disabled={saving || selected.size === 0}
-          >
-            {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}
-          </Button>
+          <div data-hook-actions class={styles.actions}>
+            <Button variant="ghost" onClick={notNow} disabled={saving}>
+              Not now
+            </Button>
+            <Button variant="danger" onClick={rejectAll} disabled={saving}>
+              Reject all
+            </Button>
+            <Button variant="primary"
+              onClick={approveSelected}
+              disabled={saving || selected.size === 0}
+            >
+              {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}
+            </Button>
           </div>
         </div>
       </div>
