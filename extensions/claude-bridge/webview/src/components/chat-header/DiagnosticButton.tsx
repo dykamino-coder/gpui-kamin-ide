@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { diagnosticPreview } from '@kamin/bridge-client/transcript'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
@@ -91,14 +92,12 @@ export function DiagnosticButton({ tabId }: DiagnosticButtonProps): JSX.Element 
     showToast({ type: 'error', title: 'Could not save session diagnostic', message })
   }
   return (
-    <button
-      class="header-btn"
-      data-tooltip={saved ? 'Diagnostic saved' : 'Save session diagnostic (#78)'}
-      type="button"
+    <Button
+      headerLabel={saved ? 'Diagnostic saved' : 'Save session diagnostic (#78)'}
       onClick={() => { void dump().catch(failed) }}
     >
       <i class={saved ? 'fas fa-check' : 'fas fa-stethoscope'} />
       {saved ? 'Diagnostic saved' : 'Save session diagnostic'}
-    </button>
+    </Button>
   )
 }

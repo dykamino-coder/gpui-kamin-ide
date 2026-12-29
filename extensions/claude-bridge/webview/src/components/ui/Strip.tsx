@@ -26,10 +26,12 @@ export function Strip({ items, fixed = false }: { items: string; fixed?: boolean
     const sync = () => {
       const cells = Array.from(strip.querySelectorAll<HTMLElement>(items))
       if (!fixed) place(chosen, cells.find(el => el.matches('.selected,[aria-selected=true]')) ?? null)
+      if (over?.matches(":disabled")) over = null
       place(hover, over)
     }
     const enter = (event: PointerEvent) => {
       const cell = (event.target as Element).closest<HTMLElement>(items)
+      if (cell?.matches(":disabled")) return leave()
       if (!cell || cell === over || !strip.contains(cell)) return
       over = cell
       place(hover, cell)
@@ -42,7 +44,7 @@ export function Strip({ items, fixed = false }: { items: string; fixed?: boolean
     const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : undefined
     resize?.observe(strip)
     const changes = new MutationObserver(sync)
-    changes.observe(strip, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-selected'] })
+    changes.observe(strip, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-selected', 'disabled'] })
     sync()
     return () => {
       changes.disconnect()

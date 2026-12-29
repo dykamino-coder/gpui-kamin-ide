@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -111,18 +112,16 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
   const completed = commands.filter(command => !isCommandActive(command) && command.status !== 'indeterminate')
   return (
     <div class="commands-control" ref={root}>
-      <button
-        type="button"
-        class="header-btn commands-toggle"
-        data-tooltip="Background tasks"
-        aria-label="Background tasks"
+      <Button
+        class="commands-toggle"
+        headerLabel="Background tasks"
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen(!open)}
       >
         <i class="fas fa-terminal" aria-hidden="true" />Background tasks
         {running.length > 0 && <span class="commands-badge">{running.length}</span>}
-      </button>
+      </Button>
       {open &&
         createPortal(
           <div

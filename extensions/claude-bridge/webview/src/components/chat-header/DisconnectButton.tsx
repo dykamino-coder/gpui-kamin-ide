@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 
 // Codicon `debug-disconnect` (U+EAD0) outline extracted from crates/shell/assets/fonts/codicon.ttf
@@ -15,11 +16,8 @@ interface DisconnectButtonProps {
 
 export function DisconnectButton({ onClick }: DisconnectButtonProps): JSX.Element {
   return (
-    <button
-      class="header-btn"
-      data-tooltip="Disconnect session"
-      aria-label="Disconnect session"
-      type="button"
+    <Button
+      headerLabel="Disconnect session"
       onClick={onClick}
     >
       <svg
@@ -35,6 +33,6 @@ export function DisconnectButton({ onClick }: DisconnectButtonProps): JSX.Elemen
       >
         <path d={DEBUG_DISCONNECT_PATH} />
       </svg>
-    </button>
+    </Button>
   )
 }

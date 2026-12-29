@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 
 interface RegenerateTitleButtonProps {
@@ -9,8 +10,8 @@ interface RegenerateTitleButtonProps {
 // injects `/rename`; the fresh title lands on the native KaminIDE session row.
 export function RegenerateTitleButton({ onClick }: RegenerateTitleButtonProps): JSX.Element {
   return (
-    <button class="header-btn" data-tooltip="Auto-rename from chat" type="button" onClick={onClick}>
+    <Button headerLabel="Auto-rename from chat" onClick={onClick}>
       <i class="fas fa-wand-magic-sparkles" />Auto-rename from chat
-    </button>
+    </Button>
   )
 }

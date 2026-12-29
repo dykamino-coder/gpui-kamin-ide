@@ -88,3 +88,16 @@ it('saves an edited hook with the fields the form does not show, and names no de
   const prompt = { type: 'prompt', prompt: 'Is it safe?', model: 'claude-haiku-5-5' }
   expect(await saved(prompt)).toEqual(prompt)
 })
+it('keeps fields labelled and updates the tab and exec switches without saving', () => {
+  act(() => render(<HookEditor onSave={vi.fn()} onCancel={vi.fn()} />, root))
+  const exec = root.querySelector<HTMLButtonElement>('[role="switch"]')!
+  act(() => exec.click())
+  expect(exec.getAttribute('aria-checked')).toBe('true')
+  const prompt = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(el => el.textContent === 'prompt')!
+  act(() => prompt.click())
+  expect(prompt.getAttribute('aria-selected')).toBe('true')
+  for (const field of root.querySelectorAll<HTMLInputElement>('textarea, input:not([type=hidden])')) {
+    expect(field.labels?.length).toBeGreaterThan(0)
+  }
+  expect(hooksSave).not.toHaveBeenCalled()
+})

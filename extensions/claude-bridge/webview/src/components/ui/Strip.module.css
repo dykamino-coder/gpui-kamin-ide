@@ -10,8 +10,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  background: var(--bg-raised);
-  border-radius: var(--radius-item);
+  background: var(--strip-tint, var(--bg-raised));
+  border-radius: var(--strip-radius, var(--radius-item));
   opacity: 0;
 }
 .layer > i[data-ready] {

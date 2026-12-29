@@ -83885,11 +83885,7 @@ var SessionsBridge = class {
   deleteSession(id) {
     return deleteNativeSession(this.host, id, this.pairs.tabs.get(id), (tabId) => this.forgetTab(tabId));
   }
-  /** React to session list changes: a session turning `open:false` = the user
-   *  disconnected it → free its Bridge tab (server PTY + WS); a removed session
-   *  = deleted → close its tab entirely. `changed` also fires for our own
-   *  metadata writes (status/working/title), which keep `open` truthy, so those
-   *  are ignored — we act only on an explicit `open === false`. */
+  /** Only explicit open:false ends a live session. Metadata updates never do. */
   onSessionsChanged(e) {
     const tm = this.host.getTabManager();
     for (const s of e.removed) {

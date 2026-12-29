@@ -33,3 +33,8 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
 export function TextInput(props: JSX.IntrinsicElements['input']): JSX.Element {
   return <input {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
 }
+
+/** Multiline input shares focus, contrast and error treatment with TextInput. */
+export function TextArea(props: JSX.IntrinsicElements['textarea']): JSX.Element {
+  return <textarea {...props} class={[styles.input, props.class].filter(Boolean).join(' ')} />
+}

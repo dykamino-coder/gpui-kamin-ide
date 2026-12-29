@@ -20,6 +20,8 @@ test('new hand-built controls, literal colours and durations are detected', () =
     .map(v => v.kind), ['colour', 'duration', 'control'])
   assert.equal(violations('demo.rs', 'div().on_click(f).bg(rgb(0x123456)); Duration::from_millis(25)').length, 3)
   assert.equal(violations('demo.css', '/* #fff */ a { transition: var(--transition-fast) }').length, 0)
+  assert.deepEqual(violations('demo.tsx', '<Strip items=\'[role="tab"]\' /><span role="tab" />')
+    .map(v => v.value), ['role="tab"'])
   const allowed = JSON.parse(readFileSync(new URL('design-debt.json', import.meta.url), 'utf8'))
   const errors = []
   for (const [path, rows] of Object.entries(audit())) {

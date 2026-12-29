@@ -26,7 +26,7 @@ export function violations(path, source) {
   } : {
     colour: /#[a-f\d]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(\s*[.\d]/gi,
     duration: /(?<![\w.])(?:\d*\.)?\d+(?:ms|s)\b|\b(?:duration|animationDuration|transitionDuration)\s*:\s*\d+/g,
-    control: /<(?:button|input|textarea|select|option|dialog|progress|meter)\b|role=["'](?:button|switch|checkbox|tab|menuitem)["']/g,
+    control: /<(?:button|input|textarea|select|option|dialog|progress|meter)\b|(?<!\[)role=["'](?:button|switch|checkbox|tab|menuitem)["']/g,
   }
   const result = []
   const lines = source.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).split(/\r?\n/)

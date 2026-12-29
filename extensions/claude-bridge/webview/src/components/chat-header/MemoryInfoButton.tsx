@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
@@ -44,14 +45,12 @@ export function MemoryInfoButton(): JSX.Element {
 
   return (
     <div class="session-memory">
-      <button
-        class="header-btn"
-        data-tooltip="Memory: renderer heap + retained chat entries"
-        type="button"
+      <Button
+        headerLabel="Memory: renderer heap + retained chat entries"
         aria-expanded={!!snap} onClick={toggle}
       >
         <i class="fas fa-circle-info" />Memory usage
-      </button>
+      </Button>
       {snap && (
         <div
           role="dialog"

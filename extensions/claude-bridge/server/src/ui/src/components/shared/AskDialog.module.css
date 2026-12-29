@@ -6,29 +6,3 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-
-.close,
-.agree {
-  min-height: 32px;
-  padding: 0 14px;
-  font-size: 13px;
-  font-weight: 560;
-  cursor: pointer;
-  background: var(--bg-tertiary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-}
-
-.close {
-  color: var(--text-secondary);
-}
-
-.agree {
-  color: var(--accent-red);
-  border-color: var(--accent-red);
-}
-
-.close:hover,
-.agree:hover {
-  background: var(--bg-hover);
-}

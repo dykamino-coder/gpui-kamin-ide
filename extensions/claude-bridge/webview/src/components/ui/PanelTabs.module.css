@@ -1,6 +1,9 @@
 /* Two or three parts of one panel: one plate, the shown part raised on it. */
 .strip {
   display: flex;
+  isolation: isolate;
+  --strip-radius: var(--radius-sm);
+  --strip-tint: color-mix(in srgb, var(--text-primary) 7%, transparent);
   position: relative;
   flex-shrink: 0;
   margin: var(--panel-tab-margin, 0 2px 8px);
@@ -34,27 +37,12 @@
   color: var(--text-primary);
 }
 
-.pointer, .ground {
-  position: absolute;
-  inset: 2px auto 2px 2px;
-  width: calc((100% - 4px) / var(--count));
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  transform: translateX(calc(var(--index) * 100%));
-  transition: transform var(--motion-fold) var(--ease-enter);
-}
-
 .count {
   color: var(--text-muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
-.pointer {
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  transform: translateX(calc(var(--pointer) * 100%));
-  opacity: 0;
-  transition: transform var(--motion-fold) var(--ease-enter), opacity var(--transition-normal);
-}
-.pointer[data-lit="true"] { opacity: 1; }
 .tab:disabled { cursor: wait; }
+.strip[data-wrap] { flex-wrap: wrap; }
+.strip[data-wrap] .tab { flex: 1 0 auto; }

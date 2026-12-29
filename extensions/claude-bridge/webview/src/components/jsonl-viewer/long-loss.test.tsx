@@ -28,7 +28,7 @@ import { forgetJsonlTab, getJsonlEntries, getJsonlGeneration, setArchivedView, r
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { setSegmentIndex, dropSegmentIndex } from '../../signals/all-segments'
 import { chatAtBottom } from '../../signals/ui'
-import buttonStyles from '../ui/Button.module.css'
+import buttonStyles from '@kamin/bridge-ui/Button.module.css'
 import { JsonlViewer } from './JsonlViewer'
 
 const tab = 'reading'
