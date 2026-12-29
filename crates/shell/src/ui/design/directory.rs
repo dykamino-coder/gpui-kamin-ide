@@ -12,7 +12,7 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 const PAGE: usize = 12;
-type Entry = [&'static str; 5];
+type Entry = [&'static str; 9];
 
 fn sources() -> impl Iterator<Item = &'static str> {
     [include_str!("desktop.txt"), include_str!("bridge.txt")]
@@ -50,7 +50,18 @@ fn interaction(kind: &str) -> &'static str {
     }
 }
 
-fn item([surface, title, description, kind, path]: Entry, p: &Palette) -> AnyElement {
+fn item(entry: Entry, p: &Palette) -> AnyElement {
+    let [
+        surface,
+        title,
+        description,
+        kind,
+        path,
+        states,
+        scores,
+        sample,
+        count,
+    ] = entry;
     let small = || div().text_size(px(m::FS_XS)).text_color(rgba(p.text_muted));
     div()
         .flex()
@@ -76,10 +87,13 @@ fn item([surface, title, description, kind, path]: Entry, p: &Palette) -> AnyEle
                 .text_color(rgba(p.text_secondary))
                 .child(description),
         )
-        .child(small().truncate().child(path))
-        .when_some(super::results::example(surface, title), |row, measured| {
-            row.child(small().text_color(rgba(p.text_secondary)).child(measured))
-        })
+        .child(small().child(format!("Seen in source · {states}")))
+        .child(small().truncate().child(format!("{count} sites · {path}")))
+        .child(small().text_color(rgba(p.text_secondary)).child(scores))
+        .when_some(
+            super::results::example(surface, title, sample),
+            |row, measured| row.child(small().text_color(rgba(p.text_secondary)).child(measured)),
+        )
         .into_any_element()
 }
 
@@ -137,6 +151,10 @@ pub(super) fn directory(
             .flex_col()
             .gap(px(m::SPACE_4))
             .child(header)
+            .child(div().text_size(px(m::FS_SM)).text_color(rgba(p.text_secondary)).child(
+                "Out of 10 · C consistency · T theme · M motion · S speed · L load. A dash means no score. \
+                 Sites and states are source matches. Times and motion scores describe the named reference action only."
+            ))
             .child(grid)
             .into_any_element(),
     )
@@ -151,7 +169,12 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for row in sources() {
             let parts = row.split('|').collect::<Vec<_>>();
-            assert_eq!(parts.len(), 5);
+            assert_eq!(parts.len(), 9);
+            assert_eq!(parts[6].split('·').count(), 5);
+            assert!(parts[8].parse::<usize>().is_ok_and(|count| count > 0));
+            if !parts[7].is_empty() {
+                assert!(super::super::results::example(parts[0], parts[1], parts[7]).is_some());
+            }
             assert!(seen.insert((parts[0], parts[1])), "{row}");
             assert!(parts[2].ends_with('.') && !interaction(parts[3]).is_empty());
             assert!(parts[4].contains('.'));

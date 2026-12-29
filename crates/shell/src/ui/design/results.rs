@@ -27,18 +27,17 @@ fn match_run(row: &[&str; 4], query: &str) -> bool {
 
 /// A cost belongs to the complete measured interaction on the reference
 /// screen. Never attribute a strip's total to an individual cell.
-pub(super) fn example(surface: &str, title: &str) -> Option<String> {
-    let key = match (surface, title) {
-        ("KaminADE", "Session List" | "Session Actions") => "Rows and actions",
-        ("KaminADE", "Chat Tabs" | "Titlebar") => "Tabs to overflow",
-        ("KaminADE", "Surface" | "Sidebar") => "Join panels",
-        ("KaminADE", "Inline Name") => "Start rename",
-        ("KaminADE", "Style") => "Appearance window",
-        ("Bridge", "Switch") => "Bridge switch",
-        _ => return None,
+pub(super) fn example(surface: &str, title: &str, sample: &str) -> Option<String> {
+    let key = match (surface, title, sample) {
+        ("KaminADE", "Inline Name", "") => "Start rename",
+        ("KaminADE", "Command Palette", "") => "Command palette",
+        ("KaminADE", "Tool Picker", "") => "Tool picker",
+        (_, _, "") => return None,
+        _ => sample,
     };
-    let [_, source, _, cost] = runs().find(|row| row[0] == key)?;
-    Some(format!("{key} · {source}\n{cost}"))
+    let [_, source, timing, cost] = runs().find(|row| row[0] == key)?;
+    let values = cost.split(" · Speed").next()?;
+    Some(format!("Reference · {key}\n{source}\n{timing}\n{values}"))
 }
 
 pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement> {
@@ -114,8 +113,8 @@ mod tests {
             .filter(|r| super::match_run(r, "3bc8a9 rows"))
             .count();
         assert_eq!(found, 2);
-        assert!(super::example("KaminADE", "Session Actions").is_some());
-        assert!(super::example("Admin", "Sidebar").is_none());
+        assert!(super::example("KaminADE", "Session Actions", "Rows and actions").is_some());
+        assert!(super::example("Admin", "Sidebar", "").is_none());
     }
 
     #[test]
