@@ -3,8 +3,8 @@ import type { EngineLaunch, ResumeSettings } from './engine-driver'
 import { warnLog } from '../logging'
 import { claudeModeForResume } from './claude-mode-resume'
 import { retainClaudeMode } from './claude-permissions'
-import { effortForResume } from './effort-selection'
-import { modelForResumeWithSelection } from './model-selection'
+import { effortForResume, rememberEffortSelection } from './effort-selection'
+import { modelForResumeWithSelection, rememberModelSelection } from './model-selection'
 import { modelForResume } from './session-env'
 import { lastModelEntryForResume } from './session-resume-helpers'
 import type { PtySession } from '../types/pty'
@@ -39,6 +39,19 @@ export function resolveResumeSettings(launch: EngineLaunch): void {
       settingsDir,
       host.followCompactLinks,
     )
+  }
+}
+
+/** The model and the level this CLI runs with stay with its conversation. A new chat has no answer
+ *  yet to read them back from: a restart would go on with the default model (INC-2026-0384). */
+export function keepClaudeChoices(session: PtySession, conversationId: string): void {
+  const { model, effort, settingsDir } = session
+  try {
+    const own = claudeResumeSettings(settingsDir, conversationId)
+    if (model && !own.model) rememberModelSelection(conversationId, model)
+    if (effort && !own.effort) rememberEffortSelection(conversationId, effort)
+  } catch {
+    warnLog('Could not keep the model of the chat')
   }
 }
 
