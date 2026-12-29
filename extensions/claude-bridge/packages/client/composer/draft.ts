@@ -2,10 +2,15 @@
 import type { WorkspaceDraft } from '@kamin/bridge-submissions'
 export type { WorkspaceDraft }
 export type WorkspaceDraftUpdate = { text: string; attachments?: WorkspaceDraft['attachments'] }
-export interface WorkspaceDraftState { revision: number; value: WorkspaceDraft; manifest?: string }
-/** `returned`: this revision put a refused message back in front of the draft
- *  (the host's refusal return); a page with newer unsaved text offers it back. */
-export interface WorkspaceDraftWireState { revision: number; value: WorkspaceDraftUpdate; manifest?: string; returned?: WorkspaceDraft }
+export interface WorkspaceDraftState extends Partial<ReturnedOver> { revision: number; value: WorkspaceDraft; manifest?: string }
+/** Nothing but messages that came back was written into the draft since revision `over`. A page with
+ *  text typed over that revision or a later one puts the `asked` ones before it and saves it naming
+ *  the revision: the host then keeps the others beside the draft. */
+export interface ReturnedOver {
+  over: number
+  returned: ReadonlyArray<{ revision: number; value: WorkspaceDraft; /** The person took it back. */ asked?: boolean | undefined }>
+}
+export interface WorkspaceDraftWireState extends Partial<ReturnedOver> { revision: number; value: WorkspaceDraftUpdate; manifest?: string }
 export interface WorkspaceDraftReply { accepted: boolean; state: WorkspaceDraftState }
 export interface WorkspaceDraftWireReply { accepted: boolean; state: WorkspaceDraftWireState }
 export const emptyDraft = (): WorkspaceDraft => ({ text: '', attachments: [] })

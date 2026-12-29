@@ -21,7 +21,7 @@ export interface DeliveryPort {
   notice?(tab: string, text: string): void
   send(tab: string, text: string, id: string, source?: SentDraft): boolean
   steer(tab: string, id: string): void
-  restore(tab: string, items: SentDraft[], ids: string[]): boolean | Promise<boolean>
+  restore(tab: string, items: SentDraft[], ids: string[], byPerson: boolean): boolean | Promise<boolean>
   rescue(pick: Pick<Target, 'cwd' | 'engine' | 'model' | 'effort'>): string | Promise<string>
 }
 

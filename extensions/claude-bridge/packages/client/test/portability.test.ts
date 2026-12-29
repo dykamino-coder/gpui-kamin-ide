@@ -48,7 +48,8 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // stops starting an engine that ends at its start (about 2 kB). The rule that tells
   // Claude's notes from its reasoning is about 1 kB.
   // Receipt-window validation and ordering across a reconnect add about 2 kB.
-  expect(entry.text.length).toBeLessThan(121_000)
+  // The mark of a message the person took back is about 0.1 kB.
+  expect(entry.text.length).toBeLessThan(121_500)
 }, 30_000)
 
 it('type-checks with neither Node nor DOM types', () => {

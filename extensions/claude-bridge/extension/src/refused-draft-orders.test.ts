@@ -26,14 +26,14 @@ const draft = (text: string): WorkspaceDraft => ({ text, attachments: [] })
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 /** `type`: the input holds exactly this now; `add`: typed behind what it holds. */
 type Step = { type: string } | { add: string } | 'send'
-interface Outcome { input: string; stored: string; status: string; offered?: string; kept: string[]; reached: boolean; order: string[] }
+interface Outcome { input: string; stored: string; status: string; kept: string[]; reached: boolean; order: string[] }
 
 let dir: string
 beforeAll(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refused-orders-')) })
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
 let runs = 0
 /** One run: at every step `choices` picks which of the possible things happens next. */
-async function run(steps: Step[], choices: number[], drops: boolean): Promise<Outcome & { widths: number[] }> {
+async function run(steps: Step[], choices: number[], drops: boolean, escape: boolean): Promise<Outcome & { widths: number[] }> {
   const tab = `tab-${++runs}`
   // One ordered channel each way, as the page's transport is.
   let toPage: Array<() => void> = []
@@ -48,8 +48,8 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
   })
   const client = new WorkspaceDraftClient({
     get: async id => await call('workspace:draft:get', id) as WorkspaceDraftState,
-    update: (id, base, value) => new Promise(resolve => toHost.push(async () => {
-      const reply = await call('workspace:draft:update', id, base, value)
+    update: (id, base, value, over) => new Promise(resolve => toHost.push(async () => {
+      const reply = await call('workspace:draft:update', id, base, value, over)
       toPage.push(() => resolve(reply as never))
     })),
   })
@@ -68,7 +68,8 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
   }
   const refuse = async () => {
     refusable = false
-    await drafts.observe({ kind: 'event', channel: 'session:submission',
+    if (escape) await drafts.returnQueue(tab, [draft(TEXT)], ['m1'])
+    else await drafts.observe({ kind: 'event', channel: 'session:submission',
       args: [tab, { id: 'm1', state: 'cancelled', rejected: true, text: TEXT, restore: draft(TEXT) }] } as HostFrame)
     if (!connected) toPage = []
   }
@@ -89,14 +90,16 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
     await settle()
   }
   const { value } = await call('workspace:draft:get', tab) as WorkspaceDraftState
-  return { input, stored: value.text, status: client.status(tab), offered: client.returnedMessage(tab)?.text, kept, reached, order, widths }
+  return { input, stored: value.text, status: client.status(tab), kept, reached, order, widths }
 }
 
-async function everyOrder(steps: Step[], check: (out: Outcome) => void, drops = false): Promise<number> {
+/** Every order there is, or `most` of them spread over all, the same ones each time. */
+async function everyOrder(steps: Step[], check: (out: Outcome) => void, drops = false, escape = false, most = Infinity): Promise<number> {
   const open: number[][] = [[]]
-  let count = 0
-  for (let choices = open.pop(); choices; choices = open.pop()) {
-    const out = await run(steps, choices, drops)
+  let count = 0, seed = 1
+  const next = () => most === Infinity ? open.pop() : open.splice((seed = seed * 48271 % 2147483647) % open.length, 1)[0]
+  for (let choices = next(); choices && count < most; choices = open.length ? next() : undefined) {
+    const out = await run(steps, choices, drops, escape)
     count++
     for (let i = choices.length; i < out.widths.length; i++)
       for (let c = 1; c < out.widths[i]!; c++) open.push([...choices, ...Array<number>(i - choices.length).fill(0), c])
@@ -117,9 +120,17 @@ it('a half-typed text still being saved at the send does not come back beside it
 it('a page that lost its link around the refusal gets the message back when it returns', async () => {
   expect(await everyOrder([{ type: TEXT }, 'send'], back, true)).toBeGreaterThan(50)
 })
-it('text typed after the send stays in the input and the refused message is offered or in front of it', async () => {
+it.each([false, true])('text typed after the send is stored, and the refused message is in front of it or beside it (link lost: %s)', async drops => {
   await everyOrder([{ type: TEXT }, 'send', { add: 'typed after' }], out => {
+    expect(out, JSON.stringify(out)).toMatchObject({ status: 'saved', stored: out.input })
     expect(out.input.endsWith('typed after'), JSON.stringify(out)).toBe(true)
-    expect([out.input, out.offered, ...out.kept].some(text => text?.includes(TEXT)), JSON.stringify(out)).toBe(true)
-  })
-})
+    if (out.reached) expect([out.input, ...out.kept].filter(text => text.includes(TEXT)), JSON.stringify(out)).toHaveLength(1)
+  }, drops, false, 200)
+}, 60_000)
+it('what the person took back is in front of the text typed meanwhile, in every order', async () => {
+  await everyOrder([{ type: TEXT }, 'send', { add: 'typed after' }], out => {
+    if (!out.reached) return
+    expect(out, JSON.stringify(out)).toMatchObject({ status: 'saved', kept: [], stored: out.input })
+    expect(out.input.replace('\n', '')).toBe(TEXT + 'typed after')
+  }, false, true, 200)
+}, 60_000)

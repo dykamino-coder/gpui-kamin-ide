@@ -109,8 +109,9 @@ reopen. `draftOf` checks file references and reports missing fields. Upload
 files through the workspace before passing their references to `save`.
 On reconnect the binding reads the current revision. A write with no reply
 is never sent again automatically. For a conflict, `resolve(id, true)` keeps
-local edits and `resolve(id, false)` loads the host copy. For a returned
-submission, `settleReturned(id, true)` prepends the message to current typing.
+local edits and `resolve(id, false)` loads the host copy. A message that returns
+while the page holds newer text needs no choice: one the person took back goes in
+front of that text, and the host keeps a refused one beside the draft.
 `whole` returns undefined if the host cannot recover a truncated message.
 
 ## The model and effort selectors

@@ -79,9 +79,9 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
       wake, notice, draftOwner: drafts.chat,
       send: (tab, text, id, source) => tabs.getConnection(tab)?.submitText(text, id, source, true) ?? false,
       steer: (tab, id) => tabs.acts.submissionAction(tab, id, 'steer'),
-      restore: (tab, items, ids) => {
+      restore: (tab, ...returned) => {
         drafts.forgetSent(tab)
-        return drafts.returnQueue(tab, items, ids)
+        return drafts.returnQueue(tab, ...returned)
       },
       rescue: ({ cwd, engine, model, effort }) => recover({
         ...config(), cwd, ...(isAgentEngine(engine) ? { engine, model, effort } : {}),

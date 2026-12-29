@@ -27,6 +27,7 @@ export interface SubmissionApi {
     tabId: string,
     revision: number,
     value: WorkspaceDraftUpdate,
+    over?: number,
   ): Promise<WorkspaceDraftWireReply>
   /** The person has read what the host says beside a recovered draft. */
   dismissDraftNotice(tabId: string): Promise<void>

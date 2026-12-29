@@ -192,14 +192,15 @@ export class CodexHeldSubmissions {
     const item = this.held.get(id)
     if (!item) return
     this.held.delete(id)
-    this.publish(item, 'cancelled', RETURNED_BY_CANCEL, true)
+    this.publish(item, 'cancelled', RETURNED_BY_CANCEL, 'person')
   }
 
   /** Escape: every waiting message goes back to its sender, none is sent. */
-  returnAll(warning = RETURNED_BY_ESCAPE): string[] {
+  returnAll(warning?: string): string[] {
     const returned = [...this.held.values()]
     this.held.clear()
-    for (const item of returned) this.publish(item, 'cancelled', warning, true)
+    for (const item of returned)
+      this.publish(item, 'cancelled', warning ?? RETURNED_BY_ESCAPE, warning === undefined ? 'person' : 'refused')
     return returned.map((item) => item.id)
   }
 
@@ -226,7 +227,7 @@ export class CodexHeldSubmissions {
     item: HeldSubmission,
     state: 'queued' | 'sending' | 'cancelled',
     warning?: string,
-    rejected = false,
+    returned?: 'refused' | 'person',
   ): void {
     publishSubmission(this.session, {
       type: 'session:submission',
@@ -237,7 +238,8 @@ export class CodexHeldSubmissions {
       cancelable: state === 'queued',
       actions: state === 'queued' ? this.actions(item) : [],
       ...(warning ? { warning } : {}),
-      ...(rejected ? { rejected: true } : {}),
+      ...(returned ? { rejected: true } : {}),
+      ...(returned === 'person' ? { takenBack: true } : {}),
       ...(item.cutIn ? { cutIn: true } : {}),
       createdAt: item.createdAt,
     })

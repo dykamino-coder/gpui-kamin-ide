@@ -153,12 +153,12 @@ export class HostDelivery {
     if (channel === 'session:escape') {
       const rows = this.local(tab)
       const session = this.target(tab)?.session
-      if (rows.length) return this.returns.restore(tab, rows).then(() => !!session && this.target(tab)?.session === session)
+      if (rows.length) return this.returns.restore(tab, rows, { asked: true }).then(() => !!session && this.target(tab)?.session === session)
     }
     if (channel !== 'submission-action') return
     const held = this.local(tab).find(row => row.id === id)
     if (!held) return
-    if (action === 'cancel') return this.returns.restore(tab, [held]).then(() => false)
+    if (action === 'cancel') return this.returns.restore(tab, [held], { asked: true }).then(() => false)
     if (action === 'steer') {
       held.delivery.steer = true
       return Promise.resolve(this.journal.save()).then(() => false)
@@ -178,7 +178,7 @@ export class HostDelivery {
     const changed = rows.filter(h => h.delivery.returning || !matches(h.delivery, target) ||
       (!h.delivery.chatKey && !h.delivery.conversation && !target.session))
     if (!changed.length && (!target.session || this.waiting.has(tab))) return
-    const work = changed.length ? this.returns.restore(tab, changed, false, reason) : this.transmit(tab, target, rows)
+    const work = changed.length ? this.returns.restore(tab, changed, { reason }) : this.transmit(tab, target, rows)
     const done = work.finally(() => this.running.delete(tab))
     this.running.set(tab, done)
     return changed.length && rows.length > changed.length ? done.then(() => this.pump(tab)) : done

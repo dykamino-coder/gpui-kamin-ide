@@ -58,7 +58,7 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
     second.observe({ kind: 'event', channel: 'tab:list-changed', args: [[{ id: 'new' }]] })
   }
   if (mode.startsWith('switch')) {
-    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith('new', [original, later], ['one', 'two']))
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith('new', [original, later], ['one', 'two'], false))
     expect(rescue).not.toHaveBeenCalled()
     expect(port.notice).toHaveBeenCalledWith('new', expect.stringMatching(/for another engine/i))
   }
@@ -80,7 +80,7 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
     expect(port.steer).toHaveBeenCalledWith('new', 'one')
   } else {
     expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'again' : 'new', expect.arrayContaining([original]),
-      mode === 'cancel' ? ['one'] : ['one', 'two'])
+      mode === 'cancel' ? ['one'] : ['one', 'two'], mode === 'cancel' || mode === 'escape')
     expect(rescue).not.toHaveBeenCalled()
   }
   expect(send).toHaveBeenCalledTimes(mode === 'same' ? 2 : mode === 'cancel' ? 1 : 0)
