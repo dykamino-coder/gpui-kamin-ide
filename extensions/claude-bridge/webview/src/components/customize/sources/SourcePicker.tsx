@@ -1,3 +1,4 @@
+import field from '@kamin/bridge-ui/Field.module.css'
 import { TextInput } from '../../ui/Field'
 import type { JSX } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
@@ -20,7 +21,7 @@ function GroupHead({ group, view, busy }: { group: Group; view: SourceView; busy
       {group.items.some(canBring)
         ? <input
             type="checkbox"
-            class={styles.box}
+            class={field.checkbox}
             checked={all}
             ref={(box) => { if (box) box.indeterminate = chosen > 0 && !all }}
             disabled={busy || keys.length === 0}

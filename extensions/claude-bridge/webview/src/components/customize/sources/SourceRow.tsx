@@ -1,3 +1,4 @@
+import field from '@kamin/bridge-ui/Field.module.css'
 import type { JSX } from 'preact'
 import type { SourceInfo, SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { Button } from '../../ui/Button'
@@ -25,7 +26,7 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
         {canBring(item)
           ? <input
               type="checkbox"
-              class={styles.box}
+              class={field.checkbox}
               checked={chosen || !!needs}
               disabled={busy || (!!needs && !chosen)}
               onChange={event => onChoose(event.currentTarget.checked)}

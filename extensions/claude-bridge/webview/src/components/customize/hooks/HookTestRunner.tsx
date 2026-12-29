@@ -1,3 +1,4 @@
+import { Modal } from '../../ui/Modal'
 import { Field, TextArea } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import { sampleTool } from './hook-display'
@@ -249,25 +250,5 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
     </div>
   )
 
-  if (!asModal) return body
-
-  return (
-    <div
-      onClick={onClose}
-      style="position:fixed;inset:0;background:var(--overlay-modal);display:flex;align-items:center;justify-content:center;z-index:var(--z-modal)"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style="background:var(--bg-mantle);border-radius:var(--radius-lg);padding:var(--space-5);min-width:600px;max-width:780px;max-height:88vh;overflow-y:auto;box-shadow:var(--shadow-lg)"
-      >
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-4)">
-          <h2 style="margin:0;font-size:var(--fs-xl);color:var(--text-primary)">Test hook</h2>
-          <Button headerLabel="Close" onClick={onClose}>
-            <i class="fas fa-times" />
-          </Button>
-        </div>
-        {body}
-      </div>
-    </div>
-  )
+  return asModal ? <Modal title="Test hook" size="lg" onClose={onClose}>{body}</Modal> : body
 }

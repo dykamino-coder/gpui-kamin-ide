@@ -1,3 +1,4 @@
+import { Modal } from '../../ui/Modal'
 import { Field, Select, TextInput, TextArea } from '../../ui/Field'
 import { Switch } from '../../ui/Switch'
 import { Button } from '../../ui/Button'
@@ -170,36 +171,30 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
   const entries = Object.entries(schema)
 
   return (
-    <div class={styles.backdrop} onClick={onClose}>
-      <div class={styles.dialog} onClick={(e) => e.stopPropagation()}>
-        <div class={styles.header}>
-          <h3>{pluginName} — configuration</h3>
-          <Button headerLabel="Close" onClick={onClose}><i class="fas fa-times" /></Button>
+    <Modal title={pluginName + ' — configuration'} onClose={onClose}
+      footer={<>
+        <Button onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="primary" onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
+      {loading && <div class={styles.empty}>Loading schema…</div>}
+      {loadFailed && <PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} />}
+      {!loading && !loadFailed && entries.length === 0 && (
+        <div class={styles.empty}>This plugin does not declare any user-configurable options.</div>
+      )}
+      {!loading && !loadFailed && entries.length > 0 && (
+        <div class={styles.body}>
+          {entries.map(([key, s]) => (
+            <Field key={key} label={key} required={s.required} hint={(sensitiveKeys.has(key) || s.sensitive || s.description) && <>
+              {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" />}
+              {s.type !== 'boolean' && s.description}
+            </>}>
+              {renderField(key, s)}
+            </Field>
+          ))}
         </div>
-        {loading && <div class={styles.empty}>Loading schema…</div>}
-        {loadFailed && <PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} />}
-        {!loading && !loadFailed && entries.length === 0 && (
-          <div class={styles.empty}>This plugin does not declare any user-configurable options.</div>
-        )}
-        {!loading && !loadFailed && entries.length > 0 && (
-          <div class={styles.body}>
-            {entries.map(([key, s]) => (
-              <Field key={key} label={key} required={s.required} hint={(sensitiveKeys.has(key) || s.sensitive || s.description) && <>
-                {(sensitiveKeys.has(key) || s.sensitive) && <i class="fas fa-lock" title="Stored in credentials.json" />}
-                {s.type !== 'boolean' && s.description}
-              </>}>
-                {renderField(key, s)}
-              </Field>
-            ))}
-          </div>
-        )}
-        <div class={styles.footer}>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button variant="primary" onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
-            {saving ? 'Saving…' : 'Save'}
-          </Button>
-        </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   )
 }

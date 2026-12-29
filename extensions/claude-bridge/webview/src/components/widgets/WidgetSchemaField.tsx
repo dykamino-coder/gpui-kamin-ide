@@ -1,3 +1,4 @@
+import field from '@kamin/bridge-ui/Field.module.css'
 import { Field, Select, TextInput } from '../ui/Field'
 import { multiValues, type SchemaField } from './schema-answer'
 
@@ -24,7 +25,7 @@ export function WidgetSchemaField({ label, type, options, value, onChange }: Wid
               return (
                 <label key={opt.value}>
                   <input
-                    type="checkbox"
+                    type="checkbox" class={field.checkbox}
                     checked={chosen.includes(opt.value)}
                     onChange={e => {
                       const on = (e.target as HTMLInputElement).checked

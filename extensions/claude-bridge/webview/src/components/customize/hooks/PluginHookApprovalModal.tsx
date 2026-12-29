@@ -1,3 +1,4 @@
+import field from '@kamin/bridge-ui/Field.module.css'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -177,11 +178,11 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                 >
                   <input
                     id={checkboxId}
-                    type="checkbox"
+                    type="checkbox" class={field.checkbox}
                     checked={selected.has(h.hash)}
                     disabled={saving || !reviewable}
                     onChange={(e) => { toggle(h.hash, e.currentTarget.checked) }}
-                    style="grid-column:1;grid-row:1;margin:3px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--pill)"
+                    style="grid-column:1;grid-row:1;margin-top:3px"
                   />
                   <label
                     for={checkboxId}
