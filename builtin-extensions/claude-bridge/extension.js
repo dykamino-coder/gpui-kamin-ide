@@ -55421,7 +55421,7 @@ init_submission_contract();
 
 // ../packages/client/session/handoff.ts
 function canReplay(attempt, inventory, id, conversation, current3) {
-  return !!conversation && conversation === current3 && !!attempt?.window && !attempt.answered && attempt.session === inventory.sessionId && attempt.window === inventory.receiptWindow && !!inventory.known && !inventory.known.includes(id);
+  return !!conversation && conversation === current3 && !!attempt?.window && !attempt.answered && attempt.window === inventory.receiptWindow && !!inventory.known && !inventory.known.includes(id);
 }
 var SubmissionLedger = class {
   constructor(emit2) {
@@ -75775,7 +75775,7 @@ function registerDraftsIPC(ctx) {
     const wait2 = busy(tab);
     return wait2 ? wait2.then(read, read) : read();
   });
-  const inFlight2 = /* @__PURE__ */ new Map();
+  const inFlight3 = /* @__PURE__ */ new Map();
   ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2, over) => {
     const tabId = String(id);
     const store4 = drafts(), key2 = chats3.key(tabId);
@@ -75784,8 +75784,8 @@ function registerDraftsIPC(ctx) {
     let result = over === void 0 ? await write2() : await refusals.save(tabId, { revision: revision3, over, text: String(value2?.text) }, write2);
     if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
     if (result.accepted) published2(tabId, result.state);
-    const sent = inFlight2.get(tabId);
-    if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
+    const sent = inFlight3.get(tabId);
+    if (result.accepted || sent && sent.until <= Date.now()) inFlight3.delete(tabId);
     if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store4.get(key2).value) === sent.digest) {
       const cleared = await store4.update(key2, result.state.revision, { text: "", attachments: [] }, void 0, clearing(key2));
       if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
@@ -75811,7 +75811,7 @@ function registerDraftsIPC(ctx) {
     // from the draft; without both it joins the draft instead of being lost.
     ctx.keepRestore && ctx.keptNotice && { saved: ctx.savedRestore, waiting: ctx.waitingRestores, keep: ctx.keepRestore, notice: ctx.keptNotice },
     // A refused message comes back to the input: its save is the user's text.
-    (tabId) => inFlight2.delete(tabId)
+    (tabId) => inFlight3.delete(tabId)
   );
   ipcMain.handle("submission:resolve-kept", (_event, tabId, id, action) => {
     if (typeof tabId !== "string" || !ctx.tabIds().includes(tabId) || typeof id !== "string" || !id)
@@ -75836,7 +75836,7 @@ function registerDraftsIPC(ctx) {
     },
     prune: () => guard("drop the drafts of closed chats", () => {
       const open = new Set(ctx.tabIds());
-      for (const [id, sent] of inFlight2) if (!open.has(id) || sent.until <= Date.now()) inFlight2.delete(id);
+      for (const [id, sent] of inFlight3) if (!open.has(id) || sent.until <= Date.now()) inFlight3.delete(id);
       return drafts().prune(chats3.live());
     }),
     useChats: (next) => {
@@ -75882,11 +75882,11 @@ function registerDraftsIPC(ctx) {
     expectSent: (tabId, source) => {
       if (!source.text && !source.attachments.length) return;
       guard("note a message sent before its draft was saved", () => {
-        inFlight2.set(tabId, { revision: byTab.get(chats3.key(tabId)).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
+        inFlight3.set(tabId, { revision: byTab.get(chats3.key(tabId)).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
       });
     },
     forgetSent: (tabId) => {
-      inFlight2.delete(tabId);
+      inFlight3.delete(tabId);
     },
     clearSent: (tabId, sent) => {
       return guard("clear the draft of a sent message", async () => {
@@ -75906,6 +75906,38 @@ init_submission_contract();
 
 // ../packages/host/restored-submissions.ts
 init_submission_contract();
+
+// ../packages/host/connected-sessions.ts
+var ConnectedSessions = class extends Map {
+  /** `silent`: the new session has listed nothing, and messages of the former one are in doubt. */
+  constructor(journal, inDoubt, listed, silent) {
+    super();
+    this.journal = journal;
+    this.inDoubt = inDoubt;
+    this.listed = listed;
+    this.silent = silent;
+  }
+  journal;
+  inDoubt;
+  listed;
+  silent;
+  /** True: the connection of this tab is gone. */
+  lost(channel, tab, state) {
+    if (channel !== "connection-state-changed") return false;
+    if (["disconnected", "connecting", "error"].includes(state?.status ?? "")) return true;
+    if (state?.sessionId && this.get(tab) !== state.sessionId) this.entered(tab, state.sessionId);
+    return false;
+  }
+  entered(tab, session) {
+    this.set(tab, session);
+    const left = this.journal.submissions.of(tab).some(({ id, delivery }) => this.inDoubt.get(tab)?.has(id) && delivery?.attempt?.session !== session);
+    if (left) setTimeout(() => {
+      if (this.get(tab) === session && !this.listed.has(tab)) this.silent(tab, session);
+    }, 1e3).unref();
+  }
+};
+
+// ../packages/host/restored-submissions.ts
 var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
 function track(tabs2, tabId, id) {
   const ids = tabs2.get(tabId);
@@ -75916,6 +75948,7 @@ var RestoredSubmissions = class {
   constructor(journal, receipts) {
     this.journal = journal;
     this.receipts = receipts;
+    this.sessions = new ConnectedSessions(journal, this.unsettled, this.serverKnown, (tab, sessionId) => this.serverTracks(tab, /* @__PURE__ */ new Set(), { sessionId }));
   }
   journal;
   receipts;
@@ -75929,6 +75962,7 @@ var RestoredSubmissions = class {
   /** Earliest entry on disk. Older messages cannot be ruled out. */
   diskFrom = /* @__PURE__ */ new Map();
   bindings = /* @__PURE__ */ new Map();
+  sessions;
   /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
   load(tabIds, options) {
     const state = this.journal.load();
@@ -76054,8 +76088,7 @@ var RestoredSubmissions = class {
   observe(channel, args, settle2, awaitDisk) {
     if (!this.journal.delivery) return;
     const [id, state] = args;
-    if (channel === "connection-state-changed" && ["disconnected", "connecting", "error"].includes(state?.status))
-      this.disconnected(id);
+    if (this.sessions.lost(channel, id, state)) this.disconnected(id);
     const bind = (tab) => {
       if (tab && this.rebind(tab, awaitDisk)) settle2(tab);
     };
@@ -76082,8 +76115,7 @@ var RestoredSubmissions = class {
     return true;
   }
   disconnected(tabId) {
-    this.serverKnown.delete(tabId);
-    this.proof.delete(tabId);
+    for (const tabs2 of [this.sessions, this.serverKnown, this.proof]) tabs2.delete(tabId);
     for (const held2 of this.journal.submissions.of(tabId)) {
       const attempt = held2.delivery?.attempt;
       if (!attempt?.sent || attempt.answered || held2.receipt.committed || held2.receipt.state === "cancelled") continue;
@@ -76097,7 +76129,7 @@ var RestoredSubmissions = class {
     this.proof.set(tabId, { ...proof2, known: [...known2] });
     const lost = this.journal.receipts(tabId).filter((receipt) => {
       const route = this.journal.submissions.get(tabId, receipt.id)?.delivery;
-      if (route?.attempt && known2.has(receipt.id)) route.attempt.answered = true;
+      if (route?.attempt && known2.has(receipt.id)) this.journal.delivery?.arrived(this.journal.submissions.get(tabId, receipt.id));
       const pending6 = route?.attempt?.sent && (route.attempt.answered || this.unsettled.get(tabId)?.has(receipt.id));
       return (!route || pending6) && lostAfterSnapshot(receipt, known2);
     });
@@ -76128,7 +76160,7 @@ var RestoredSubmissions = class {
     for (const tabs2 of this.all()) tabs2.clear();
   }
   all() {
-    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom, this.proof, this.bindings];
+    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom, this.proof, this.bindings, this.sessions];
   }
 };
 
@@ -76844,6 +76876,9 @@ function canReturn(delivery) {
 function settled(receipt) {
   return isFinal(receipt) || receipt.fallbackQueue?.consumed || receipt.fallbackQueue?.dismissed;
 }
+function inFlight2({ receipt, delivery }) {
+  return !!delivery?.attempt?.sent && !delivery.attempt.answered && !receipt.committed && receipt.state !== "cancelled";
+}
 function awaitsAnswer({ receipt, delivery }) {
   return !!delivery?.attempt?.window && !delivery.attempt.answered && !receipt.fallbackQueue?.dismissed && receipt.state === "uncertain" && !receipt.committed;
 }
@@ -76903,6 +76938,34 @@ function closingQueue(journal, tab, session) {
   };
 }
 
+// ../packages/host/recalled-messages.ts
+var RECALLED = "The connection was lost as this message left. If it did not arrive, it comes back to the input.";
+var RecalledMessages = class {
+  constructor(journal) {
+    this.journal = journal;
+  }
+  journal;
+  /** In this run. */
+  recalled = /* @__PURE__ */ new WeakSet();
+  /** They left on a connection that is gone, and the chat's new one has not said whether they arrived. */
+  adrift(tab, session, away) {
+    return this.journal.submissions.of(tab).filter((h) => inFlight2(h) && h.receipt.state === "queued" && (away || h.delivery.attempt.session !== session));
+  }
+  /** One that proves not to have arrived goes to the input, not to the agent. */
+  async recall(rows3) {
+    for (const h of rows3) {
+      h.delivery.returning = true;
+      this.recalled.add(h.delivery);
+      Object.assign(h.receipt, { warning: RECALLED, cancelable: false, actions: [] });
+      this.journal.changed(h);
+    }
+    await this.journal.save();
+  }
+  all(rows3) {
+    return rows3.every(({ delivery }) => this.recalled.has(delivery));
+  }
+};
+
 // ../packages/host/submission-address.ts
 function submissionAddress(target, supplied) {
   if (supplied === void 0) {
@@ -76932,6 +76995,7 @@ var HostDelivery = class {
     this.port = port;
     this.active = active4;
     this.returns = new DeliveryReturns(journal, port, active4, this);
+    this.recalled = new RecalledMessages(journal);
   }
   journal;
   port;
@@ -76941,6 +77005,7 @@ var HostDelivery = class {
   returns;
   preparing = /* @__PURE__ */ new Set();
   waiting = /* @__PURE__ */ new Set();
+  recalled;
   target(tab) {
     return this.journal.chats.bind(tab, this.port.target(tab));
   }
@@ -76998,6 +77063,15 @@ var HostDelivery = class {
     Object.assign(held2.receipt, { state: "queued", actions: ["cancel"], cancelable: true, warning: void 0 });
     this.journal.changed(held2);
   }
+  /** The server has it. Taking it back is for the server from here on. */
+  arrived(held2) {
+    const route = held2.delivery;
+    route.attempt.answered = true;
+    if (!route.returning) return;
+    delete route.returning;
+    held2.receipt.warning = void 0;
+    this.journal.changed(held2);
+  }
   /** The person picked the engine the chat goes on with: what waits here goes there too. */
   picked(tab) {
     const target = this.target(tab);
@@ -77006,7 +77080,7 @@ var HostDelivery = class {
   /** The chat has a session, or is on the engine it goes to: only that one is given a message. */
   attached(tab, created = true, reason2) {
     const session = this.target(tab)?.session;
-    if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some((h) => h.delivery?.attempt?.session === session && !h.delivery.attempt.answered)) this.waiting.delete(tab);
+    if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some(inFlight2)) this.waiting.delete(tab);
     if (created && session && !this.windows.has(tab) && this.local(tab).length) setTimeout(() => {
       void this.pump(tab);
     }, 1e3).unref();
@@ -77063,10 +77137,14 @@ var HostDelivery = class {
     if (channel === "session:escape") {
       const rows3 = this.local(tab);
       const session = this.target(tab)?.session;
-      if (rows3.length) return this.returns.restore(tab, rows3, { asked: true }).then(() => !!session && this.target(tab)?.session === session);
+      const lost2 = this.recalled.adrift(tab, this.target(tab)?.session, this.waiting.has(tab));
+      if (!lost2.length && !rows3.length) return;
+      return (lost2.length ? this.recalled.recall(lost2) : Promise.resolve()).then(() => rows3.length ? this.returns.restore(tab, rows3, { asked: true }) : void 0).then(() => !!session && this.target(tab)?.session === session);
     }
     if (channel !== "submission-action") return;
     const held2 = this.local(tab).find((row2) => row2.id === id);
+    const lost = action === "cancel" && this.recalled.adrift(tab, this.target(tab)?.session, this.waiting.has(tab)).find((row2) => row2.id === id);
+    if (lost) return this.recalled.recall([lost]).then(() => false);
     if (!held2) return;
     if (action === "cancel") return this.returns.restore(tab, [held2], { asked: true }).then(() => false);
     if (action === "steer") {
@@ -77086,7 +77164,7 @@ var HostDelivery = class {
     if (orphaned.length) return this.returns.rescue(orphaned)?.then(() => this.pump(tab));
     const changed2 = rows3.filter((h) => h.delivery.returning || !matches2(h.delivery, target) || !h.delivery.chatKey && !h.delivery.conversation && !target.session);
     if (!changed2.length && (!target.session || this.waiting.has(tab))) return;
-    const work = changed2.length ? this.returns.restore(tab, changed2, { reason: reason2 }) : this.transmit(tab, target, rows3);
+    const work = changed2.length ? this.returns.restore(tab, changed2, { reason: reason2, asked: this.recalled.all(changed2) }) : this.transmit(tab, target, rows3);
     const done = work.finally(() => this.running.delete(tab));
     this.running.set(tab, done);
     return changed2.length && rows3.length > changed2.length ? done.then(() => this.pump(tab)) : done;
