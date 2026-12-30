@@ -125,6 +125,27 @@ it('renews the upload timeout on demand for bytes, but still aborts a stalled up
   expect(aborted).toBe(true)
 })
 
+it('drops oversized skill groups with their file map, never the hook settings or a small neighbour', async () => {
+  const files = Array.from({ length: 120 }, (_, i) => 'big/file' + i)
+  const fetch = vi.fn(async (url: string, _init: RequestInit) => new Response(url.endsWith('/published') ? '{"ok":false}' : '{}'))
+  vi.stubGlobal('fetch', fetch)
+  const settings = '{"hooks":{"PreToolUse":[]}}'
+  const skills = { ...Object.fromEntries(files.map(key => [key, 'x'.repeat(95_000)])), 'small/SKILL.md': 'keep' }
+  const componentSources = Object.fromEntries(Object.keys(skills).map(key => ['skills/' + key, '/' + key]))
+  const result = await publishSync(target, { collect: async () => ({ ...await collect(), skills, settings, componentSources }) })
+  expect(result.ok).toBe(true)
+  expect(JSON.parse(await new Response(fetch.mock.calls.at(-1)![1].body).text())).toEqual({
+    ...await collect(), settings, skills: { 'small/SKILL.md': 'keep' }, componentSources: { 'skills/small/SKILL.md': '/small/SKILL.md' },
+  })
+})
+
+it.each([403, 413, 400])('gives actionable advice for HTTP %s without echoing server details', async status => {
+  vi.stubGlobal('fetch', async () => new Response('private response', { status }))
+  const result = await publishSync(target, { collect })
+  expect(result.advice).toMatch(/Check|Reduce/)
+  expect(result.advice).not.toContain('private')
+})
+
 it('rejects an oversized mandatory snapshot locally and allows a retry', async () => {
   const fetch = vi.fn(async () => new Response('{}'))
   vi.stubGlobal('fetch', fetch)
