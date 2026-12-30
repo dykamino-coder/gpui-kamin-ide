@@ -63,7 +63,18 @@ export function isBrokenAssistant(e: Entry | null): boolean {
   if (!m) return false
   if (m.model === '<synthetic>') return true
   if (typeof m.id !== 'string' || !m.id.startsWith('msg_')) return true
-  if (m.stop_reason === null && !isInterruptedRealAssistant(e)) return true
+  // A text-only flush is safe to leave exactly as the CLI wrote it, even
+  // without a stop reason. It is not a checkpoint: earlier open tool calls
+  // must still be examined, and a mixed row must go with its results.
+  if (m.stop_reason === null && !isInterruptedRealAssistant(e)) {
+    const c = m.content
+    if (typeof c === 'string') return !c.trim()
+    return (
+      !Array.isArray(c) ||
+      !c.length ||
+      !c.every((b) => b?.type === 'text' && typeof b.text === 'string' && b.text.trim())
+    )
+  }
   return false
 }
 
