@@ -15,18 +15,18 @@ export class ShownChat {
   private readonly gap = new DisplayGap((kid, showing) => {
     void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
   })
-  private readonly stop = onDisplayedTabChange(() => this.publish())
+  private readonly stop = onDisplayedTabChange(() => this.tell())
 
   constructor(private readonly host: Pick<BridgeHost, 'getTabManager' | 'getConfigStore'>, private readonly sessions: ReadonlyMap<string, string>) {}
 
   activated(session: kaminide.KaminSession | undefined): void {
     if (session) this.gap.activated(session.id)
-    this.publish()
+    this.tell()
   }
 
   /** Only the ACTIVE session is marked: a stale flag left on an off-screen
    *  session would be a spinner nothing clears. */
-  publish(): void {
+  tell(): void {
     const { sessionId, shown } = this.now()
     if (sessionId) this.gap.changed(sessionId, shown)
     if (shown && this.asked?.sessionId === sessionId) this.asked?.answer(true)

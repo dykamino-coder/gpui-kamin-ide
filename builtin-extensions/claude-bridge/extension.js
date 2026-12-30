@@ -84591,14 +84591,14 @@ var ShownChat = class {
   gap = new DisplayGap((kid, showing) => {
     void kaminide9.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
   });
-  stop = onDisplayedTabChange(() => this.publish());
+  stop = onDisplayedTabChange(() => this.tell());
   activated(session) {
     if (session) this.gap.activated(session.id);
-    this.publish();
+    this.tell();
   }
   /** Only the ACTIVE session is marked: a stale flag left on an off-screen
    *  session would be a spinner nothing clears. */
-  publish() {
+  tell() {
     const { sessionId, shown: shown2 } = this.now();
     if (sessionId) this.gap.changed(sessionId, shown2);
     if (shown2 && this.asked?.sessionId === sessionId) this.asked?.answer(true);
