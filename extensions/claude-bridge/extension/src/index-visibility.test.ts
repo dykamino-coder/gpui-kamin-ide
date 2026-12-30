@@ -23,6 +23,7 @@ vi.mock('@kamin/bridge-host/main/mcp/tools/shell-output', () => ({ sweepOutputDi
 vi.mock('@kamin/bridge-host/main/notifications/toast-window', () => ({
   configureOwnedNotices: vi.fn(), configureTransientNotice: vi.fn(),
 }))
+vi.mock('@kamin/bridge-host/main/config/store', () => ({ ConfigStore: { open: async () => ({}) } }))
 vi.mock('./bridge-host', () => ({
   BridgeHost: class {
     attach() { return { dispose: vi.fn() } }
@@ -42,8 +43,8 @@ vi.mock('./mcp-status-bar', () => ({ installMcpStatusBar: vi.fn() }))
 vi.mock('./transfer-status-bar', () => ({ transferStatusBar: vi.fn(() => ({ dispose() {}, show() {} })) }))
 vi.mock('./native-session-titles', () => ({ installNativeSessionTitles: vi.fn() }))
 
-it('seeds visibility and tracks each retained Customize view until disposal', () => {
-  activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
+it('seeds visibility and tracks each retained Customize view until disposal', async () => {
+  await activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
   for (const id of ['claudeBridgeCzSettings', 'claudeBridgeCzCompatibility', 'claudeBridgeChat', 'claudeBridgePlanView']) {
     const webview = { asWebviewUri: () => 'fixture' }
     let change = () => {}
@@ -68,7 +69,7 @@ it('seeds visibility and tracks each retained Customize view until disposal', ()
 })
 
 it('names the stalled tools panel, keeps one warning open and reloads only a still-stalled live view', async () => {
-  activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
+  await activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
   const notify = stalled.mock.calls.at(-1)![0]
   const webview = { asWebviewUri: () => 'fixture', html: '' }
   let dispose = () => {}
@@ -101,8 +102,8 @@ it('names the stalled tools panel, keeps one warning open and reloads only a sti
   expect(webview.html).toContain('reload 2')
 })
 
-it('registers a provider for every view the manifest declares', () => {
-  activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
+it('registers a provider for every view the manifest declares', async () => {
+  await activate({ subscriptions: [], globalStorageUri: { fsPath: '' } } as never)
   const declared = Object.values(manifest.contributes.views).flat().map(view => view.id)
   expect([...providers.keys()].sort()).toEqual(declared.sort())
 })

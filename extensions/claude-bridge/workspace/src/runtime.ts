@@ -20,6 +20,7 @@ import type { WebSocket } from 'ws'
 import { UNSUPPORTED_REQUEST, invokeFailure, readWorkspaceSync } from '@kamin/bridge-contracts/workspace-protocol'
 
 export interface SharedBackendOptions {
+  openedConfig?: import('@kamin/bridge-host/main/config/store').ConfigStore
   root: string
   storage: string
   serverUrl: string
@@ -58,7 +59,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const host = new BridgeHost({
     globalStorageUri: { fsPath: storage },
     extension: { packageJSON: { version: options.version } },
-  } as ExtensionContext, { persistConnectionToken: false,
+  } as ExtensionContext, { persistConnectionToken: false, openedConfig: options.openedConfig,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
     afterOpening: async () => { await latest },
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
