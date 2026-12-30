@@ -18,6 +18,10 @@ export function appContext(text: string) {
 }
 
 export function appNotice(text: string, subtype?: string) {
+  if (/^Engine event history is incomplete/.test(text)) return 'Some early events are missing. Reload the chat before relying on its history.'
+  const child = /^Subagent .+ (failed|interrupted|cancelled)$/.exec(text)
+  if (child) return child[1] === 'failed' ? 'A subagent failed. Check its work before continuing.' : 'A subagent was interrupted.'
+  if (text === 'Image generation failed' || text === 'Generated image unavailable') return 'The image is unavailable. Try generating it again.'
   if (/^Unsupported codex item:/i.test(text)) return 'The engine sent an unsupported item'
   const reroute = /^Model rerouted from .+? to (.+?) \(/.exec(text)
   if (reroute) return 'Switched to ' + plainNotice(reroute[1], 'another model')

@@ -7,6 +7,7 @@ import type { ChatRow } from '../chat-row.js'
 import { contextDelivery } from './antigravity.js'
 import { appContext, appEnvelope, appFailure, appNotice } from './codex.js'
 import { attachmentNotice, contextOnly, mailboxNotice } from './claude.js'
+import { hookWarning } from './hook-warning.js'
 import { plainNotice, words } from './plain.js'
 
 export { plainNotice }
@@ -57,6 +58,10 @@ export function serviceFailure(row: ChatRow) {
 
 export function serviceLabel(row: ChatRow): string {
   const text = textOf(row)
+  if (row.type === 'system' && row.level === 'warning') {
+    const warning = hookWarning(text)
+    if (warning) return warning
+  }
   const note = delivery(row)
   if (note?.label) return note.label
   if (row.isCompactSummary) return 'Earlier messages were summarized'
