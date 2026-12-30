@@ -4,7 +4,11 @@
    already insets its rows. */
 .service-data { margin-left: var(--chat-gutter); }
 .asst-merge-container .service-data { margin-left: 0; }
-.service-data-toggle i { width: 13px; font-size: 13px; }
+.service-line { display: flex; gap: 9px; align-items: baseline; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.service-line:not(.turn-steps-failed) { color: var(--text-secondary); }
+.service-line > i { text-align: center; flex: none; width: 15px; }
+.service-line .service-data-toggle { border: none; background: none; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.service-line .service-data-toggle:hover { color: var(--text-primary); text-decoration: underline; }
 
 .context-block { margin-top: 4px; }
 .context-block-text {
@@ -16,3 +20,5 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.notice-caption { overflow-wrap: anywhere; padding-block: 5px; line-height: 1.5; }

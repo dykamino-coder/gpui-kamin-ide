@@ -1,3 +1,4 @@
+import { plainNotice } from '@kamin/bridge-client/chat-view'
 import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
@@ -36,7 +37,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
 
   if (!hasContent) {
     const stripped = clean.replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, '').trim()
-    return <div class="entry-text cli-xml-content">{stripped || clean}</div>
+    return <div class="entry-text cli-xml-content">{stripped || plainNotice(clean)}</div>
   }
 
   return (
@@ -120,6 +121,7 @@ interface TeammateMessageCardProps {
 export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessageCardProps): JSX.Element {
   const accentColor = TEAMMATE_COLORS[color || ''] || 'var(--accent-primary)'
 
+  if (!parsed && /^[\s]*[\[{<]/.test(body)) body = plainNotice(body, 'Teammate update')
   const [whole, setWhole] = useState(false)
 
   const renderBody = (): JSX.Element => {
@@ -143,12 +145,12 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
         return (
           <div style="font-size:var(--fs-xs);color:var(--text-muted);">
             <i class="fas fa-stop" style="color:var(--accent-yellow);font-size:13px" />{' '}
-            {parsed.message || `${id} terminated`}
+            {plainNotice(parsed.message, 'Teammate stopped')}
           </div>
         )
       case 'shutdown_approved':
       case 'shutdown_response': {
-        const from = parsed.from || id
+        const from = plainNotice(parsed.from || id, 'Teammate')
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-green);">
             <i class="fas fa-circle-check" style="color:var(--accent-green);font-size:13px" />{' '}
@@ -160,41 +162,30 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-yellow);">
             <i class="fas fa-triangle-exclamation" style="color:var(--accent-yellow);font-size:13px" />{' '}
-            Shutdown requested{parsed.reason ? ': ' + parsed.reason : ''}
+            Shutdown requested{parsed.reason ? ': ' + plainNotice(parsed.reason) : ''}
           </div>
         )
       case 'idle_notification': {
-        const from = parsed.from || id
-        const reason = parsed.idleReason || 'idle'
+        const from = plainNotice(parsed.from || id, 'Teammate')
+        const reason = plainNotice(parsed.idleReason, 'idle')
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-teal);">
             <i class="fas fa-circle" style="color:var(--accent-teal);font-size:11px" />{' '}
             <strong>{from}</strong> — {reason}
             {parsed.summary && (
-              <div style="margin-top:2px;color:var(--text-subtext);font-size:var(--fs-xs)">{String(parsed.summary)}</div>
+              <div style="margin-top:2px;color:var(--text-subtext);font-size:var(--fs-xs)">{plainNotice(parsed.summary)}</div>
             )}
           </div>
         )
       }
-      case 'message':
-        return <div style="font-size:var(--fs-sm);color:var(--text-subtext);">{parsed.message || body}</div>
-      default: {
-        const text = parsed.message || body.substring(0, 200)
-        return (
-          <div style="font-size:var(--fs-sm);color:var(--text-subtext);">
-            <span style="background:var(--bg-surface);padding:1px 6px;border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--text-secondary)">
-              {parsed.type}
-            </span>{' '}
-            {text}
-          </div>
-        )
-      }
+      default:
+        return <div style="font-size:var(--fs-sm);color:var(--text-subtext);">{plainNotice(parsed, 'Teammate update')}</div>
     }
   }
 
   const icon = id === 'system' ? 'fa-gear' : 'fa-user'
   // A subagent started without a name signs with its internal id.
-  const name = /^a[0-9a-f]{16}$/.test(id) ? 'Subagent' : id
+  const name = /^a[0-9a-f]{16}$/.test(id) ? 'Subagent' : plainNotice(id, 'Teammate')
   const nameColor = id === 'system' ? 'var(--text-muted)' : accentColor
 
   return (
