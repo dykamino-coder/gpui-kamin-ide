@@ -43,13 +43,11 @@ interface Pending extends MaintenanceRequest {
   queuedAt: number
 }
 
-export type PromptUse = Exclude<SkillsReloadEvent['blockedBy'], 'input-quiet' | 'ready' | undefined>
+type PromptUse = Exclude<SkillsReloadEvent['blockedBy'], 'input-quiet' | 'ready' | undefined>
 
 interface MaintenanceHost {
-  /** What uses the prompt now, for the diagnostics. */
-  promptUse(): PromptUse | undefined
-  /** The prompt is free for a command of Bridge. */
-  free(): boolean
+  input(): { promptReady: boolean; rawInputDirty: boolean; activeKind: string | null; queuedSubmissions: number }
+  preparing(): boolean
   lastKeyAt(): number
   start(job: MaintenanceJob): void
 }
@@ -57,6 +55,8 @@ interface MaintenanceHost {
 export class InputMaintenance {
   private readonly pending = new Map<string, Pending>()
   private readonly disposals: Array<() => void> = []
+  /** Command output can arrive long after the input transaction ended. */
+  ownsLine = false
   private revision = 0
   private retryAt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -80,7 +80,7 @@ export class InputMaintenance {
     if (previous) this.retire(previous)
     const quiet = this.host.lastKeyAt() + QUIET_MS > queuedAt
     recordSkillsMaintenance(telemetry, this.session.id, 'queued', revision, queuedAt, {
-      blockedBy: this.host.promptUse() ?? (quiet ? 'input-quiet' : 'ready'),
+      blockedBy: this.promptUse() ?? (quiet ? 'input-quiet' : 'ready'),
       coalesced: !!previous,
       overlayRefreshed: request.overlayRefreshed,
     })
@@ -114,7 +114,9 @@ export class InputMaintenance {
   }
 
   /** Enter was written: this, not a timer or a cancellation, carries out the request. */
-  entered(job: MaintenanceJob): void {
+  entered(job?: MaintenanceJob): void {
+    this.ownsLine = !!job
+    if (!job) return
     const pending = this.pending.get(job.key)
     if (pending?.revision === job.revision) {
       this.pending.delete(job.key)
@@ -134,8 +136,18 @@ export class InputMaintenance {
     }
   }
 
+  private promptUse(): PromptUse | undefined {
+    if (this.session.state !== 'running') return 'not-running'
+    if (this.session.detachedAt) return 'detached'
+    const input = this.host.input()
+    if (!input.promptReady) return 'prompt-not-ready'
+    if (input.rawInputDirty) return 'raw-input'
+    if (input.activeKind) return 'submission-active'
+    return input.queuedSubmissions ? 'user-queue' : undefined
+  }
+
   private canRun(): boolean {
-    return this.pending.size > 0 && this.disposals.length === 0 && this.host.free()
+    return this.pending.size > 0 && this.disposals.length === 0 && !this.promptUse() && !this.host.preparing()
   }
 
   private runNext(reason: ReloadReason): void {
