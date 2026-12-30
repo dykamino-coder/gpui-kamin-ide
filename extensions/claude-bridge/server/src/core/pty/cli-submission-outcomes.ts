@@ -100,7 +100,10 @@ function commandAccepted(queue: SubmissionQueue, item: Submission, boundary?: In
     boundary,
   )
   if (settled) return
-  if (!sessionStartCommand(item.userText, queue.session)) item.committed = true
+  if (!sessionStartCommand(item.userText, queue.session)) {
+    item.committed = true
+    if (queue.mod.holdsWhileBusy && queue.mod.promptWait) queue.commandAt = item.acceptedAt
+  }
   queue.letGo(item)
   queue.emit(item)
 }
