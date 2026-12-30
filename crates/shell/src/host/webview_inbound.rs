@@ -193,6 +193,9 @@ pub(crate) fn submit(body: String) -> &'static str {
             "cancelled"
         };
     }
+    if value["__kaminAlive"] == true {
+        return lifecycle::alive(&value);
+    }
     if value["__kaminAcks"].is_array() {
         return super::webview_acks::forward(&value);
     }

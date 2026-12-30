@@ -106,6 +106,8 @@ function retainDrafts(keep: ReadonlySet<string>): void {
 }
 
 export function connectDrafts(): void {
+  // The program asks for this right before it ends or replaces the page.
+  Object.assign(window, { __kaminLeaving: () => { client.leaving() } })
   client = connectWorkspaceDrafts({
     invoke: ask,
     on: sub,

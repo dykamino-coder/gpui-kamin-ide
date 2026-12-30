@@ -1,6 +1,6 @@
 // Compare-and-set client of drafts: a write without a confirmation is never replayed blindly, the draft is read first.
 import { copyDraft, draftSnapshots, equal, equalAttachments } from './draft-copy.js'
-import { disconnectDraft, choosing, recoverChoice, rememberChoice, type DraftChoices, newDraftEntry, besideReturned, returnedSince, typedOver, vacant, type DraftEntry, type DraftStatus } from './draft-entry.js'
+import { disconnectDraft, keepUnsaved, showKept, choosing, recoverChoice, rememberChoice, type DraftChoices, newDraftEntry, besideReturned, returnedSince, typedOver, vacant, type DraftEntry, type DraftStatus } from './draft-entry.js'
 import { DraftRetries, goesOn, landed, noteWrite } from './draft-retry.js'
 import { emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from './draft.js'
 export type { DraftStatus } from './draft-entry.js'
@@ -29,8 +29,9 @@ export class WorkspaceDraftClient {
   watch(id: string, apply: (value: WorkspaceDraft) => void): () => void {
     const entry = this.entry(id)
     entry.listeners.add(apply)
+    showKept(id, entry, this.choices)
     if (entry.loaded || entry.desired) apply(this.snapshot(entry.desired ?? entry.state.value))
-    else void this.read(id)
+    if (!entry.loaded) void this.read(id)
     return () => {
       entry.listeners.delete(apply)
       if (this.retained && !this.retained.has(id) && !entry.listeners.size) this.entries.delete(id)
@@ -236,6 +237,8 @@ export class WorkspaceDraftClient {
     for (const entry of this.entries.values()) { entry.listeners.clear(); entry.flight = undefined; this.retries.stop(entry) }
     this.entries.clear(); this.retained = undefined
   }
+  /** The page may end at once: what is not saved yet waits for the next page of it. */
+  leaving(): void { for (const [id, entry] of this.entries) keepUnsaved(id, entry, this.choices) }
   disconnected(): void {
     this.retries.away = true
     for (const [id, entry] of this.entries) { disconnectDraft(entry); rememberChoice(id, entry, this.choices) }

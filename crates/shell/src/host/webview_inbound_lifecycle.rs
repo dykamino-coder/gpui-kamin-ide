@@ -48,6 +48,21 @@ pub(super) fn loaded(id: &str, owner: &str, epoch: u64) -> Option<Job> {
     })
 }
 
+/// A page that got no answer asks whether the shell still takes its document.
+pub(super) fn alive(value: &Value) -> &'static str {
+    let (Some(id), Some(document)) = (value["__view"].as_str(), value["document"].as_u64()) else {
+        return "rejected";
+    };
+    let owner = super::super::webview_owner::key(id);
+    if super::super::webview_owner::active(&owner)
+        && super::super::webview_state::accepts_document(&owner, document)
+    {
+        "ok"
+    } else {
+        "cancelled"
+    }
+}
+
 /// The page's transport failed: the host hears it out of band, once.
 pub(super) fn notice(value: &Value) -> &'static str {
     let (Some(id), Some(document), Some(sequence)) = (

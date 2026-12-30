@@ -6,7 +6,7 @@ pub(crate) use super::browser_size::{nudge, resize, resize_pending, scale_of, wa
 use super::runtime::Runtime;
 use cef::*;
 pub(super) use recovery::{Failure, failed, watchdog};
-pub(super) use registry::{publish, with_owner};
+pub(super) use registry::{publish, serve, with_owner};
 use std::sync::LazyLock;
 use std::time::Instant;
 static RUNTIME: LazyLock<registry::Registry> = LazyLock::new(Default::default);
@@ -27,7 +27,8 @@ pub(super) fn snapshot_address(id: &str) -> Option<(String, u64, u64)> {
     if !r.current(id, e.incarnation) || !e.js || e.external || e.browser.is_none() {
         return None;
     }
-    let document = crate::host::webview_state::document(&e.owner)?;
+    let document =
+        crate::host::webview_state::document(&e.owner).map(|n| e.document.unwrap_or(n))?;
     Some((e.owner.clone(), e.incarnation, document))
 }
 pub(super) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {

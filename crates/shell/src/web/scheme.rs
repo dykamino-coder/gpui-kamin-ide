@@ -60,10 +60,9 @@ fn html_reply(
     incarnation: u64,
     resource_type: ResourceType,
 ) -> Option<ResourceHandler> {
-    let html = super::browsers::with_owner(view_id, owner, |current| {
-        (current == incarnation).then(|| document_html(view_id, resource_type))
-    })
-    .flatten()?
+    let html = super::browsers::serve(view_id, owner, incarnation, || {
+        document_html(view_id, resource_type)
+    })?
     .unwrap_or_else(|| {
         println!("[cef] HTML вью {view_id} ещё не готов");
         String::new()

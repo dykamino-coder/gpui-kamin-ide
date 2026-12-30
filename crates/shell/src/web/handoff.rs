@@ -16,6 +16,13 @@ struct Pending {
     started: Instant,
     done: Continuation,
 }
+impl Pending {
+    /// The shell still takes what this document sends. The last state of one it
+    /// has turned away is of no use, and its page must not stay for want of it.
+    fn counts(&self) -> bool {
+        crate::host::webview_state::accepts_document(&self.owner, self.document)
+    }
+}
 static PENDING: LazyLock<Mutex<HashMap<String, Pending>>> = LazyLock::new(Default::default);
 static SERIAL: AtomicU64 = AtomicU64::new(1);
 
@@ -101,7 +108,7 @@ fn take_completed(
             || p.incarnation != incarnation
             || message["token"].as_u64() != Some(p.token)
             || message["document"].as_u64() != Some(p.document)
-            || !crate::host::webview_state::receive_owned(owner, message)
+            || (p.counts() && !crate::host::webview_state::receive_owned(owner, message))
         {
             return None;
         }
@@ -129,6 +136,16 @@ pub(super) fn watchdog() {
             .collect()
     };
     for (id, p) in expired {
+        if !p.counts() {
+            // Nothing it sends arrives: kept, it would look alive on the screen.
+            super::startup_log(format!(
+                "[wv:state-handoff-failed] view={} token={} dead-page-replaced",
+                serde_json::json!(id),
+                p.token
+            ));
+            finish(&id, p);
+            continue;
+        }
         super::startup_log(format!(
             "[wv:state-handoff-failed] view={} token={} renderer-retained",
             serde_json::json!(id),

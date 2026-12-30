@@ -113,3 +113,44 @@ fn host_audit_editor_without_renderer_is_forgotten_synchronously() {
     assert!(webview_page::editor_owner(id).is_none());
     assert!(!webview_page::retained(id));
 }
+
+/// The shell counted a new document under a living page: that page can neither
+/// send nor give its last state for the new one, and used to stay for good.
+#[test]
+fn a_page_whose_document_was_turned_away_is_replaced() {
+    let _serial = view_resolution::serial_test();
+    let _cef = super::super::input::test_dispatch::capture();
+    for answered in [true, false] {
+        let editor = Editor::new(if answered {
+            "dead-page-answers"
+        } else {
+            "dead-page-silent"
+        });
+        let served = editor.document;
+        super::super::browsers::serve(editor.id, &editor.owner, editor.incarnation, || {
+            webview_state::begin_document(&editor.owner);
+        })
+        .unwrap();
+        let page = webview_state::document(&editor.owner).unwrap();
+        assert_ne!(page, served);
+        webview_state::begin_document(&editor.owner);
+        super::super::browsers::dispose(editor.id);
+        let mut pending_now = PENDING.lock().unwrap();
+        let waiting = pending_now.get_mut(editor.id).unwrap();
+        assert_eq!(waiting.document, page, "asked for a state it does not have");
+        let token = waiting.token;
+        waiting.started = Instant::now() - Duration::from_secs(3);
+        drop(pending_now);
+        if answered {
+            let message = json!({"document":page,"sequence":1,"token":token});
+            finish(
+                editor.id,
+                take_completed(editor.id, &editor.owner, editor.incarnation, &message).unwrap(),
+            );
+        } else {
+            watchdog();
+        }
+        assert!(!super::super::browsers::exists(editor.id));
+        webview_editor::close(editor.id);
+    }
+}

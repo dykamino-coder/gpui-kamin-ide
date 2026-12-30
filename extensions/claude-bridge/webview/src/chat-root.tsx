@@ -16,6 +16,7 @@ import { installExternalLinkHandler } from './lib/external-links'
 import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
 import { connectDrafts, DraftNotice } from './browser/drafts'
+import { keepChoicesIn } from './browser/draft-choices'
 import { holdUntilFirstScreen } from './lib/first-screen'
 
 // Reads the chat's first screen does not need wait until it is drawn
@@ -26,6 +27,8 @@ holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [
 ])
 
 // Drafts live on the host, not in this document: closing the panel keeps them.
+// What the host does not have yet outlives the browser of this page as well.
+keepChoicesIn(() => localStorage)
 connectDrafts()
 applyInitialTheme()
 installExternalLinkHandler()

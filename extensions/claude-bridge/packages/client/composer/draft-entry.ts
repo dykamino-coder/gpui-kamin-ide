@@ -13,6 +13,8 @@ export interface DraftEntry {
    *  revision `upTo` have met it, and the ones the person took back are the `block` before it. */
   over?: { base: number; upTo: number; block?: ReturnedBlock | undefined } | undefined
   reading?: undefined | { promise: Promise<void> }
+  /** What the page before this one kept, shown and typed on before the host is read. */
+  kept?: DraftChoice | undefined
   failures: number // exchanges that failed since the draft was last saved
   retry?: undefined | { timer: ReturnType<typeof setTimeout>; soon: boolean }
   listeners: Set<(value: WorkspaceDraft) => void>
@@ -57,6 +59,8 @@ export interface DraftChoice {
   unsaved?: boolean | undefined
   /** The revision it was typed over, when messages returned into the draft since. */
   over?: number | undefined
+  /** The text on its way to the host then: the next revision may be only that. */
+  sent?: WorkspaceDraft | undefined
 }
 export interface DraftChoices {
   read(id: string): DraftChoice | undefined
@@ -65,15 +69,17 @@ export interface DraftChoices {
 export const choosing = (entry: DraftEntry) => entry.status === 'conflict'
 
 export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoices): boolean {
-  if (!choices || entry.loaded || entry.desired !== undefined) return false
-  const saved = choices.read(id)
+  if (!choices || entry.loaded || (entry.desired !== undefined && !entry.kept)) return false
+  const saved = entry.kept && entry.desired ? { ...entry.kept, local: entry.desired } : choices.read(id)
+  entry.kept = undefined
   if (!saved || (saved.unsaved && equal(saved.local, entry.state.value))) return false
   // Nobody else wrote the draft since the save failed: the text goes on from there.
   const base = saved.over ?? saved.revision
   entry.desired = saved.local
   if (saved.over !== undefined) entry.over = { base, upTo: saved.revision }
   const joined = saved.unsaved ? besideReturned(entry, base, entry.state) : undefined
-  const goesOn = !!joined || (!!saved.unsaved && saved.revision === entry.state.revision)
+  const own = !!saved.sent && entry.state.revision === saved.revision + 1 && equal(saved.sent, entry.state.value)
+  const goesOn = !!joined || (!!saved.unsaved && (own || saved.revision === entry.state.revision))
   Object.assign(entry, { desired: joined?.value ?? saved.local, over: joined?.over })
   entry.status = goesOn ? 'unsaved' : 'conflict'
   entry.failures = goesOn ? 1 : 0
@@ -85,10 +91,27 @@ export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoi
 
 export function rememberChoice(id: string, entry: DraftEntry, choices?: DraftChoices): void {
   if (!choices) return
+  if (entry.kept) { keepUnsaved(id, entry, choices); return }
   const unsaved = !choosing(entry) && (entry.status === 'unsaved' || entry.failures > 0)
   if ((choosing(entry) || unsaved) && entry.desired)
-    choices.write(id, { revision: entry.state.revision, local: entry.desired, ...(unsaved && { unsaved, over: entry.over?.base }) })
+    choices.write(id, { revision: entry.state.revision, local: entry.desired, ...(unsaved && { unsaved, over: entry.over?.base, sent: entry.writes.at(-1)?.value }) })
   else if (entry.status === 'saved') choices.write(id, undefined)
+}
+
+/** Text the page before this one could not save stands in the input at once: the
+ *  person may go on typing before the host has answered. */
+export function showKept(id: string, entry: DraftEntry, choices?: DraftChoices): void {
+  if (!choices || entry.loaded || entry.desired !== undefined) return
+  const kept = choices.read(id)
+  if (kept?.unsaved) Object.assign(entry, { kept, desired: kept.local })
+}
+
+/** The page ends now: text the host has not confirmed is kept for the next one. */
+export function keepUnsaved(id: string, entry: DraftEntry, choices?: DraftChoices): void {
+  if (!choices || !entry.desired || choosing(entry)) return
+  if (entry.kept) { choices.write(id, { ...entry.kept, local: entry.desired }); return }
+  const { revision } = entry.state
+  choices.write(id, { revision, local: entry.desired, unsaved: true, over: entry.over?.base, sent: entry.writes.at(-1)?.value })
 }
 
 /** Reconcile uncertain writes by reading. A choice the person has not made stays theirs. */

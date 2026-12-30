@@ -37,6 +37,30 @@ pub(in crate::web) fn publish<T>(id: &str, token: u64, f: impl FnOnce() -> T) ->
     r.current(id, token).then(f)
 }
 
+/// Serve a page: the document it gets is the one its last state is asked of,
+/// also after the shell counts another one.
+#[track_caller]
+pub(in crate::web) fn serve<T>(
+    id: &str,
+    owner: &str,
+    token: u64,
+    f: impl FnOnce() -> T,
+) -> Option<T> {
+    let mut r = super::RUNTIME.lock().ok()?;
+    let e = r.entries.get(id)?;
+    if e.owner != owner || crate::host::webview_owner::key(id) != owner || !r.current(id, token) {
+        return None;
+    }
+    let document = || crate::host::webview_state::document(owner);
+    let before = document();
+    let page = f();
+    // Reading the page by a request of its own begins no document.
+    if document() != before {
+        r.entries.get_mut(id)?.document = document();
+    }
+    Some(page)
+}
+
 /// Capture and use a document address without crossing a renderer replacement.
 #[track_caller]
 pub(in crate::web) fn with_owner<T>(id: &str, owner: &str, f: impl FnOnce(u64) -> T) -> Option<T> {

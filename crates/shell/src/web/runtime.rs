@@ -36,6 +36,8 @@ pub(super) struct Entry<T> {
     pub revision: Option<u64>,
     pub notify: bool,
     pub js: bool,
+    /// The document its page was served with.
+    pub document: Option<u64>,
     pub frame: bool,
     pub external: bool,
     pub started: Instant,
@@ -110,6 +112,7 @@ impl<T> Runtime<T> {
             revision,
             notify: false,
             js: false,
+            document: None,
             frame: false,
             external: false,
             started: now,
@@ -125,6 +128,7 @@ impl<T> Runtime<T> {
         e.paused = false;
         e.started = now;
         e.revision = revision;
+        e.document = None;
         e.js = false;
         e.frame = false;
         e.ready_at = None;
