@@ -132,3 +132,34 @@ it('restores a marketplace directory if the registration fails', async () => {
   expect(result.failed[0]?.partial).toBeUndefined()
   expect(text('.kbridge/' + folder + '/readme')).toBe('old')
 })
+
+it('finishes setup after a failed registry rollback without replacing the registered copy', async () => {
+  const id = 'a@shop'
+  const key = 'plugin/' + id
+  const dir = '.claude/plugins/cache/shop/a/1'
+  const installed = '.kbridge/plugins/installed_plugins.json'
+  const settings = '.kbridge/settings.json'
+  put(dir + '/.claude-plugin/plugin.json', { name: 'a', version: '1' })
+  put('.claude/plugins/installed_plugins.json', { version: 2, plugins: { [id]: [{ installPath: at(dir), version: '1' }] } })
+  put('.claude/settings.json', { pluginConfigs: { [id]: { choice: 'demo' } } })
+  put(installed, { version: 2, plugins: {} })
+  let attempts = 0
+  const deny = refuseWrites(file => file === at(settings) || (file === at(installed) && ++attempts > 1))
+  const result = await takeListed('claude', [key])
+  deny.mockRestore()
+  expect(result.failed).toMatchObject([{ key, partial: true }])
+  expect(result.review).toEqual([key])
+  const registry = text(installed)
+  expect((await listSource('claude')).items[0]).toMatchObject({ partial: true, state: 'both', settingsOnly: true })
+  const again = refuseWrites(file => file === at(settings))
+  expect((await takeListed('claude', [key])).failed).toMatchObject([{ key, partial: true }])
+  again.mockRestore()
+  expect((await takeListed('claude', [key])).brought).toEqual([key])
+  expect(json(settings).pluginConfigs[id]).toEqual({ choice: 'demo' })
+  expect(text(installed)).toBe(registry)
+  expect(fs.readdirSync(at('.kbridge/plugins/cache/shop/a'))).toEqual(['1'])
+  const after = (await listSource('claude')).items[0]!
+  expect(after.state).toBe('same')
+  expect(after.partial).toBeUndefined()
+  expect(after.settingsOnly).toBeUndefined()
+})

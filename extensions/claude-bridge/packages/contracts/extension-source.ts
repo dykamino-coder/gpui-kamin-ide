@@ -32,6 +32,8 @@ export interface SourceItem {
   description?: string
   /** What a transfer changes, for example `1.0 → 2.0`. */
   change?: string
+  /** The plugin is registered at this version and only missing options will be filled. */
+  settingsOnly?: true
   /** The events of the hooks in a plugin. */
   hooks?: string[]
   /** Keys of the items it does not work without. */

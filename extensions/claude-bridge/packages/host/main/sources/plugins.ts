@@ -103,33 +103,48 @@ async function keepOff(id: string, report: CopyReport) {
   if (changed) report.kept.add('The plugin switch was set to off.')
 }
 
-async function bringValues(id: string, { settings, credentials }: PluginFiles, report: CopyReport) {
-  const secrets = field(objectOf(credentials.pluginSecrets), id)
-  const saved = field(objectOf(settings.pluginConfigs), id)
-  const on = field(objectOf(settings.enabledPlugins), id)
+function options(id: string, settings: Json, credentials: Json) {
+  return {
+    saved: field(objectOf(settings.pluginConfigs), id),
+    secrets: field(objectOf(credentials.pluginSecrets), id),
+    on: field(objectOf(settings.enabledPlugins), id),
+  }
+}
+
+type Options = ReturnType<typeof options>
+
+// An existing local choice wins. Never mix a private option with unrelated public settings.
+function missingOptions(source: Options, local: Options, mark: Context['mark']): Options {
+  const compatible = (key: 'saved' | 'secrets') =>
+    local[key] === undefined || (source[key] !== undefined && mark(source[key]) === mark(local[key]))
+  return {
+    saved: local.saved === undefined && compatible('secrets') ? source.saved : undefined,
+    secrets: local.secrets === undefined && compatible('saved') ? source.secrets : undefined,
+    on: local.on === undefined && typeof source.on === 'boolean' ? source.on : undefined,
+  }
+}
+
+async function bringValues(id: string, source: Options, local: Options, mark: Context['mark'], report: CopyReport) {
+  const { saved, secrets, on } = missingOptions(source, local, mark)
   const add = (target: Json, group: string, value: unknown) => {
     const all = { ...objectOf(target[group]) }
     put(all, id, value)
     target[group] = all
   }
   // Follow the same lock order as plugin option edits: settings, then secrets.
-  let importSecrets = false
   await changeTogether(report, 'Plugin settings were saved, but its private options were not.', 'settings', own => {
-    if ((saved !== undefined || secrets !== undefined) && field(objectOf(own.pluginConfigs), id) === undefined &&
-        field(objectOf(readOwn('credentials').pluginSecrets), id) === undefined) {
-      if (saved !== undefined) add(own, 'pluginConfigs', saved)
-      importSecrets = secrets !== undefined
-    }
-    if (typeof on === 'boolean' && field(objectOf(own.enabledPlugins), id) === undefined) add(own, 'enabledPlugins', on)
+    assertCopy(mark, local, options(id, own, readOwn('credentials')))
+    if (saved !== undefined) add(own, 'pluginConfigs', saved)
+    if (on !== undefined) add(own, 'enabledPlugins', on)
   }, async () => {
-    if (importSecrets) await changeOwn('credentials', mine => {
+    if (secrets !== undefined) await changeOwn('credentials', mine => {
       if (field(objectOf(mine.pluginSecrets), id) !== undefined) throw new ChangedCopy()
       add(mine, 'pluginSecrets', secrets)
     })
   })
 }
 
-async function onePlugin(context: Context, files: PluginFiles, id: string, rows: Row[], own: Row[]): Promise<Found> {
+async function onePlugin(context: Context, files: PluginFiles, id: string, rows: Row[], own: Row[], local: Options): Promise<Found> {
   const { name, marketplace } = splitPluginId(id)
   const { mark } = context
   const { installPath: from } = rows[0]!
@@ -156,18 +171,34 @@ async function onePlugin(context: Context, files: PluginFiles, id: string, rows:
   }
   for (const { installPath } of rows) fingerprints.set(installPath, await inspect(installPath, true))
   const hooks = [...events]
-  const on = field(objectOf(files.settings.enabledPlugins), id)
-  const proof = mark([rows, own, on, [...fingerprints], field(objectOf(files.settings.pluginConfigs), id),
-    field(objectOf(files.credentials.pluginSecrets), id)])
+  const source = options(id, files.settings, files.credentials)
+  const { on } = source
+  const proof = mark([rows, own, source, local, [...fingerprints]])
+  const theirs = mark(versions(rows))
+  const hereVersion = own.length ? mark(versions(own)) : undefined
+  const missing = missingOptions(source, local, mark)
+  const settingsOnly = hereVersion === theirs && Object.values(missing).some(value => value !== undefined)
 
+  if (settingsOnly && missing.on !== undefined) notes.push(missing.on ? 'Turn this plugin on' : 'Turn this plugin off')
   const [here, there] = [own[0]?.version, rows[0]!.version]
   return {
     kind: 'plugin', id, name, proof, needs: wanted, notes, ...(hooks.length ? { hooks } : {}),
     ...(here && there && here !== there ? { change: `${here} → ${there}` } : {}),
     off: on === false || undefined,
     description: [marketplace, rows[0]!.version, manifest.description].filter((part) => typeof part === 'string' && part).join(' · '),
-    theirs: mark(versions(rows)), ours: own.length ? mark(versions(own)) : undefined,
+    theirs, ours: settingsOnly ? mark([hereVersion, missing]) : hereVersion,
+    ...(settingsOnly && { settingsOnly: true as const }),
     async take(report) {
+      if (settingsOnly) {
+        // Hold the registry queue without rewriting it or copying the cache again.
+        await changeOwn('installedPlugins', async installed => {
+          assertCopy(mark, own, rowsOf(installed, id))
+          report.kept.add('The plugin is registered, but setup did not finish.')
+          await bringValues(id, source, local, mark, report)
+          return false
+        })
+        return theirs
+      }
       const moved = new Map<string, string>()
       for (const { installPath } of rows) {
         if (moved.has(installPath)) continue
@@ -190,8 +221,8 @@ async function onePlugin(context: Context, files: PluginFiles, id: string, rows:
         const plugins = { ...objectOf(installed.plugins) }
         put(plugins, id, rows.map((row) => ({ ...row, installPath: moved.get(row.installPath) })))
         Object.assign(installed, { version: 2, plugins })
-      }, () => bringValues(id, files, report))
-      return mark(versions(rows))
+      }, () => bringValues(id, source, on === false && local.on === undefined ? { ...local, on: false } : local, mark, report))
+      return theirs
     },
   }
 }
@@ -200,11 +231,13 @@ export async function findPlugins(context: Context, files: PluginFiles, failed: 
   // Lists of an older form name no folders of the plugins.
   const ids = (files.installed.version ?? 2) === 2 ? Object.keys(objectOf(files.installed.plugins)) : []
   const own = readOwn('installedPlugins')
+  const settings = readOwn('settings')
+  const credentials = readOwn('credentials')
   const plugins: Found[] = []
   for (const id of ids) {
     const rows = rowsOf(files.installed, id)
     if (!rows.length) continue
-    try { plugins.push(await onePlugin(context, files, id, rows, rowsOf(own, id))) } catch (error) { failed(rows[0]!.installPath, error) }
+    try { plugins.push(await onePlugin(context, files, id, rows, rowsOf(own, id), options(id, settings, credentials))) } catch (error) { failed(rows[0]!.installPath, error) }
   }
   return [...findMarketplaces(context, files), ...plugins]
 }

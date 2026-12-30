@@ -40,11 +40,14 @@ export function found(item: SourceItem, query: string): boolean {
   return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
 }
 
-export const canBring = ({ state }: SourceItem): boolean => state !== 'same' && state !== 'gone'
+// Older hosts may return a version match alongside a partial registration.
+const reviewSetup = (item: SourceItem) => item.settingsOnly || (item.kind === 'plugin' && item.partial && item.state === 'same')
+
+export const canBring = (item: SourceItem): boolean => item.state !== 'gone' && (item.state !== 'same' || !!reviewSetup(item))
 
 /** Replaces nothing of the person's own: may be chosen many at once. */
 export const needsChoice = (item: SourceItem): boolean =>
-  !!item.partial || runsByItself(item) || item.kind === 'connector' || item.kind === 'setting' || item.kind === 'sign-in'
+  !!item.partial || !!item.settingsOnly || runsByItself(item) || item.kind === 'connector' || item.kind === 'setting' || item.kind === 'sign-in'
 
 export const replacesNothing = (item: SourceItem): boolean =>
   !needsChoice(item) && (item.state === 'new' || item.state === 'changed')
@@ -108,7 +111,7 @@ export function summaryOf(items: SourceItem[], reviewing = true): SummaryLine[] 
 const STATES: Partial<Record<SourceItem['state'], string>> = {
   changed: 'Changed', both: 'Different', kept: 'Yours', removed: 'Removed', same: 'In KBridge', gone: 'Not found',
 }
-export const stateName = ({ state }: SourceItem): string | undefined => STATES[state]
+export const stateName = (item: SourceItem): string | undefined => reviewSetup(item) ? 'Review setup' : STATES[item.state]
 
 /** The parts a list falls into; none while it is all of one part. */
 export function filtersOf(items: SourceItem[]): SourceFilter[] {
@@ -122,8 +125,9 @@ export function notesOf(item: SourceItem, needs: string[] | undefined, from: Sou
   if (state === 'same') return []
   return [
     ...(change ? [change] : []),
-    ...(state === 'both' ? ['Different here and there: bringing it replaces what KBridge has'] : []),
-    ...(state === 'kept' ? ['You changed it in KBridge: bringing it replaces your version'] : []),
+    ...(item.settingsOnly ? ['Bring missing settings only. Your files and existing choices stay as they are.'] : []),
+    ...(!item.settingsOnly && state === 'both' ? ['Different here and there: bringing it replaces what KBridge has'] : []),
+    ...(!item.settingsOnly && state === 'kept' ? ['You changed it in KBridge: bringing it replaces your version'] : []),
     ...(state === 'removed' ? ['You removed it from KBridge'] : []),
     ...(needs ? [`Comes along: needed by ${needs.join(', ')}`] : []),
     ...(hooks?.length ? [`Runs commands automatically ${hooks.map(event => eventHint(event) || `on ${formatReviewText(event)}`).join(', ')}`] : []),
