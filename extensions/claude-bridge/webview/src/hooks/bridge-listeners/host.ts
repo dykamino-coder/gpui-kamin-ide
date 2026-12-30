@@ -59,7 +59,7 @@ export function listenToHost({ bridge, role }: ListenerPage): () => void {
   const unsubEditorSel = bridge.onEditorSelection(applyEditorSelection)
   const read = (id: string | null) => { void seedEditorSelection(id, tab => bridge.getEditorSelection(tab)) }
   const selection = role === 'chat' ? activeTabId.subscribe(read) : undefined
-  const shown = role === 'chat' ? onPageShown(() => read(activeTabId.peek())) : undefined
+  const shown = role === 'chat' && typeof document !== 'undefined' ? onPageShown(() => read(activeTabId.peek())) : undefined
 
   // The Tools panel (another iframe) handles toolusage-open itself and shows the
   // uses inside; the chat does not need to subscribe.
