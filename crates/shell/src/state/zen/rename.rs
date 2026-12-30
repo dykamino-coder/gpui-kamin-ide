@@ -1,6 +1,6 @@
 //! The name of a chat is changed in its head, where the page shows it.
 
-use super::head::BUTTONS;
+use super::head::{BUTTONS, NAME};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::ui::inline_name;
@@ -9,8 +9,6 @@ use gpui::{AnyElement, FontWeight, div, px};
 use kamin_metrics::{FS_SM, PANEL_HEAD};
 use kamin_theme::Palette;
 
-/// Where the page has the name, and how much its own buttons take at the right.
-pub(super) const NAME: f32 = 40.0;
 const PAGE_BUTTONS: f32 = 70.0;
 /// The field hides this much before the name; above and under it is the outline.
 const BEFORE: f32 = 6.0;

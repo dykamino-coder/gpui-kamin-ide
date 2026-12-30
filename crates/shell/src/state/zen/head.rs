@@ -15,8 +15,14 @@ use kamin_model::Session;
 use kamin_theme::Palette;
 
 /// The buttons at the right of a head, and their place.
-const BUTTON: f32 = 30.0;
-pub(super) const BUTTONS: f32 = 2.0 * BUTTON + 12.0;
+use crate::ui::pane::BUTTON;
+
+/// Центр крайней кнопки одинаково далёк от верхнего и бокового края.
+/// Слева страница уже стоит внутри однопиксельной рамки.
+const SIDE: f32 = (kamin_metrics::PANEL_HEAD - BUTTON) / 2.0;
+const START: f32 = SIDE - kamin_metrics::PANEL_EDGE;
+pub(super) const BUTTONS: f32 = 2.0 * BUTTON + SIDE + kamin_metrics::SPACE_1;
+pub(super) const NAME: f32 = SIDE + 40.0;
 
 impl RootView {
     /// The open chats in the order of their tabs, each named as its tab.
@@ -50,7 +56,8 @@ impl RootView {
         let place = canvas(
             move |area, _, _| {
                 let mut free = area;
-                free.size.width -= px(BUTTONS);
+                free.origin.x += px(START);
+                free.size.width -= px(START + BUTTONS);
                 page_head::place(&view, area, free);
             },
             |_, _, _, _| {},
@@ -68,7 +75,7 @@ impl RootView {
             .right_0()
             .h_full()
             .w(px(BUTTONS))
-            .pr(px(8.0))
+            .pr(px(SIDE))
             .flex()
             .items_center()
             .justify_end()
