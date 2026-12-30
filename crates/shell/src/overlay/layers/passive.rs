@@ -19,18 +19,17 @@ pub(crate) fn add_passive(
     // ВНУТРИ поповера/меню обязан лечь поверх самого поповера (скрин юзера:
     // подсказка кнопки layout-поповера пряталась под его картой).
     if !r.toasts.is_empty() {
-        // Beside the right rail and above the status bar. The box has the width
+        // Its place: `ui::toasts::stand`. The box has the width
         // of a card and is as high as the cards: the free place above them takes
         // no presses (`ui::overlay_cover`).
-        const RIGHT: f32 = 64.0;
-        const BOTTOM: f32 = 42.0;
+        let at = r.toast_stand.last();
         let width = crate::ui::toasts::TOAST_MAX_W;
         layer = layer.child(
             div()
                 .absolute()
-                .left(gpui::px((vw - RIGHT - width).max(8.0)))
-                .bottom(gpui::px(BOTTOM))
-                .max_h(gpui::px((vh - BOTTOM - 8.0).max(0.0)))
+                .left(gpui::px((vw - at.right - width).max(8.0)))
+                .bottom(gpui::px(at.bottom))
+                .max_h(gpui::px((vh - at.bottom - 8.0).max(0.0)))
                 .w(gpui::px(width))
                 .flex()
                 .flex_col()
@@ -60,7 +59,7 @@ pub(crate) fn add_passive(
                         crate::ui::sessions_list::project_actions_pill(
                             pid, &name, folder, count, tx, p,
                         ),
-                        crate::ui::sessions_list::project_actions_pill_width(
+                        crate::ui::sessions_list::actions_width(
                             folder.is_some_and(|f| !f.is_empty()),
                         ),
                     )
@@ -70,11 +69,9 @@ pub(crate) fn add_passive(
             r.sessions.as_ref().and_then(|snap| {
                 snap.sessions.iter().find(|s| s.id == hp).map(|s| {
                     // rename + [disconnect у открытой] + delete
-                    let n = if s.open { 3.0 } else { 2.0 };
                     (
                         crate::ui::sessions_list::session_actions_pill(s, tx, p),
-                        // buttons + gaps + padding 3×2 + border 1×2
-                        n * 24.0 + (n - 1.0) * 2.0 + 8.0,
+                        crate::ui::sessions_list::actions_width(s.open),
                     )
                 })
             })

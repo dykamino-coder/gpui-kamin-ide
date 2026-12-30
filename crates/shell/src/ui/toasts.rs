@@ -13,6 +13,7 @@ use smol::channel::Sender;
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 mod card;
+pub(crate) mod stand;
 use card::toast_card;
 
 /// Каунтдаун не-sticky тоста (оригинал: 8s, пауза на ховере).
@@ -28,6 +29,8 @@ const MESSAGE_LINES: usize = 4;
 const TITLE_LINES: usize = 2;
 
 pub use super::toast_timer::ToastTimer;
+
+pub type ToastTimers = HashMap<String, Arc<ToastTimer>>;
 
 /// Тост (аналог Notification) в стеке RootView.
 #[derive(Clone, Default)]

@@ -2,6 +2,8 @@
 //! fills the whole panel; the program lays its tabs and buttons over the top of
 //! it and tells the page what they leave free.
 
+pub(crate) mod foot;
+
 use gpui::{Bounds, Pixels};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};

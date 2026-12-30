@@ -34,28 +34,20 @@ impl RootView {
                     DesignAction::Group(name) => {
                         self.design.group = name;
                         self.design.index_page = 0;
-                        self.design.index_detail = None;
+                        self.design.close_details();
                     }
+                    DesignAction::Proof(key) => self.design.toggle_proof(key),
                     DesignAction::IndexPage(page) => {
                         self.design.index_page = page;
-                        self.design.index_detail = None;
+                        self.design.close_details();
                     }
                     DesignAction::IndexDetail(index) => {
-                        self.design.index_detail =
-                            (self.design.index_detail != Some(index)).then_some(index);
+                        self.design.toggle_details(index);
                     }
                     DesignAction::Row(i) => self.design.row = i,
                     DesignAction::Segment(i) => self.design.replay = i,
-                    DesignAction::Replay => {
-                        self.design.replay = self.design.replay.wrapping_add(1);
-                        let (a, b) = if self.design.strip_tab == "terminal" {
-                            ("warning", "search")
-                        } else {
-                            ("terminal", "folders")
-                        };
-                        self.design.strip_tab = a.into();
-                        self.design.column_tile = b.into();
-                    }
+                    DesignAction::PreviewIslands(on) => self.design.preview_islands = on,
+                    DesignAction::Replay => self.design.replay = (self.design.replay + 1) % 3,
                     DesignAction::ToggleDropdown => {
                         self.design.dropdown_open = !self.design.dropdown_open;
                     }

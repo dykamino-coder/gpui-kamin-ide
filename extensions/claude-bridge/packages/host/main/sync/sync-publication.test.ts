@@ -10,6 +10,7 @@ const project = (projectPath: string) => ({
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   resetSyncTimers()
@@ -88,11 +89,61 @@ it('counts both content and provenance against the server node limit', async () 
     },
   })
   expect(result.ok).toBe(true)
-  const body = JSON.parse(String(fetch.mock.calls.at(-1)![1].body))
+  const body = JSON.parse(await new Response(fetch.mock.calls.at(-1)![1].body).text())
   expect(Object.keys(body.skills)).toHaveLength(12013)
   expect(body.skills['s12/SKILL.md']).toBe('x')
   expect(body.componentSources['skills/s12/0']).toBeUndefined()
   expect(body.componentSources['skills/s11/999']).toBe('/source/s11/999')
+})
+
+it('renews the upload timeout on demand for bytes, but still aborts a stalled upload', async () => {
+  vi.useFakeTimers()
+  const large = async () => ({ ...await collect(), skills: { 's/SKILL.md': 'я'.repeat(100_000) } })
+  let stalled = false
+  let aborted = false
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/published')) return new Response('{"ok":false}')
+    const body = init.body as unknown as AsyncIterable<Uint8Array>
+    let sent = 0
+    for await (const part of body) {
+      sent += part.byteLength
+      await vi.advanceTimersByTimeAsync(stalled ? 30_001 : 12_000)
+      if (init.signal!.aborted) {
+        aborted = true
+        throw new Error('stalled')
+      }
+    }
+    expect(sent).toBe(Buffer.byteLength(JSON.stringify(await large())))
+    expect(sent).toBe(Number((init.headers as Record<string, string>)['Content-Length']))
+    return new Response('{}')
+  })
+  expect((await publishSync(target, { collect: large })).ok).toBe(true)
+  expect(aborted).toBe(false)
+  expect((await publishSync(target, { collect: large })).skipped).toBe(true)
+  stalled = true
+  expect((await publishSync(target, { collect: large, force: true })).ok).toBe(false)
+  expect(aborted).toBe(true)
+})
+
+it('drops oversized skill groups with their file map, never the hook settings or a small neighbour', async () => {
+  const files = Array.from({ length: 120 }, (_, i) => 'big/file' + i)
+  const fetch = vi.fn(async (url: string, _init: RequestInit) => new Response(url.endsWith('/published') ? '{"ok":false}' : '{}'))
+  vi.stubGlobal('fetch', fetch)
+  const settings = '{"hooks":{"PreToolUse":[]}}'
+  const skills = { ...Object.fromEntries(files.map(key => [key, 'x'.repeat(95_000)])), 'small/SKILL.md': 'keep' }
+  const componentSources = Object.fromEntries(Object.keys(skills).map(key => ['skills/' + key, '/' + key]))
+  const result = await publishSync(target, { collect: async () => ({ ...await collect(), skills, settings, componentSources }) })
+  expect(result.ok).toBe(true)
+  expect(JSON.parse(await new Response(fetch.mock.calls.at(-1)![1].body).text())).toEqual({
+    ...await collect(), settings, skills: { 'small/SKILL.md': 'keep' }, componentSources: { 'skills/small/SKILL.md': '/small/SKILL.md' },
+  })
+})
+
+it.each([403, 413, 400])('gives actionable advice for HTTP %s without echoing server details', async status => {
+  vi.stubGlobal('fetch', async () => new Response('private response', { status }))
+  const result = await publishSync(target, { collect })
+  expect(result.advice).toMatch(/Check|Reduce/)
+  expect(result.advice).not.toContain('private')
 })
 
 it('rejects an oversized mandatory snapshot locally and allows a retry', async () => {
@@ -125,7 +176,7 @@ it('asks before it sends a large upload again, and sends it unless the server ha
     answer = other
     expect(await publish()).toEqual(['published', 'user'])
   }
-  const sent = String(fetch.mock.calls[1]![1].body)
+  const sent = await new Response(fetch.mock.calls[1]![1].body).text()
   expect(asked).toEqual({ digest: createHash('sha256').update(sent).digest('hex') })
 })
 it('refers a project to the plugins of the person, and sends them to a server that cannot follow', async () => {

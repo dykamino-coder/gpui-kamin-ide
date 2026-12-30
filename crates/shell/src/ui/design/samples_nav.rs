@@ -26,7 +26,8 @@ pub(crate) fn sample_tab_strip(
         .items_center()
         .gap(px(pane::TAB_GAP))
         .min_w(px(0.0))
-        .overflow_x_scroll()
+        .w_full()
+        .flex_wrap()
         .child(crate::probe::registry::probe_area("sample-tab-strip"));
     for (icon, label) in [
         ("terminal", "Terminal"),
@@ -46,8 +47,20 @@ pub(crate) fn sample_tab_strip(
                 }),
         );
     }
-    pane::tab_head(p)
-        .child(pane::tabs(strip, items))
+    let (page, message) = match st.strip_tab.as_str() {
+        "terminal" => (0, "$ cargo test"),
+        "warning" => (1, "No problems found"),
+        _ => (2, "12 tests passed"),
+    };
+    super::readout::stack()
+        .child(
+            pane::tab_head(p)
+                .h_auto()
+                .min_h(px(m::PANEL_HEAD))
+                .py(px(m::SPACE_1))
+                .child(pane::tabs(strip, items)),
+        )
+        .child(super::showcase::content("demo-tab-body", page, message, p))
         .into_any_element()
 }
 

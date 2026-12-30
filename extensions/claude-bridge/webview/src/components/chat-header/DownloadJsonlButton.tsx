@@ -77,7 +77,10 @@ export function DownloadJsonlButton({ onDownload, menu, label = 'Download sessio
 
   return (
     <Button
-      headerLabel={tooltip}
+      size={menu ? 'bare' : 'compact'}
+      variant="ghost"
+      data-tooltip={tooltip}
+      aria-label={tooltip}
       disabled={phase.k === 'busy'}
       style={phase.k === 'failed' ? 'color:var(--accent-red)' : undefined}
       onClick={() => { void run() }}

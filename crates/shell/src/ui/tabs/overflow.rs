@@ -37,7 +37,7 @@ pub(crate) fn tabs_overflow_menu(
     let list = Menu::new("tabs-overflow-menu");
     let rows = waiting_first(items).into_iter().map(|s| {
         let title = names.title(s);
-        let mut row = list.item(format!("ovm-{}", s.id), s.name.clone());
+        let mut row = list.item(format!("ovm-{}", s.id), title.name.to_owned());
         if let Some(folder) = title.folder {
             row = row.tail(
                 div()
@@ -81,7 +81,7 @@ pub(crate) fn tabs_overflow_menu(
 }
 
 fn sleep_button(s: &Session, group: SharedString, tx: &Tx, p: &Palette) -> AnyElement {
-    super::chip_action::disconnect(&s.id, group, tx, p, "ovmdc", Some(super::chip_action::GAP))
+    super::chip_action::disconnect(&s.id, group, tx, p, "ovmdc", true)
 }
 
 /// "N ⌄": how many tabs did not fit; it opens their list.

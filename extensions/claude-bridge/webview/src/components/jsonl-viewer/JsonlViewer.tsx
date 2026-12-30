@@ -1,3 +1,4 @@
+import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
@@ -122,7 +123,7 @@ export function JsonlViewer(): JSX.Element {
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
   const liveSegment = !!currentTabId && !segment && segIdx >= segs.length - 1
-  const showActivity = liveSegment && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
+  const showActivity = liveSegment && canShowTurnActivity.value && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
   const working = showActivity && !!tabWorking.value.get(currentTabId)
   const display = displayRows(
     model, currentEntries, receipts, working, { ...turnBoundaryContext(currentTabId), showSystemLines: showSystemLines.value }, displayRef.current,

@@ -5,6 +5,11 @@ export function words(value: string): string {
     ? label[0]!.toUpperCase() + (label === label.toUpperCase() ? label.slice(1).toLowerCase() : label.slice(1)) : ''
 }
 
+export function tokenNotice(text: string): string | undefined {
+  const count = /^(\d{1,15}) tokens? left\.?$/i.exec(text)?.[1]
+  if (count) return Number(count).toLocaleString('en-US') + (Number(count) === 1 ? ' token left' : ' tokens left')
+}
+
 const fields = ['summary', 'message', 'description', 'detail', 'reason', 'text', 'content', 'error']
 
 /** Не угадываем смысл произвольных полей, даже внутри строки JSON. */
@@ -38,5 +43,5 @@ export function plainNotice(value: unknown, fallback = 'System update', depth = 
   if (/^[a-z0-9]+(?:-[a-z0-9]+)*[_-][a-z0-9_-]*\d[a-z0-9_-]{7,}$/i.test(body)) return fallback
   if (/[<>{}\[\]]|(?:^|\s)[\w.-]+=/u.test(body) || !/\p{L}/u.test(body)) return fallback
   if (/^[\w-]+$/.test(body) && /_/.test(body)) return words(body) || fallback
-  return body.length > 155 ? body.slice(0, 152).trimEnd() + '…' : body
+  return tokenNotice(body) ?? (body.length > 155 ? body.slice(0, 152).trimEnd() + '…' : body)
 }

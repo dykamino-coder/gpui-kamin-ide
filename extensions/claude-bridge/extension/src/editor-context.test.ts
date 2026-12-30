@@ -13,7 +13,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (_name: string, fn:
 const pairs = new SessionPairs()
 const chats = { chatOf: (id: string) => pairs.tabs.get(id), sessionOf: (tab: string) => pairs.sessions.get(tab) }
 const broadcast = vi.fn()
-const file = { path: '/a/example.txt', startLine: 2, endLine: 3, text: 'local' }
+const file = { path: '/a/example.txt', startLine: 2, endLine: 3, text: 'ab\nxy', ranges: [[2, 3, 2, 5, 2], [3, 3, 3, 5, 2]] }
 
 it('never guesses the editor from window focus on an older host', () => {
   pairs.bind('one', 'a')

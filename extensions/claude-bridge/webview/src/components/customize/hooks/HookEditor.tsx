@@ -117,16 +117,12 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
         </h2>
 
         <div style={rowStyle}>
-          <Field
-            label="Event"
+          <FormSelect label="Event"
             hint={eventSupport(event)}
-          >
-            <FormSelect
-              value={event}
-              onChange={setEvent}
-              options={isHookEvent(event) ? eventOptions : [{ value: event, label: event }, ...eventOptions]}
-            />
-          </Field>
+            value={event}
+            onChange={setEvent}
+            options={isHookEvent(event) ? eventOptions : [{ value: event, label: event }, ...eventOptions]}
+          />
         </div>
 
         <div style={rowStyle}>
@@ -155,29 +151,25 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
               </Field>
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:var(--space-3);margin-bottom:var(--space-3)">
-              <Field label="Shell">
-                <FormSelect
-                  value={shell}
-                  onChange={setShell}
-                  options={[
-                    { value: 'bash', label: 'bash', icon: 'fa-terminal' },
-                    { value: 'powershell', label: 'powershell', icon: 'fa-square-binary' },
-                    { value: 'sh', label: 'sh', icon: 'fa-terminal' },
-                    { value: 'zsh', label: 'zsh', icon: 'fa-terminal' },
-                  ]}
-                />
-              </Field>
-              <Field label="Where runs">
-                <FormSelect
-                  value={host}
-                  onChange={setHost}
-                  options={[
-                    { value: 'auto', label: 'auto (smart default)', icon: 'fa-shuffle', description: 'Bridge picks based on event/matcher' },
-                    { value: 'local', label: 'local — your machine', icon: 'fa-bolt', description: 'Files, git, npm, IDE access' },
-                    { value: 'server', label: 'server — bridge container', icon: 'fa-server', description: 'JSON transformation / HTTP only' },
-                  ]}
-                />
-              </Field>
+              <FormSelect label="Shell"
+                value={shell}
+                onChange={setShell}
+                options={[
+                  { value: 'bash', label: 'bash', icon: 'fa-terminal' },
+                  { value: 'powershell', label: 'powershell', icon: 'fa-square-binary' },
+                  { value: 'sh', label: 'sh', icon: 'fa-terminal' },
+                  { value: 'zsh', label: 'zsh', icon: 'fa-terminal' },
+                ]}
+              />
+              <FormSelect label="Where runs"
+                value={host}
+                onChange={setHost}
+                options={[
+                  { value: 'auto', label: 'auto (smart default)', icon: 'fa-shuffle', description: 'Bridge picks based on event/matcher' },
+                  { value: 'local', label: 'local — your machine', icon: 'fa-bolt', description: 'Files, git, npm, IDE access' },
+                  { value: 'server', label: 'server — bridge container', icon: 'fa-server', description: 'JSON transformation / HTTP only' },
+                ]}
+              />
             </div>
             <Switch checked={execForm} onChange={setExecForm} label="Exec form"
               description="One argument per line, required for safe user_config interpolation" />

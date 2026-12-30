@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import button from '@kamin/bridge-ui/Button.module.css'
+import modalFrame from '@kamin/bridge-ui/Modal.module.css'
 import { installBrowserEffects, NOTICE_MS } from './browser-effects'
 
 type Listener = (frame: unknown) => void
@@ -105,7 +107,7 @@ describe('browser host effects', () => {
     const stack = plain[0]!.parentElement!
     expect(stack.style).toMatchObject({ position: 'fixed', overflowY: 'auto', maxHeight: 'calc(100vh - 16px)' })
     expect(plain[0]!.style.pointerEvents).toBe('auto')
-    expect(document.getElementById('browser-effect-style')!.textContent).toContain('padding:2px 6px;pointer-events:auto')
+    expect(plain[0].querySelector('button')?.classList.contains(button.ghost)).toBe(true)
     await vi.advanceTimersByTimeAsync(NOTICE_MS)
     expect(document.querySelector('dialog')).toBeNull()
     expect(posted).toEqual([{ kind: 'send', channel: 'workspace:effect-result', args: ['message', null] }])
@@ -142,9 +144,8 @@ describe('browser host effects', () => {
     const { effect } = host()
     effect('message', { level: 'info', text: 'Using native terminal delivery for this message.', actions: [] })
     effect('message', { level: 'error', text: 'Delivery failed.', actions: [] })
-    const style = document.getElementById('browser-effect-style')?.textContent ?? ''
-    expect(style).toContain('dialog.browser-effect{background:var(--bg-primary)')
-    expect(style).not.toContain('border-left:')
+    expect(plain[0].classList.contains(modalFrame.modal)).toBe(true)
+    expect(plain[1].querySelector('button')?.classList.contains(button.compact)).toBe(true)
     expect(plain[0]!.classList.contains('browser-effect')).toBe(true)
     expect(plain[1]!.classList.contains('level-error')).toBe(true)
     // Still the "Dismiss" button a user and the acceptance runner find by name.
@@ -233,6 +234,6 @@ describe('browser host effects', () => {
     expect(stack.children).toHaveLength(51)
     expect(stack.lastElementChild!.textContent).toContain('×3')
     expect(stack.scrollTop).toBe(stack.scrollHeight)
-    expect(document.getElementById('browser-effect-style')!.textContent).not.toContain('border-left:')
+    expect(stack.lastElementChild!.classList.contains(modalFrame.modal)).toBe(true)
   })
 })

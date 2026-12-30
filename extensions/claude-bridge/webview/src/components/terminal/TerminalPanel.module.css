@@ -1,27 +1,15 @@
 .panel {
-  width: 500px;
-  min-width: 200px;
-  max-width: 60vw;
   display: none;
+  flex: 1;
+  width: 100%;
+  min-width: 200px;
   flex-direction: column;
-  margin: 6px;
-  border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--term-bg);
   position: relative;
 }
 
 .visible {
   display: flex;
-}
-
-.fill {
-  flex: 1;
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  border-radius: 0;
-  background: transparent;
 }
 
 .terminalArea {
@@ -50,27 +38,8 @@
   padding: 16px;
   text-align: center;
   background: var(--term-bg);
-  color: var(--text-muted, #838aa0);
-  font-size: var(--fs-sm, 12px);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
   pointer-events: none;
   z-index: 2;
-}
-
-.resizeHandle {
-  width: 4px;
-  background: var(--bg-surface);
-  cursor: col-resize;
-  flex-shrink: 0;
-  transition: background var(--motion-fast);
-  align-self: stretch;
-  position: relative;
-  /* Above the right-panel column's left-edge invisible drag handle so a
-     user grabbing the chat/terminal split is never intercepted by the
-     plan-files column when both are visible. */
-  z-index: 10;
-}
-
-.resizeHandle:hover,
-.resizeHandleDragging {
-  background: var(--accent-primary);
 }

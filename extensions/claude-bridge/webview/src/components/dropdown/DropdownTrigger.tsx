@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 
 interface DropdownTriggerProps {
@@ -19,7 +20,7 @@ export function DropdownTrigger({
   open = false,
 }: DropdownTriggerProps): JSX.Element {
   return (
-    <button class="perm-trigger" type="button" onClick={onClick}
+    <Button size="bare" class="perm-trigger" aria-haspopup="menu" onClick={onClick}
       aria-expanded={open}
       title={[owner, label, secondaryLabel].filter(Boolean).join(' · ')}>
       {typeof icon === 'string' ? <i class={`fas ${icon}`} /> : icon}
@@ -27,6 +28,6 @@ export function DropdownTrigger({
       <span>{label}</span>
       {secondaryLabel && <span class="perm-trigger-secondary">{secondaryLabel}</span>}
       <i class={`fas ${open ? 'fa-chevron-up' : 'fa-chevron-down'} perm-chevron`} />
-    </button>
+    </Button>
   )
 }

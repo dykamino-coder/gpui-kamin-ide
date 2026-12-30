@@ -9,7 +9,7 @@ export type AgentSection = 'agents' | 'plan' | 'todos'
 export function AgentsPanel({ section, select }: { section: AgentSection; select: (next: AgentSection) => void }) {
   return <>
     <div class="ws-agent-sections">
-      <PanelTabs<AgentSection> active={section} onChange={select} tabs={[
+      <PanelTabs<AgentSection> label="Agent views" active={section} onChange={select} tabs={[
         { key: 'agents', label: 'Agents' }, { key: 'plan', label: 'Plan' }, { key: 'todos', label: 'Todos' },
       ]} />
     </div>

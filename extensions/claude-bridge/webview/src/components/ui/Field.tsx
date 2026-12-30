@@ -1,41 +1,56 @@
 import { cloneElement, isValidElement, type JSX, type ComponentChildren, type Ref, type VNode } from 'preact'
 import { useId } from 'preact/hooks'
 import styles from '@kamin/bridge-ui/Field.module.css'
+import { bindField, type FieldBinding } from '@kamin/bridge-ui/field'
+export type { FieldBinding }
 
 interface Props {
   htmlFor?: string
-  label: string
+  label: ComponentChildren
   /** Renders a required marker after the label. */
   required?: boolean
   /** Help text under the input (hidden when `error` is set). */
   hint?: ComponentChildren
   /** Error text under the input — replaces the hint and colors red. */
   error?: ComponentChildren
-  children: ComponentChildren
+  children: ComponentChildren | ((control: FieldBinding) => JSX.Element)
 }
 
-/** Label + required + hint/error scaffold around any input. One source of truth
- *  for form-field chrome so Settings, MCP and Hook forms stop each redefining it.
- *  The `*` marker is a visual affordance (aria-hidden) — required semantics ride
- *  on the wrapped input's own `required`/`aria-required` when the caller sets it. */
+type ControlProps = JSX.IntrinsicElements['input']
+
+/** A single input inherits the label and any current message. Compound
+ *  controls use the render callback to put those attributes on their focus
+ *  target. Required remains descriptive; form validation belongs to the caller. */
 export function Field({ htmlFor, label, required, hint, error, children }: Props): JSX.Element {
   const unique = useId()
-  if (isValidElement(children) &&
-      (children.type === TextInput || children.type === TextArea || children.type === Select ||
+  const message = error || hint
+  let target: JSX.IntrinsicElements['label']['htmlFor'] = htmlFor
+  const binding = bindField(htmlFor || unique, {
+    message: message ? unique + '-message' : undefined, required, invalid: !!error,
+  })
+  if (typeof children === 'function') {
+    target = binding.id
+    children = children(binding)
+  } else if (isValidElement(children) &&
+      (children.type === ChoiceInput || children.type === TextInput || children.type === TextArea || children.type === Select ||
        children.type === 'input' || children.type === 'select' || children.type === 'textarea')) {
-    const control = children as VNode<{ id?: string; type?: string; class?: string; className?: string }>
-    htmlFor = control.props.id ?? htmlFor ?? unique
-    const nativeCheck = control.type === 'input' && control.props.type === 'checkbox'
-    const styled = nativeCheck && !control.props.class && !control.props.className
-    children = cloneElement(control, styled ? { id: htmlFor, class: styles.checkbox } : { id: htmlFor })
+    const control = children as VNode<ControlProps>
+    const props = control.props
+    target = props.id || binding.id
+    const linked = [props['aria-describedby'], binding['aria-describedby']].filter(Boolean).join(' ')
+    const check = control.type === 'input' && props.type === 'checkbox'
+    children = cloneElement(control, {
+      ...binding, id: target,
+      ...(linked && { 'aria-describedby': linked }),
+      ...(check && !props.class && !props.className && { class: styles.checkbox }),
+    })
   }
+  const title = <>{label}{required && <span class={styles.required} aria-hidden="true">*</span>}</>
   return (
-    <div class={styles.field}>
-      <label htmlFor={htmlFor} class={styles.label}>
-        {label}{required ? <span class={styles.required} aria-hidden="true">*</span> : null}
-      </label>
+    <div data-field="" class={styles.field}>
+      {target ? <label htmlFor={target} class={styles.label}>{title}</label> : <span class={styles.label}>{title}</span>}
       {children}
-      {error ? <span class={styles.error}>{error}</span> : hint ? <span class={styles.hint}>{hint}</span> : null}
+      {message ? <span id={binding['aria-describedby']} class={error ? styles.error : styles.hint}>{message}</span> : null}
     </div>
   )
 }
@@ -60,4 +75,20 @@ export function Select({ compact, options, children, ...props }: JSX.IntrinsicEl
       {options?.map(({ value, label }) => <option key={value} value={value}>{label}</option>) ?? children}
     </select>
   )
+}
+
+type ChoiceProps = Omit<ControlProps, 'type' | 'role' | 'ref' | 'indeterminate'> & {
+  type?: 'radio' | 'checkbox'
+  mixed?: boolean
+  /** A surrounding label paints a custom mark, e.g. a numbered answer. */
+  customMark?: boolean
+}
+
+/** Preserve native selection, Space and radio-group focus. A partial group is
+ *  a DOM property, independent from the value that is sent on submission. */
+export function ChoiceInput({ type = 'checkbox', mixed, customMark, ...props }: ChoiceProps): JSX.Element {
+  const update = (box: HTMLInputElement | null) => { if (box) box.indeterminate = !!mixed }
+  const choice = type === 'checkbox' ? { type, ref: update } : { type }
+  const classes = customMark ? props.class : [styles.checkbox, props.class].filter(Boolean).join(' ')
+  return <input {...props} {...choice} class={classes} />
 }

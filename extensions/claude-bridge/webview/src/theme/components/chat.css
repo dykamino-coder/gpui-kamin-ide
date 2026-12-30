@@ -60,50 +60,27 @@ body {
 .status.disconnected { background: var(--accent-red); color: var(--pill-ink); }
 .status.connecting { background: var(--accent-yellow); color: var(--pill-ink); }
 .status.error { background: var(--accent-red); color: var(--pill-ink); }
-.header-btn {
-  background: none;
-  border: none;
-  color: var(--text-primary);
-  padding: 4px 10px;
-  /* Inside `.header-btn-group` (12px outer, 2px padding) → 12-2 = 10. */
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-size: var(--fs-base);
-}
-.header-btn:hover { background: var(--bg-surface); }
-.header-btn.active {
-  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
-  color: var(--accent-primary);
-}
-.header-btn.active:hover {
-  background: color-mix(in srgb, var(--accent-primary) 20%, transparent);
-}
-.header-btn.danger { color: var(--accent-red); }
-.header-btn.danger:hover { background: color-mix(in srgb, var(--accent-red) 13%, transparent); }
-.header-btn.warning { color: var(--accent-yellow); }
-.header-btn.warning:hover { background: color-mix(in srgb, var(--accent-yellow) 13%, transparent); }
 .header-btn-group {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 1px;
   background: transparent;
-  /* Capsule containing micro buttons. Inner btns get 10px (12-2). */
   border-radius: var(--radius-md);
   padding: 2px;
 }
 .header-btn-group .header-btn {
   border: none;
-  border-radius: 9px;
-  width: 30px;
-  height: 30px;
+  border-radius: var(--button-radius);
+  width: var(--button-height);
+  height: var(--button-height);
   padding: 0;
   /* A sign of the icon font fills its size; a 15px icon of the program has a margin. */
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
   background: transparent;
 }
-.header-btn-group .header-btn:hover { background: var(--bg-raised); color: var(--text-primary); }
+.header-btn-group .header-btn:enabled:hover { background: var(--bg-raised); color: var(--text-primary); }
 
 /* ─── Content Area (split panel) ──────────────── */
 .content-area {

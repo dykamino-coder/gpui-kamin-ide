@@ -1,0 +1,6 @@
+Cancel a pending hover timer on mouse down or wheel input. The input ends
+the hover before its tooltip was painted. Previously the timer still built
+the view and refreshed the entire window after the show delay, even when
+the application had opened a menu and suppressed the tooltip. Keep visible
+interactive tooltips and their hide grace period. A subsequent mouse move
+can start a fresh hover. Covered by elements::div::tests::cancel_tooltip.

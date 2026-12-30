@@ -114,6 +114,37 @@ describe('a turn the person stopped', () => {
   })
 })
 
+describe('a command of the console itself', () => {
+  const COMMAND = { stopped: false, started: false }
+
+  it('is not told of as a finished turn, and the turn after it is', () => {
+    const ends: string[] = []
+    const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+    idle.track('', true, false) // the title turns while the skills are read again
+    idle.read(COMMAND, 'command')
+    idle.track('', false, false)
+    settleIdle()
+    idle.track('', true, false)
+    idle.read({ stopped: false, started: true }, 'turn')
+    idle.track('', false, false)
+    settleIdle()
+    expect(ends).toEqual(['command', 'completed'])
+  })
+
+  it('inside a turn does not hide the end of the turn', () => {
+    for (const hook of [true, false]) {
+      const ends: string[] = []
+      const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+      idle.track('', true, hook)
+      if (!hook) idle.read({ stopped: false, started: true }, 'turn')
+      idle.read(COMMAND, 'command')
+      idle.track('', false, hook)
+      settleIdle()
+      expect(ends).toEqual(['completed'])
+    }
+  })
+})
+
 describe('BR-23: одно уведомление о завершении на виток', () => {
   it('мигания OSC внутри витка не дают лишних уведомлений', () => {
     const t = tracker()

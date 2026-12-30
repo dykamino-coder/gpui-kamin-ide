@@ -33,7 +33,7 @@ function home() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url, options) => {
-      if (!url.endsWith('/published')) bodies.push(options.body)
+      if (!url.endsWith('/published')) bodies.push(await new Response(options.body).text())
       return new Response('{}')
     }),
   )

@@ -1,6 +1,5 @@
 .controls {
-  flex-wrap: wrap;
-  row-gap: 2px;
+  flex-wrap: nowrap;
 }
 
 .controls > :last-child {
@@ -14,29 +13,43 @@
   }
 }
 
-/* The middle may shrink to nothing: its content never adds a row. */
+/* Measure the actual space between the mode and model, including long model names. */
 .middle {
   display: flex;
   justify-content: center;
-  min-width: 0;
+  container: steer / inline-size;
+  /* Reserve the shortcut before a draft or a turn arrives. */
+  min-width: 44px;
   overflow: hidden;
 }
 
 .steer {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   display: block;
+  white-space: nowrap;
 }
 
-@container composer (max-width: 350px) {
+@container steer (width < 218px) {
+  .full { display: none; }
+}
+
+@container steer (width < 132px) {
+  .detail { display: none; }
+  .middle > .steer { padding-inline: 2px; font-size: 12px; }
+}
+
+@container composer (max-width: 580px) {
+  .controls:global(#input-controls) :global(.perm-trigger-owner),
+  .controls:global(#input-controls) :global(.perm-trigger-secondary) { display: none; }
+}
+
+@container composer (max-width: 390px) {
   /* The shield alone says the mode; its name is in the tooltip. */
   .controls > :first-child :global(.perm-trigger > span) { display: none; }
   .controls > :first-child :global(.perm-chevron) { display: none; }
-  .controls > .middle:empty { display: none; }
 }
 
 @container composer (max-width: 260px) {
   .controls:global(#input-controls) :global(.perm-trigger) { padding-inline: 2px; }
-  .controls > :last-child { max-width: 68%; }
+  .controls > :last-child { max-width: calc(100% - 72px); }
 }

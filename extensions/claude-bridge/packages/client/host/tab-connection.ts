@@ -28,6 +28,7 @@ export class TabConnection {
       view: TabView
       /** The hook upload of the session start failed. */
       uploadFailed(): boolean
+      uploadNotice?(): string | undefined
       status(status: ConnectionState['status']): void
     },
   ) {}
@@ -50,7 +51,7 @@ export class TabConnection {
   /** What the views get; an authenticated tab is a connected one to them. */
   shown(): ConnectionState {
     return <ConnectionState>toRendererConnectionState(this.state, this.authority, this.generation, this.sequence,
-      this.revision, this.tab.uploadFailed())
+      this.revision, this.tab.uploadFailed(), this.tab.uploadNotice?.())
   }
 
   publishState(): void {

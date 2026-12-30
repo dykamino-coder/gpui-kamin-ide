@@ -16,6 +16,7 @@ it('a chat that waits for the person has the same mark in the list and on its ta
   act(() => render(<><SessionTabs /><SessionSidebar /></>, document.body))
   const marks = (within: string) => [...document.querySelectorAll(`${within} [aria-label="Waiting for you"]`)]
   const [onTab, inList] = [marks('[role=tab]'), marks('.ws-session-row')]
+  expect(document.querySelector('.ws-status')).toBeNull()
   expect(onTab).toHaveLength(1)
   expect(onTab[0]!.closest('[role=tab]')!.textContent).toContain('asker')
   expect(inList).toHaveLength(1)
@@ -44,4 +45,17 @@ it('keeps the same chat tile around a pin and on its row', () => {
   expect(tile.querySelector('.fa-thumbtack')).not.toBeNull()
   expect(tile.style.getPropertyValue('--chat-color')).toBe('#1278ab')
   expect(tile.style.getPropertyValue('--chat-color')).toBe(row.style.getPropertyValue('--chat-color'))
+})
+
+it('keeps the difference at the start when duplicate chats change places', () => {
+  const name = 'The same long session name in the same project'
+  const pair = ['a', 'b'].map(id => ({ ...Object(tab(id)), sessionTitle: name }))
+  tabs.value = pair
+  act(() => render(<><SessionTabs /><SessionSidebar /></>, document.body))
+  const label = (id: string) => document.querySelector('[data-tab-id="' + id + '"]')?.textContent
+  expect(label('a')).toBe('1 · ' + name)
+  expect(label('b')).toBe('2 · ' + name)
+  act(() => { tabs.value = [...pair].reverse() })
+  expect(label('a')).toBe('1 · ' + name)
+  expect(document.querySelector('.ws-session-row')?.parentElement?.textContent).toContain('2 · ' + name)
 })

@@ -79,3 +79,29 @@ it('keeps mixed selection native, restores focus and separates dialog actions fr
     root.remove()
   }
 })
+
+it('names icon actions without replacing a supplied accessible name', () => {
+  render(<div>
+    <Button size="icon" icon="fa-copy" title="Copy message" />
+    <Button size="icon" aria-label="Save file" title="More about saving" />
+    <Button size="icon" aria-labelledby="save" title="More about saving" />
+    <Button title="Additional information">Export</Button>
+  </div>, root)
+  expect(Array.from(root.querySelectorAll('button'), b => b.getAttribute('aria-label')))
+    .toEqual(['Copy message', 'Save file', null, null])
+})
+
+it('uses native non-submit actions with the shared disabled state in a header', () => {
+  const click = vi.fn()
+  render(<form>
+    <Button headerLabel="Reload" disabled onClick={click} />
+    <Button type="submit" variant="primary">Save</Button>
+  </form>, root)
+  const [reload, save] = root.querySelectorAll('button')
+  expect(reload!.type).toBe('button')
+  expect(save!.type).toBe('submit')
+  expect(reload!.classList.contains(button.bare!)).toBe(true)
+  expect(reload!.disabled).toBe(true)
+  reload!.click()
+  expect(click).not.toHaveBeenCalled()
+})

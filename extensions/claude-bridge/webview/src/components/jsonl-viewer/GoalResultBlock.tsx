@@ -1,3 +1,4 @@
+import styles from './GoalResultBlock.module.css'
 import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
@@ -35,36 +36,24 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
   const lines = reason.split('\n').filter(l => l.trim())
   const head = lines[0] ?? (ok ? 'Goal reached' : 'Goal not reached yet')
   const rest = lines.slice(1).join('\n')
-  const accent = ok ? 'var(--accent-green)' : 'var(--accent-yellow)'
 
   return (
-    <div
-      style="border:1px solid var(--line);border-radius:var(--radius-md);background:var(--bg-raised);padding:10px 12px;margin:6px 0"
-    >
-      <div style="display:flex;align-items:center;gap:8px">
-        <i
-          class={`fas ${ok ? 'fa-circle-check' : 'fa-circle-half-stroke'}`}
-          style={`color:${accent};font-size:var(--fs-sm)`}
-          aria-hidden="true"
-        />
-        <span style={`font-weight:600;font-size:var(--fs-xs);color:${accent};letter-spacing:.02em`}>
-          {ok ? 'Goal reached' : 'Goal in progress'}
-        </span>
+    <div class={ok ? styles.card + ' ' + styles.reached : styles.card}>
+      <div class={styles.label}>
+        <i class={`fas ${ok ? 'fa-circle-check' : 'fa-circle-half-stroke'}`} aria-hidden="true" />
+        {ok ? 'Goal reached' : 'Goal in progress'}
       </div>
-      <div style="margin-top:6px;font-size:var(--fs-sm);color:var(--text-secondary);line-height:1.5">
-        {head}
-      </div>
+      <div>{head}</div>
       {rest && (
         <>
           <Button size="compact" variant="ghost" aria-expanded={open}
-            onClick={() => { setOpen(o => !o) }} style="margin-top:var(--space-2)"
+            onClick={() => { setOpen(o => !o) }}
           >
             <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} aria-hidden="true" />
             {open ? 'Hide details' : 'Details'}
           </Button>
           {open && (
             <div
-              style="margin-top:6px;font-size:var(--fs-sm);color:var(--text-secondary);line-height:1.55"
               dangerouslySetInnerHTML={{ __html: renderMarkdown(rest, { workspaceLinks: true }) }}
             />
           )}

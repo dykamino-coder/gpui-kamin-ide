@@ -4,7 +4,7 @@
 pub(super) type Force = (f32, f32);
 
 /// The edge of a drop that goes first, and the one that follows it.
-const LEADING: Force = (720.0, 46.0);
+pub(super) const LEADING: Force = (720.0, 46.0);
 const TRAILING: Force = (430.0, 34.0);
 const FADE: Force = (600.0, 50.0);
 /// The springs are counted in steps no longer than this, in seconds.
@@ -38,7 +38,7 @@ impl Spring {
     /// A travelling edge stops at the destination. Letting it pass would
     /// repaint the neighbouring cell again on the way back. Reversing the
     /// target before arrival keeps the current velocity.
-    fn glide(&mut self, force: Force, dt: f32) {
+    pub(super) fn glide(&mut self, force: Force, dt: f32) {
         let before = self.to - self.at;
         self.step(force, dt);
         if before * (self.to - self.at) <= 0.0 {

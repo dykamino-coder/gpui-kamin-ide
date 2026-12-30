@@ -23,3 +23,13 @@
 }
 
 .notice-caption { overflow-wrap: anywhere; padding-block: 5px; line-height: 1.5; }
+
+.service-warning { padding-block: 6px; }
+.service-warning .service-line { color: var(--text-primary); white-space: pre-wrap; }
+.service-warning .fa-triangle-exclamation { margin-left: -24px; color: var(--accent-yellow); }
+.asst-merge-container .service-warning .fa-triangle-exclamation { margin-left: 0; }
+.service-warning summary { cursor: pointer; list-style: none; }
+.service-warning summary:hover .fa-chevron-right { color: var(--text-primary); }
+.service-warning .fa-chevron-right { color: var(--text-muted); font-size: 10px; }
+.service-warning details[open] .fa-chevron-right { transform: rotate(90deg); }
+.service-warning pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }

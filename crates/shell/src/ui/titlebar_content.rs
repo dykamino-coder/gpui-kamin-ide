@@ -12,8 +12,8 @@ use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// Shows and hides the sidebar. While it is hidden its command field is too,
-/// so the field stands here as a button.
+/// Zen replaces the sidebar toggle with the hidden rail's Customize button.
+/// The command button stands in for the sidebar's search field in both modes.
 pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
     let send = |event: ShellEvent| {
         let tx = state.tx.clone();
@@ -21,10 +21,27 @@ pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
             let _ = tx.try_send(event.clone());
         }
     };
-    let tip = if state.sidebar_visible {
-        "Hide sidebar"
+    let (id, tip, event, icon) = if state.zen {
+        (
+            "zen-customize",
+            "Customize",
+            ShellEvent::Cz(crate::events::CzEvent::ToggleCustomize),
+            gpui::svg()
+                .path(crate::ui::activity::glyphs::CUSTOMIZE)
+                .flex_shrink_0()
+                .size(px(16.0)),
+        )
     } else {
-        "Show sidebar"
+        (
+            "toggle-sidebar",
+            if state.sidebar_visible {
+                "Hide sidebar"
+            } else {
+                "Show sidebar"
+            },
+            ShellEvent::ToggleSidebar,
+            ui_icon("panel-left", 16.0),
+        )
     };
     div()
         .relative()
@@ -33,17 +50,15 @@ pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
         .items_center()
         .gap(px(m::SPACE_1))
         .child(probe_area("left-cluster"))
-        .when(!state.zen, |left| {
-            left.child(action_button(
-                "toggle-sidebar",
-                tip,
-                p,
-                false,
-                send(ShellEvent::ToggleSidebar),
-                (ui_icon("panel-left", 16.0), None),
-                Some(crate::ui::tabs::chip_style::TABS),
-            ))
-        })
+        .child(action_button(
+            id,
+            tip,
+            p,
+            false,
+            send(event),
+            (icon, None),
+            Some(crate::ui::tabs::chip_style::TABS),
+        ))
         .when(!state.sidebar_shown, |el| {
             el.child(action_button(
                 "command-search",

@@ -10,7 +10,8 @@ use smol::channel::Sender;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::icon::ui_icon;
-use crate::ui::status::item::SIDE;
+use crate::ui::motion::glide::Ground;
+use crate::ui::status::item::{SIDE, STATUS, control};
 
 /// `ver` — версия из манифеста, `version` — текущая; `downloading` —
 /// (скачано, всего) во время установки.
@@ -20,8 +21,8 @@ pub(crate) fn update_pill(
     version: &str,
     tx: &Sender<ShellEvent>,
     p: &Palette,
-) -> gpui::Stateful<gpui::Div> {
-    div()
+) -> gpui::AnyElement {
+    let pill = div()
         .id("update-pill")
         .flex()
         .items_center()
@@ -32,29 +33,10 @@ pub(crate) fn update_pill(
         .bg(tint(rgba(p.accent_primary), 0.16))
         .text_color(rgba(p.accent_primary))
         .font_weight(gpui::FontWeight(560.0))
-        // Во время закачки оригинал рисует `div` без `.clickable` —
-        // курсор обычный
-        .when(downloading.is_none(), |d| d.cursor_pointer())
-        .hover({
-            let hb = tint(rgba(p.accent_primary), 0.26);
-            move |s| s.bg(hb)
-        })
         .tooltip(crate::ui::tooltip::tooltip(match downloading {
             Some(_) => "Downloading the KaminADE update…".to_string(),
             None => format!("Update to KaminADE {ver} — you have {version}"),
         }))
-        // `installUpdate()` — качаем и ставим САМИ, как оригинал;
-        // повторный клик во время установки игнорируется
-        // (просьба юзера)
-        .on_mouse_down(gpui::MouseButton::Left, {
-            let tx = tx.clone();
-            let busy = downloading.is_some();
-            move |_, _, _| {
-                if !busy {
-                    let _ = tx.try_send(ShellEvent::Cz(CzEvent::StartUpdateInstall));
-                }
-            }
-        })
         .when(downloading.is_some(), |d| d.relative().overflow_hidden())
         .when_some(downloading, |d, (done, total)| {
             let frac = match total {
@@ -97,5 +79,22 @@ pub(crate) fn update_pill(
                     }
                     None => format!("Update {ver}"),
                 }),
-        )
+        );
+    let id = "update-pill";
+    if downloading.is_some() {
+        return control(STATUS, pill, id, Ground::Own, p, None);
+    }
+    let tx = tx.clone();
+    // Composite the moving highlight under the existing accent fill.
+    let hover = tint(rgba(p.accent_primary), (0.26 - 0.16) / (1.0 - 0.16));
+    control(
+        STATUS,
+        pill,
+        id,
+        Ground::Hover(hover),
+        p,
+        Some(Box::new(move || {
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::StartUpdateInstall));
+        })),
+    )
 }

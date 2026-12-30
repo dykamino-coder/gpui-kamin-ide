@@ -1,3 +1,4 @@
+import { switchButton } from '@kamin/bridge-ui/switch'
 import { action } from '../shared/controls'
 import { useEffect, useRef, useState } from 'preact/compat'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
@@ -54,11 +55,11 @@ export function EngineCard({
       setRefreshing(false)
     }
   }
-  const toggle = async () => {
+  const toggle = async (enabled: boolean) => {
     setSaving(true)
     setError(null)
     try {
-      await setEnabled(engine.id, !engine.enabled)
+      await setEnabled(engine.id, enabled)
       await refresh()
     } catch (err) {
       setError((err as Error).message)
@@ -110,16 +111,12 @@ export function EngineCard({
         ]}
         titleExtra={
           <button
-            type="button"
-            role="switch"
-            aria-checked={engine.enabled}
+            {...switchButton(engine.enabled, saving ? 'saving' : false, toggle)}
             aria-label={`Enable ${engine.displayName}`}
             title={engine.enabled ? 'Enabled' : 'Disabled'}
             class="ade-switch"
-            disabled={saving}
-            onClick={() => void toggle()}
           >
-            <span class="ade-track" />
+            <span class="ade-track" aria-hidden="true" />
           </button>
         }
         action={{

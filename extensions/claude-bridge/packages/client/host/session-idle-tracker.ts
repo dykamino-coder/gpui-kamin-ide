@@ -47,7 +47,11 @@ export class SessionIdleTracker {
    *  itself; an answer that ends the turn says so. */
   private stop: { idle: boolean; written: boolean; typed: boolean } | null = null
 
-  constructor(private onIdle: (rawTitle: string, status: 'completed' | 'interrupted') => void) {}
+  /** What the work was, as far as the CLI's events and the transcript say. */
+  private work: 'turn' | 'command' | undefined
+
+  /** `command`: the console ran one of its own commands, no turn has ended. */
+  constructor(private onIdle: (rawTitle: string, status: 'completed' | 'interrupted' | 'command') => void) {}
 
   /** The person stopped the turn: its end is no news to them. */
   stopped(typed = false): void {
@@ -64,7 +68,8 @@ export class SessionIdleTracker {
   /** What the transcript says of the turns. A message that waited for the stop
    *  begins its turn with no idle between; the message of the stopped turn can
    *  come later than the person's Stop, but not later than the written one. */
-  read({ stopped, started, finished }: TurnBounds): void {
+  read({ stopped, started, finished }: TurnBounds, work?: 'turn' | 'command'): void {
+    if (work && this.work !== 'turn') this.work = work
     if (stopped) this.stopped()
     else if (finished && this.stop?.typed) this.stop = null
     if (stopped && this.stop) this.stop.written = true
@@ -105,6 +110,7 @@ export class SessionIdleTracker {
     if (hookDriven) this.hookSeen = true
     if (isWorking) {
       if (hookDriven && this.stop?.idle) this.stop = null
+      if (hookDriven) this.work = 'turn'
       this.lastWorkingAt = Date.now()
       this.wasWorking = true
       if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null }
@@ -121,8 +127,9 @@ export class SessionIdleTracker {
       this.debounceTimer = null
       if (!this.wasWorking) return
       this.wasWorking = false // consume the working spell either way
-      const status = this.stop ? 'interrupted' : 'completed'
+      const status = this.stop ? 'interrupted' : this.work === 'command' ? 'command' : 'completed'
       this.stop = null
+      this.work = undefined
       if (this.settleActive()) return // attach-replay blip — not a real turn
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return
       this.onIdle(rawTitle ?? '', status)
@@ -135,5 +142,6 @@ export class SessionIdleTracker {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null }
     this.wasWorking = false
     this.stop = null
+    this.work = undefined
   }
 }

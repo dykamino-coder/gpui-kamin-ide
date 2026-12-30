@@ -102,7 +102,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry))
     this.idle = new SessionIdleTracker((rawTitle, status) => {
       this.permissions.retryPermissionChoice()
-      if (attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
+      if (status !== 'command' && attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
     })
   }
 
@@ -211,6 +211,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     const skills = () => this.ports.skills(this.window, this.tabId)
     if (this.help.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card } as ServerMessage))) return
     if (msg.type === 'session:not-running') return this.start.notRunning()
+    if (msg.type === 'session:created' && !this.start.accepts(msg.engine, msg.engineNotice)) return
     // Handoff, receipts and a resume the server could not find are the core's.
     const own = this.core.receive(msg)
     if (!own) return

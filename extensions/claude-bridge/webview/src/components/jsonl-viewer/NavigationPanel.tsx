@@ -61,10 +61,9 @@ export function NavigationPanel({ panel }: { panel: Panel }) {
           event.preventDefault()
           event.stopPropagation()
           send(panel.cancel)
-        } else if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) {
-          event.preventDefault()
+        } else if ((event.key === 'Enter' || event.key === ' ') && event.target instanceof HTMLButtonElement) {
+          // Let the button activate once, without reaching chat shortcuts.
           event.stopPropagation()
-          event.target.click()
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
           const index = buttons.indexOf(event.target as HTMLButtonElement)

@@ -1,3 +1,4 @@
+import { Choices } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import type { SkillItem } from '../../../signals/customize'
 import { isBrowserHost } from '../../../lib/webview-api'
@@ -43,7 +44,7 @@ export function SkillsList({ skills, filter, selectedPath, onSelect }: Props): J
   }
 
   return (
-    <>
+    <Choices vertical label="Skills">
       {Object.entries(groups).map(([group, items]) => (
         <SkillGroup key={group} title={group}>
           {items.map((s) => (
@@ -56,6 +57,6 @@ export function SkillsList({ skills, filter, selectedPath, onSelect }: Props): J
           ))}
         </SkillGroup>
       ))}
-    </>
+    </Choices>
   )
 }

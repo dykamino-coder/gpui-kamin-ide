@@ -80,6 +80,7 @@ pub fn session_actions_pill(
             }
         },
     ))
+    .child(super::pill::TOOLS.layer())
     .into_any_element()
 }
 /// The two ways to start a chat share a highlight.
@@ -134,11 +135,6 @@ pub(crate) fn action_row(
                 .child(div().w_full().truncate().child(label)),
         )
         .into_any_element()
-}
-/// Ширина пилюли проекта для клампа: кнопки по 24, gap 2, p 3×2, border 1×2.
-pub fn project_actions_pill_width(has_folder: bool) -> f32 {
-    let n = if has_folder { 3.0 } else { 2.0 };
-    n * 24.0 + (n - 1.0) * 2.0 + 8.0
 }
 /// Hover-пилюля действий группы проекта: add-session + reveal-folder (если
 /// у проекта есть папка) + delete-project.
@@ -195,5 +191,6 @@ pub fn project_actions_pill(
             }
         },
     ))
+    .child(super::pill::TOOLS.layer())
     .into_any_element()
 }

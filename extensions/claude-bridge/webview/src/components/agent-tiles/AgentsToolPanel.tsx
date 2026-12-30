@@ -80,7 +80,7 @@ export function AgentsToolPanel(): JSX.Element {
 
   return (
     <div style="display:flex;flex-direction:column;height:100%">
-      <PanelTabs
+      <PanelTabs label="Agents by status"
         active={tab}
         onChange={tab => save({ tab })}
         tabs={[

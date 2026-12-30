@@ -175,6 +175,7 @@ impl RootView {
             toasts: Vec::new(),
             answered_toasts: std::collections::HashSet::new(),
             toast_owners: Default::default(),
+            toast_stand: Default::default(),
             toast_timers: std::collections::HashMap::new(),
             web_menu: None,
             hover_pill: None,

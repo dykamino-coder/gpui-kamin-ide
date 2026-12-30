@@ -2,7 +2,7 @@ import { sendFrameNow } from './session-wire'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
 import { codexRuntime } from '../codex/codex-runtime'
-import { chooseEngineForNewChat } from '../engine/engine-auth'
+import { newChatRefusal } from '../engine/engine-auth'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { requestedEngine } from '../engine/engines'
 import { debugLog, errorLog } from '../logging'
@@ -36,32 +36,31 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
 
     // Admission reservations in createSession cover pending startups too.
     try {
-      // A new chat on a signed-out engine opens on the signed-in one,
-      // with a notice. Older clients send no engine and keep Claude;
-      // an engine this server does not run is refused.
       const requested = requestedEngine(msg.engine)
-      const engineChoice = requested
-        ? await startupStep(operation.signal, 'Selecting engine', () =>
-            chooseEngineForNewChat(requested, { runtime: codexRuntime() }),
-          )
-        : null
-      if (!ctx.ownsStartup(operation)) return
-      const sameEngine = !requested || engineChoice?.engine === requested
-      const model = sameEngine && isSafeModelId(msg.model) ? msg.model : undefined
+      const model = isSafeModelId(msg.model) ? msg.model : undefined
       const previous = claimPreviousSession({
         previousSessionId: msg.previousSessionId,
         tokenId: resolved.tokenId,
         ws: ctx.ws,
         holder: ctx.sessionWsMap.get(String(msg.previousSessionId)),
-        want: { engine: engineChoice?.engine ?? 'claude', cwd: msg.cwd || '', model },
+        want: { engine: requested ?? 'claude', cwd: msg.cwd || '', model },
       })
       if (previous) {
         ctx.authenticatedSessionId = previous.id
         ctx.authenticatedUser = resolved.userName
         ctx.authenticatedTokenId = resolved.tokenId
-        const created = engineChoice?.notice ? { engineNotice: engineChoice.notice } : undefined
-        attachLiveSession({ ...ctx.liveAttach, live: previous, msg, tokenId: resolved.tokenId, created })
+        attachLiveSession({ ...ctx.liveAttach, live: previous, msg, tokenId: resolved.tokenId })
         return
+      }
+      if (requested) {
+        const refusal = await startupStep(operation.signal, 'Checking engine', () =>
+          newChatRefusal(requested, { runtime: codexRuntime() }),
+        )
+        if (!ctx.ownsStartup(operation)) return
+        if (refusal) {
+          ctx.sendError(ctx.ws, refusal.reason, undefined, undefined, false, refusal.kind)
+          return
+        }
       }
       const bearerHash = tokenHash(msg.token)
       const session = await startupStep(
@@ -74,10 +73,7 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
             resolved.tokenId,
             {
               ...clientLaunchConfig(msg, bearerHash),
-              // Explicit per chat: clients send the user's main agent (agent:preferences).
-              ...(engineChoice ? { engine: engineChoice.engine } : {}),
-              // Model and effort belong to the requested engine, even when both support the same level.
-              ...(sameEngine ? {} : { effort: undefined }),
+              ...(requested ? { engine: requested } : {}),
               ...(model ? { model } : {}),
             },
             operation.signal,
@@ -95,7 +91,6 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
       sendFrameNow(ctx.ws, {
         type: 'session:created',
         ...startedSession(session),
-        ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
       })
       publishAttachedState(session, true)
       void sendAgentPreferences(ctx.ws, resolved.tokenId)

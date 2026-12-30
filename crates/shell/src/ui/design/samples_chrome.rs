@@ -4,7 +4,7 @@ use crate::colors::rgba;
 use crate::colors::tint;
 use crate::ui::design_panel::MONO;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
+use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -21,50 +21,50 @@ pub(crate) fn sample_section_header(p: &Palette) -> AnyElement {
         .child("Section")
         .into_any_element()
 }
-/// Элементы статус-бара: тот же рецепт, что в `status_bar.rs`
-/// (gap 4, px 8, r-xs, fs 11, глиф 12; ok/warn/brand-тона).
-pub(crate) fn sample_status_items(p: &Palette) -> AnyElement {
-    let item = |glyph: Option<&'static str>, text: &'static str, color: gpui::Rgba| {
-        // `.item:hover` — bg-surface 60 % + text-primary; ховера у семпла не
-        // было, хотя в оригинале он есть у каждого элемента
-        let hover_bg = rgba(p.raise);
-        let el = div()
-            .id(SharedString::from(format!("smp-sbi-{text}")))
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_1))
-            .px(px(m::SPACE_2))
-            .rounded(px(m::RADIUS_XS))
-            .text_size(px(m::FS_SECONDARY))
-            .text_color(color)
-            // `button { cursor: pointer }` — глобальное правило скелета
-            // (`theme/skeleton.css:25-31`), пилюли оригинала это `<button>`
-            // (у нас была стрелка)
-            .cursor_pointer()
-            .hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)))
-            .when_some(glyph, |d, g| d.child(crate::ui::icon::codicon(g, 12.0)))
-            .child(text);
-        // Пилюли оригинала — `<button>`, значит таб-стопы с
-        // `button:focus-visible` (`theme/global.css:38-43`); у нас колец не
-        // было вовсе
-        crate::ui::focus_ring::focusable(
-            el,
-            &format!("smp-sbi:{text}"),
-            m::RADIUS_XS,
-            rgba(p.accent_primary),
-        )
-    };
-    div()
-        .flex()
-        .flex_wrap()
-        .gap(px(m::SPACE_2))
-        .child(item(Some("\u{ea71}"), "3 active", rgba(p.accent_green)))
-        .child(item(Some("\u{ea6c}"), "2 failed", rgba(p.accent_yellow)))
-        .child(item(None, "UTF-8", rgba(p.text_muted)))
-        // `.brand { color: accent-primary; font-weight: 500 }`
-        .child(
-            item(None, "KaminADE 0.0.1", rgba(p.accent_primary))
-                .font_weight(gpui::FontWeight::MEDIUM),
+/// Real status items on a separate track, so previewing them cannot move
+/// the highlight of the application's own status bar.
+pub(crate) fn sample_status_items(
+    tx: &smol::channel::Sender<crate::host_link::ShellEvent>,
+    p: &Palette,
+) -> AnyElement {
+    use crate::ui::motion::glide::{Axis, Strip};
+    use crate::ui::status::item::{FONT, Sign, entry};
+    let strip = Strip::new("preview-status", Axis::Across, m::RADIUS_XS);
+    let tx = tx.clone();
+    let demo = Box::new(move || {
+        let _ = tx.try_send(crate::host_link::ShellEvent::Toast(
+            crate::ui::toasts::Toast {
+                id: format!("ds-status-{}", crate::ui::ds::state::next_id()),
+                severity: "info".into(),
+                message: "Sample workspace has three active extensions.".into(),
+                ..Default::default()
+            },
+        ));
+    });
+    strip
+        .around(
+            div()
+                .flex()
+                .h(px(m::status_height()))
+                .whitespace_nowrap()
+                .text_size(px(FONT))
+                .text_color(rgba(p.text_muted))
+                .child(entry(
+                    strip,
+                    Sign::Dot(rgba(p.accent_green)),
+                    "3 active",
+                    "Sample extensions",
+                    p,
+                    Some(demo),
+                ))
+                .child(entry(
+                    strip,
+                    Sign::None,
+                    "UTF-8",
+                    "Sample encoding",
+                    p,
+                    None,
+                )),
         )
         .into_any_element()
 }

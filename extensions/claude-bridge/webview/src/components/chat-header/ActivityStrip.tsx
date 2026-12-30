@@ -1,3 +1,4 @@
+import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
 import { activeTabId, activeSessionTitle, tabs } from '../../signals/tabs'
 import { submissions } from '../../signals/submissions'
@@ -30,22 +31,24 @@ export function ActivityStrip({ rows, results, fold, history }: {
 }): JSX.Element | null {
   const tabId = activeTabId.value
   if (!tabId || compactingTabs.value.has(tabId) || generatingImages.value.has(tabId)) return null
+  const tab = tabs.value.find(t => t.id === tabId)
+  if (!canShowTurnActivity.value) return null
+  const waiting = !!(tab?.asks || tabWaiting.value.get(tabId) || hasPendingQuestion(tabId))
   const working = tabWorking.value.get(tabId)
   // A local submission can precede the first CLI activity frame. The previous
   // tool and title still belong to the old turn during that interval.
   const sending = !working && submissionInFlight(submissions.value.get(tabId))
-    && tabs.value.find(tab => tab.id === tabId)?.status === 'connected'
-  if (!working && !sending) return null
+    && tab?.status === 'connected'
+  if (!waiting && !working && !sending) return null
   const title = activeSessionTitle.value
   const retry = streamRetry.value.get(tabId)
-  const waiting = tabWaiting.value.get(tabId) || hasPendingQuestion(tabId)
   const { label, preview } = sending ? { label: 'Sending…', preview: undefined } : currentActivity(rows, results)
   // A terminal title may be the command currently executed. Only expose
   // the structured activity label and keep arguments in the opened fold.
   const last = fold?._turnSteps.lastTool
   const status = (
     <ActivityIndicator
-      visible
+      visible waiting={waiting}
       text={waiting ? 'Waiting for your response' : retry?.text ?? label ?? (last ? `Working · last ${last}` : 'Working')}
       thinking={waiting || retry ? undefined : preview}
       color={title ? (resolvePinnedColor(pinnedTitleColors.value[title]) ?? getAgentColor(title) ?? undefined) : undefined}
@@ -54,7 +57,7 @@ export function ActivityStrip({ rows, results, fold, history }: {
   return (
     <div data-live-turn={tabId} data-history-index={history?.index} data-history-end={history?.end} data-row-key={history?.key}>
       <RowResults entry={fold ?? pending} results={results}>
-        {own => <TurnStepsEntry entry={fold ?? pending} toolResults={own} activity={status} />}
+        {own => <TurnStepsEntry entry={fold ?? pending} toolResults={own} activity={status} waiting={waiting} />}
       </RowResults>
       {!waiting && retry?.cause && (
         <div class="jsonl-entry jsonl-entry-system">

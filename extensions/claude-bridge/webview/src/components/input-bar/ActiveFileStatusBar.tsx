@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { activeSelection, attachActiveFile } from '../../signals/file-viewer'
 import { AttachActiveFileSwitch } from './AttachActiveFileSwitch'
+import { describeSelection } from './file-selection'
 
 function basename(p: string): string {
   return p.replace(/^.*[/\\]/, '')
@@ -14,15 +15,13 @@ function basename(p: string): string {
 export function ActiveFileStatusBar(): JSX.Element | null {
   const sel = activeSelection.value
   if (!sel) return null
-  const range = sel.startLine === sel.endLine
-    ? `L${sel.startLine}`
-    : `L${sel.startLine}-L${sel.endLine}`
-  const lineCount = sel.endLine - sel.startLine + 1
+  const { label, lines, chars, truncated } = describeSelection(sel)
+  const counts = `${lines} ${lines === 1 ? 'line' : 'lines'} · ${chars} chars${truncated ? ' · truncated' : ''}`
   const willAttach = attachActiveFile.value
 
   return (
     <div
-      data-tooltip={sel.path}
+      data-tooltip={sel.ranges ? `${sel.path} · ${label} · ${counts}` : sel.path}
       style={`
         container: file-status / inline-size;
         display:flex;align-items:center;gap:6px;
@@ -37,11 +36,17 @@ export function ActiveFileStatusBar(): JSX.Element | null {
     >
       <i class={willAttach ? 'fas fa-paperclip' : 'fas fa-file-lines'} style="font-size:12px;flex-shrink:0" />
       <span style="overflow:hidden;text-overflow:ellipsis;min-width:0">{basename(sel.path)}</span>
-      <span style="color:var(--text-disabled)">·</span>
-      <span style="flex-shrink:0">{range}</span>
-      {sel.text && (
+      <span class={sel.ranges && chars ? 'file-selection-span' : undefined} style="flex-shrink:0">
+        <span style="color:var(--text-disabled)">·</span> {label}
+      </span>
+      {sel.ranges && chars > 0 ? (
+        <span class="file-selection-many">
+          <span>· {counts}</span>
+          <span>· {lines}L · {chars}ch{truncated ? ' (cut)' : ''}</span>
+        </span>
+      ) : !sel.ranges && sel.text && (
         <span class="file-selection-count">
-          <span style="color:var(--text-disabled)">·</span> {lineCount} {lineCount === 1 ? 'line' : 'lines'} · {sel.text.length} chars
+          <span style="color:var(--text-disabled)">·</span> {counts}
         </span>
       )}
       <span style="margin-left:auto;flex-shrink:0;display:flex;align-items:center">

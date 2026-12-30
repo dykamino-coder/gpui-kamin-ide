@@ -28,6 +28,21 @@ it("a page kept while hidden gets the answer it waits for", async () => {
   } finally { views.dispose() }
 })
 
+it("a restarted host is told that the page it resolves is hidden, and when it is shown", () => {
+  const views = new Webviews(() => true)
+  const seen: boolean[] = []
+  views.registerWebviewViewProvider("form", { resolveWebviewView(view) {
+    const page = view as { visible: boolean; onDidChangeVisibility: (heard: () => void) => void }
+    seen.push(page.visible)
+    page.onDidChangeVisibility(() => { seen.push(page.visible) })
+  } }, "/audit", "audit.owner", undefined, true)
+  try {
+    views.resolveView("form", undefined, true)
+    views.updateViewState("form", true, true)
+    expect(seen).toEqual([false, true])
+  } finally { views.dispose() }
+})
+
 it("a hidden page that is not kept refuses at once", async () => {
   const { views, webview, sent } = hidden(false)
   try {

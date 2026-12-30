@@ -57,6 +57,7 @@ function fromTab(tab: TabInfo): ConnectionState {
     transportFailure: tab.transportFailure,
     inputBytes: tab.inputBytes,
     workspaceSyncFailed: tab.workspaceSyncFailed,
+    workspaceSyncWait: tab.workspaceSyncWait,
   }
 }
 
@@ -78,6 +79,7 @@ function withState(tab: TabInfo, state: ConnectionState): TabInfo {
     transportFailure: state.transportFailure,
     inputBytes: state.inputBytes,
     workspaceSyncFailed: state.workspaceSyncFailed,
+    workspaceSyncWait: state.workspaceSyncWait,
   }
 }
 
@@ -97,6 +99,7 @@ function sameState(tab: TabInfo, state: ConnectionState): boolean {
     && tab.transportFailure === state.transportFailure
     && tab.inputBytes === state.inputBytes
     && !tab.workspaceSyncFailed === !state.workspaceSyncFailed
+    && tab.workspaceSyncWait === state.workspaceSyncWait
 }
 
 function remember(tabId: string, candidate: ConnectionState): { state: ConnectionState; accepted: boolean } {

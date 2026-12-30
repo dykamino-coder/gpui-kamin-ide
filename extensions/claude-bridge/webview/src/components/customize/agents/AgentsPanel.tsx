@@ -1,4 +1,5 @@
 import { DetailTag } from '../shared/DetailTag'
+import { Choices, Choice } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -65,21 +66,18 @@ function AgentListItem({
   const accent = agentAccent(agent.color)
   const iconColor = accent ?? 'var(--text-disabled)'
   return (
-    <div
-      class={`${skillItemStyles.item} ${isActive ? skillItemStyles.active : ''}`}
-      onClick={onClick}
-    >
-      <div class={skillItemStyles.icon} style={accent ? `box-shadow:inset 0 0 0 1px color-mix(in srgb, ${accent} 20%, transparent)` : undefined}>
+    <Choice class={skillItemStyles.item} chosen={isActive} onClick={onClick}>
+      <span class={skillItemStyles.icon} style={accent ? `box-shadow:inset 0 0 0 1px color-mix(in srgb, ${accent} 20%, transparent)` : undefined}>
         <i class="fas fa-user-astronaut" style={`color:${iconColor}`} />
-      </div>
-      <div class={skillItemStyles.info}>
-        <div class={skillItemStyles.name}>{agent.name}</div>
-        <div class={skillItemStyles.desc}>{agent.description || agent.fileName}</div>
-      </div>
+      </span>
+      <span class={skillItemStyles.info}>
+        <span class={skillItemStyles.name}>{agent.name}</span>
+        <span class={skillItemStyles.desc}>{agent.description || agent.fileName}</span>
+      </span>
       {agent.background && (
         <i class="fas fa-moon" data-tooltip="Background agent" style="font-size:13px;color:var(--text-muted);flex-shrink:0" />
       )}
-    </div>
+    </Choice>
   )
 }
 
@@ -153,7 +151,7 @@ export function AgentsPanel(): JSX.Element {
             {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.kbridge/agents in this workspace container. Plugins can also provide agents.</p>}
           </div>
         ) : (
-          <>
+          <Choices vertical label="Agents">
             {groups.map(([groupName, items]) => (
               <div key={groupName}>
                 <div style="font-size:var(--fs-xs);letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">{groupName}</div>
@@ -167,7 +165,7 @@ export function AgentsPanel(): JSX.Element {
                 ))}
               </div>
             ))}
-          </>
+          </Choices>
         )}
       </ThreeColumnList>
 

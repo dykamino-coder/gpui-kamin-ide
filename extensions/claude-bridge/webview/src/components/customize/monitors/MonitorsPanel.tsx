@@ -1,3 +1,4 @@
+import { Choices, Choice } from '../../ui/Choices'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { isBrowserHost } from '../../../lib/webview-api'
@@ -81,20 +82,20 @@ export function MonitorsPanel(): JSX.Element {
         <div class={styles.empty}>No active monitors.</div>
       ) : (
         <>
-          <div class={styles.chips}>
+          <Choices class={styles.chips} label="Monitors">
             {monitors.map(m => (
-              <Button size="bare" aria-pressed={m.id === selectedId}
+              <Choice chosen={m.id === selectedId}
                 key={m.id}
-                class={`${styles.chip} ${m.id === selectedId ? styles.chipActive : ''} ${styles[`chip-${m.status}`] ?? ''}`}
+                class={`${styles.chip} ${styles[`chip-${m.status}`] ?? ''}`}
                 onClick={() => setSelectedId(m.id)}
                 title={`${m.pluginName} · ${m.status} · ${m.description || m.monitorName}`}
               >
                 <span class={styles.dot} />
                 <span class={styles.chipLabel}>{m.monitorName}</span>
                 <span class={styles.chipPlugin}>@{m.pluginName}</span>
-              </Button>
+              </Choice>
             ))}
-          </div>
+          </Choices>
 
           {current && (
             <div class={styles.detailHeader}>

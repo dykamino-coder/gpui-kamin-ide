@@ -1,5 +1,5 @@
 import modal from '@kamin/bridge-ui/Modal.module.css'
-import field from '@kamin/bridge-ui/Field.module.css'
+import { ChoiceInput } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -166,11 +166,10 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                     with Details nor wraps the description one word per line. */}
                 <div
                   data-hook-row
-                  style="display:grid;grid-template-columns:15px minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:2px;align-items:start;min-width:0"
+                  style="display:grid;grid-template-columns:max-content minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:2px;align-items:start;min-width:0"
                 >
-                  <input
+                  <ChoiceInput
                     id={checkboxId}
-                    type="checkbox" class={field.checkbox}
                     checked={selected.has(h.hash)}
                     disabled={saving || !reviewable}
                     onChange={(e) => { toggle(h.hash, e.currentTarget.checked) }}

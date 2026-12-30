@@ -67,7 +67,7 @@ pub fn title_for(id: &str) -> (&'static str, &'static str) {
         ),
         "design" => (
             "Design",
-            "Theme tokens — colors, typography, spacing, radius, shadows, components.",
+            "Explore the controls, try their motion and see how quickly they respond.",
         ),
         "extensions" => (
             "Extensions",

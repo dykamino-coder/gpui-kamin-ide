@@ -1,3 +1,4 @@
+import strip from '@kamin/bridge-ui/Strip.module.css'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
@@ -17,7 +18,7 @@ export function MarketplaceAddButton({ onGithubOrUrl, onLocal }: Props): JSX.Ele
   const pick = (act: () => void) => () => { setOpen(false); act() }
   const browser = isBrowserHost()
   const trigger = (
-    <Button size="icon" aria-label={LABEL} title={LABEL} aria-haspopup="menu" aria-expanded={open}>
+    <Button data-choice="" size="icon" variant="ghost" class={strip.item} aria-label={LABEL} title={LABEL} aria-haspopup="menu" aria-expanded={open}>
       <i class="fas fa-plus" aria-hidden="true" />
     </Button>
   )

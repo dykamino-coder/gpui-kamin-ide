@@ -59,7 +59,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     webviewMessages: (id, msgs, owner) => host.webviewMessages(s(id), Array.isArray(msgs) ? msgs : [], typeof owner === "string" ? owner : undefined),
     webviewViewState: (id, active, visible, column) => { host.webviewViewState(s(id), active as boolean, visible as boolean, typeof column === "number" ? column : undefined) },
     webviewDisposed: (id) => { host.webviewDisposed(s(id)) },
-    resolveWebviewView: (viewId, snapshot) => { host.resolveWebviewView(s(viewId), snapshot as { provider: string; state: unknown; hasState?: boolean } | undefined) },
+    resolveWebviewView: (viewId, snapshot, hidden) => { host.resolveWebviewView(s(viewId), snapshot as { provider: string; state: unknown; hasState?: boolean } | undefined, hidden === true) },
     restoreWebviews: () => { host.restoreWebviews() },
     webviewPersistState: (id, state, provider, hasState, project, owner) => host.webviewPersistState(s(id), state, typeof provider === "string" ? provider : undefined, hasState !== false, project as string | null | undefined, typeof owner === "string" ? owner : undefined),
     flushWebviewState: () => host.flushWebviewState(),
