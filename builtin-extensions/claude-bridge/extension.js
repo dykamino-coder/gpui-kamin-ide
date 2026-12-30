@@ -2679,10 +2679,10 @@ function installFor(rows3, cwd) {
   const present3 = rows3.filter((row2) => row2.installPath);
   return present3.find((row2) => cwd && typeof row2.projectPath === "string" && import_path10.default.relative(cwd, row2.projectPath) === "") ?? present3.find((row2) => !row2.projectPath && (!row2.scope || row2.scope === "user" || row2.scope === "managed"));
 }
-function installedPluginPaths(workspace5) {
+function installedPluginPaths(workspace6) {
   const out = /* @__PURE__ */ new Map();
   for (const [key2, rows3] of Object.entries(installedPluginRows())) {
-    const row2 = workspace5 ? installFor(rows3, workspace5.cwd) : rows3[0];
+    const row2 = workspace6 ? installFor(rows3, workspace6.cwd) : rows3[0];
     if (typeof row2?.installPath === "string") out.set(key2, row2.installPath);
   }
   return out;
@@ -2718,10 +2718,10 @@ function selectPluginNamespaceWinners(plugins2, explicitlyEnabledKeys) {
   }
   return winners.sort((a, b) => a.key.localeCompare(b.key));
 }
-async function listEnabledInstalledPlugins(workspace5, catalog) {
-  const installedMap = installedPluginPaths(workspace5);
+async function listEnabledInstalledPlugins(workspace6, catalog) {
+  const installedMap = installedPluginPaths(workspace6);
   const enabled = pluginSwitches();
-  const project = workspace5?.cwd ? projectClaudeDir(workspace5.cwd) : null;
+  const project = workspace6?.cwd ? projectClaudeDir(workspace6.cwd) : null;
   if (project) {
     for (const file of ["settings.json", "settings.local.json"]) {
       const overrides = readPluginJson(import_path10.default.join(project, file))?.enabledPlugins;
@@ -3096,8 +3096,8 @@ function withoutBridgeContext(text8) {
   for (const marker of text8.matchAll(/<!-- bridge-context hmac=[a-f0-9]{64} length=(\d+) -->\n(?=<bridge-context>)/g)) {
     if (marker.index < from || marker.index > end) continue;
     visible += text8.slice(from, marker.index);
-    const after = marker.index + marker[0].length + Number(marker[1]);
-    from = text8.startsWith(CLOSE, after - CLOSE.length) ? after : end + CLOSE.length;
+    const after2 = marker.index + marker[0].length + Number(marker[1]);
+    from = text8.startsWith(CLOSE, after2 - CLOSE.length) ? after2 : end + CLOSE.length;
   }
   if (from) return (visible + text8.slice(from)).trim();
   return `${text8.slice(0, start2)}
@@ -3998,8 +3998,10 @@ function taskNotificationContent(content) {
   if (Array.isArray(content) && content.some((b) => b?.type !== "text")) return null;
   const text8 = typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => b.text || "").join("\n") : "";
   const clean = text8.replace(/\x1b\[[0-9;]*m/g, "").trim();
-  if (parseMcpTaskNotification(clean) || parseHookWake(clean)) return clean;
-  return clean.startsWith("<task-notification>") && (!clean.includes("</task-notification>") || clean.endsWith("</task-notification>")) ? clean : null;
+  if (clean.startsWith("MCP task ")) return parseMcpTaskNotification(clean) ? clean : null;
+  if (!clean.startsWith("<task-notification>")) return null;
+  if (parseHookWake(clean)) return clean;
+  return !clean.includes("</task-notification>") || clean.endsWith("</task-notification>") ? clean : null;
 }
 var TASK_STATUS_WORD, STATUS, MCP_TASK;
 var init_task_notification = __esm({
@@ -4396,6 +4398,18 @@ function readerText(text8) {
   return text8.replace(noise, "").trim();
 }
 function conversationRecordKind(row2) {
+  const role = row2.type;
+  if (role !== "user" && role !== "assistant" || row2.origin || row2.isMeta || row2.isCompactSummary || row2.isVisibleInTranscriptOnly || isSubagentRecord(row2)) return classify(row2);
+  const content = row2.message?.content;
+  const text8 = Array.isArray(content) && content.length === 1 && content[0]?.type === "text" ? content[0].text : content;
+  if (typeof text8 !== "string") return classify(row2);
+  const hit = plainKinds.get(row2);
+  if (hit && hit.role === role && hit.text === text8) return hit.kind;
+  const kind = classify(row2);
+  plainKinds.set(row2, { role, text: text8, kind });
+  return kind;
+}
+function classify(row2) {
   const content = conversationContent(row2);
   const text8 = userText(content).trim();
   if (taskNotificationContent(content) !== null) return "task";
@@ -4413,7 +4427,7 @@ function conversationRecordKind(row2) {
   }
   return "system";
 }
-var noiseTags, noise;
+var noiseTags, noise, plainKinds;
 var init_conversation_records = __esm({
   "../packages/client/session/conversation-records.ts"() {
     "use strict";
@@ -4422,6 +4436,7 @@ var init_conversation_records = __esm({
     init_task_notification();
     noiseTags = "local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|command-message|command-args|command-name|local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|bash-exit-code|system-note";
     noise = new RegExp(`<(${noiseTags})[\\s>][\\s\\S]*?<\\/\\1>`, "g");
+    plainKinds = /* @__PURE__ */ new WeakMap();
   }
 });
 
@@ -5709,6 +5724,9 @@ var init_host_compat = __esm({
     ipcMain = new IpcMainShim();
     ipcMain.setMaxListeners(0);
     shell = {
+      async trashItem(p, recursive) {
+        await vscode2.workspace.fs.delete(vscode2.Uri.file(p), { recursive, useTrash: true });
+      },
       async openPath(p) {
         try {
           await vscode2.window.showTextDocument(vscode2.Uri.file(p));
@@ -21284,9 +21302,9 @@ function lineEndingAfter(content, start2, end) {
   if (content.startsWith("\r\n", end)) return "\r\n";
   return content[end] === "\n" ? "\n" : "";
 }
-function editText(content, before, after, all2, encoding, spareBytes) {
-  if (!before) return content.trim() ? { error: "Cannot create new file - file already exists." } : { text: after };
-  const multiline = before.includes("\n") || after.includes("\n");
+function editText(content, before, after2, all2, encoding, spareBytes) {
+  if (!before) return content.trim() ? { error: "Cannot create new file - file already exists." } : { text: after2 };
+  const multiline = before.includes("\n") || after2.includes("\n");
   const found = locate(content, before, multiline && isCrlfFile(content));
   if (!found) return { error: "String to replace not found in file.\nString: " + before };
   const { old, eol, index: index2 } = found;
@@ -21298,7 +21316,7 @@ function editText(content, before, after, all2, encoding, spareBytes) {
     return { error: "Found " + count + " matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString: " + before };
   }
   const toEol = (s) => multiline ? s.replace(/\r?\n/g, eol) : s;
-  const replacement = preserveQuoteStyle(toEol(before), old, toEol(after));
+  const replacement = preserveQuoteStyle(toEol(before), old, toEol(after2));
   const growth = Buffer.byteLength(replacement, encoding) - Buffer.byteLength(old, encoding);
   if (growth > 0 && growth * Math.floor(content.length / old.length) > spareBytes) {
     let left = Math.floor(spareBytes / growth);
@@ -21306,7 +21324,7 @@ function editText(content, before, after, all2, encoding, spareBytes) {
       if (--left < 0) return { error: EDIT_SIZE_ERROR };
     }
   }
-  const deleting = !after && !old.endsWith("\n");
+  const deleting = !after2 && !old.endsWith("\n");
   if (next < 0) {
     const skip2 = deleting ? lineEndingAfter(content, index2, end).length : 0;
     return { text: content.slice(0, index2) + replacement + content.slice(end + skip2) };
@@ -21341,15 +21359,15 @@ var init_edit_text = __esm({
 });
 
 // ../packages/host/main/mcp/tools/file-mutation.ts
-function literalEdit(raw, start2, before, after, all2) {
-  if (!before || !after || before.includes("\n") || after.includes("\n")) return;
+function literalEdit(raw, start2, before, after2, all2) {
+  if (!before || !after2 || before.includes("\n") || after2.includes("\n")) return;
   const needle = Buffer.from(before);
   const index2 = raw.indexOf(needle, start2);
   if (index2 < 0) return;
   const next = raw.indexOf(needle, index2 + needle.length);
   if (next >= 0) {
-    if (!all2 || Buffer.byteLength(after) !== needle.length) return;
-    const replacement2 = Buffer.from(after);
+    if (!all2 || Buffer.byteLength(after2) !== needle.length) return;
+    const replacement2 = Buffer.from(after2);
     raw = Buffer.from(raw);
     raw.set(replacement2, index2);
     let last = next;
@@ -21367,9 +21385,9 @@ function literalEdit(raw, start2, before, after, all2) {
     }
     return { bytes: raw.subarray(index2, last + needle.length), offset: index2, size: raw.length };
   }
-  const size = raw.length - needle.length + Buffer.byteLength(after);
+  const size = raw.length - needle.length + Buffer.byteLength(after2);
   if (size > MAX_READ_BYTES) throw new RangeError(EDIT_SIZE_ERROR);
-  const replacement = Buffer.from(after);
+  const replacement = Buffer.from(after2);
   const bytes = size === raw.length ? replacement : Buffer.concat([replacement, raw.subarray(index2 + needle.length)]);
   return { bytes, offset: index2, size };
 }
@@ -21430,7 +21448,7 @@ async function writeContents(file, text8, context3) {
     await handle.close();
   }
 }
-async function editExistingFile(file, stat4, before, after, all2, context3) {
+async function editExistingFile(file, stat4, before, after2, all2, context3) {
   const signal = context3?.signal;
   if (!stat4.isFile()) return errorResult("Not a file: " + file);
   signal?.throwIfAborted();
@@ -21445,9 +21463,9 @@ async function editExistingFile(file, stat4, before, after, all2, context3) {
     if (problem) return errorResult(problem);
     const utf8 = encoding === "utf8" || encoding === "utf8bom";
     const advance = await wasViewed(context3, file, raw);
-    let change = utf8 ? literalEdit(raw, encoding === "utf8bom" ? 3 : 0, before, after, all2) : void 0;
+    let change = utf8 ? literalEdit(raw, encoding === "utf8bom" ? 3 : 0, before, after2, all2) : void 0;
     if (!change) {
-      const result = editText(decodeText(raw).text, before, after, all2, utf8 ? "utf8" : "utf16le", MAX_READ_BYTES - raw.length);
+      const result = editText(decodeText(raw).text, before, after2, all2, utf8 ? "utf8" : "utf16le", MAX_READ_BYTES - raw.length);
       if ("error" in result) return errorResult(result.error);
       const bytes = encodeText(result.text, encoding);
       if (bytes.length > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
@@ -25749,8 +25767,8 @@ var require_parse3 = __commonJS({
             continue;
           }
           while (rest.slice(0, 3) === "/**") {
-            const after = input[state.index + 4];
-            if (after && after !== "/") {
+            const after2 = input[state.index + 4];
+            if (after2 && after2 !== "/") {
               break;
             }
             rest = rest.slice(3);
@@ -30362,9 +30380,9 @@ function translateRustRegex(src) {
       atom = true;
     } else if (c === "^" || c === "$") {
       const before = src.slice(0, i);
-      const after = src[i + 1];
+      const after2 = src[i + 1];
       if (c === "^" && !(i === 0 || before.endsWith("|") || before.endsWith("(") || before.endsWith("(?:"))) return null;
-      if (c === "$" && !(after === void 0 || after === "|" || after === ")")) return null;
+      if (c === "$" && !(after2 === void 0 || after2 === "|" || after2 === ")")) return null;
       if (before.endsWith("\\b") || before.endsWith("\\B") || src.startsWith("\\b", i + 1) || src.startsWith("\\B", i + 1)) return null;
       out += c;
       atom = false;
@@ -35205,7 +35223,7 @@ var require_ChildNode = __commonJS({
       // Inserts a set of Node or String objects in the children list of this
       // ChildNode's parent, just after this ChildNode.  String objects are
       // inserted as the equivalent Text nodes.
-      after: { value: function after() {
+      after: { value: function after2() {
         var argArr = Array.prototype.slice.call(arguments);
         var parentNode = this.parentNode, nextSibling = this.nextSibling;
         if (parentNode === null) {
@@ -55154,7 +55172,7 @@ var PermissionConsoleFocus = class {
 };
 
 // src/index.ts
-var kaminide13 = __toESM(require("kaminide"), 1);
+var kaminide14 = __toESM(require("kaminide"), 1);
 
 // ../packages/client/transport/endpoint.ts
 function sessionEndpoint(serverUrl) {
@@ -56252,7 +56270,7 @@ var CoreBase = class {
     }
     if (this.host.disposed()) return;
     this.link.cancelReconnect();
-    if (this.link.socket) this.host.disconnect({});
+    if (this.link.socket) this.host.disconnect({ reconnecting: true });
     this.link.connect(this.host.endpoint());
   }
   /** Every connect the core starts itself goes through the host's entry, if it has one. */
@@ -56930,20 +56948,22 @@ var ConfigHandshake = class {
     this.failed = !ready;
     this.host.changed();
   }
-  cancel() {
+  /** Retire this attempt. Return true if an earlier failure stays visible through a retry. */
+  cancel(retrying = false) {
     this.wait?.cancel?.();
     this.wait = null;
+    if (retrying && this.failed && this.notice) return true;
     this.notice = void 0;
     this.failed = false;
+    return false;
   }
   /** A create starts its CLI immediately. A resume asks for history in parallel. */
   async prepare(sock, resume = false) {
-    this.cancel();
+    let visible = this.cancel(true);
     const wait2 = { sock };
     this.wait = wait2;
     const current3 = () => this.wait === wait2 && this.host.current(sock);
-    let visible = false;
-    let advice = "";
+    let advice = this.notice ?? "";
     const show = () => {
       if (!current3()) return;
       visible = true;
@@ -57716,11 +57736,12 @@ var SessionIdleTracker = class {
     *  ONE `Stop` of the main turn. On a server that reports the CLI's events a
     *  guessed idle state therefore has to last longer.
    */
-  track(rawTitle, isWorking, hookDriven = false) {
+  track(rawTitle, isWorking, hookDriven = false, consoleSnapshot = false) {
     if (hookDriven) this.hookSeen = true;
     if (isWorking) {
       if (hookDriven && this.stop?.idle) this.stop = null;
-      if (hookDriven) this.work = "turn";
+      if (consoleSnapshot) this.work ??= "command";
+      else if (hookDriven) this.work = "turn";
       this.lastWorkingAt = Date.now();
       this.wasWorking = true;
       if (this.debounceTimer) {
@@ -59356,7 +59377,9 @@ var JsonlBatcher = class {
   // cache on demand when the tab is first shown (JsonlViewer's empty-store
   // replay request), so nothing is lost — only the unwatched firehose.
   muted = false;
-  withheld = false;
+  // Count only. The cache already holds the rows. A replay or a subagent
+  // needs the full catch-up, even when it arrived between two live batches.
+  withheld = 0;
   mainBatch = new EntryQueue();
   // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
   // an explicit `draining` flag drifted out of sync with the timer it described.
@@ -59401,17 +59424,18 @@ var JsonlBatcher = class {
     if (muted) this.sendWipe();
     this.muted = muted;
   }
-  /** Entries were withheld while muted (since the last call): a view that had
-   *  this tab's transcript is now behind. */
+  get missedMainRows() {
+    return this.withheld;
+  }
   takeWithheld() {
     const withheld = this.withheld;
-    this.withheld = false;
-    return withheld;
+    this.withheld = 0;
+    return withheld > 0;
   }
-  queueMain(entries3) {
+  queueMain(entries3, replay = false) {
     if (entries3.length === 0) return;
     if (this.muted) {
-      this.withheld = true;
+      this.withheld = replay ? Infinity : this.withheld + entries3.length;
       return;
     }
     this.mainBatch.append(entries3);
@@ -59462,9 +59486,9 @@ var JsonlBatcher = class {
     this.runPendingAfter();
   }
   runPendingAfter() {
-    const after = this.pendingAfter;
+    const after2 = this.pendingAfter;
     this.pendingAfter = null;
-    if (after) after();
+    if (after2) after2();
   }
   /** Send `entries` in bounded, YIELDING chunks, then run `after`.
    *
@@ -59480,10 +59504,10 @@ var JsonlBatcher = class {
    *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
    *  caller's trailing sends would overtake the still-draining chunks — so they
    *  must ride `after`, not the next line of the caller. */
-  drainMainThen(entries3, after) {
+  drainMainThen(entries3, after2) {
     this.flushMain();
     this.mainBatch.append(entries3);
-    this.pendingAfter = after;
+    this.pendingAfter = after2;
     const step = () => {
       this.drainTimer = null;
       if (!this.sendChunk()) {
@@ -59498,7 +59522,7 @@ var JsonlBatcher = class {
   queueSubagent(cacheKey, agentName2, agentId, entries3) {
     if (entries3.length === 0) return;
     if (this.muted) {
-      this.withheld = true;
+      this.withheld = Infinity;
       return;
     }
     const slot = this.subagentBatch.get(cacheKey) ?? { agentName: agentName2, agentId, entries: new EntryQueue() };
@@ -59696,7 +59720,7 @@ function infoFrame(msg, ctx) {
       const activity = (ctx.activity ??= new TabActivity()).read(msg);
       emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, activity);
       if (activity.hibernation || typeof msg.isWorking !== "boolean") break;
-      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven);
+      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven, typeof msg.cliMod === "boolean");
       ctx.notifyActivity(msg.isWorking, activity.hookDriven);
       break;
     }
@@ -59931,7 +59955,7 @@ function transcriptFrame(msg, ctx) {
       const entries3 = msg.entries;
       ctx.pushJsonlCache(entries3, msg.replay === true);
       ctx.streams?.reconcile(entries3);
-      ctx.batcher.queueMain(entries3);
+      ctx.batcher.queueMain(entries3, msg.replay === true);
       if (ctx.isRendererMuted?.()) ctx.withheldRows?.(entries3);
       if (msg.replay !== true) ctx.noteLiveRows?.(entries3);
       break;
@@ -60209,7 +60233,7 @@ function disconnectTab(tab, asked3) {
   const terminal = opts.endSession || tab.disposed;
   let waitingForClose = false;
   link.halt();
-  tab.start.hooks.cancel();
+  const retryingSync = tab.start.hooks.cancel(opts.reconnecting && !terminal);
   tab.hibernating = false;
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
     const session = core.handoffWait?.sessionId ?? tab.connection.state.sessionId;
@@ -60252,12 +60276,14 @@ function disconnectTab(tab, asked3) {
   }
   tab.tools.mcp.detached(!!terminal);
   if (opts.endSession) link.attempt = 0;
-  tab.setState({ status: "disconnected" });
+  if (retryingSync) tab.enterState({ status: "disconnected" });
+  else tab.setState({ status: "disconnected" });
 }
 function failTabSession(tab, error, awaitClosed, engineRefusal) {
   const { link, ws } = tab;
-  tab.start.hooks.cancel();
-  tab.setState({ ...tab.connection.state, status: "error", error, engineRefusal });
+  const retryingSync = tab.start.hooks.cancel(!tab.core.heldRefusal && !engineRefusal);
+  if (retryingSync) tab.setState({ status: "connecting", error });
+  else tab.setState({ ...tab.connection.state, status: "error", error, engineRefusal });
   if (awaitClosed && tab.endsWithReceipt && ws?.readyState === SOCKET_OPEN) {
     waitForSessionClosed(
       link.release(),
@@ -60352,10 +60378,10 @@ function permissionSelection(value2) {
   if (legacy2) return { workspace: legacy2, engine: legacy2, origin: "manual" };
   if (!value2 || typeof value2 !== "object") return;
   const record7 = value2;
-  const workspace5 = workspacePermission(record7.workspace);
-  if (!workspace5 || record7.origin !== "manual" && record7.origin !== "default") return;
+  const workspace6 = workspacePermission(record7.workspace);
+  if (!workspace6 || record7.origin !== "manual" && record7.origin !== "default") return;
   return {
-    workspace: workspace5,
+    workspace: workspace6,
     engine: workspacePermission(record7.engine),
     origin: record7.origin,
     ...record7.beforePlan && workspacePermission(record7.beforePlan.workspace) ? {
@@ -60814,6 +60840,30 @@ var TabHooks = class {
 init_attention();
 init_page_events();
 
+// ../packages/client/host/muted-tail.ts
+init_page_events();
+function rememberTail(history) {
+  const { historyId, cachedJsonlStatus: status } = history;
+  const start2 = history.cachedJsonlEntries.length;
+  if (!start2 || !status?.replayComplete || history.replaying) return;
+  return (count) => {
+    if (count > MAX_ENTRIES_PER_IPC || history.historyId !== historyId || history.replaying || history.cachedJsonlStatus !== status || history.cachedJsonlEntries.length !== start2 + count) return false;
+    const rows3 = history.chatWindow.tail(count);
+    if (rows3.length !== count || rows3.some((row2, i) => row2 !== history.cachedJsonlEntries[start2 + i])) return false;
+    if (!rows3.every(plainMessage)) return false;
+    history.host.replayHandoff();
+    history.batcher.flushMain();
+    history.batcher.flushSubagent();
+    emitPageEvent(history.window.webContents, "jsonl-entries", history.tabId, rows3);
+    return true;
+  };
+}
+function plainMessage(row2) {
+  if (!row2.uuid || row2.isSidechain || row2.agentId || row2.subagentId || row2.isMeta || row2.type !== "user" && row2.type !== "assistant") return false;
+  const content = row2.message?.content;
+  return typeof content === "string" || Array.isArray(content) && content.every((block) => block?.type === "text");
+}
+
 // ../packages/client/host/left-cards.ts
 init_asked_calls();
 var LeftCards = class {
@@ -61043,7 +61093,7 @@ function tabCoreHost(tab) {
     opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
     start: (sock) => void tab.start.begin(sock),
     dispatch: (msg) => tab.dispatchMessage(msg),
-    socketClosed: () => (tab.start.hooks.cancel(), tab.turn.dropped(), history.download.dispose()),
+    socketClosed: () => (tab.start.hooks.cancel(!tab.link.intentional), tab.turn.dropped(), history.download.dispose()),
     disconnected: () => tab.setState({ status: "disconnected" }),
     peerClosed: (code, reason2) => {
       if (code === SESSION_TAKEN_CLOSE_CODE) {
@@ -61219,7 +61269,7 @@ function events(tab) {
     noteEngines: (engines) => {
       if (engines.length) tabHooks.engines = engines;
     },
-    trackActivityForIdle: (rawTitle, isWorking, hookDriven) => idle.track(rawTitle, isWorking, hookDriven),
+    trackActivityForIdle: (...args) => idle.track(...args),
     noteReplayComplete: () => {
       idle.noteReplayComplete();
       tab.left.read();
@@ -61709,6 +61759,14 @@ function contiguous(sorted, from) {
   }
   return out;
 }
+function newestRun(sorted) {
+  for (let i = sorted.length - 1; i > 0; i--) {
+    const previous = sorted[i - 1];
+    const end = previous._posEnd ?? previous._pos + byteLength(JSON.stringify(previous)) + 1;
+    if (sorted[i]._pos - end > MAX_APPEND_GAP_BYTES) return sorted.slice(i);
+  }
+  return sorted;
+}
 var MAX_PENDING_BYTES = 32 * 1024 * 1024;
 
 // ../packages/client/host/mirror-tail.ts
@@ -62077,8 +62135,11 @@ var TranscriptMirrorIO = class {
 // ../packages/client/host/transcript-mirror.ts
 var TranscriptMirror = class extends TranscriptMirrorIO {
   /** Append records as they arrive. Never rewrites the file: an append-only
-   *  mirror can be resumed after a crash, a rewritten one cannot. */
-  append(records2, head3) {
+   *  mirror can be resumed after a crash, a rewritten one cannot. The exception
+   *  is a hole before them: then `held`, what the host has in memory, takes the
+   *  place of the copy. Without it the copy ended there for good, and a chat
+   *  without a connection showed that end after a restart. */
+  append(records2, head3, held2) {
     if (records2.length === 0 || this.closed || this.state !== "ok") return this.queue;
     const lines2 = records2.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
     const bytes = lines2.reduce((sum, { line }) => sum + byteLength(line) + 1, 0);
@@ -62090,12 +62151,14 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
     return this.enqueue(async () => {
       try {
         if (this.state === "failed") return;
-        await this.appendNow(lines2, head3);
+        if (await this.appendNow(lines2, head3) || !held2) return;
+        await this.takeOver(held2(), head3);
       } finally {
         this.pendingBytes -= bytes;
       }
     });
   }
+  /** False when a hole kept some of them out. */
   async appendNow(lines2, head3) {
     const cur = this.cursor?.pos ?? 0;
     const sorted = lines2.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
@@ -62106,7 +62169,8 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
       fresh.push(item2);
       end = item2.r._posEnd ?? item2.r._pos + byteLength(item2.line) + 1;
     }
-    if (fresh.length === 0) return;
+    const whole = fresh.length === sorted.length;
+    if (fresh.length === 0) return whole;
     this.stream ??= this.openStream();
     const stream = this.stream;
     const payload = fresh.map(({ line }) => line).join("\n") + "\n";
@@ -62123,6 +62187,7 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
       ...uuidProof(written2, this.cursor)
     };
     this.scheduleSidecar();
+    return whole;
   }
   /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
    *
@@ -62139,6 +62204,12 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
    *  windowed store never asks for more than SCROLL_UP_MAX (< the ~20k cache this
    *  is fed), so capping the mirror to the cache costs the reader nothing. */
   async rewriteInOrder(records2, head3) {
+    if (!records2.some((r) => typeof r._pos === "number") || this.closed || this.state === "failed") return this.queue;
+    return this.enqueue(async () => {
+      if (this.state !== "failed") await this.takeOver(records2, head3);
+    });
+  }
+  async takeOver(records2, head3) {
     const byUuid = /* @__PURE__ */ new Map();
     const noUuid = [];
     for (const r of records2) {
@@ -62146,30 +62217,28 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
       if (r.uuid) byUuid.set(r.uuid, r);
       else noUuid.push(r);
     }
-    const ordered2 = [...byUuid.values(), ...noUuid].sort(
+    const ordered2 = newestRun([...byUuid.values(), ...noUuid].sort(
       (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
-    );
-    if (ordered2.length === 0 || this.closed || this.state === "failed") return this.queue;
-    return this.enqueue(async () => {
-      if (this.state === "failed") return;
-      const existing = await this.readCursor();
-      if (existing?.head === head3) {
-        const fresh = contiguous(ordered2.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
-        if (fresh.length === 0) return;
+    ));
+    const last = ordered2.at(-1);
+    if (!last) return;
+    const existing = await this.readCursor();
+    if (existing?.head === head3) {
+      const fresh = contiguous(ordered2.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
+      if (fresh.length > 0) {
         await this.closeStream();
         await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n");
-        const last2 = fresh.at(-1);
-        this.cursor = { head: head3, pos: last2._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
+        this.cursor = { head: head3, pos: fresh.at(-1)._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
         await this.writeSidecar();
         return;
       }
-      await this.closeStream();
-      const payload = ordered2.map((r) => JSON.stringify(r)).join("\n") + "\n";
-      await transcriptStorage().writeText(this.file, payload);
-      const last = ordered2[ordered2.length - 1];
-      this.cursor = { head: head3, pos: last._posEnd ?? 0, ...uuidProof(ordered2) };
-      await this.writeSidecar();
-    });
+      if (ordered2[0]._pos - existing.pos <= MAX_APPEND_GAP_BYTES) return;
+    }
+    await this.closeStream();
+    const payload = ordered2.map((r) => JSON.stringify(r)).join("\n") + "\n";
+    await transcriptStorage().writeText(this.file, payload);
+    this.cursor = { head: head3, pos: last._posEnd ?? 0, ...uuidProof(ordered2) };
+    await this.writeSidecar();
   }
 };
 
@@ -62693,8 +62762,10 @@ var ChatHistoryStore = class {
       this.toolOrder = void 0;
       this.todos.historyChanged();
     }
-    if (!replay && this.mirrorHead)
-      void this.mirror?.append(entries3, this.mirrorHead);
+    if (!replay && this.mirrorHead) {
+      const held2 = this.cachedJsonlEntries;
+      void this.mirror?.append(entries3, this.mirrorHead, () => held2);
+    }
     if (added.length) recordsAdded(this, added);
   }
   setStatus(status) {
@@ -63354,6 +63425,7 @@ var TabSession = class {
   /** The server ends a session with `session:closed`, after its SessionEnd hooks. */
   endsWithReceipt = false;
   shown = false;
+  resumeTail;
   frames = new FrameIdentity();
   resync = new ReconnectResync();
   help;
@@ -63370,14 +63442,19 @@ var TabSession = class {
   setMuted(muted) {
     const { history } = this;
     const returning = !muted && this.muted && this.shown;
-    const behind = !muted && history.batcher.takeWithheld();
+    if (muted && !this.muted && this.shown) this.resumeTail = rememberTail(history);
     this.muted = muted;
     history.batcher.setMuted(muted);
     if (muted) return;
+    const resume = this.resumeTail;
+    this.resumeTail = void 0;
     this.shown = true;
+    const count = history.batcher.missedMainRows;
+    const behind = history.batcher.takeWithheld();
     const withheld = history.streams.takeWithheld();
-    if (returning && behind) history.replayJsonlToRenderer();
-    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
+    if (!returning) return;
+    if (behind && !resume?.(count)) return history.replayJsonlToRenderer();
+    for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
   }
   socketOpened(sock) {
     this.console.opened();
@@ -63385,7 +63462,7 @@ var TabSession = class {
     this.idle.armSettle();
     if (this.resync.opened(!this.muted)) {
       try {
-        emitPageEvent(this.window.webContents, "bridge:reconnected");
+        emitPageEvent(this.window.webContents, "bridge:reconnected", this.tabId);
       } catch {
       }
     }
@@ -63403,6 +63480,7 @@ var TabSession = class {
     const { connection, link, history, tools } = this;
     const next = nextState(connection.state, state, this.identity.hold !== null, link.intentional);
     if (next.status !== "authenticated" || next.sessionId !== connection.state.sessionId) {
+      this.resumeTail = void 0;
       history.stopImageProgress();
       history.streams.clearCompaction();
     }
@@ -64223,20 +64301,20 @@ var import_node_path17 = __toESM(require("node:path"), 1);
 function imageRoot(storage, name) {
   return imageMime(name) ? import_node_path17.default.join(storage, "chat-images") : void 0;
 }
-async function uploadImage(file, storage, workspace5) {
+async function uploadImage(file, storage, workspace6) {
   const mime = typeof file === "string" && imageMime(file);
   if (!mime) return null;
-  const bytes = await readCommittedUpload(file, storage, workspace5);
+  const bytes = await readCommittedUpload(file, storage, workspace6);
   return bytes && "data:" + mime + ";base64," + bytes.toString("base64");
 }
-async function readCommittedUpload(file, storage, workspace5) {
+async function readCommittedUpload(file, storage, workspace6) {
   if (typeof file !== "string" || !import_node_path17.default.isAbsolute(file) || file !== import_node_path17.default.normalize(file)) return null;
   const name = import_node_path17.default.basename(file);
   const dir = import_node_path17.default.dirname(import_node_path17.default.dirname(file));
   const root = import_node_path17.default.dirname(dir);
   if (/[:\\/\x00-\x1f]/.test(name) || !/^bridge-upload-[a-f0-9]{64}$/.test(import_node_path17.default.basename(dir))) return null;
   if (file !== import_node_path17.default.join(dir, "payload", name)) return null;
-  if (root !== imageRoot(storage, file) && root !== import_node_os3.default.tmpdir() && (!workspace5 || root !== import_node_path17.default.join(workspace5, ".bridge-uploads"))) return null;
+  if (root !== imageRoot(storage, file) && root !== import_node_os3.default.tmpdir() && (!workspace6 || root !== import_node_path17.default.join(workspace6, ".bridge-uploads"))) return null;
   try {
     const meta = import_node_path17.default.join(dir, "result.json");
     for (const location of [root, dir, import_node_path17.default.dirname(file)]) {
@@ -64347,12 +64425,12 @@ async function publish(root, filename, operationId, write2, existing) {
 var import_node_crypto7 = require("node:crypto");
 var import_promises10 = __toESM(require("node:fs/promises"), 1);
 var import_node_path19 = __toESM(require("node:path"), 1);
-async function pickedAttachments(files3, storage, workspace5) {
+async function pickedAttachments(files3, storage, workspace6) {
   const out = [];
   for (const file of files3) {
     const name = import_node_path19.default.basename(file);
     const mimeType = imageMime(file) ?? "";
-    const uploaded = mimeType ? await readCommittedUpload(file, storage, workspace5) : null;
+    const uploaded = mimeType ? await readCommittedUpload(file, storage, workspace6) : null;
     const image = mimeType ? uploaded ?? await import_promises10.default.readFile(file) : null;
     out.push({
       path: image && !uploaded ? await saveAttachmentBytes(image, name, imageRoot(storage, file), (0, import_node_crypto7.randomUUID)()) : file,
@@ -66775,26 +66853,21 @@ function createSkillFile(roots, name, content) {
   import_fs16.default.writeFileSync(filePath, withSkillFrontmatter(slug, content), "utf-8");
   return { name: slug, fileName: slug, path: filePath };
 }
-function deleteSkillFile(roots, skillPath) {
+function skillTrashTarget(roots, skillPath) {
   const target = import_path17.default.resolve(skillPath);
   const parent = import_path17.default.dirname(target);
   const skillsRoots = [roots.projectClaudeDir, roots.userDir].filter((dir) => dir !== null).map((dir) => import_path17.default.resolve(dir, "skills"));
   if (import_path17.default.basename(target).toLowerCase() === "skill.md" && skillsRoots.includes(import_path17.default.dirname(parent))) {
-    refuseLinkedAncestors(import_path17.default.dirname(parent));
-    if (import_fs16.default.lstatSync(parent).isSymbolicLink()) {
-      import_fs16.default.unlinkSync(parent);
-      return;
-    }
+    refuseLinkedAncestors(parent);
     if (!import_fs16.default.lstatSync(target).isFile()) throw new Error("Expected a skill file");
-    import_fs16.default.rmSync(parent, { recursive: true, force: true });
-    return;
+    return { path: parent, recursive: true };
   }
   if (roots.projectClaudeDir && target.toLowerCase().endsWith(".md")) {
     const relative = import_path17.default.relative(import_path17.default.join(roots.projectClaudeDir, "commands"), target);
     if (relative && !import_path17.default.isAbsolute(relative) && !relative.startsWith(".." + import_path17.default.sep)) {
       refuseLinkedAncestors(parent);
-      import_fs16.default.unlinkSync(target);
-      return;
+      if (!import_fs16.default.lstatSync(target).isFile()) throw new Error("Expected a command file");
+      return { path: target, recursive: false };
     }
   }
   throw new Error("Only project or user skills can be deleted");
@@ -66854,8 +66927,9 @@ function registerSkillsAgentsIPC(ctx) {
     skillsChanged();
     return created;
   });
-  ipcMain.handle("skills:delete", (_event, skillPath) => {
-    deleteSkillFile(skillRoots(ctx.getUserCwd()), skillPath);
+  ipcMain.handle("skills:delete", async (_event, skillPath) => {
+    const target = skillTrashTarget(skillRoots(ctx.getUserCwd()), skillPath);
+    await shell.trashItem(target.path, target.recursive);
     skillsChanged();
   });
   ipcMain.handle("skills:open", (_event, filePath) => shell.openPath(filePath));
@@ -67603,11 +67677,11 @@ var ConfigStore = class {
         this.data.config = { ...this.data.config, ...raw.config };
       }
       const src = raw.savedSessionsByToken ?? {};
-      for (const [key2, sessions14] of Object.entries(src)) {
-        if (!Array.isArray(sessions14) || sessions14.length === 0) continue;
+      for (const [key2, sessions15] of Object.entries(src)) {
+        if (!Array.isArray(sessions15) || sessions15.length === 0) continue;
         const byId = /* @__PURE__ */ new Map();
         for (const s of map[key2] ?? []) if (s?.conversationId) byId.set(s.conversationId, s);
-        for (const s of sessions14) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
+        for (const s of sessions15) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
         map[key2] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a));
         importedTokens++;
       }
@@ -74142,14 +74216,16 @@ var DeliveryReturns = class {
 
 // ../packages/host/displayed-tab.ts
 var displayed = null;
+var after;
 var listeners3 = /* @__PURE__ */ new Set();
-function reportDisplayedTab(tabId) {
-  if (displayed === tabId) return;
+function reportDisplayedTab(tabId, seq, generation4 = 0) {
+  if (displayed === tabId && after?.seq === seq && (!after || after.generation === generation4)) return;
   displayed = tabId;
+  after = typeof seq === "number" ? { seq, generation: generation4 } : void 0;
   for (const fn of listeners3) fn(tabId);
 }
-function getDisplayedTab() {
-  return displayed;
+function showsSwitch(last) {
+  return displayed !== null && displayed === last.tabId && after?.seq === last.seq && after.generation === last.generation;
 }
 function onDisplayedTabChange(fn) {
   listeners3.add(fn);
@@ -74535,8 +74611,9 @@ function registerSessionsIPC(ctx) {
     tm()?.switchTab(tabId);
     activateSessionForTab(tabId);
   });
-  ipcMain.on("chat:bound", (_event, tabId) => {
-    if (typeof tabId === "string" && tabId) reportDisplayedTab(tabId);
+  ipcMain.on("chat:bound", (_event, tabId, seq, generation4) => {
+    if (tabId === "") clearDisplayedTab();
+    else if (typeof tabId === "string") reportDisplayedTab(tabId, seq, generation4);
   });
   ipcMain.handle("tab:list", () => {
     return tm()?.listTabs() ?? [];
@@ -75789,10 +75866,7 @@ var TabManager = class {
         throw new Error(`tab ${tabId} already belongs to another chat`);
       return tabId;
     }
-    const tab = this.openTab(config, opts, tabId);
-    if (config.cwd) this.onProjectOpened?.(config.cwd);
-    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab);
-    return tabId;
+    return this.openTab(config, opts, tabId);
   }
   /** Open a tab on an existing conversation. */
   resumeSession(config, opts = {}) {
@@ -75803,9 +75877,7 @@ var TabManager = class {
       return tabId;
     }
     for (const open2 of this.open.byId.values()) if (matchesResume(open2, config)) return open2.id;
-    const tab = this.openTab(config, opts, tabId, config);
-    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab);
-    return tabId;
+    return this.openTab(config, opts, tabId, config);
   }
   openTab(config, opts, tabId, resume) {
     const label2 = this.open.labelFor(opts.restored?.label);
@@ -75822,7 +75894,9 @@ var TabManager = class {
     } catch {
       console.warn("[Bridge] Tab creation listener failed");
     }
-    return tab;
+    if (config.cwd) this.onProjectOpened?.(config.cwd);
+    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab);
+    return tabId;
   }
   /** Show a tab; one that was only warmed attaches to its session now. */
   switchTab(tabId) {
@@ -75896,7 +75970,9 @@ var TabManager = class {
   }
   /** Explicit Disconnect publishes an empty list to all attached views. */
   disconnectAll() {
+    const folders = this.getDistinctCwds();
     this.dispose();
+    for (const cwd of folders) this.onProjectClosed?.(cwd);
     this.open.tellListChanged();
   }
   /** Terminal client disposal. The server's CLI sessions end only when the person closed the app (`sessionEnds`). */
@@ -76667,7 +76743,7 @@ var WorkspaceRefusalRestores = class {
       state.revision,
       update2,
       batch,
-      { saved: (before, after) => this.over.put(owner3, before, after, items2) }
+      { saved: (before, after2) => this.over.put(owner3, before, after2, items2) }
     );
     if (!result.accepted) return tries && current3() ? this.put(tabId, owner3, value2, batch, asked3, sentAt, items2, tries - 1) : "conflict";
     this.blocks.set(owner3, next.block);
@@ -76958,7 +77034,7 @@ function registerDraftsIPC(ctx) {
       throw new Error("Unknown draft or message");
     return refusals.resolve(tabId, id, action);
   });
-  const clearing = (key2) => ({ saved: (before, after) => refusals.over.cleared(key2, before, after) });
+  const clearing = (key2) => ({ saved: (before, after2) => refusals.over.cleared(key2, before, after2) });
   const boundListeners = [];
   const guard = (what, run2) => {
     const warn = (error) => console.warn(`[bridge] Could not ${what}`, error);
@@ -79942,9 +80018,9 @@ var PageInvokes = class {
       }, async () => {
         const handled = this.options.instead?.(view, msg) ?? await ipcMain.invokeHandler(msg.channel, this.options.event, ...args);
         trace.handler("resolved");
-        const { result, after } = this.options.answer(view, msg, handled);
+        const { result, after: after2 } = this.options.answer(view, msg, handled);
         await reply({ ok: true, result });
-        after?.();
+        after2?.();
       });
     } catch (err) {
       trace.handler("rejected");
@@ -80203,9 +80279,13 @@ var ViewFrames = class {
     if (ids?.delete(told2.receipt.id) && !ids.size) chats3.delete(told2.tabId);
   }
   forgetChat(view, tabId) {
+    if (typeof tabId !== "string") return;
+    this.held.get(view)?.delete(tabId);
     this.waiting.get(view)?.delete(tabId);
     this.states.get(view)?.delete(tabId);
-    this.missed.get(view)?.rows.delete(tabId);
+    const missed = this.missed.get(view);
+    missed?.rows.delete(tabId);
+    missed?.consoles.delete(tabId);
   }
   /** `view` did not get this frame. Lost console output and rows are not sent
    *  again from here: the view is told, and asks for the chats it draws. */
@@ -83103,9 +83183,10 @@ var ProjectConsent = class {
     for (const folder of [...this.asked.keys()]) if (!byFolder.has(folder)) this.forget(folder);
     for (const [folder, configs] of byFolder) {
       const question = configs.map((config) => config.consent?.key).sort().join();
-      if (this.asked.get(folder) === question) continue;
+      if (this.asked.get(folder)?.key === question) continue;
       if (this.asked.has(folder)) this.forget(folder);
-      this.asked.set(folder, question);
+      const pending8 = { key: question };
+      this.asked.set(folder, pending8);
       const list2 = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
       const project = `The project ${import_node_path109.default.basename(folder) || folder}`;
       const text8 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list2}`;
@@ -83117,6 +83198,7 @@ var ProjectConsent = class {
         whole ? [ALLOW, REFUSE] : []
       );
       void shown2.then((choice) => {
+        if (this.asked.get(folder) !== pending8) return;
         if (choice !== ALLOW && choice !== REFUSE) return;
         for (const config of configs) decide(config.id, choice === ALLOW);
       }, () => {
@@ -84774,13 +84856,13 @@ var BridgeHost2 = class extends BridgeHost {
 var kaminide = __toESM(require("kaminide"), 1);
 init_host_compat();
 function installEditorContext(host, chats3) {
-  const sessions14 = kaminide.sessions;
-  const snapshot = (id) => sessions14.getEditorSelection?.(id) ?? null;
+  const sessions15 = kaminide.sessions;
+  const snapshot = (id) => sessions15.getEditorSelection?.(id) ?? null;
   ipcMain.handle("get-editor-selection", (_event, tabId) => {
     const id = chats3.sessionOf(tabId);
     return id && chats3.chatOf(id) === tabId ? { tabId, selection: snapshot(id) } : null;
   });
-  return sessions14.onDidChangeEditorSelection?.((id) => {
+  return sessions15.onDidChangeEditorSelection?.((id) => {
     const tabId = chats3.chatOf(id);
     if (tabId && chats3.sessionOf(tabId) === id) host.broadcast("editor-selection", tabId, snapshot(id));
   }) ?? { dispose() {
@@ -84877,7 +84959,7 @@ function transferStatusBar() {
 }
 
 // src/sessions-bridge.ts
-var kaminide10 = __toESM(require("kaminide"), 1);
+var kaminide11 = __toESM(require("kaminide"), 1);
 init_host_compat();
 init_session_activation();
 
@@ -85006,29 +85088,6 @@ async function deleteNativeSession(host, kaminSessionId, tabId, forgetTab) {
   return { ok: true };
 }
 
-// src/display-gap.ts
-var DisplayGap = class {
-  constructor(report2) {
-    this.report = report2;
-  }
-  report;
-  last = "";
-  /** The session was made active (again): the switch is taken, not shown yet. */
-  activated(sessionId) {
-    this.emit(sessionId, false, true);
-  }
-  /** What the chat shows now, for the active session. */
-  changed(sessionId, showing) {
-    this.emit(sessionId, showing, false);
-  }
-  emit(sessionId, showing, always) {
-    const key2 = `${sessionId}:${String(showing)}`;
-    if (!always && key2 === this.last) return;
-    this.last = key2;
-    this.report(sessionId, showing);
-  }
-};
-
 // src/native-draft-chats.ts
 var import_crypto11 = require("crypto");
 var kaminide4 = __toESM(require("kaminide"), 1);
@@ -85124,7 +85183,7 @@ var NativeRespawnState = class {
     }
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
-  restore(sessions14, active4) {
+  restore(sessions15, active4) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
@@ -85134,7 +85193,7 @@ var NativeRespawnState = class {
     }
     if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope())
       return false;
-    const nativeSessions = new Map(sessions14.map((s) => [s.id, s]));
+    const nativeSessions = new Map(sessions15.map((s) => [s.id, s]));
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
@@ -85398,6 +85457,86 @@ var SessionPairs = class {
   }
 };
 
+// src/shown-chat.ts
+var kaminide9 = __toESM(require("kaminide"), 1);
+
+// src/display-gap.ts
+var DisplayGap = class {
+  constructor(report2) {
+    this.report = report2;
+  }
+  report;
+  last = "";
+  /** The session was made active (again): the switch is taken, not shown yet. */
+  activated(sessionId) {
+    this.emit(sessionId, false, true);
+  }
+  /** What the chat shows now, for the active session. */
+  changed(sessionId, showing) {
+    this.emit(sessionId, showing, false);
+  }
+  emit(sessionId, showing, always) {
+    const key2 = `${sessionId}:${String(showing)}`;
+    if (!always && key2 === this.last) return;
+    this.last = key2;
+    this.report(sessionId, showing);
+  }
+};
+
+// src/shown-chat.ts
+var ANSWER_MS2 = 5e3;
+var ShownChat = class {
+  constructor(host, sessions15) {
+    this.host = host;
+    this.sessions = sessions15;
+  }
+  host;
+  sessions;
+  asked;
+  gap = new DisplayGap((kid, showing) => {
+    void kaminide9.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+  });
+  stop = onDisplayedTabChange(() => this.tell());
+  activated(session) {
+    if (session) this.gap.activated(session.id);
+    this.tell();
+  }
+  /** Only the ACTIVE session is marked: a stale flag left on an off-screen
+   *  session would be a spinner nothing clears. */
+  tell() {
+    const { sessionId, shown: shown2 } = this.now();
+    if (sessionId) this.gap.changed(sessionId, shown2);
+    if (shown2 && this.asked?.sessionId === sessionId) this.asked?.answer(true);
+  }
+  /** Answers `true` once the page shows the chat of this session and nothing
+   *  can take it to another one but a later choice. */
+  shows(sessionId) {
+    this.asked?.answer(false);
+    return new Promise((resolve3) => {
+      const answer2 = (shown2) => {
+        clearTimeout(timer);
+        if (this.asked?.answer === answer2) this.asked = void 0;
+        resolve3(shown2);
+      };
+      const timer = setTimeout(answer2, ANSWER_MS2, false);
+      this.asked = { sessionId, answer: answer2 };
+      const now = this.now();
+      if (now.shown && now.sessionId === sessionId) answer2(true);
+    });
+  }
+  now() {
+    const active4 = kaminide9.sessions.active?.id;
+    if (active4 && !this.host.getConfigStore().get().token) return { sessionId: active4, shown: true };
+    const last = this.host.getTabManager().activeSwitch();
+    const sessionId = last.tabId ? this.sessions.get(last.tabId) : void 0;
+    return { sessionId, shown: showsSwitch(last) };
+  }
+  dispose() {
+    this.stop();
+    this.asked?.answer(false);
+  }
+};
+
 // src/view-resync.ts
 var GATHER_MS = 300;
 var ViewResync = class {
@@ -85429,7 +85568,7 @@ var ViewResync = class {
 };
 
 // src/warm-pool.ts
-var kaminide9 = __toESM(require("kaminide"), 1);
+var kaminide10 = __toESM(require("kaminide"), 1);
 var RESTORE_DELAY_MS = 4e3;
 var POOL_MAX = 4;
 var JOURNAL_RETRY_MS = 2e3;
@@ -85471,7 +85610,7 @@ var WarmPool = class {
     const tm = this.host.getTabManager();
     const asleep = { background: true, dormant: true };
     for (const { chatKey, conversation, engine, model, effort, cwd, queued: queued2, closed } of waiting5 ?? []) {
-      const owner3 = kaminide9.sessions.all.find((s) => s.metadata?.bridgeChatKey === chatKey || conversation && readBridgeMeta(s.metadata)?.conversationId === conversation);
+      const owner3 = kaminide10.sessions.all.find((s) => s.metadata?.bridgeChatKey === chatKey || conversation && readBridgeMeta(s.metadata)?.conversationId === conversation);
       if (owner3) {
         const current3 = this.pairs.tabs.get(owner3.id);
         if (!queued2 || !owner3.open || this.closed.has(owner3.id) || current3 && tm.getTab(current3)) continue;
@@ -85491,8 +85630,8 @@ var WarmPool = class {
     const cfg = this.host.getConfigStore().get();
     if (!cfg.token) return;
     const tm = this.host.getTabManager();
-    const activeId = kaminide9.sessions.active?.id;
-    const candidates2 = kaminide9.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closed.has(s.id)).sort((a, b) => b.lastOpened - a.lastOpened);
+    const activeId = kaminide10.sessions.active?.id;
+    const candidates2 = kaminide10.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closed.has(s.id)).sort((a, b) => b.lastOpened - a.lastOpened);
     const seen = /* @__PURE__ */ new Set();
     let warmed = 0;
     for (const s of candidates2) {
@@ -85542,7 +85681,8 @@ var SessionsBridge = class {
     this.warm = new WarmPool(host, this.pairs, this.closedSessions, bind);
     this.adoption = new ChatAdoption(host, this.pairs, bind, (tabId) => this.forgetTab(tabId));
     this.resync = new ViewResync(host);
-    this.subs.push(this.indicators, this.warm, this.adoption, this.resync);
+    this.shown = new ShownChat(host, this.pairs.sessions);
+    this.subs.push(this.indicators, this.warm, this.adoption, this.resync, this.shown);
   }
   host;
   openChat;
@@ -85556,6 +85696,8 @@ var SessionsBridge = class {
   warm;
   adoption;
   resync;
+  /** Whether the chat page has caught up with the active session. */
+  shown;
   recovery;
   disposed = false;
   subs = [];
@@ -85587,12 +85729,12 @@ var SessionsBridge = class {
     });
     this.subs.push({ dispose: this.host.getConfigStore().onDidChange(({ token }) => {
       if (!token) return;
-      this.onActive(kaminide10.sessions.active);
+      this.onActive(kaminide11.sessions.active);
       this.warm.schedule();
     }) });
     this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()));
     const respawned = this.storageDir ? this.recover(this.storageDir) : false;
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide10.sessions.active, respawned);
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide11.sessions.active, respawned);
     this.recovery?.save();
     this.warm.schedule(respawned);
   }
@@ -85601,7 +85743,7 @@ var SessionsBridge = class {
     const tm = this.host.getTabManager();
     const update2 = (tabId, patch) => {
       const kid = this.pairs.sessions.get(tabId);
-      if (kid) void kaminide10.sessions.updateSession(kid, patch);
+      if (kid) void kaminide11.sessions.updateSession(kid, patch);
     };
     this.follow(tm.hooks, "onConversationId", (tabId, conversationId) => {
       const cwd = tm.getTab(tabId)?.config.cwd ?? null;
@@ -85627,29 +85769,27 @@ var SessionsBridge = class {
   followSessions() {
     this.subs.push(setSessionActivateHandler((tabId) => {
       const kid = this.pairs.sessions.get(tabId);
-      if (kid) kaminide10.sessions.setActiveSession(kid);
+      if (kid) kaminide11.sessions.setActiveSession(kid);
     }));
-    this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) });
     this.subs.push(
-      kaminide10.sessions.onDidChangeActiveSession((s) => {
+      kaminide11.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true);
-        if (s) this.displayGap.activated(s.id);
-        this.publishDisplayGap();
+        this.shown.activated(s);
       })
     );
-    this.subs.push(kaminide10.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
+    this.subs.push(kaminide11.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
   }
   /** The tabs of a replaced extension host, and what its frames name. True when there were any. */
   recover(storageDir) {
     const tm = this.host.getTabManager();
-    const { sessions: sessions14, tabs: tabs2 } = this.pairs;
+    const { sessions: sessions15, tabs: tabs2 } = this.pairs;
     const recovery = new NativeRespawnState(
       storageDir,
       tm,
       () => this.host.getConfigStore().get(),
-      sessions14,
+      sessions15,
       tabs2,
-      () => kaminide10.sessions.active
+      () => kaminide11.sessions.active
     );
     this.recovery = recovery;
     const previous = recovery.previousTabs();
@@ -85658,7 +85798,7 @@ var SessionsBridge = class {
       if (tm.getTab(tabId) || !native2) return void 0;
       return tabs2.get(native2) ?? null;
     });
-    const respawned = recovery.restore(kaminide10.sessions.all, kaminide10.sessions.active);
+    const respawned = recovery.restore(kaminide11.sessions.all, kaminide11.sessions.active);
     this.subs.push({ dispose: tm.onDidChangeTabs(() => recovery.save()) });
     return respawned;
   }
@@ -85669,7 +85809,7 @@ var SessionsBridge = class {
   regen(tabId, kaminId) {
     const tab = this.host.getTabManager().getTab(tabId);
     if (!tab || tab.connection.isIdentityHeld()) return;
-    if (kaminId) void kaminide10.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
+    if (kaminId) void kaminide11.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
     this.host.regenerateTitle(tabId);
   }
   /** From the native session context menu (host renderer → command). */
@@ -85679,7 +85819,7 @@ var SessionsBridge = class {
   }
   async runSessionMenu(tabId, action) {
     const id = typeof tabId === "string" && this.pairs.sessions.get(tabId);
-    if (!id || this.pairs.tabs.get(id) !== tabId || kaminide10.sessions.active?.id !== id) {
+    if (!id || this.pairs.tabs.get(id) !== tabId || kaminide11.sessions.active?.id !== id) {
       return { ok: false, error: "This session is no longer active." };
     }
     if (action === "delete") {
@@ -85734,18 +85874,6 @@ var SessionsBridge = class {
       this.forgetTab(tabId);
     }
   }
-  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
-   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
-  publishDisplayGap() {
-    const unset = !this.host.getConfigStore().get().token && kaminide10.sessions.active;
-    if (unset) return this.displayGap.changed(unset.id, true);
-    const activeTab2 = this.host.getTabManager().getActiveTabId();
-    const kid = activeTab2 && this.pairs.sessions.get(activeTab2);
-    if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
-  }
-  displayGap = new DisplayGap((kid, showing) => {
-    void kaminide10.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
-  });
   /** A tab closed (by anyone): drop its mapping and keep its session closed. */
   noteTabClosed(tabId) {
     const kid = this.pairs.sessions.get(tabId);
@@ -85768,7 +85896,7 @@ var SessionsBridge = class {
     const choice = choiceUpdate(kid, this.host.getTabManager().getTab(tabId), this.lastChoice.get(tabId));
     if (!kid || !choice) return;
     this.lastChoice.set(tabId, choice.key);
-    void kaminide10.sessions.updateSession(kid, {
+    void kaminide11.sessions.updateSession(kid, {
       metadata: { bridgeEngine: choice.engine ?? null, bridgeModel: choice.model ?? null, bridgeEffort: choice.effort ?? null }
     });
   }
@@ -85784,7 +85912,7 @@ var SessionsBridge = class {
   }
   /** The session is on screen beside the active one: it needs its chat. */
   showBeside(sessionId) {
-    const session = kaminide10.sessions.all.find(({ id }) => id === sessionId);
+    const session = kaminide11.sessions.all.find(({ id }) => id === sessionId);
     if (!session?.open || this.closedSessions.has(sessionId)) return;
     const tabId = this.pairs.tabs.get(sessionId);
     if (tabId && this.host.getTabManager().getTab(tabId)) this.host.getTabManager().attachDormant(tabId, true);
@@ -85832,7 +85960,7 @@ var SessionsBridge = class {
 };
 
 // src/native-session-titles.ts
-var kaminide11 = __toESM(require("kaminide"), 1);
+var kaminide12 = __toESM(require("kaminide"), 1);
 
 // src/native-title-sync.ts
 var NativeTitleSync = class {
@@ -85905,14 +86033,14 @@ var NativeTitleSync = class {
 function installNativeSessionTitles(host) {
   const sync = new NativeTitleSync();
   const update2 = () => {
-    const names2 = kaminide11.sessions.all.flatMap((session) => {
+    const names2 = kaminide12.sessions.all.flatMap((session) => {
       const id = readBridgeMeta(session.metadata)?.conversationId;
       if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return [];
       return [{ id, title: session.name.slice(0, 256), source: "custom" }];
     });
     sync.update(host.getConfigStore().get(), names2);
   };
-  const changed2 = kaminide11.sessions.onDidChangeSessions(update2);
+  const changed2 = kaminide12.sessions.onDidChangeSessions(update2);
   const hooks = host.getTabManager().hooks;
   const previous = hooks.onStatus;
   const status = (...args) => {
@@ -85984,20 +86112,20 @@ var CUSTOMIZE_VIEW_IDS = [
 ];
 
 // src/chat-views.ts
-var kaminide12 = __toESM(require("kaminide"), 1);
+var kaminide13 = __toESM(require("kaminide"), 1);
 var chatViewId = (sessionId) => `claudeBridgeChat.${sessionId}`;
-var nameOf = (sessionId) => kaminide12.sessions.all.find(({ id }) => id === sessionId)?.name;
+var nameOf = (sessionId) => kaminide13.sessions.all.find(({ id }) => id === sessionId)?.name;
 var ChatViews = class {
-  constructor(host, sessions14, register) {
+  constructor(host, sessions15, register) {
     this.host = host;
-    this.sessions = sessions14;
+    this.sessions = sessions15;
     this.register = register;
     this.follow();
     const changes = [
-      kaminide12.sessions.onDidChangeSessions(() => {
+      kaminide13.sessions.onDidChangeSessions(() => {
         this.follow();
       }),
-      kaminide12.sessions.onDidChangeActiveSession(() => {
+      kaminide13.sessions.onDidChangeActiveSession(() => {
         this.places();
       })
     ];
@@ -86010,7 +86138,7 @@ var ChatViews = class {
     this.subscriptions = [...changes.map((change) => () => {
       change.dispose();
     }), token];
-    sessions14.onBound = (sessionId) => {
+    sessions15.onBound = (sessionId) => {
       const page = this.shown.get(sessionId);
       if (!page) return;
       this.draw(sessionId, page);
@@ -86028,9 +86156,9 @@ var ChatViews = class {
     return {
       chat: () => this.sessions.chatOf(sessionId),
       name: () => nameOf(sessionId),
-      editor: () => kaminide12.sessions.getEditorSelection?.(sessionId) ?? null,
+      editor: () => kaminide13.sessions.getEditorSelection?.(sessionId) ?? null,
       sameAccount: (a, b) => this.host.getTabManager().acts.sameAccount(a, b),
-      front: () => (kaminide12.sessions.active?.id ?? sessionId) === sessionId
+      front: () => (kaminide13.sessions.active?.id ?? sessionId) === sessionId
     };
   }
   places() {
@@ -86066,7 +86194,7 @@ var ChatViews = class {
   }
   /** Every open session has a view, and only those. */
   follow() {
-    const open2 = new Set(kaminide12.sessions.all.filter((session) => session.open).map(({ id }) => id));
+    const open2 = new Set(kaminide13.sessions.all.filter((session) => session.open).map(({ id }) => id));
     for (const [id, view] of this.named) if (!open2.has(id)) {
       this.named.delete(id);
       view.dispose();
@@ -86097,7 +86225,7 @@ var TOOLS_VIEWS = /* @__PURE__ */ new Map([
 ]);
 function activate(context3) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
-  const kWindow = kaminide13.window;
+  const kWindow = kaminide14.window;
   if (typeof kWindow?.showTransientMessage === "function") {
     configureTransientNotice((message, options, ...items2) => kWindow.showTransientMessage(message, options, ...items2));
   } else {
@@ -86164,11 +86292,11 @@ function activate(context3) {
   const reloads = /* @__PURE__ */ new WeakMap();
   host.setResyncStalledHandler(async (webview) => {
     const panel = reloads.get(webview);
-    if (!panel || panel.warned) return;
+    if (!panel?.visible() || panel.warned) return;
     panel.warned = true;
     try {
       const choice = await vscode10.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
-      if (choice === "Reload" && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
+      if (choice === "Reload" && panel.visible() && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
     } catch (error) {
       console.warn("[bridge] panel recovery failed", error);
     } finally {
@@ -86188,7 +86316,7 @@ function activate(context3) {
         };
         load();
         const webview = view.webview;
-        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load });
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, visible: () => view.visible, reload: load });
         const attached = host.attach(view.webview, role, {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
@@ -86231,11 +86359,13 @@ function activate(context3) {
     vscode10.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // The life of a session. The host's own sessions API creates and activates
     // it, and sessionsBridge then opens the tab.
-    vscode10.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide13.sessions.createSession({
+    vscode10.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide14.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode10.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide13.sessions.setActiveSession(kaminId) : false),
+    vscode10.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide14.sessions.setActiveSession(kaminId) : false),
+    // The program keeps what is typed for a chosen chat until the page shows it.
+    vscode10.commands.registerCommand("claude-bridge.showsSession", (kaminId) => typeof kaminId === "string" && sessionsBridge.shown.shows(kaminId)),
     vscode10.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
     vscode10.commands.registerCommand(
       "claude-bridge.deleteSession",
@@ -86247,7 +86377,7 @@ function activate(context3) {
 var stopHost;
 var END_MS = 2e3;
 async function deactivate() {
-  stopHost?.(kaminide13.exitReason?.());
+  stopHost?.(kaminide14.exitReason?.());
   stopHost = void 0;
   disposeShellTools();
   const deadline2 = Date.now() + 5e3;
