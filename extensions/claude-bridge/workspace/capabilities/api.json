@@ -1780,6 +1780,40 @@
     }
   },
   {
+    "id": "api:onRowsMissed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:jsonl-missed"
+    ],
+    "sources": {
+      "packages/contracts/api-history.ts": 1
+    }
+  },
+  {
+    "id": "api:onQuestionsStanding",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:questions:standing"
+    ],
+    "sources": {
+      "packages/contracts/api-prompts.ts": 1
+    }
+  },
+  {
+    "id": "api:onOnePage",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "KaminIDE gives each chat of its Zen mode a page of its own; a browser page always shows the whole Bridge",
+    "evidence": "extension/src/chat-views.ts",
+    "routes": [
+      "event:page:one"
+    ],
+    "sources": {
+      "packages/contracts/api-tabs.ts": 1
+    }
+  },
+  {
     "id": "api:onPermissionRequest",
     "status": "supported-in-browser-host",
     "provider": "routes",

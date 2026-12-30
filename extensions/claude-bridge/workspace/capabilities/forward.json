@@ -1,4 +1,5 @@
 [
+  {"id":"forward:packages/host/view-frames.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/view-frames.ts":1}},
   {"id":"forward:packages/contracts/page-events.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1}},
   {"id":"forward:packages/host/bridge-host.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/bridge-host.ts":2}},
   {"id":"forward:packages/host/view-feed.ts#channel","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/view-feed.ts":2}},
