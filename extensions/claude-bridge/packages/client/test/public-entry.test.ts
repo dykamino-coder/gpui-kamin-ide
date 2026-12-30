@@ -260,6 +260,7 @@ const PROTOCOL = [
   'ElicitationResponseFrame',
   'EngineBrandIcon',
   'EngineModelsRequestFrame',
+  'EngineRefusalKind',
   'ExternalPromptDefinition',
   'ExternalResourceDefinition',
   'ExternalResourceTemplateDefinition',
