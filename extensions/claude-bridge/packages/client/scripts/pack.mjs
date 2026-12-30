@@ -136,6 +136,14 @@ writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'packe
 npm(['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumer)
 for (const file of ['headless.ts', 'run-headless.ts', 'browser.ts']) cpSync(path.join(client, 'examples', file), path.join(consumer, 'src', file))
 cpSync(path.join(client, 'test', 'composer-probe.fixture.ts'), path.join(consumer, 'src', 'composer-probe.ts'))
+// The adapter must accept a browser's actual DOM socket in strict mode.
+writeFileSync(
+  path.join(consumer, 'src', 'socket-probe.ts'),
+  `import { webSocketFactory, webSocketPort } from '@kamin/bridge-client'
+webSocketFactory(WebSocket)
+webSocketPort(url => new WebSocket(url))
+`,
+)
 // The ./http entry resolves by its export map, types and runtime both.
 writeFileSync(
   path.join(consumer, 'src', 'http-probe.ts'),
