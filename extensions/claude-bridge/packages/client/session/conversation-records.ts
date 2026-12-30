@@ -41,9 +41,29 @@ function readerText(text: string): string {
   return text.replace(noise, '').trim()
 }
 
+// Counting, folding and trimming revisit the same records. Only plain text
+// with no provenance flags depends on just the role and text. Check both
+// even on an identity hit: a stream can change a text block in place.
+const plainKinds = new WeakMap<ConversationRecord, { role: string; text: string; kind: ConversationRecordKind }>()
+
+export function conversationRecordKind(row: ConversationRecord): ConversationRecordKind {
+  const role = row.type
+  if ((role !== 'user' && role !== 'assistant') || row.origin || row.isMeta ||
+      row.isCompactSummary || row.isVisibleInTranscriptOnly || isSubagentRecord(row)) return classify(row)
+  const content = row.message?.content
+  const text = Array.isArray(content) && content.length === 1 && content[0]?.type === 'text'
+    ? content[0].text : content
+  if (typeof text !== 'string') return classify(row)
+  const hit = plainKinds.get(row)
+  if (hit && hit.role === role && hit.text === text) return hit.kind
+  const kind = classify(row)
+  plainKinds.set(row, { role, text, kind })
+  return kind
+}
+
 /** One engine-neutral definition for folding and message counts. Structural
  * provenance wins over text; only dedicated service envelopes are recognised. */
-export function conversationRecordKind(row: ConversationRecord): ConversationRecordKind {
+function classify(row: ConversationRecord): ConversationRecordKind {
   const content = conversationContent(row)
   const text = userText(content).trim()
   if (taskNotificationContent(content) !== null) return 'task'

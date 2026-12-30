@@ -3998,8 +3998,10 @@ function taskNotificationContent(content) {
   if (Array.isArray(content) && content.some((b) => b?.type !== "text")) return null;
   const text8 = typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => b.text || "").join("\n") : "";
   const clean = text8.replace(/\x1b\[[0-9;]*m/g, "").trim();
-  if (parseMcpTaskNotification(clean) || parseHookWake(clean)) return clean;
-  return clean.startsWith("<task-notification>") && (!clean.includes("</task-notification>") || clean.endsWith("</task-notification>")) ? clean : null;
+  if (clean.startsWith("MCP task ")) return parseMcpTaskNotification(clean) ? clean : null;
+  if (!clean.startsWith("<task-notification>")) return null;
+  if (parseHookWake(clean)) return clean;
+  return !clean.includes("</task-notification>") || clean.endsWith("</task-notification>") ? clean : null;
 }
 var TASK_STATUS_WORD, STATUS, MCP_TASK;
 var init_task_notification = __esm({
@@ -4396,6 +4398,18 @@ function readerText(text8) {
   return text8.replace(noise, "").trim();
 }
 function conversationRecordKind(row2) {
+  const role = row2.type;
+  if (role !== "user" && role !== "assistant" || row2.origin || row2.isMeta || row2.isCompactSummary || row2.isVisibleInTranscriptOnly || isSubagentRecord(row2)) return classify(row2);
+  const content = row2.message?.content;
+  const text8 = Array.isArray(content) && content.length === 1 && content[0]?.type === "text" ? content[0].text : content;
+  if (typeof text8 !== "string") return classify(row2);
+  const hit = plainKinds.get(row2);
+  if (hit && hit.role === role && hit.text === text8) return hit.kind;
+  const kind = classify(row2);
+  plainKinds.set(row2, { role, text: text8, kind });
+  return kind;
+}
+function classify(row2) {
   const content = conversationContent(row2);
   const text8 = userText(content).trim();
   if (taskNotificationContent(content) !== null) return "task";
@@ -4413,7 +4427,7 @@ function conversationRecordKind(row2) {
   }
   return "system";
 }
-var noiseTags, noise;
+var noiseTags, noise, plainKinds;
 var init_conversation_records = __esm({
   "../packages/client/session/conversation-records.ts"() {
     "use strict";
@@ -4422,6 +4436,7 @@ var init_conversation_records = __esm({
     init_task_notification();
     noiseTags = "local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|command-message|command-args|command-name|local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|bash-exit-code|system-note";
     noise = new RegExp(`<(${noiseTags})[\\s>][\\s\\S]*?<\\/\\1>`, "g");
+    plainKinds = /* @__PURE__ */ new WeakMap();
   }
 });
 

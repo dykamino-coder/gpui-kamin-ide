@@ -5,6 +5,8 @@
 // tail. Parent edges still override back-dated synthetic attachments.
 // Never called on per-token deltas; O(n log n) with an already-ordered fast path.
 
+import { parentOrder } from './parent-order.js'
+
 interface Orderable {
   uuid?: string | undefined
   parentUuid?: string | null | undefined
@@ -47,6 +49,7 @@ function sortKey(e: Orderable): number {
 interface OrderProof {
   canonical: boolean
   positioned: boolean
+  monotone: boolean
   lastKey: number
   minOrd: number
   minPos: number
@@ -109,19 +112,25 @@ export function appendInOrder(prefix: readonly Orderable[], next: readonly Order
       if (pi > i) return false
     } else if (!known(p)) (dangling ??= new Set(proof.dangling)).add(p)
   }
-  proofs.set(next, { canonical, positioned, lastKey, minOrd, minPos, dangling: dangling ?? proof.dangling })
+  proofs.set(next, { monotone: proof.monotone, canonical, positioned, lastKey, minOrd, minPos, dangling: dangling ?? proof.dangling })
   return true
 }
 
 function prove<T extends Orderable>(out: T[], positioned: boolean, canonical: boolean, lastKey: number, idxByUuid: Map<string, number>): T[] {
   const dangling = new Set<string>()
-  let minOrd = MAX, minPos = MAX
+  let minOrd = MAX, minPos = MAX, previous = -Infinity
+  let monotone = positioned
   for (const e of out) {
     if (e.parentUuid && !idxByUuid.has(e.parentUuid)) dangling.add(e.parentUuid)
     if (typeof e._ord === 'number' && e._ord < minOrd) minOrd = e._ord
-    if (positioned) minPos = Math.min(minPos, e._pos ?? MAX)
+    if (positioned) {
+      const key = e._pos ?? MAX
+      monotone &&= key >= previous
+      previous = key
+      minPos = Math.min(minPos, key)
+    }
   }
-  proofs.set(out, { canonical, positioned, lastKey, minOrd, minPos, dangling })
+  proofs.set(out, { monotone, canonical, positioned, lastKey, minOrd, minPos, dangling })
   return out
 }
 
@@ -144,24 +153,49 @@ export function prependInOrder<T extends Orderable>(
   next: T[],
   known: (uuid: string) => boolean,
 ): boolean {
-  const proof = proofs.get(held)
-  if (!proof?.positioned || next.length <= held.length) return false
-  const page = next.slice(held.length)
-  if (orderEntries(page) !== page) return false
-  const older = proofs.get(page)
-  if (!older?.positioned || !(older.lastKey < proof.minPos)) return false
-  for (const parent of older.dangling) if (known(parent)) return false
+  return insertInOrder(held, next, known, true) === 0
+}
 
-  const dangling = new Set(proof.dangling)
-  for (const row of page) {
-    if (row.__streaming !== undefined) return false
-    for (const id of uuidsOf(row)) dangling.delete(id)
+/** A replay fills a gap before a tail already on screen. Only move the
+ * incoming run when file positions alone establish the combined order and
+ * every parent edge still agrees. Otherwise leave the copy for orderEntries. */
+export function insertInOrder<T extends Orderable>(
+  held: readonly T[], next: T[], known: (uuid: string) => boolean, frontOnly = false,
+): number | undefined {
+  const proof = proofs.get(held)
+  const first = next[held.length]?._pos
+  if (!proof?.positioned || first === undefined || !(first < proof.lastKey)) return
+  const before = first < proof.minPos
+  if (!before && (frontOnly || !proof.monotone)) return
+  let at = 0, end = before ? 0 : held.length
+  while (at < end) {
+    const mid = (at + end) >>> 1
+    if ((held[mid]!._pos ?? MAX) < first) at = mid + 1
+    else end = mid
   }
-  for (const parent of older.dangling) dangling.add(parent)
-  next.copyWithin(page.length, 0, held.length)
-  for (let i = 0; i < page.length; i++) next[i] = page[i]!
-  proofs.set(next, { ...proof, minPos: older.minPos, minOrd: Math.min(older.minOrd, proof.minOrd), dangling })
-  return true
+  const run = next.slice(held.length)
+  if (orderEntries(run) !== run) return
+  const part = proofs.get(run)
+  const limit = before ? proof.minPos : held[at]?._pos ?? MAX
+  if (!part?.monotone || !(part.lastKey < limit)) return
+  const previous = at ? uuidsOf(held[at - 1]!) : []
+  const dangling = new Set(proof.dangling)
+  for (const parent of part.dangling) {
+    if (!known(parent)) dangling.add(parent)
+    else if (!previous.includes(parent)) return
+  }
+  for (const row of run) {
+    if (row.__streaming !== undefined) return
+    for (const id of uuidsOf(row)) {
+      if (!dangling.delete(id)) continue
+      // A newly found parent is safe only before every waiting child.
+      for (let i = 0; i < at; i++) if (held[i]!.parentUuid === id) return
+    }
+  }
+  next.copyWithin(at + run.length, at, held.length)
+  for (let i = 0; i < run.length; i++) next[at + i] = run[i]!
+  proofs.set(next, { ...proof, dangling, minPos: Math.min(proof.minPos, first), minOrd: Math.min(proof.minOrd, part.minOrd) })
+  return at
 }
 
 export function orderEntries<T extends Orderable>(entries: T[]): T[] {
@@ -202,70 +236,8 @@ export function orderEntries<T extends Orderable>(entries: T[]): T[] {
   }
   if (inOrder) return prove(entries, positioned, canonical, keys[n - 1]!, idxByUuid)
 
-  // Ready-set = a min-heap of indegree-0 indices ordered by (key, arrival).
-  const heap: number[] = []
-  const less = (a: number, b: number): boolean => {
-    const ka = keys[a]!, kb = keys[b]!
-    return ka !== kb ? ka < kb : a < b // arrival-index tie-break = stable
-  }
-  const up = (from: number): void => {
-    let i = from
-    while (i > 0) {
-      const par = (i - 1) >> 1
-      if (less(heap[i]!, heap[par]!)) { const t = heap[i]!; heap[i] = heap[par]!; heap[par] = t; i = par } else break
-    }
-  }
-  const push = (x: number): void => { heap.push(x); up(heap.length - 1) }
-  const pop = (): number => {
-    const top = heap[0]!
-    const last = heap.pop()!
-    if (heap.length) {
-      heap[0] = last
-      let i = 0
-      for (;;) {
-        const l = 2 * i + 1, r = 2 * i + 2
-        let m = i
-        if (l < heap.length && less(heap[l]!, heap[m]!)) m = l
-        if (r < heap.length && less(heap[r]!, heap[m]!)) m = r
-        if (m === i) break
-        const t = heap[i]!; heap[i] = heap[m]!; heap[m] = t; i = m
-      }
-    }
-    return top
-  }
-
-  // A transcript row has at most one parent. Link siblings by index instead
-  // of allocating an array for every row, including all the leaves.
-  const firstChild = new Int32Array(n).fill(-1)
-  const sibling = new Int32Array(n).fill(-1)
-  for (let i = 0; i < n; i++) {
-    const p = entries[i]!.parentUuid
-    const parent = p ? idxByUuid.get(p) : undefined
-    if (parent === undefined || parent === i) push(i)
-    else {
-      sibling[i] = firstChild[parent]!
-      firstChild[parent] = i
-    }
-  }
-
-  const out: T[] = []
-  while (heap.length) {
-    const i = pop()
-    out.push(entries[i]!)
-    for (let c = firstChild[i]!; c !== -1; c = sibling[c]!) push(c)
-  }
-
-  // Safety net: a cycle or a parent-that-points-forward-and-loops would leave
-  // entries unemitted (measured chain gaps = 0, so this ~never fires). Append
-  // them in (key, arrival) order rather than dropping anything.
-  if (out.length < n) {
-    const seen = new Set(out)
-    const rest: number[] = []
-    for (let i = 0; i < n; i++) if (!seen.has(entries[i]!)) rest.push(i)
-    rest.sort((a, b) => (less(a, b) ? -1 : 1)) // same (key, arrival) order as the heap
-    for (const i of rest) out.push(entries[i]!)
-    return out // no proof: a cycle has no order to continue
-  }
+  const { out, cycle } = parentOrder(entries, keys, idxByUuid)
+  if (cycle) return out // a cycle has no order to continue
   // A child can sort before its later-keyed parent: the newest key is the max.
   return prove(out, positioned, canonical, lastKey, idxByUuid)
 }
