@@ -55,6 +55,7 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     const container = containerRef.current
     if (!container || terminalRef.current) return
 
+    setHasOutput(false)
     const terminal = new Terminal({
       // Match KaminIDE's native terminal (TerminalSession): --font-mono @ 13px.
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
@@ -127,7 +128,7 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
 
     // Forward terminal input to server. The terminal also answers the CLI by itself.
     terminal.onData((data: string) => {
-      if (zen && (document.hidden || activeTabId.peek() !== tabId || (logOnly && data !== '\x03'))) return
+      if ((zen || logOnly) && (document.hidden || activeTabId.peek() !== tabId || (logOnly && data !== '\x03'))) return
       askHost(() => bridge.sendInput(tabId, data))
     })
 

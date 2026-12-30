@@ -68,7 +68,7 @@ export function PromptTextarea({
   const placeholder = paused ? 'Chat paused. You can still draft a message.' : resumeNotFound
     ? ''
     : manual ? 'Disconnected. Send a message or reconnect to continue.'
-    : asleep ? 'Chat asleep. Type to wake it.'
+    : asleep ? 'Type your message... (Enter to send, Shift+Enter for new line)'
     : isBusy ? 'Type to queue message... (will send when ready)'
     : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
 
@@ -87,7 +87,7 @@ export function PromptTextarea({
   const hint = paused && size !== 'wide' ? (tiny ? 'Draft…' : 'Chat paused. Draft a message…')
     : size === 'wide' || resumeNotFound ? placeholder
     : manual ? (tiny ? 'Send to reconnect' : 'Disconnected. Send to reconnect…')
-    : asleep ? (tiny ? 'Type to wake…' : 'Chat asleep. Type to wake…')
+    : asleep ? (tiny ? 'Message…' : 'Type your message…')
     : isBusy ? (tiny ? 'Queue…' : 'Queue a message…')
     : tab?.refusal === 'session-limit' && connStatus !== 'connected' ? (tiny ? 'Session limit' : 'Session limit reached')
     : isDisconnected ? (connStatus === 'connecting' ? 'Connecting…' : 'Disconnected…')

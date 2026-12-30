@@ -1,0 +1,61 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { withoutBridgeContext } from '@kamin/bridge-submissions'
+import { useBridge } from '../../hooks/useBridge'
+import { askHost } from '../../lib/page-shown'
+import { isBrowserHost } from '../../lib/webview-api'
+import { engineInfo } from '../../signals/agent'
+import { getJsonlEntries } from '../../signals/jsonl-store'
+import { displayedMessage } from '../../signals/message-display'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { withoutPasteWrapper } from '../../../shared/pasted-content'
+import { WaitingCue } from '../common/WaitingCue'
+import styles from './ConsoleHistory.module.css'
+
+/** A short plain-text tail. No raw terminal escapes, thinking, tools or sidechains. */
+function recent(tabId: string, entries: JsonlEntryData[]) {
+  const out = []
+  let left = 32_768
+  for (let i = entries.length - 1; i >= 0 && left > 0 && out.length < 40; i--) {
+    const row = entries[i]!
+    if (row.isMeta || row.isSidechain || (row.type !== 'user' && row.type !== 'assistant')) continue
+    const { content } = displayedMessage(tabId, row).message ?? {}
+    const raw = typeof content === 'string' ? content : (content ?? [])
+      .flatMap(b => b.type === 'text' && typeof b.text === 'string' ? [b.text] : []).join('\n')
+    const text = withoutPasteWrapper(withoutBridgeContext(raw)).trim()
+    if (!text) continue
+    const time = Date.parse(row.timestamp ?? '')
+    out.push({ user: row.type === 'user', engine: row.engine, text: text.length > left ? '…' + text.slice(-left) : text,
+      clock: Number.isFinite(time) ? new Date(time).toISOString().slice(11, 19) : '' })
+    left -= text.length
+  }
+  return out.reverse()
+}
+
+export function ConsoleHistory({ tabId, reason, standalone }: { tabId: string; reason?: string; standalone?: boolean }) {
+  const bridge = useBridge()
+  const [tail, set] = useState<JsonlEntryData[]>([])
+  const native = standalone && !isBrowserHost()
+  useLayoutEffect(() => {
+    if (!native || !bridge?.onJsonlEntries) return
+    const off = bridge.onJsonlEntries((id, rows) => { if (id === tabId) set(rows) })
+    askHost(() => bridge.requestJsonlReplay(tabId))
+    return off
+  }, [native, tabId])
+  const rows = recent(tabId, native ? tail : getJsonlEntries(tabId))
+  const log = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [tabId, rows.length])
+  return (
+    <div class={styles.history}>
+      <div ref={log} class={styles.messages}>
+        {rows.length ? 'Recent messages from this chat' : 'No recent messages'}
+        {rows.map(({ user, engine, text, clock }) => <div class={styles.row}>
+          <strong class={user ? styles.user : styles.agent}>{user ? '❯ You' : '● ' + engineInfo(engine).name}</strong>  {clock}
+          <div class={styles.text}>{text}</div>
+        </div>)}
+      </div>
+      <div role="status" class={styles.status}>{reason || <WaitingCue compact title="Starting console…" />}</div>
+    </div>
+  )
+}
