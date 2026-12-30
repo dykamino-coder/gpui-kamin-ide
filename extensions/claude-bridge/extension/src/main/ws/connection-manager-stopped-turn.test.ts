@@ -21,6 +21,30 @@ function chat() {
 }
 
 const row = (text: string, uuid: string) => ({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })
+it.each([true, false])('a console status from an older server is no proof of a turn (mod %s)', cliMod => {
+  const { say, finished } = chat()
+  const report = (isWorking: boolean) => say({ type: 'session:activity', sessionId: 's',
+    cliMod, hookDriven: true, isWorking, promptReady: !isWorking })
+  const command = { type: 'system', uuid: 'cmd', subtype: 'local_command', content: '<command-name>/reload-skills</command-name>' }
+  const read = (...entries: object[]) => say({ type: 'jsonl:entries', sessionId: 's', entries })
+  // Some local commands leave no record, or write it only after the idle event.
+  report(true)
+  report(false)
+  vi.advanceTimersByTime(5000)
+  expect(finished).not.toHaveBeenCalled()
+  report(true)
+  read(command)
+  report(true)
+  report(false)
+  vi.advanceTimersByTime(5000)
+  expect(finished).not.toHaveBeenCalled()
+  report(true)
+  read({ ...command, uuid: 'again' }, row('Hello', 'real'))
+  report(false)
+  vi.advanceTimersByTime(5000)
+  expect(finished).toHaveBeenCalledOnce()
+})
+
 const STOPPED = row('[Request interrupted by user]', 'stop')
 const NEXT = row('And now this', 'next')
 
