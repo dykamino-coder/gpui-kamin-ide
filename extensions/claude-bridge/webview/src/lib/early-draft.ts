@@ -7,7 +7,6 @@ const early = new Map<string, string>()
 export interface EarlyStore {
   read(id: string): string | undefined
   write(id: string, text: string): void
-  joined(id: string): void
 }
 let store: EarlyStore | undefined
 export function keepEarlyIn(storage: EarlyStore): void { store = storage }
@@ -52,6 +51,5 @@ export function withEarly(tabId: string, stored: WorkspaceDraft): WorkspaceDraft
   const text = store?.read(tabId) ?? early.get(tabId)
   early.delete(tabId)
   if (!text) return undefined
-  store?.joined(tabId)
   return { text: stored.text + text, attachments: stored.attachments }
 }
