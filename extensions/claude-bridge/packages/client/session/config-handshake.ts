@@ -49,21 +49,23 @@ export class ConfigHandshake<S extends SessionSocket> {
     this.host.changed()
   }
 
-  cancel(): void {
+  /** Retire this attempt. Return true if an earlier failure stays visible through a retry. */
+  cancel(retrying = false): boolean {
     this.wait?.cancel?.()
     this.wait = null
+    if (retrying && this.failed && this.notice) return true
     this.notice = undefined
     this.failed = false
+    return false
   }
 
   /** A create starts its CLI immediately. A resume asks for history in parallel. */
   async prepare(sock: S, resume = false): Promise<boolean> {
-    this.cancel()
+    let visible = this.cancel(true)
     const wait: Attempt<S> = { sock }
     this.wait = wait
     const current = () => this.wait === wait && this.host.current(sock)
-    let visible = false
-    let advice = ''
+    let advice = this.notice ?? ''
     const show = () => {
       if (!current()) return
       visible = true
