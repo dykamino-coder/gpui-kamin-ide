@@ -1,0 +1,3 @@
+A PopUp window whose titlebar is hidden is created with WS_POPUP. Without a style
+Windows treats it as an overlapped window and adds a caption frame: Windows 11 drew
+that frame, with its own corner radius, around the round card of a notification.

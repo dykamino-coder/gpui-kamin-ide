@@ -84,7 +84,7 @@ const submenu = (node: VNode<any>, name: string): Option[] => options(row(node, 
 function pickNote(node: VNode<any>, name: string): string | undefined {
   const found: string[] = []
   walk(row(node, name).children, v => {
-    for (const child of [v.props?.children].flat()) if (typeof child === 'string' && child.startsWith('A pick')) found.push(child)
+    for (const child of [v.props?.children].flat()) if (typeof child === 'string' && /^(A pick|This chat will)/.test(child)) found.push(child)
   })
   expect(found.length).toBeLessThanOrEqual(1)
   return found[0]
@@ -245,6 +245,16 @@ describe('two-level model selector built from the engine registry', () => {
     expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
   })
 
+  it('offers a new engine in a refused chat and keeps the history with the pick', () => {
+    tab('antigravity', 'old', { status: 'error', error: 'Antigravity is not signed in on this Bridge server.' })
+    receiveEngineModels({ engine: 'codex', models: [gpt] })
+    const menu = render()
+    expect(row(menu, 'Antigravity').detail).toContain('signed out')
+    submenu(menu, 'ChatGPT')[0]!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: [] }))
+    expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
+  })
+
   it('a server without the registry gets the old codex:models request only, and never engine:models', () => {
     engineCatalogs.value = {}
     // agent:preferences of a server older than engine:models: no `engines`.
@@ -282,7 +292,7 @@ describe('two-level model selector built from the engine registry', () => {
     const gptOption = submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!
     // The model describes itself; what a pick does is said once per submenu.
     expect(gptOption.description).toBe('Frontier')
-    expect(pickNote(node, 'ChatGPT')).toBe('A pick continues this chat on ChatGPT.')
+    expect(pickNote(node, 'ChatGPT')).toBe('This chat will continue with ChatGPT.')
     expect(pickNote(node, 'Claude')).toBeUndefined()
     // No question first: the pick moves the chat at once.
     gptOption.onClick()
@@ -299,7 +309,7 @@ describe('two-level model selector built from the engine registry', () => {
     expect(submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')?.selected).toBe(true)
     const opus = submenu(node, 'Claude').find(o => o.name === 'Opus 5.6')!
     expect(opus).toMatchObject({ selected: false, description: 'Default for new sessions, 1M-token context' })
-    expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
+    expect(pickNote(node, 'Claude')).toBe('This chat will continue with Claude.')
     opus.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6', 'claude', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
@@ -457,7 +467,7 @@ describe('model selector with a family-variant engine', () => {
     // No text from the engine: the model's levels describe it.
     expect(agyOpus).toMatchObject({ selected: false, description: 'Low, Medium effort' })
     expect(submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')?.description).toBe('Default Antigravity model · Low, High effort')
-    expect(pickNote(node, 'Antigravity')).toBe('A pick continues this chat on Antigravity.')
+    expect(pickNote(node, 'Antigravity')).toBe('This chat will continue with Antigravity.')
     expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.6')?.selected).toBe(true)
     agyOpus.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6-medium', 'antigravity', expect.objectContaining({ entries: expect.any(Array) }))
@@ -470,7 +480,7 @@ describe('model selector with a family-variant engine', () => {
     expect(row(node, 'Antigravity').current).toBe('Gemini 4 Neon')
     const family = submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')!
     expect(family.selected).toBe(true)
-    expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
+    expect(pickNote(node, 'Claude')).toBe('This chat will continue with Claude.')
     expect(pickNote(node, 'Antigravity')).toBeUndefined()
     family.onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
@@ -514,7 +524,7 @@ describe('another engine\'s model switches the chat at once, for every engine', 
       expect(node.props.trigger.props.owner).toBe({ claude: 'Claude', codex: 'ChatGPT', antigravity: 'Antigravity' }[engine])
       const other = rows(node).find(r => r.id !== engine && r.id !== 'main-agent' && r.id !== 'effort-level' && submenu(node, r.name).length > 0)!
       node.props.onToggle()
-      expect(pickNote(render(), other.name)).toBe(`A pick continues this chat on ${other.name}.`)
+      expect(pickNote(render(), other.name)).toBe(`This chat will continue with ${other.name}.`)
       submenu(render(), other.name)[0]!.onClick()
       expect(f.bridge.changeModel).toHaveBeenCalledTimes(1)
       expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', expect.any(String), other.id, expect.objectContaining({ entries: expect.any(Array) }))

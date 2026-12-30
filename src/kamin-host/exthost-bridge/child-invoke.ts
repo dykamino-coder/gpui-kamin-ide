@@ -88,6 +88,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
       finally { if (!documents.getDoc(s(uri))) editors.dropEditor(s(uri)) }
     },
     "doc:save": (uri, owner, version) => { documents.syncDocSave(s(uri), tabOwner(owner), n(version)) },
+    "editor:session": (id, selection) => { editors.setSessionEditor(id, selection) },
     "editor:active": (uri) => { editors.setActiveEditor(uri as string | null) },
     "editor:selections": (uri, sels) => { editors.setEditorSelections(s(uri), sels as editors.HostSelection[]) },
   }

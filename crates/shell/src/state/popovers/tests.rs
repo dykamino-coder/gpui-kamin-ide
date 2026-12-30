@@ -97,6 +97,7 @@ impl Render for Strip {
 /// what an earlier press closed must not stay closed for this one.
 #[gpui::test]
 fn a_button_that_takes_the_press_opens_its_window_every_time(cx: &mut TestAppContext) {
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
     let (strip, cx) =

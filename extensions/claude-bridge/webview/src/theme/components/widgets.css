@@ -609,3 +609,52 @@ pre.hljs-block::-webkit-scrollbar-corner,
   color: var(--text-secondary);
   font-size: var(--fs-sm, 12px);
 }
+
+.engine-refusal {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--tint-yellow-border);
+  border-radius: var(--radius-md);
+  background: var(--tint-yellow-soft);
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.engine-refusal > i { grid-row: 1 / 3; color: var(--accent-yellow); font-size: var(--fs-md); }
+.engine-refusal strong { font-weight: 600; }
+.engine-refusal .engine-sign-in {
+  justify-self: start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-link, var(--accent-primary));
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.engine-refusal-actions {
+  grid-area: 1 / 3 / 3;
+  display: flex;
+  gap: var(--space-1);
+}
+@media (max-width: 510px) {
+  .engine-refusal { row-gap: var(--space-1); }
+  .engine-refusal > i { grid-row: 1; }
+  .engine-refusal strong { grid-column: 2 / 4; }
+  .engine-refusal > span, .engine-refusal .engine-sign-in { grid-column: 1 / 3; }
+  .engine-refusal-actions { grid-area: 2 / 3; }
+}
+@media (max-width: 355px) {
+  .engine-refusal > span, .engine-refusal .engine-sign-in { grid-column: 1 / 4; }
+  .engine-refusal-actions { grid-area: 3 / 1 / 4 / 4; flex-wrap: wrap; }
+}
+
+.file-selection-count { flex-shrink: 0; }
+@container file-status (max-width: 455px) {
+  .file-selection-count { display: none; }
+}

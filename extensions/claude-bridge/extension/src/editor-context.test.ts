@@ -1,31 +1,42 @@
-// The file and the lines that go with a message.
+//! Контекст редактора берётся из пары сессия-вкладка, даже если редактор другой сессии в фокусе.
 import { expect, it, vi } from 'vitest'
-
-const f = vi.hoisted(() => ({ editor: undefined as unknown, asked: new Map<string, () => unknown>() }))
-vi.mock('vscode', () => ({
-  window: {
-    get activeTextEditor() { return f.editor },
-    onDidChangeActiveTextEditor: () => ({ dispose() {} }),
-    onDidChangeTextEditorSelection: () => ({ dispose() {} }),
-  },
-}))
-vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (name: string, run: () => unknown) => { f.asked.set(name, run) } } }))
-
+import { SessionPairs } from './session-pairs'
 import { installEditorContext } from './editor-context'
 
-const range = (from: [number, number], to: [number, number]) => ({
-  start: { line: from[0], character: from[1] }, end: { line: to[0], character: to[1] },
+const f = vi.hoisted(() => ({
+  sessions: {} as Record<string, unknown>,
+  read: undefined as ((event: unknown, tab: string) => unknown) | undefined,
+}))
+vi.mock('kaminide', () => ({ sessions: f.sessions }))
+vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: (_name: string, fn: typeof f.read) => { f.read = fn } } }))
+
+const pairs = new SessionPairs()
+const chats = { chatOf: (id: string) => pairs.tabs.get(id), sessionOf: (tab: string) => pairs.sessions.get(tab) }
+const broadcast = vi.fn()
+const file = { path: '/a/example.txt', startLine: 2, endLine: 3, text: 'local' }
+
+it('never guesses the editor from window focus on an older host', () => {
+  pairs.bind('one', 'a')
+  installEditorContext({ broadcast } as never, chats).dispose()
+  expect(f.read?.({}, 'a')).toEqual({ tabId: 'a', selection: null })
 })
 
-it('names the lines that have something selected', () => {
-  installEditorContext({ broadcast: () => {} } as never)
-  const lines = (selection: unknown, scheme = 'file') => {
-    f.editor = { selection, document: { uri: { scheme, fsPath: 'C:\\p\\a.ts' }, getText: () => 'text' } }
-    const seen = f.asked.get('get-editor-selection')!() as { startLine: number; endLine: number } | null
-    return seen && [seen.startLine, seen.endLine]
-  }
-  expect(lines(range([3, 0], [6, 0]))).toEqual([4, 6])
-  expect(lines(range([3, 0], [6, 1]))).toEqual([4, 7])
-  expect(lines(range([3, 0], [3, 0]))).toEqual([4, 4])
-  expect(lines(range([3, 0], [3, 0]), 'untitled')).toBeNull()
+it('serves and publishes only the matching tab, including a file close and a rebind', () => {
+  pairs.bind('one', 'a')
+  pairs.bind('two', 'b')
+  const files = new Map([['one', file]])
+  let changed!: (id: string) => void
+  f.sessions.getEditorSelection = (id: string) => files.get(id)
+  f.sessions.onDidChangeEditorSelection = (fn: typeof changed) => { changed = fn; return { dispose() {} } }
+  const sub = installEditorContext({ broadcast } as never, chats)
+  expect(f.read?.({}, 'a')).toEqual({ tabId: 'a', selection: file })
+  expect(f.read?.({}, 'b')).toEqual({ tabId: 'b', selection: null })
+  changed('one')
+  pairs.bind('one', 'c')
+  expect(f.read?.({}, 'a')).toBeNull()
+  files.clear()
+  changed('one')
+  changed('unknown')
+  expect(broadcast.mock.calls).toEqual([['editor-selection', 'a', file], ['editor-selection', 'c', null]])
+  sub.dispose()
 })

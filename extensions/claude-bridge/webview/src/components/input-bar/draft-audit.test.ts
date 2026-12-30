@@ -100,13 +100,27 @@ it.each([true, false])('reads the current Enter selection synchronously (native 
   activeTabId.value = 'draft-a'
   attachActiveFile.value = true
   const fresh = { path: 'fresh.ts', text: 'fresh', startLine: 2, endLine: 2 }
-  hostEditorSelection.value = native ? fresh : null
+  hostEditorSelection.value = native ? { tabId: 'draft-a', selection: fresh } : null
   activeSelectionByTab.value = new Map([['draft-a', native ? { ...fresh, path: 'wrong-tab.ts' } : fresh]])
   f.bridge.getEditorSelection.mockResolvedValue({ ...fresh, path: 'later.ts' })
   const message = useTabSend(f.bridge as unknown as KaminBridgeApi).buildMessage({ value: 'question' } as HTMLTextAreaElement)
   expect(message).toContain('fresh.ts')
   expect(message).not.toContain('later.ts')
   expect(f.bridge.getEditorSelection).not.toHaveBeenCalled()
+})
+
+it('never sends the file of the chat in front into a different draft', () => {
+  activeTabId.value = 'a'
+  attachActiveFile.value = true
+  const selection = { path: '/a/private.ts', text: 'private lines', startLine: 2, endLine: 3 }
+  hostEditorSelection.value = { tabId: 'a', selection }
+  activeSelectionByTab.value = new Map()
+  const send = useTabSend(f.bridge as unknown as KaminBridgeApi)
+  const message = (target: string) => send.buildMessage(null, { text: 'hello', attachments: [] }, target)
+  expect(message('b')).toBe('hello')
+  expect(message('a')).toContain('private lines')
+  activeTabId.value = 'b'
+  expect(message('b')).toBe('hello')
 })
 
 it('does not inspect attachment payloads when only the text changes', () => {

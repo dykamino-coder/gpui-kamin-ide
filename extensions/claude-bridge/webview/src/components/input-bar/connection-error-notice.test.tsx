@@ -2,6 +2,8 @@ import { Button } from '../ui/Button'
 import { expect, it, vi } from 'vitest'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
 
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({}) }))
+
 const buttons = (node: any): any[] =>
   ([] as any[]).concat(node?.props?.children ?? []).flatMap((child) =>
     child?.type === Button ? [child] : child?.props ? buttons(child) : [],

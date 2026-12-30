@@ -154,6 +154,8 @@ impl Render for ToastView {
             .id("external-toast-body")
             .size_full()
             .p(px(BODY_PAD))
+            // This window has no Root above it that would name the font.
+            .font(crate::ui::typo::ui_font())
             .child(
                 div()
                     .id("toast-card")

@@ -15,6 +15,7 @@ import {
   LEGACY_ENGINE,
   LEGACY_MODEL_REQUESTS,
   undescribedEngine,
+  type KaminBridgeApi,
   type AgentEngine,
   type AgentEngineInfo,
   type DescribedEngineInfo,
@@ -238,4 +239,10 @@ export function dashboardUrl(serverUrl: string): string {
     .replace(/\/ws\/session\/?$/, '')
     .replace(/\/+$/, '')
   return `${base}/ui`
+}
+
+export function openBridgeDashboard(bridge: KaminBridgeApi): void {
+  void bridge.getConfig()
+    .then(cfg => { if (cfg?.serverUrl) return bridge.openExternal(dashboardUrl(cfg.serverUrl)) })
+    .catch(() => { /* no server configured */ })
 }

@@ -324,10 +324,8 @@ export class SessionsBridge {
     return (this.host as Partial<Pick<BridgeHost, 'getDrafts'>>).getDrafts?.()
   }
 
-  /** The tab a page of this session shows. */
-  chatOf(sessionId: string): string | undefined {
-    return this.pairs.tabs.get(sessionId)
-  }
+  chatOf(sessionId: string): string | undefined { return this.pairs.tabs.get(sessionId) }
+  sessionOf(tabId: string): string | undefined { return this.pairs.sessions.get(tabId) }
 
   /** The session is on screen beside the active one: it needs its chat. */
   showBeside(sessionId: string): void {

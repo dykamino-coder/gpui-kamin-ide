@@ -441,7 +441,15 @@ impl WindowsWindow {
         );
 
         let (mut dwexstyle, dwstyle) = if params.kind == WindowKind::PopUp {
-            (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WINDOW_STYLE(0x0))
+            // KaminIDE patch: with no style at all Windows makes it an overlapped
+            // window, with a frame of its own around the content and round
+            // corners that are not those of the content.
+            let dwstyle = if hide_title_bar {
+                WS_POPUP
+            } else {
+                WINDOW_STYLE(0x0)
+            };
+            (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, dwstyle)
         } else {
             let mut dwstyle = WS_SYSMENU;
 

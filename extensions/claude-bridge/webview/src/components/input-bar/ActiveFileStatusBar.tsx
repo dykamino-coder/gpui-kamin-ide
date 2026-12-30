@@ -24,6 +24,7 @@ export function ActiveFileStatusBar(): JSX.Element | null {
     <div
       data-tooltip={sel.path}
       style={`
+        container: file-status / inline-size;
         display:flex;align-items:center;gap:6px;
         padding:2px 10px;
         max-width:800px;width:100%;margin:0 auto;
@@ -39,10 +40,9 @@ export function ActiveFileStatusBar(): JSX.Element | null {
       <span style="color:var(--text-disabled)">·</span>
       <span style="flex-shrink:0">{range}</span>
       {sel.text && (
-        <>
-          <span style="color:var(--text-disabled)">·</span>
-          <span style="flex-shrink:0">{lineCount} {lineCount === 1 ? 'line' : 'lines'} · {sel.text.length} chars</span>
-        </>
+        <span class="file-selection-count">
+          <span style="color:var(--text-disabled)">·</span> {lineCount} {lineCount === 1 ? 'line' : 'lines'} · {sel.text.length} chars
+        </span>
       )}
       <span style="margin-left:auto;flex-shrink:0;display:flex;align-items:center">
         <AttachActiveFileSwitch />
