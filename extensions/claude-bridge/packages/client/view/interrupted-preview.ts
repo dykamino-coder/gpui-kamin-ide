@@ -13,9 +13,12 @@ export function showInterrupted(visible: ChatRow[], at: number): void {
     let end = at
     for (let i = at + 1; i < visible.length; i++) {
       const row = visible[i]!
-      if (isPromptRow(row) || row.subtype === 'turn_interrupted') break
+      if (isPromptRow(row)) break
+      // Only the most recent interruption of a question can supply words.
+      // Earlier notices keep their reasons even if the last one was cleared.
+      if (row.subtype === 'turn_interrupted') return
       if (row.type === 'assistant' && row.message?.id === preview.id) end = i
-      else if (row.type === 'assistant' && row.message?.stop_reason) return
+      else if (row.type === 'assistant') return
     }
     if (end > at) {
       visible.splice(at, 1)
