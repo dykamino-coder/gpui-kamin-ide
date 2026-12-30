@@ -12,3 +12,17 @@ body {
 .chat-panel > div {
   box-sizing: border-box;
 }
+
+/* A native page is keyed against its panel channel by channel. Use the theme's
+   opacity with equal channels so a photograph never acquires the sidebar's hue.
+   A row on a card still fits in the shader's faint range (1 - .95 * .93 < .12).
+   Browser pages without a native panel keep the palette's solid surfaces. */
+@supports (color: rgb(from currentColor r g b / alpha)) {
+  :root.vscode-dark { --panel-ink: 255 255 255; }
+  :root.vscode-light { --panel-ink: 0 0 0; }
+
+  :root:is(.vscode-dark, .vscode-light) {
+    --bg-raised: rgb(from var(--kamin-raise) var(--panel-ink) / min(alpha, .05));
+    --bg-surface: rgb(from var(--kamin-raise-2) var(--panel-ink) / min(alpha, .07));
+  }
+}
