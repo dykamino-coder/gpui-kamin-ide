@@ -87,7 +87,8 @@ export class InputSurfaceOwner {
         footerRows: box.footerRows.map((row) => row + delta),
       }
     } else {
-      this.confirmed = undefined
+      // A panel inserted below both rules leaves the editor in place.
+      if (start <= box.bottom) this.confirmed = undefined
       this.unproven()
     }
   }

@@ -22,8 +22,10 @@ export function footerChanged(
     // controls under that draft still take Enter, even in a partial frame.
     return next.footerRows.some((row) => painted.has(row))
   }
-  if (!facts.complete || !next.footerRows.every((row) => painted.has(row))) return false
+  if (!next.footerRows.every((row) => painted.has(row))) return false
+  // Erasing and restoring the status can take separate terminal writes.
   if (facts.kind === 'panel') return !painted.has(box.top) && !painted.has(box.bottom)
+  if (!facts.complete) return false
   // Busy status alone proves a busy input target, never an idle return.
   return (
     (facts.kind === 'composer' || facts.kind === 'busy') &&

@@ -112,7 +112,8 @@ export const antigravityInputGrammar: TerminalInputGrammar = {
     const nonempty = lines.filter((line) => line.trim())
     // Under a bordered composer even the control row alone takes the keys.
     // With no composer a navigation can still be drawing its own list.
-    if (antigravityPanel(lines) || nonempty.some((line) => navigationFooter.test(line))) return 'panel'
+    if (antigravityPanel(lines) || nonempty.some((line) => navigationFooter.test(line) || keyControlRow.test(line)))
+      return 'panel'
     if (nonempty.length !== 1) return undefined
     if (/^\s*esc to cancel/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
     return modelFooter(nonempty[0]!) ? 'composer' : undefined
