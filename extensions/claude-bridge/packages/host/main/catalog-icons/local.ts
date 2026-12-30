@@ -1,4 +1,5 @@
 // Icon paths are relative to an enumerated directory, never supplied by the page.
+import { isInside } from '../utils/within-root'
 import path from 'node:path'
 import { constants } from 'node:fs'
 import { lstat, open, realpath, readdir } from 'node:fs/promises'
@@ -9,15 +10,10 @@ export type LocalIcon = { base: string; root: string } & (
   | { files: string[]; revision: string }
 )
 
-function inside(root: string, file: string): boolean {
-  const rel = path.relative(root, file)
-  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)
-}
-
 /** Refuse links, devices and files that grew while we were reading them. */
 export async function readImage(file: string, root: string, limit = iconLimit, take = limit): Promise<Buffer | null> {
   try {
-    if (!inside(root, file)) return null
+    if (!isInside(root, file)) return null
     let at = root
     for (const part of path.relative(root, file).split(path.sep)) {
       at = path.join(at, part)
@@ -25,7 +21,7 @@ export async function readImage(file: string, root: string, limit = iconLimit, t
       if (info.isSymbolicLink() || (at === file && !info.isFile())) return null
     }
     const actual = await realpath(file)
-    if (!inside(root, actual)) return null
+    if (!isInside(root, actual)) return null
     const before = await lstat(actual)
     if (!before.isFile() || before.nlink !== 1) return null
     const handle = await open(actual, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0))
@@ -46,7 +42,7 @@ const usual = ['icon.png', 'icon.svg', 'assets/icon.png', 'assets/icon.svg', 'as
 
 //! У каталога нет права назначать корень доверия, даже через ссылку в середине пути.
 export async function trustedFolder(base: string, dir: string): Promise<boolean> {
-  if (!path.isAbsolute(base) || !path.isAbsolute(dir) || !inside(base, dir)) return false
+  if (!path.isAbsolute(base) || !path.isAbsolute(dir) || !isInside(base, dir)) return false
   try {
     if ((await lstat(base)).isSymbolicLink()) return false
     let here = base
@@ -66,7 +62,7 @@ export function mayHaveIcon(entries: { name: string }[]) {
 // pay for checking the chain of directories and opening a candidate.
 export function skillSource(base: string, root: string, file: string): LocalIcon | undefined {
   const folder = path.dirname(file)
-  if (!inside(base, root) || !inside(root, folder)) return
+  if (!isInside(base, root) || !isInside(root, folder)) return
   return { base, root, folder }
 }
 

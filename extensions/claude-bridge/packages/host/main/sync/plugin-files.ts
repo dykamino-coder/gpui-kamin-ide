@@ -1,14 +1,10 @@
+import { isInside } from '../utils/within-root'
 import fs from 'fs'
 import path from 'path'
 import { componentText } from './component-resources'
 import { walkComponentTree } from './component-walk'
 
 const MAX_TEXT_FILE_BYTES = 100_000
-
-function isInside(root: string, candidate: string): boolean {
-  const rel = path.relative(path.resolve(root), path.resolve(candidate))
-  return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel))
-}
 
 export function safeResolve(root: string, ref: string): string | null {
   const resolved = path.isAbsolute(ref) ? path.resolve(ref) : path.resolve(root, ref)

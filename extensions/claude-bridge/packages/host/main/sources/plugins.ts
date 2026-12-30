@@ -1,5 +1,6 @@
 // The marketplaces and plugins of a source, in the form of Claude Code. A plugin comes with its files,
 // its switch, options, secrets and data; what Bridge has of these stays.
+import { relativeWithin } from '../utils/within-root'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,11 +40,6 @@ export interface PluginFiles {
   }
 }
 
-const isInside = (folder: string, file: string): boolean => {
-  const relative = path.relative(folder, file)
-  return relative !== '' && !path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..'
-}
-
 function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: PluginFiles): Found[] {
   return Object.entries(theirs).flatMap(([name, entry]): Found[] => {
     if (!isObject(entry) || !isObject(entry.source)) return []
@@ -57,7 +53,7 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
         // What Bridge has under this name from before stays usable.
         if (own.source === undefined) refuseReservedName(name)
         const from = String(entry.installLocation ?? '')
-        const copied = isInside(root, from)
+        const copied = !!relativeWithin(root, from)
         const to = path.join(bridgeHome().marketplaces, name)
         // An earlier full checkout may be the only offline copy of its plugins.
         if ((copied || own.installLocation === to) && fs.existsSync(to) && (!own.catalogOrigin || own.installLocation !== to)) {
@@ -90,7 +86,7 @@ const versions = (rows: Row[]): unknown =>
 async function copyFiles(id: string, from: string, { root, form }: PluginFiles, step?: (part: number) => void): Promise<string> {
   const { name, marketplace } = splitPluginId(id)
   const parent = cacheParent(name, marketplace)
-  if (!isInside(root, from)) return from
+  if (!relativeWithin(root, from)) return from
   if (!fs.existsSync(from)) throw new Error(`Its files are not in ${from}`)
   const base = path.join(parent, path.basename(from))
   const to = fs.existsSync(base) ? `${base}-${randomUUID().slice(0, 8)}` : base
