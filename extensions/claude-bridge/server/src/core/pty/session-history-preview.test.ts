@@ -1,4 +1,5 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import * as agents from './agents-cost'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -74,6 +75,20 @@ it('publishes the full sleeping chat cost even when its only priced answer prece
     expect(frames.find(f => f.type === 'session:cost')?.cost.cost).toBeCloseTo(0.0015, 6)
     expect(fs.readFileSync(file)).toEqual(before)
   } finally { preview.stop() }
+})
+
+it('includes an early agent rollup in the first sleeping total', async () => {
+  const { ws, frames } = client()
+  const read = vi.spyOn(agents, 'previewAgentsCost').mockResolvedValue([{ engine: 'claude', usd: 0.26, unpricedTokens: 0 }])
+  const preview = previewHistory({
+    ws, sessionId: 'sleep', engine: 'claude', conversation: false, transcript: transcript(),
+    history: { mode: 'paged' }, index: () => true, stillAsleep: () => true,
+  })
+  try {
+    await preview.done
+    await until(() => frames.some(f => f.type === 'session:cost'))
+    expect(frames.find(f => f.type === 'session:cost')?.cost.cost).toBe(0.26)
+  } finally { preview.stop(); read.mockRestore() }
 })
 
 it('sends the paged history at once and hands the session watcher where it ended', async () => {

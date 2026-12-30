@@ -88,12 +88,21 @@ export function previewHistory(options: {
     () => socketWritable(ws),
     { ...options.history, mode: 'paged' },
   )
+  // Индекс сбрасывает счётчики в начале чтения. Долю помощников добавляем
+  // после этого сброса и до первой суммы, даже если база ответила раньше.
+  const agents = options.index?.() && options.stillAsleep
+    ? previewAgentsCost(transcript, options.conversation ? options.settingsDir : undefined)
+    : undefined
   watcher.onStatsReady = (file) => {
-    if (options.index?.()) cost.finishReplay(file)
-  }
-  if (options.index?.() && options.stillAsleep) {
-    void previewAgentsCost(transcript, options.conversation ? options.settingsDir : undefined)
-      .then((parts) => cost.setAgents(parts))
+    if (!agents) {
+      if (options.index?.()) cost.finishReplay(file)
+      return
+    }
+    void agents.then((parts) => {
+      if (!options.index?.() || !options.stillAsleep?.()) return
+      cost.setAgents(parts)
+      cost.finishReplay(file)
+    })
   }
   watcher.start(transcript)
   return {
