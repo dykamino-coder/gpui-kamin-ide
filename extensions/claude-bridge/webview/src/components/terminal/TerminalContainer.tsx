@@ -13,6 +13,7 @@ import { askHost } from '../../lib/page-shown'
 import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { LoadingCue } from '../common/LoadingCue'
+import { WaitingCue } from '../common/WaitingCue'
 
 interface TerminalContainerProps {
   tabId: string
@@ -108,7 +109,7 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
             <span>{engineInfo(tab?.engine).cliName} is connected. Waiting for console output.</span>
           ) : tab?.status === 'disconnected' ? (
             <span>Not connected.</span>
-          ) : <LoadingCue compact title="Connecting to session…" />}
+          ) : <WaitingCue compact title="Connecting to session…" />}
         </div>
       )}
     </div>

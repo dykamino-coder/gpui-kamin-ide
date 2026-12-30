@@ -55,7 +55,7 @@ it('waits with the form while the waiting text has just appeared', async () => {
     age.mockReturnValue(450)
     await act(async () => { render(<NoTokenGateModal />, root); await vi.advanceTimersByTimeAsync(349) })
     expect(root.querySelector('form')).toBeNull()
-    expect(root.textContent).toContain('Restoring your session')
+    expect(root.textContent).toContain('Loading conversation')
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(root.querySelector('form')).not.toBeNull()
   } finally { vi.useRealTimers() }

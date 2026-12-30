@@ -41,20 +41,23 @@ export function BasePromptEditor(): JSX.Element {
   }
 
   if (failed) return <PanelError message={failed} onRetry={() => setAttempt(n => n + 1)} />
-  if (prompt === null) return <span role="status">Loading base prompt…</span>
+  // The field is there from the start: the settings below keep their place.
+  const loading = prompt === null
   return (
     <>
       <TextArea
         aria-label="Base prompt"
-        value={prompt}
-        placeholder="e.g. Always answer in Russian. Prefer podman over docker."
+        aria-busy={loading}
+        disabled={loading}
+        value={prompt ?? ''}
+        placeholder={loading ? '' : 'e.g. Always answer in Russian. Prefer podman over docker.'}
         rows={6}
         onInput={(e) => setPrompt(e.currentTarget.value)}
         style="font-family:var(--font-mono);font-size:var(--fs-code)"
       />
       <div style="display:flex;align-items:center;gap:10px;padding-top:8px">
-        <Button disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</Button>
-        <span role="status" style="font-size:var(--fs-sm);color:var(--accent-green)">{saved === prompt ? 'Saved' : ''}</span>
+        <Button disabled={saving || loading} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</Button>
+        <span role="status" style="font-size:var(--fs-sm);color:var(--accent-green)">{!loading && saved === prompt ? 'Saved' : ''}</span>
       </div>
     </>
   )

@@ -17,6 +17,7 @@ import { readPluginsCache, writePluginsCache } from './plugins-cache'
 import { installedInOrder, pluginMatchesSearch } from './plugin-search'
 import light from '../../ui/WaitingLight.module.css'
 import styles from './PluginsPanel.module.css'
+import { QUIET_MS } from '../../../lib/wait-clock'
 import { PanelError } from '../../ui/PanelError'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
@@ -344,8 +345,10 @@ export function PluginsPanel(): JSX.Element {
           />
         )}
 
+        <PluginsGrid>{content}</PluginsGrid>
+
         {bgRefreshing && (
-          <div class={styles.bgBar} role="status" aria-live="polite">
+          <div class={styles.bgBar} style={`--quiet:${QUIET_MS}ms`} role="status" aria-live="polite">
             <div
               class={loadProgress ? styles.bgBarFill : `${styles.bgBarWait} ${light.refresh}`}
               style={{ width: loadProgress && loadProgress.total > 0 ? `${Math.round((loadProgress.done / loadProgress.total) * 100)}%` : '100%' }}
@@ -356,8 +359,6 @@ export function PluginsPanel(): JSX.Element {
             </span>
           </div>
         )}
-
-        <PluginsGrid>{content}</PluginsGrid>
       </PluginFeedback>
     </div>
   )

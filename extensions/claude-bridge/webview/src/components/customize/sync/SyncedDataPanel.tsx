@@ -1,5 +1,7 @@
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
+import { useState } from 'preact/hooks'
+import { QuietNote } from '../../common/QuietNote'
 import { SyncTree } from './SyncTree'
 import { SyncPathRow } from './SyncPathRow'
 import { SyncFileViewer } from './SyncFileViewer'
@@ -11,9 +13,11 @@ export function SyncedDataPanel(): JSX.Element {
     data, loading, error, selected, fileData, fileLoading, fileError, hasAnything,
     load, forceSyncAndLoad, openFile,
   } = useSyncedData()
+  // The switches stand above the rest: it comes with them, not before.
+  const [switches, setSwitches] = useState(false)
 
   return (
-    <div style="flex:1;display:flex;flex-direction:column;min-height:0;padding:16px;gap:12px;overflow:hidden">
+    <div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:16px;gap:12px;overflow:auto">
       <div style="display:flex;align-items:center;gap:10px">
         <h2 style="margin:0;font-size: var(--fs-md);color:var(--text-primary);font-weight:600;flex:1">
           <i class="fas fa-cloud-arrow-up" style="margin-right:8px;color:var(--accent-primary)" />
@@ -35,24 +39,24 @@ export function SyncedDataPanel(): JSX.Element {
         </Button>
       </div>
 
-      <HomeSyncSettings onChanged={load} />
+      <HomeSyncSettings onChanged={load} onKnown={() => setSwitches(true)} />
 
-      {error && (
+      {switches && error && (
         <div style="padding:10px 14px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border-strong);border-radius:var(--radius-sm);color:var(--accent-red);font-size:var(--fs-sm)">
           <i class="fas fa-triangle-exclamation" style="margin-right:8px" />{error}
         </div>
       )}
 
-      {data && (
+      {switches && (data || loading) && (
         <div>
-          <SyncPathRow label="Sync base" value={data.basePath} />
-          <SyncPathRow label="Token dir" value={`users/${data.tokenId}`} />
+          <SyncPathRow label="Sync base" value={data?.basePath} />
+          <SyncPathRow label="Token dir" value={data ? `users/${data.tokenId}` : undefined} />
         </div>
       )}
 
-      <div style="flex:1;display:flex;gap:12px;min-height:0;overflow:hidden">
+      <div style={`flex:1;display:flex;gap:12px;min-height:240px;overflow:hidden;${switches ? '' : 'visibility:hidden'}`}>
         <div style="flex:0 0 42%;max-width:520px;display:flex;flex-direction:column;min-height:0;overflow:auto;padding:8px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
-          {loading && !data && <div style="color:var(--text-muted);font-size:var(--fs-xs)">Loading…</div>}
+          {loading && !data && <QuietNote style="color:var(--text-muted);font-size:var(--fs-xs)">Loading…</QuietNote>}
           {data && !hasAnything && (
             <div style="color:var(--text-muted);font-size:var(--fs-xs);padding:8px 2px">Empty — nothing synced yet</div>
           )}

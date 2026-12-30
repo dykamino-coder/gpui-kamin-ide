@@ -67,7 +67,7 @@ export function ToolsRoot(): JSX.Element {
         <div style="display:flex;flex-direction:column;height:100%;width:100%;box-sizing:border-box;background:var(--term-bg)">
           {noTabs ? (
             initializing.value ? (
-              <RestoringContent />
+              <RestoringContent console />
             ) : initFailure.value ? (
               <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
             ) : (

@@ -6,6 +6,7 @@ import { serverFetch } from '../../../lib/server-fetch'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { showToast } from '../../../signals/toasts'
 import { PanelError } from '../../ui/PanelError'
+import { QuietNote } from '../../common/QuietNote'
 import { Switch } from '../../ui/Switch'
 import { SettingsSection } from './SettingsSection'
 import { serverHttpUrl, type TokenIdentity } from './useTokenIdentity'
@@ -24,9 +25,9 @@ export function StreamingSettings({ serverUrl, identity }: { serverUrl: string; 
     <SettingsSection title="Live Response Streaming">
       {identity.state === 'failed' && <PanelError message={identity.failed!} onRetry={identity.retry} kept />}
       {(identity.state === 'none' || identity.state === 'checking') && (
-        <div role="status" style="font-size:var(--fs-xs);color:var(--text-muted);padding:6px 0">
+        <QuietNote key={identity.state} style="font-size:var(--fs-xs);color:var(--text-muted);padding:6px 0">
           {identity.state === 'checking' ? 'Checking the token…' : 'Streaming preferences are per-user. Connect with a valid token to configure.'}
-        </div>
+        </QuietNote>
       )}
       {identity.state === 'known' && <StreamingSwitches key={identity.id} serverUrl={serverUrl} tokenId={identity.id!} />}
     </SettingsSection>

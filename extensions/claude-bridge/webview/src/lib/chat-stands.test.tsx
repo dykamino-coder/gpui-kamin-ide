@@ -12,7 +12,7 @@ it('tells the program once, when no loading is left on the page', async () => {
   ;(window as { __kaminStands?: () => void }).__kaminStands = stands
   const root = document.createElement('div')
   await act(() => { render(<RestoringContent />, root) })
-  await act(() => { render(<HistoryLoading tabId="a" calm />, root) })
+  await act(() => { render(<HistoryLoading tabId="a" />, root) })
   await frame()
   expect(stands).not.toHaveBeenCalled()
   await act(() => { render(<p>Chat</p>, root) })
