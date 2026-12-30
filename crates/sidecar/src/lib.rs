@@ -13,7 +13,7 @@ mod stop;
 
 pub use ready::HostEndpoint;
 pub use spawn::{HostConfig, HostMode};
-pub use stop::Leaving;
+pub use stop::{Leaving, Stopped};
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -90,7 +90,7 @@ pub fn start(
             while !state.stopping() {
                 state.set_phase(HostPhase::Starting);
                 let outcome = spawn::run_once(&config, &state, on_endpoint.as_ref());
-                state.host_ended();
+                state.host_ended(outcome.clean);
                 eprintln!("{}", outcome.reason);
                 if state.stopping() {
                     break;

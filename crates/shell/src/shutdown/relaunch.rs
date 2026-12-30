@@ -1,6 +1,7 @@
 //! A launch waits for a closing profile before probing or initializing CEF.
 //! It is released when all is saved; the OS does it at the end of a process,
 //! including after a crash.
+use super::note;
 use std::{
     fs::File,
     io,
@@ -37,16 +38,40 @@ pub(super) fn prepare_exit() {
     });
 }
 
-/// Everything the next program reads is on the disk and the host has ended.
-pub(crate) fn saved() {
+/// Nothing the next program reads is written any more: it may start. `missing`
+/// is what could not be saved.
+pub(super) fn ended(missing: &[&str]) {
     if let Some(Some(file)) = GATE.get() {
+        let _ = note::write(file, missing);
         let _ = file.unlock();
     }
+}
+
+/// The steps of the exit have their own limits, together about 20 s. This one
+/// is for a window loop or a step that does not come to its end at all.
+#[cfg(not(test))]
+fn limit_exit() {
+    const EXIT: Duration = Duration::from_secs(30);
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        let ends = std::thread::Builder::new().name("exit-limit".into());
+        let spawned = ends.spawn(|| {
+            std::thread::sleep(EXIT);
+            crate::web::startup_log(format!("[exit] not over after {EXIT:?}, ends here"));
+            crate::web::flush_startup_log(Duration::from_millis(100));
+            crate::web::end_now();
+        });
+        if let Err(error) = spawned {
+            crate::web::startup_log(format!("[exit] no thread to limit the exit: {error}"));
+        }
+    });
 }
 
 pub(crate) fn closing() {
     // From here on this window takes no folder and no focus.
     crate::win_integration::instance::withdraw();
+    #[cfg(not(test))]
+    limit_exit();
     static LOCKED: OnceLock<()> = OnceLock::new();
     // A probe may hold a short shared lock. Retry at window-closed and
     // shutdown if it raced the first attempt, without blocking the UI.
@@ -57,6 +82,7 @@ pub(crate) fn closing() {
     match file.try_lock() {
         Ok(()) => {
             let _ = LOCKED.set(());
+            let _ = note::write(file, &[note::CHATS, note::LAYOUT]);
             crate::web::startup_log("[exit] main window closing".into());
         }
         Err(e) => crate::web::startup_log(format!("[exit] relaunch guard unavailable: {e}")),
@@ -146,6 +172,7 @@ pub(crate) fn forward(probe: impl FnOnce() -> bool) -> bool {
         )),
         _ => {}
     }
+    note::keep(&closing);
     *STARTING.lock().unwrap() = Some(ticket);
     false
 }
