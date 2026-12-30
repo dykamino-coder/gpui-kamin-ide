@@ -56,6 +56,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const markBooted = installChildCrashContainment(broadcast)
 
   const seed = await call<ExtHostSeed>(HOST_SEED)
+  config.openSettings.follow(seed.sessions.snapshot)
   setWorkspaceFolderMirror(seed.workspaceFolder)
   setStoreReporter(broadcast)
   config.initConfig(seed.dataDir)
@@ -75,7 +76,11 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
       else if (earlyRejections.length < MAX_EARLY_REJECTIONS) earlyRejections.push(payload)
     } else if (channel === MIRROR_WORKSPACE) setWorkspaceFolderMirror(payload as string | null)
     else if (channel === MIRROR_WATCH) { for (const fn of watchSinks) fn(payload as WatchEvent[]) }
-    else if (channel === MIRROR_SESSIONS) { sessionsSnap = payload as SessionsSnapshot; for (const fn of sessionChange) fn(sessionsSnap) }
+    else if (channel === MIRROR_SESSIONS) {
+      sessionsSnap = payload as SessionsSnapshot
+      config.openSettings.follow(sessionsSnap)
+      for (const fn of sessionChange) fn(sessionsSnap)
+    }
     else if (channel === MIRROR_SESSIONS_ACTIVE) { sessionsActive = payload as KaminSession | null; for (const fn of sessionActiveChange) fn(sessionsActive) }
   })
 
@@ -181,6 +186,8 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   })
 
   console.error(`[boot] invoke-table live at ${Date.now() - tStart}ms`)
+  await config.openSettings.beforeReady()
+  if (stopping()) return
   endpoint.emit(CHILD_READY, { extensions: host.listExtensions().length })
   markBooted()
 

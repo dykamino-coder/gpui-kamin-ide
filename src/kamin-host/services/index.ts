@@ -3,6 +3,7 @@
 // follows the open folder). Split from `kamin-host.ts` so the entry
 // stays a thin boot file.
 import { existsSync, readFileSync, rm } from "node:fs"
+import { access } from "node:fs/promises"
 import { join } from "node:path"
 import { disposeWarmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
 import { drainWrites } from "../confirm-writes.js"
@@ -11,6 +12,7 @@ import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { setStoreReporter } from "../store-recovery.js"
 import { initAppPrefs, getAppPrefs, setAppPrefs } from "./app-prefs.js"
 import * as iconTheme from "./icon-theme.js"
+import { OpenFolders } from "./open-folders.js"
 import * as search from "./search.js"
 import * as sessions from "./sessions.js"
 import { findInFiles } from "./text-search.js"
@@ -78,6 +80,10 @@ function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknow
   }
 }
 
+const warm = new OpenFolders(folder => folder, async path => { await access(path); return true })
+export const beforeReady = () => warm.beforeReady()
+let stopWarming: { dispose(): void } | undefined
+
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
   // Up to 1.1.9 a list of every file was kept here, tens of megabytes of it.
@@ -91,14 +97,16 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // watch, no matter who triggered it (user picker, folder close, OR a
   // session switch below). The broadcast goes FIRST so the renderer's tree
   // re-roots instantly — the shell lists each folder itself.
-  const applyWorkspaceFolder = (path: string | null): void => {
+  const applyWorkspaceFolder = (path: string | null, selection = false): void => {
     // A session can point at a folder that was since deleted/moved. Without this,
     // setWorkspaceFolder's existsSync guard would silently KEEP the previous
     // folder and re-broadcast it — leaving the tree showing the PREVIOUS
     // session's files after switching. Coerce a missing path to null so the tree
     // clears to the empty state instead of lying with stale contents.
-    const target = path !== null && !existsSync(path) ? null : path
-    const next = workspace.setWorkspaceFolder(target)
+    const known = path !== null && selection && warm.get(path)
+    const target = path !== null && !known && !existsSync(path) ? null : path
+    if (target && !known) warm.remember(target, true)
+    const next = workspace.publishWorkspaceFolder(target)
     broadcast("kamin:workspace:changed", next.path)
     watcher.watchWorkspace(next.path)
   }
@@ -115,6 +123,9 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // Sessions/Projects (Phase 2). Switching the active session re-roots the tree
   // to its project folder via the chokepoint above.
   sessions.initSessions(opts.dataDir, broadcast)
+  stopWarming?.dispose()
+  warm.follow(sessions.sessionsAvailable() ? sessions.listSessions() : null)
+  stopWarming = sessions.onSessionsChange(snapshot => { warm.follow(snapshot) })
   workspace.onWorkspaceRecovery(() => {
     const active = sessions.sessionsAvailable() ? sessions.getActiveProjectFolder() : null
     const folder = active ?? launchFolder
@@ -133,7 +144,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     // after every listener has seen this change.
     if (awaitingInitial && launchFolder) queueMicrotask(openLaunchFolder)
     awaitingInitial = false
-    if (restore && workspace.workspaceAvailable()) applyWorkspaceFolder(folder)
+    if (restore && workspace.workspaceAvailable()) applyWorkspaceFolder(folder, true)
   })
   // Boot: the launch folder wins over the session that was active last run.
   if (sessions.sessionsAvailable()) {
@@ -194,6 +205,8 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 /** App-quit path. */
 export async function disposeServices(final = false): Promise<boolean> {
   const saved = await drainWrites(() => [JsonStore.flushAll(true)], true, final)
+  stopWarming?.dispose()
+  warm.follow(null)
   watcher.watchWorkspace(null)
   disposeWarmSearch()
   return saved

@@ -12,7 +12,7 @@ import { JsonStore } from "./json-store.js"
 import { EVT_FATAL, EVT_LEAVING, EVT_READY } from "./protocol.js"
 import type { RpcEndpoint } from "./rpc.js"
 import * as fsIo from "./services/file-io.js"
-import { buildServiceMethods, disposeServices } from "./services/index.js"
+import { beforeReady, buildServiceMethods, disposeServices } from "./services/index.js"
 import * as sessions from "./services/sessions.js"
 import * as watcher from "./services/watcher.js"
 import * as workspace from "./services/workspace.js"
@@ -165,8 +165,9 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
     else process.stdin.once("end", stop)
   }
 
-  // Emit READY the instant the WS server is up — do NOT wait for the child to
-  // finish activating extensions. The renderer connects and hydrates the
+  await beforeReady()
+  if (process.env.KAMIN_HOST_TRANSPORT === "stdio" && process.stdin.readableEnded) return
+  // Emit READY without waiting for extension activation. The renderer connects and hydrates the
   // PARENT-owned UI state immediately (sessions, open folder),
   // instead of staring at an empty window for seconds while heavy extensions
   // (GitLens et al.) activate in the child. Extensions then stream into the UI

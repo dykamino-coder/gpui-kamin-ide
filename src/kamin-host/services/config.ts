@@ -13,6 +13,7 @@ import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-
 import { trackWrite } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
 import { renameWithRetry } from "../rename.js"
+import { OpenFolders } from "./open-folders.js"
 import { repairConfig } from "./store-repairs.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
 
@@ -43,6 +44,14 @@ function settingsPath(folder: string): string {
   return join(folder, ".vscode", "settings.json")
 }
 
+export const openSettings = new OpenFolders(settingsPath, async path => {
+  try { return await readFile(path, "utf8") }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "{}"
+    throw error
+  }
+})
+
 // Poll the path, not a file handle. Atomic save, deletion and a missing
 // .vscode directory at startup must all leave the subscription intact.
 let stopFolder: (() => void) | undefined
@@ -72,12 +81,13 @@ function followFolder(folder: string | null): void {
   let initial = true
   let warned: string | undefined
   let retry: NodeJS.Timeout | undefined
-  const refresh = () => {
+  const refresh = (cached?: string) => {
     if (refreshCurrent !== refresh || getWorkspaceFolder().path !== folder) return
     clearTimeout(retry)
+    const ready = cached ?? (initial ? openSettings.get(folder) : undefined)
     let text: string
     try {
-      text = readFileSync(path, "utf8")
+      text = ready ?? readFileSync(path, "utf8")
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         // watchFile only reports stat changes. Unlocking a file need not change its stat.
@@ -88,6 +98,7 @@ function followFolder(folder: string | null): void {
       }
       text = "{}"
     }
+    if (ready === undefined) openSettings.remember(folder, text)
     const first = initial
     initial = false
     const errors: ParseError[] = []
@@ -106,10 +117,13 @@ function followFolder(folder: string | null): void {
     replaceLayer(object ? value as Record<string, unknown> : {})
   }
   refreshCurrent = refresh
-  watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, refresh)
+  const stop = openSettings.listen(folder, refresh)
+  const changed = () => { refresh() }
+  if (!stop) watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, changed)
   stopWatching = () => {
     clearTimeout(retry)
-    unwatchFile(path, refresh)
+    if (stop) stop()
+    else unwatchFile(path, changed)
   }
   refresh()
 }
@@ -178,6 +192,7 @@ async function doWriteWorkspaceSetting(folder: string, key: string, value: unkno
   const tmp = `${p}.${String(process.pid)}.${String(++wsTmpSeq)}.tmp` // unique — no interleave
   await writeFile(tmp, updated)
   await renameWithRetry(tmp, p)
+  openSettings.remember(folder, updated)
 }
 
 /** Point-write one setting into `.vscode/settings.json` via jsonc-parser's edit
