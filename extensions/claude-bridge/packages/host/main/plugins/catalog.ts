@@ -1,4 +1,7 @@
+import path from 'node:path'
+import { PLUGIN_MARKETPLACE_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
 import { knownMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
+import { catalogFolder } from './imported-folder'
 import { readMarketplace, requireMarketplace } from './marketplace-file'
 
 type Entry = Record<string, any>
@@ -47,6 +50,21 @@ export class PluginCatalog {
     const root = entry ? undefined : this.root(market)
     if (root) requireMarketplace(root)
     return entry
+  }
+
+  /** A plugin at the root needs its scripts and dependencies, but not the
+   * catalogue indexes or the separate folders of the other plugins. */
+  outsidePlugin(name: string, market: string, source: string): Set<string> | undefined {
+    this.known ??= knownMarketplaces()
+    const origin = this.known[market]?.catalogOrigin
+    if (!origin || path.relative(origin, source)) return
+    const skip = new Set(PLUGIN_MARKETPLACE_CANDIDATES.map(file => path.resolve(source, file)))
+    for (const entry of this.index(market).entries.values()) {
+      if (entry.name === name) continue
+      const folder = catalogFolder(entry)
+      if (typeof folder === 'string' && folder) skip.add(path.resolve(source, folder))
+    }
+    return skip
   }
 
   allows(root: string, target: string): boolean {

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { pluginManifestObjectAsync } from './manifest-file'
 import { copyTree } from './plugin-files'
 import { trustedFolder } from '../catalog-icons/local'
 import type { MarketplaceEntry } from '../marketplace/known-store'
@@ -12,14 +13,45 @@ export function fromCatalog(entry: any, market?: MarketplaceEntry): market is Ma
     src?.source === 'local' || src?.source === 'directory')
 }
 
+export function catalogFolder(entry: any): string | undefined {
+  const src = entry.source
+  if (src === undefined) return entry.name
+  if (typeof src === 'string') return src
+  if (src?.source === 'directory' || src?.source === 'local') return src.path
+}
+
+/** Only a directory declaration in the saved catalogue may name a separate
+ * local plugin. Never interpret it as a repository path or use the page's path. */
+async function declaredDirectory(folder: string, name: string) {
+  const dir = path.resolve(folder)
+  if (dir === path.parse(dir).root || !await trustedFolder(dir, dir) || (await pluginManifestObjectAsync(dir))?.name !== name) {
+    throw new Error('Check the directory in the marketplace. It must contain a readable plugin with the listed name.')
+  }
+  return { relative: '.', local: dir, folders: undefined }
+}
+
 export async function importedFolder(entry: any, origin: string) {
   const src = entry.source
-  const folder = src === undefined ? entry.name : typeof src === 'string' ? src : src?.path
-  if (typeof folder !== 'string' || !folder || path.isAbsolute(folder) || folder.includes(':')) return null
+  const folder = catalogFolder(entry)
+  if (typeof folder !== 'string' || !folder) return null
+  if (path.isAbsolute(folder)) return src?.source === 'directory' ? declaredDirectory(folder, entry.name) : null
+  if (folder.includes(':')) return null
   const parts = folder.replaceAll('\\', '/').split('/').filter(part => part && part !== '.')
   if (parts.includes('..') || parts[0] === '.git') return null
-  const relative = parts.join('/') || '.'
-  const dir = path.join(origin, relative)
+  let relative = parts.join('/') || '.'
+  let dir = path.join(origin, relative)
+  // A full checkout tries the named child first. Only a missing child allows
+  // the root: never replace a linked or unreadable child with a different tree.
+  if (src === undefined && await trustedFolder(origin, origin)) {
+    const absent = await fs.promises.lstat(dir).then(() => false, error => error.code === 'ENOENT')
+    if (absent) {
+      if (!sharedSkills(entry) && (await pluginManifestObjectAsync(origin))?.name !== entry.name) {
+        return { relative, local: null, folders: undefined, error: 'The marketplace has no folder or root plugin with the listed name.' }
+      }
+      relative = '.'
+      dir = origin
+    }
+  }
   const folders = relative === '.' ? sharedSkills(entry) : undefined
   const local = await trustedFolder(origin, dir) && (await fs.promises.stat(dir)).isDirectory()
     && (!folders || (await Promise.all(folders.map(folder => trustedFolder(dir, path.join(dir, folder))))).every(Boolean))
