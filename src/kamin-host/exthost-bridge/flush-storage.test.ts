@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, it, vi } from "vitest"
 import { initConfig, updateConfig } from "../services/config.js"
-import { globalUpdate, initStorage } from "../services/storage.js"
+import { globalUpdate, initStorage, secretGet } from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
 import { deferred, testDirectories } from "../test-directories.js"
 import { buildStorageHost } from "./child-proxies.js"
@@ -72,6 +72,78 @@ it("rechecks all writers after a late secret and global update during close", as
   await setting
   expect(await readFile(join(dir, "global-state.json"), "utf8")).toContain("last")
   expect(await readFile(join(dir, "secrets.json"), "utf8")).toContain("dpapi:00")
+})
+
+it.each(["delete", "replace"])("keeps the last request when seals finish out of order (%s)", async mode => {
+  const dir = open()
+  const slow = deferred<string>()
+  const host = buildStorageHost(<T>(_method: string, value: unknown) =>
+    (value === "older" ? slow.promise : Promise.resolve(value === "seed" ? "00" : "22")) as Promise<T>)
+  const changed = vi.fn()
+  const unsubscribe = host.onSecretChange("demo", changed)
+  try {
+    await host.secretSet("demo", "key", "seed")
+    const first = host.secretSet("demo", "key", "older")
+    const other = host.secretSet("other", "key", "older")
+    const sibling = host.secretSet("demo", "another", "older")
+    if (mode === "delete") host.secretDelete("demo", "key")
+    else await host.secretSet("demo", "key", "newer")
+    const close = flushChildStorage(true)
+    slow.resolve("11")
+    await Promise.all([first, other, sibling])
+    expect(await close).toBe(true)
+    expect(changed.mock.calls).toEqual([["key"], ["key"], ["another"]])
+    initStorage(dir)
+    expect(secretGet("demo", "key")).toBe(mode === "delete" ? undefined : "dpapi:22")
+    expect(secretGet("other", "key")).toBe("dpapi:11")
+    expect(secretGet("demo", "another")).toBe("dpapi:11")
+  } finally {
+    slow.resolve("11")
+    unsubscribe()
+    setWorkspaceFolderMirror(null)
+  }
+})
+
+it("keeps a newer store started synchronously by a change listener", async () => {
+  const dir = open()
+  const last = deferred<string>()
+  const host = buildStorageHost(<T>(_method: string, value: unknown) =>
+    (value === "last" ? last.promise : Promise.resolve("11")) as Promise<T>)
+  let nested: Promise<void> | undefined
+  const unsubscribe = host.onSecretChange("demo", key => {
+    unsubscribe()
+    nested = host.secretSet("demo", key, "last")
+  })
+  try {
+    await host.secretSet("demo", "key", "first")
+    const close = flushChildStorage(true)
+    last.resolve("22")
+    expect(await close).toBe(true)
+    initStorage(dir)
+    expect(secretGet("demo", "key")).toBe("dpapi:22")
+  } finally {
+    unsubscribe()
+    last.resolve("22")
+    await nested
+    setWorkspaceFolderMirror(null)
+  }
+})
+
+it("can close after deleting a key even if its obsolete relay never answers", async () => {
+  const dir = open()
+  const slow = deferred<string>()
+  const host = buildStorageHost(<T>() => slow.promise as Promise<T>)
+  const first = host.secretSet("demo", "key", "older")
+  host.secretDelete("demo", "key")
+  try {
+    expect(await flushChildStorage(true)).toBe(true)
+    expect(JSON.parse(await readFile(join(dir, "secrets.json"), "utf8"))).toEqual({ byExt: { demo: {} } })
+  } finally {
+    slow.resolve("11")
+    await first
+    setWorkspaceFolderMirror(null)
+  }
+  expect(secretGet("demo", "key")).toBeUndefined()
 })
 
 it("waits for a producer even when every file was clean at the start", async () => {
