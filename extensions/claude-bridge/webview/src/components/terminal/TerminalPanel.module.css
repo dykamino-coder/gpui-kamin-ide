@@ -7,7 +7,7 @@
   margin: 6px;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--bg-sidebar);
+  background: var(--term-bg);
   position: relative;
 }
 

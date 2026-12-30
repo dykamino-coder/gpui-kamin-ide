@@ -22,6 +22,8 @@ body {
   :root.vscode-light { --panel-ink: 0 0 0; }
 
   :root:is(.vscode-dark, .vscode-light) {
+    /* Cover the page behind a dialog before the host composites its photo. */
+    --dialog-ground: color-mix(in srgb, var(--kamin-page-ground), rgb(var(--panel-ink)) 4%);
     --bg-raised: rgb(from var(--kamin-raise) var(--panel-ink) / min(alpha, .05));
     --bg-surface: rgb(from var(--kamin-raise-2) var(--panel-ink) / min(alpha, .07));
   }

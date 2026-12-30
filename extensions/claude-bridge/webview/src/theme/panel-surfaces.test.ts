@@ -30,11 +30,12 @@ it('keeps the same amount of grey behind a card, a row and a row inside a card',
   const caps = [...css.matchAll(/--bg-(raised|surface): rgb\(from var\(--kamin-raise(?:-2)?\) var\(--panel-ink\) \/ min\(alpha, ([.\d]+)\)\)/g)]
   expect(caps.map(m => m[1])).toEqual(['raised', 'surface'])
   const [card, row] = caps.map(m => Number(m[2]))
+  const dialog = Number(css.match(/--dialog-ground:[^;]+ (\d+)%\);/)![1]) / 100
   const faint = Number(repo('vendor/gpui-windows/src/shaders.hlsl').match(/VEIL_FAINT = ([.\d]+);/)![1])
   for (const { name, dark, sheet } of backgrounds()) {
     const channel = dark ? 255 : 0
     expect(css).toContain('vscode-' + (dark ? 'dark' : 'light') + ' { --panel-ink: ' + [channel, channel, channel].join(' '))
-    for (const alpha of [card, row, card + row * (1 - card)]) {
+    for (const alpha of [card, row, card + row * (1 - card), card / 2, dialog, dialog + card * (1 - dialog)]) {
       const flat = sheet.map(key => {
         const pixel = Math.round(key + alpha * (channel - key))
         expect(Math.abs(pixel - key), name).toBeLessThanOrEqual(255 * faint)
@@ -51,5 +52,8 @@ it('keeps the sidebar paint out of inline cards and previews', () => {
   expect(read(plugins + 'PluginCard.module.css')).toMatch(/\.card\s*\{[^}]*background: var\(--bg-raised\)/)
   expect(read(plugins + 'PluginContentsPreview.module.css')).toMatch(/\.body\s*\{[^}]*background: transparent/)
   expect(read('theme/components/widgets.css')).toMatch(/\.widget-card\s*\{[^}]*background: var\(--bg-raised\)/)
-  expect(read('components/jsonl-viewer/SystemEntry.tsx')).not.toContain('background:var(--bg-sidebar)')
+  for (const file of ['components/jsonl-viewer/SystemEntry.tsx', 'theme/components/widgets.css',
+    'components/terminal/TerminalPanel.module.css', 'utils/markdown-html.ts']) {
+    expect(read(file), file).not.toMatch(/background:\s*var\(--bg-sidebar\)/)
+  }
 })
