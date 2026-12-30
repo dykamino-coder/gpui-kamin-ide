@@ -146,6 +146,7 @@ mod tests {
         let chat = |id: &str, open: bool, pinned: bool, works: bool| -> Session {
             serde_json::from_value(json!({
                 "id": id, "name": id, "projectId": "p", "open": open, "pinned": pinned,
+                "createdAt": 1, "lastOpened": 1,
                 "metadata": { "bridgeWorking": works },
             }))
             .expect("a session")
