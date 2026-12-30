@@ -32,6 +32,11 @@ impl Grades {
         self.lowest().is_some()
     }
 
+    #[cfg(test)]
+    pub(super) fn needs_sample(&self) -> bool {
+        self.0[3].is_some() || self.0[4].is_some()
+    }
+
     fn lowest(&self) -> Option<(usize, f32)> {
         self.0
             .iter()
@@ -47,12 +52,18 @@ impl Grades {
                 "Tab to overflow · GPU" => "Hover response starts late",
                 "Glide with row actions · GPU" => "Row feedback starts late",
                 "Join panels" => "Uneven panel movement",
-                "Bridge button colour · Design" => "Button feedback starts late",
-                "Bridge switch · Design" => "Uneven switch movement",
-                "Bridge tab selection · Design" => "Uneven tab movement",
+                "Bridge button colour · Design" => "Earlier colour test included a delay",
+                "Bridge switch · Design" => "Earlier switch test showed uneven steps",
+                "Bridge tab selection · Design" => "Measured before the tab strip changed",
+                "Quiet hover · GPU" => "The quiet button responds late",
+                "Return to first segment" => "Returning to the first option has a longer pause",
+                "Hint · Refresh" => "The hint appears late even after the reading delay",
                 _ => GUIDANCE[3],
             },
             Some((4, n)) if n < 10.0 => match behavior.key {
+                _ if sample.contains("Release · Refresh") => {
+                    "The Refresh button and its hint cost more in software"
+                }
                 _ if sample.contains("Release · Row with actions") => {
                     "Moving over rows takes more processing time than before."
                 }

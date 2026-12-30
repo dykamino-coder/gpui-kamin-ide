@@ -114,6 +114,9 @@ fn item(
     }
     card.child(grades.details(behavior, color_source, p))
         .child(grades.summary(sample, behavior, p))
+        .when_some(behavior.scope(sample), |card, scope| {
+            card.child(view::note(p).child(scope))
+        })
         .child(view::note(p).child(grades.next_step(behavior)))
         .child(view::line().child(view::proof(
             "component-proof",
@@ -209,6 +212,9 @@ mod tests {
         for row in sources() {
             let parts = row.split('|').collect::<Vec<_>>();
             assert_eq!(parts.len(), 11);
+            if super::super::rating::Grades::parse(parts[6]).needs_sample() {
+                assert!(!parts[7].is_empty(), "Missing measurement for {}", parts[1]);
+            }
             assert_eq!(parts[6].contains("T –"), !parts[10].is_empty(), "{row}");
             assert!(
                 super::super::behavior::Behavior::lookup(parts[9]).is_some_and(|b| b.valid()),
