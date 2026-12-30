@@ -114,6 +114,12 @@ impl RootView {
             ZenEvent::Console(console) => {
                 if self.zen_shown() && self.zen.console != console {
                     self.zen.console = console;
+                    // The press on the switch took the keyboard from the chat
+                    // the person writes in. A page that asks itself has it.
+                    if crate::web::nobody() {
+                        self.pending_keyboard_view =
+                            self.active_session().map(|id| chat_view_of(id));
+                    }
                     crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
                     cx.notify();
                 }
