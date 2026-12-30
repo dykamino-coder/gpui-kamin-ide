@@ -149,7 +149,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   byChat(views: readonly vscode.Webview[]): Map<string | undefined, vscode.Webview[]> { return this.views.byChat(views) }
   needsTranscript(view: vscode.Webview): boolean { return this.views.renders(view, 'jsonl-entries') }
-  takeMissedConsoles(views: readonly vscode.Webview[]): string[] { return this.feed.takeMissedConsoles(views) }
+  readonly takeMissed: ViewFeed['takeMissed'] = views => this.feed.takeMissed(views)
   readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)
   readonly waitedFor: ViewFeed['waitedFor'] = views => this.feed.waitedFor(views)
   /** The question cards still waiting for an answer. */

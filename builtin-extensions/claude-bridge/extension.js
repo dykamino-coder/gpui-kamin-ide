@@ -77987,6 +77987,9 @@ function answerOfChat(page, channel, result) {
       return { ...result, tabs: only(result.tabs, one) };
     case "tab:get-active":
       return chat ?? null;
+    // The pins and the order are the window's, as in `view:start`.
+    case "tabs:restore-state":
+      return [];
   }
   return result;
 }
@@ -78404,9 +78407,11 @@ function catchUp(host, views, parts, sink) {
     const { tabId, seq, generation: generation3 } = tabs2.activeSwitch();
     send("tab:switched", tabId, seq, generation3);
   }
-  const consoles = host.takeMissedConsoles?.(views) ?? [];
-  if (consoles.length) send("pty-missed", consoles);
+  const missed = host.takeMissed?.(views);
+  if (missed?.consoles.length) send("pty-missed", missed.consoles);
   const transcript = parts.transcript && (!host.needsTranscript || views.some((view) => host.needsTranscript?.(view))) ? parts.transcript : void 0;
+  const behind = missed?.rows.filter((tabId) => tabId !== transcript?.tabId) ?? [];
+  if (behind.length) send("jsonl-missed", behind);
   if (transcript?.source === "replay") {
     tabs2.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted });
   } else if (transcript) for (const frame of windowFrames(tabs2, transcript.tabId)) send(frame.channel, ...frame.args);
@@ -78996,6 +79001,16 @@ var ResyncTracker = class {
 init_submission_contract();
 var CONSOLE_OUTPUT = "pty-output";
 var CONSOLE_MISSED = "pty-missed";
+var ROWS_MISSED = "jsonl-missed";
+var ROWS2 = /* @__PURE__ */ new Set([
+  "jsonl-display",
+  "jsonl-entries",
+  "jsonl-subagent-entries",
+  "jsonl-status",
+  "streaming-entry",
+  "streaming-delta",
+  "streaming-status"
+]);
 var DRAFT_STATE = "workspace:draft:state";
 var TOKEN_STATE = "config-ready";
 var NEUTRAL = /* @__PURE__ */ new Set([
@@ -79028,7 +79043,7 @@ var ViewFrames = class {
   held = /* @__PURE__ */ new WeakMap();
   /** Chats whose CLI reports its state by hooks: their pages ignore console output. */
   hooked = /* @__PURE__ */ new Set();
-  /** Per view, the chats whose console output it was not given. */
+  /** Per view, the chats it was not given the console output or the rows of. */
   missed = /* @__PURE__ */ new WeakMap();
   /** Per view, the newest states it was not given: the draft of each chat, and
    *  whether there is a token (under its channel). */
@@ -79054,9 +79069,10 @@ var ViewFrames = class {
   forgetChat(view, tabId) {
     this.waiting.get(view)?.delete(tabId);
     this.states.get(view)?.delete(tabId);
+    this.missed.get(view)?.rows.delete(tabId);
   }
-  /** `view` did not get this frame. Lost console output cannot be sent again
-   *  from here: the view is told, and asks for the consoles it draws. */
+  /** `view` did not get this frame. Lost console output and rows are not sent
+   *  again from here: the view is told, and asks for the chats it draws. */
   miss(view, { channel, args }) {
     if (channel === "session:submission" && Array.isArray(args) && typeof args[0] === "string") {
       const receipt = args[1];
@@ -79064,11 +79080,13 @@ var ViewFrames = class {
     }
     if (channel === TOKEN_STATE) this.missState(view, TOKEN_STATE, { kind: "event", channel, args });
     if (channel === DRAFT_STATE && Array.isArray(args) && typeof args[0] === "string") this.missDraft(view, args[0], args[1]);
-    if (!Array.isArray(args) || channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED) return;
-    const tabs2 = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0];
+    if (!Array.isArray(args)) return;
+    const rows3 = channel === ROWS_MISSED || ROWS2.has(channel);
+    if (!rows3 && channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED) return;
+    const tabs2 = channel === ROWS_MISSED || channel === CONSOLE_MISSED ? args[0] : args.slice(0, 1);
     let missed = this.missed.get(view);
-    if (!missed) this.missed.set(view, missed = /* @__PURE__ */ new Set());
-    for (const tabId of tabs2) if (typeof tabId === "string") missed.add(tabId);
+    if (!missed) this.missed.set(view, missed = { consoles: /* @__PURE__ */ new Set(), rows: /* @__PURE__ */ new Set() });
+    for (const tabId of tabs2) if (typeof tabId === "string") missed[rows3 ? "rows" : "consoles"].add(tabId);
   }
   /** Only the text is kept: a page reads other attachments by their manifest. */
   missDraft(view, tabId, state) {
@@ -79081,20 +79099,22 @@ var ViewFrames = class {
     else this.states.set(view, /* @__PURE__ */ new Map([[key2, frame]]));
   }
   /** The states that changed while `view` was hidden, once. Without the draft the
-   *  person goes on from an old text, and the two texts are in conflict. */
-  takeStates(view) {
+   *  person goes on from an old text, and the two texts are in conflict. The page
+   *  also hears which chats it has old rows of, before it shows one of them as
+   *  whole; `due`: a catch-up follows and brings the chat it shows. */
+  takeStates(view, due = false) {
     const states = [...this.states.get(view)?.values() ?? []];
     this.states.delete(view);
+    const rows3 = [...this.missed.get(view)?.rows ?? []];
+    if (rows3.length) states.push({ kind: "event", channel: ROWS_MISSED, args: [rows3, due] });
     return states;
   }
-  /** The chats `views` missed console output of, once. */
+  /** The chats `views` missed something of, once. */
   takeMissed(views) {
-    const tabs2 = /* @__PURE__ */ new Set();
-    for (const view of views) {
-      for (const tabId of this.missed.get(view) ?? []) tabs2.add(tabId);
-      this.missed.delete(view);
-    }
-    return [...tabs2];
+    const missed = views.map((view) => this.missed.get(view));
+    for (const view of views) this.missed.delete(view);
+    const all2 = (kind) => [...new Set(missed.flatMap((of) => [...of?.[kind] ?? []]))];
+    return { consoles: all2("consoles"), rows: all2("rows") };
   }
   /** What a frame says about its chat, before it goes to any view. */
   observe(channel, args) {
@@ -79446,10 +79466,11 @@ var ViewFeed = class {
       const gap = this.resyncs.reset(view);
       if (!visible && gap) this.resync.markStale(view);
     }
-    if (this.resync.setVisible(view, visible)) this.resyncs.need(view);
+    const due = this.resync.setVisible(view, visible);
     if (!visible) return;
     this.tellFolderChange(view);
-    for (const frame of this.frames.takeStates(view)) void this.transport.send(view, frame).then((ok) => ok || this.frames.miss(view, frame));
+    for (const frame of this.frames.takeStates(view, due)) void this.transport.send(view, frame).then((ok) => ok || this.frames.miss(view, frame));
+    if (due) this.resyncs.need(view);
   }
   /** The open folder changed: the pages re-read what came from it. */
   folderChanged() {
@@ -79462,8 +79483,8 @@ var ViewFeed = class {
     if (page?.loading || page?.one) return;
     this.folders.deliver(view, this.resync.isHidden(view), (frame) => this.transport.send(view, frame));
   }
-  /** The chats `views` missed console output of since the last catch-up. */
-  takeMissedConsoles(views) {
+  /** The chats `views` missed something of since the last catch-up. */
+  takeMissed(views) {
     return this.frames.takeMissed(views);
   }
   /** The page reads packed frames, and shows these messages as on their way. */
@@ -79704,9 +79725,7 @@ var PageHost = class {
   needsTranscript(view) {
     return this.views.renders(view, "jsonl-entries");
   }
-  takeMissedConsoles(views) {
-    return this.feed.takeMissedConsoles(views);
-  }
+  takeMissed = (views) => this.feed.takeMissed(views);
   readsPacks = (view, waiting5) => this.feed.readsPacks(view, waiting5);
   waitedFor = (views) => this.feed.waitedFor(views);
   /** The question cards still waiting for an answer. */

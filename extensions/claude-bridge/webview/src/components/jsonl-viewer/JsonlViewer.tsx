@@ -40,6 +40,7 @@ import { useNearRows } from './useNearRows'
 import { pageRange, useOlderPages } from './useOlderPages'
 import { useRestingTail } from './useRestingTail'
 import { useShownChat } from './useShownChat'
+import { MissedRows } from './MissedRows'
 import styles from './JsonlViewer.module.css'
 
 // Rows are let go only after a sustained return to the bottom, where their removal is not seen.
@@ -205,6 +206,7 @@ export function JsonlViewer(): JSX.Element {
         <CompactionProgress tabId={currentTabId} />
         {/* Room to scroll past the last message: its edge is not pinned to the input bar. */}
         <div aria-hidden="true" style="height:20px;flex-shrink:0" />
+        {liveSegment && <MissedRows tabId={currentTabId} />}
       </div>
     </>
   )

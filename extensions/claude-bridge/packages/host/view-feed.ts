@@ -8,7 +8,7 @@ import type { AttachedViews } from './attached-views'
 import { FolderChanges } from './folder-change'
 import { ResyncTracker } from './resync-tracker'
 import { HEAVY_SESSION_CHANNELS, RESYNC_ON_REVEAL_CHANNELS } from './view-channels'
-import { CONSOLE_OUTPUT, ViewFrames } from './view-frames'
+import { CONSOLE_OUTPUT, ViewFrames, type Missed } from './view-frames'
 import { ViewResyncs } from './view-resyncs'
 import { transportLog, type ViewTransport } from './view-transport'
 
@@ -98,16 +98,16 @@ export class ViewFeed {
     this.frames.forget(view)
     // A hidden page is sent no console output: no CLI waits for it to draw.
     if (!visible) this.consoleGone(view)
-    // Showing or hiding a page starts its resync bookkeeping over: a panel
-    // reported as not responding is tried again when the user shows it.
+    // Its resync bookkeeping starts over: a panel reported as not responding is tried again.
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view)
       if (!visible && gap) this.resync.markStale(view)
     }
-    if (this.resync.setVisible(view, visible)) this.resyncs.need(view)
+    const due = this.resync.setVisible(view, visible)
     if (!visible) return
     this.tellFolderChange(view)
-    for (const frame of this.frames.takeStates(view)) void this.transport.send(view, frame).then(ok => ok || this.frames.miss(view, frame))
+    for (const frame of this.frames.takeStates(view, due)) void this.transport.send(view, frame).then(ok => ok || this.frames.miss(view, frame))
+    if (due) this.resyncs.need(view)
   }
 
   /** The open folder changed: the pages re-read what came from it. */
@@ -125,8 +125,8 @@ export class ViewFeed {
     this.folders.deliver(view, this.resync.isHidden(view), frame => this.transport.send(view, frame as HostFrame))
   }
 
-  /** The chats `views` missed console output of since the last catch-up. */
-  takeMissedConsoles(views: readonly vscode.Webview[]): string[] {
+  /** The chats `views` missed something of since the last catch-up. */
+  takeMissed(views: readonly vscode.Webview[]): Missed {
     return this.frames.takeMissed(views)
   }
 

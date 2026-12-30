@@ -30,6 +30,7 @@ export const EVENT = {
   onBoundaries: 'jsonl:boundaries-result',
   onSegmentPage: 'jsonl:segment-page',
   onJsonlStatus: 'jsonl-status',
+  onRowsMissed: 'jsonl-missed',
   onJsonlDownloadProgress: 'jsonl:download-progress',
   onJsonlDownloadAllProgress: 'jsonl:download-all-progress',
   onJsonlSubagentEntries: 'jsonl-subagent-entries',
