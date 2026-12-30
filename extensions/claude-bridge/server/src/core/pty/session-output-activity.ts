@@ -64,7 +64,10 @@ export function reportConsoleActivity(session: PtySession, data: string): void {
   if (oscMatch) {
     const rawOscTitle = (oscMatch[1] ?? '').trim()
 
-    // A plain startup title signals neither work nor a completed turn.
+    // ConPTY announces the executable before the CLI sets its own title.
+    // It is neither a chat name nor a signal that a turn has started.
+    if (/^(?:[a-z]:[\\/]|\\\\).+\.exe$/i.test(rawOscTitle)) return
+
     const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('✳') && !rawOscTitle.startsWith('›')
     // Prefer the live CLI status line ("Shenaniganing… (58s · ↓ 219 tokens)")
     // when present — it's what the user sees in-terminal. Fall back to OSC title.
