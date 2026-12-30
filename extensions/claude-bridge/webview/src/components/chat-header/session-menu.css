@@ -1,3 +1,5 @@
+.connection-problem { display: flex; flex: none; color: #1c0d0d; }
+[data-theme="light"] .connection-problem { color: white; }
 .chat-header { position: relative; container-type: inline-size; }
 .header-btn-group .header-btn.retry-reason {
   display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 7px;

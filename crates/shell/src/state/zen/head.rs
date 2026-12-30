@@ -5,7 +5,7 @@ use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
-use crate::ui::pane;
+use crate::ui::pane::{self, BUTTON};
 use crate::ui::session_tabs::{TabNames, ordered_chips};
 use crate::ui::sessions::mark::own_color;
 use crate::web::page_head;
@@ -13,9 +13,6 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Rgba, SharedString, canvas, div, px};
 use kamin_model::Session;
 use kamin_theme::Palette;
-
-/// The buttons at the right of a head, and their place.
-use crate::ui::pane::BUTTON;
 
 /// Центр крайней кнопки одинаково далёк от верхнего и бокового края.
 /// Слева страница уже стоит внутри однопиксельной рамки.

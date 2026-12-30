@@ -46,10 +46,19 @@ export function retryLabel(secondsLeft: number, attempt: number): string {
   return `Reconnecting — ${which}${when}. Retries continue (up to ${String(MAX_BACKOFF_S)}s apart).`
 }
 
-/** Compact "traffic-light" status dot — replaces the previous text badge.
- *  The chat title is the dominant chrome of the header now; status reads
- *  as a single 7-px coloured dot with the full label in a tooltip. */
+/** Диск и точка занимают одни и те же 15 пикселей перед названием. */
 export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed }: ConnectionStatusBadgeProps): JSX.Element {
+  if (status === 'error') {
+    const why = error || (transportFailure && failureLabel(transportFailure)) || 'Connection failed'
+    return (
+      <span class="connection-problem" role="img" data-tooltip={why} aria-label={why}>
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="8" fill="var(--accent-red)" />
+          <path d="M8 4.5v3.5M8 11.5v0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </span>
+    )
+  }
   const pending = nextRetryAt !== undefined && status !== 'connected'
   const synced = !(syncFailed && status === 'connected')
   const label = synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`

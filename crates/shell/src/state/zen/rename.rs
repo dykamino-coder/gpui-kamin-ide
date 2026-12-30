@@ -9,7 +9,7 @@ use gpui::{AnyElement, FontWeight, div, px};
 use kamin_metrics::{FS_SM, PANEL_HEAD};
 use kamin_theme::Palette;
 
-const PAGE_BUTTONS: f32 = 70.0;
+const PAGE_BUTTONS: f32 = 40.0;
 /// The field hides this much before the name; above and under it is the outline.
 const BEFORE: f32 = 6.0;
 const OUTLINE: f32 = 3.0;
