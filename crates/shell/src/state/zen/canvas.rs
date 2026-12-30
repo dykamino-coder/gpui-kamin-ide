@@ -97,9 +97,8 @@ impl RootView {
             shown.push((view.clone(), session, at));
             self.zen.seen.push(view);
         }
-        let hidden = self.zen.covered(comes);
-        if hidden > 0.0 {
-            self.schedule_loader_tick(cx);
+        if comes {
+            self.zen.begin_arrivals(now);
         }
         if let Some(view) = self.zen.takes_keys() {
             self.pending_keyboard_view = Some(view);
@@ -108,13 +107,14 @@ impl RootView {
             self.schedule_loader_tick(cx);
         }
         let mut chats = Vec::new();
+        let mut waiting = false;
         for (view, session, at) in shown {
-            let veil = if self.zen.late.contains(&view) {
-                hidden
-            } else {
-                0.0
-            };
+            let veil = self.zen.veil(&view, now);
+            waiting |= veil > 0.0;
             chats.push(self.zen_chat(session, at, false, veil, p, cx));
+        }
+        if waiting {
+            self.schedule_loader_tick(cx);
         }
         let canvas = div()
             .relative()
@@ -183,25 +183,27 @@ impl RootView {
     ) -> AnyElement {
         let view = chat_view_of(&session.id);
         let name = self.zen_name_field(&session.id, p);
-        crate::host::connect::register_dynamic_webview(&view);
-        let page = self.contributed_webview_section(
-            &DynView {
-                id: view.clone(),
-                name: session.name.clone(),
-                webview: true,
-                own_head: true,
-            },
-            p,
-            true,
-            cx,
-        );
+        let page = (!self.zen.waits_to_start(&view, &session.id) || held).then(|| {
+            crate::host::connect::register_dynamic_webview(&view);
+            self.contributed_webview_section(
+                &DynView {
+                    id: view.clone(),
+                    name: session.name.clone(),
+                    webview: true,
+                    own_head: true,
+                },
+                p,
+                true,
+                cx,
+            )
+        });
         let active = self.active_session() == Some(&session.id);
         let stands = |(id, place): &(String, Place)| *id == session.id && *place == at;
         let loose = held || !self.zen.stand.iter().any(stands);
         let page = div()
             .relative()
             .size_full()
-            .child(page)
+            .children(page)
             .when(veil > 0.0, |chat| {
                 chat.child(super::stay::cover(session.name.clone(), veil, p))
             })

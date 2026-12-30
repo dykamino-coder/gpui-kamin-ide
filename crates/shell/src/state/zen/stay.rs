@@ -1,5 +1,5 @@
 //! What stays when the person goes in and out of the mode: the pages of the
-//! chats. The first visit opens them all at once.
+//! chats. Each chat opens when its own page is ready.
 
 use super::Zen;
 use super::places::Place;
@@ -13,19 +13,45 @@ use std::time::{Duration, Instant};
 
 /// The pages wait this long for the next visit. They draw nothing meanwhile.
 const KEEP: Duration = Duration::from_secs(30 * 60);
-/// The first visit shows the chats together, but no later than this.
-const TOGETHER: Duration = Duration::from_secs(8);
-/// A chat may have to wait for its server: with its page there it is shown so.
+/// A page can fail to announce itself. Hand the wait back to its normal
+/// panel after this, or sooner if its document has already loaded.
+const OPEN_LIMIT: Duration = Duration::from_secs(8);
 const PATIENCE: Duration = Duration::from_millis(1500);
 const FADE: Duration = Duration::from_millis(140);
-/// The first visit: the chats come together and not one after another.
-#[derive(Clone, Copy, Default)]
-pub(super) enum Arrival {
-    #[default]
-    Over,
-    Began(Instant),
-    /// Everything on the screen is there since.
-    There(Instant),
+
+pub(super) struct Arrival {
+    began: Instant,
+    loaded: Option<Instant>,
+    fading: Option<Instant>,
+}
+
+impl Arrival {
+    fn new(now: Instant) -> Self {
+        Self {
+            began: now,
+            loaded: None,
+            fading: None,
+        }
+    }
+
+    fn veil(&mut self, now: Instant, there: bool, loaded: bool) -> f32 {
+        if !loaded {
+            self.loaded = None;
+        } else {
+            self.loaded.get_or_insert(now);
+        }
+        if !there
+            && self.fading.is_none()
+            && now.duration_since(self.began) < OPEN_LIMIT
+            && self
+                .loaded
+                .is_none_or(|at| now.duration_since(at) < PATIENCE)
+        {
+            return 1.0;
+        }
+        let since = *self.fading.get_or_insert(now);
+        (1.0 - now.duration_since(since).as_secs_f32() / FADE.as_secs_f32()).max(0.0)
+    }
 }
 
 fn ready(view: &str) -> bool {
@@ -37,48 +63,44 @@ fn ready(view: &str) -> bool {
 }
 
 impl Zen {
-    pub(super) fn covered(&mut self, comes: bool) -> f32 {
+    pub(super) fn begin_arrivals(&mut self, now: Instant) {
+        self.late.clear();
         if crate::web::unavailable().is_some() {
-            // No page will come: each chat says why.
-            self.arrival = Arrival::Over;
+            return;
+        }
+        for view in &self.seen {
+            if !self.there.contains(view) {
+                self.late.insert(view.clone(), Arrival::new(now));
+            }
+        }
+    }
+
+    /// Let the chat with the keyboard start alone, for at most one quiet
+    /// interval. Keep the other cards in place. Already open pages never wait.
+    pub(super) fn waits_to_start(&self, view: &str, session: &str) -> bool {
+        let Some(wait) = self.late.get(view) else {
+            return false;
+        };
+        let Some(first) = self.typing.as_deref() else {
+            return false;
+        };
+        session != first
+            && wait.began.elapsed() < kamin_metrics::WAIT_QUIET
+            && self.late.contains_key(&chat_view_of(first))
+            && !has_html(view)
+    }
+
+    pub(super) fn veil(&mut self, view: &str, now: Instant) -> f32 {
+        let Some(wait) = self.late.get_mut(view) else {
             return 0.0;
-        }
-        let there = |view: &String| {
-            self.there.contains(view) || crate::web::panel_load(view) == PanelLoad::Failed
         };
-        if comes {
-            let missing = self.seen.iter().filter(|view| !there(view));
-            self.late = missing.cloned().collect();
+        let phase = crate::web::panel_load(view);
+        let there = self.there.contains(view) || phase == PanelLoad::Failed;
+        let remaining = wait.veil(now, there, phase == PanelLoad::Ready && has_html(view));
+        if remaining == 0.0 {
+            self.late.remove(view);
         }
-        let all = self.late.iter().all(there);
-        self.loaded = if self.late.iter().all(|view| ready(view)) {
-            self.loaded.or_else(|| Some(Instant::now()))
-        } else {
-            None
-        };
-        let waits = !all && self.loaded.is_none_or(|at| at.elapsed() < PATIENCE);
-        match self.arrival {
-            Arrival::Over => 0.0,
-            Arrival::Began(at) if waits && at.elapsed() < TOGETHER => 1.0,
-            // On a later visit nothing was missing: there is nothing to cover.
-            Arrival::Began(_) if all && comes => {
-                self.arrival = Arrival::Over;
-                0.0
-            }
-            Arrival::Began(at) => {
-                let (chats, ms) = (self.late.len(), at.elapsed().as_millis());
-                eprintln!("[zen] opened chats={chats} all={all} ms={ms}");
-                self.arrival = Arrival::There(Instant::now());
-                1.0
-            }
-            Arrival::There(at) if at.elapsed() < FADE => {
-                1.0 - at.elapsed().as_secs_f32() / FADE.as_secs_f32()
-            }
-            Arrival::There(_) => {
-                self.arrival = Arrival::Over;
-                0.0
-            }
-        }
+        remaining
     }
 
     /// The chat that gets the keyboard, once its page can take it: a page is
@@ -146,13 +168,14 @@ impl RootView {
             if !self.zen.all.contains(&view) {
                 crate::web::page_head::console(&view, false);
                 self.zen.there.remove(&view);
+                self.zen.late.remove(&view);
                 crate::host::connect::forget_dynamic_webview(&view);
             }
         }
     }
 }
 
-/// Stands on a chat until all of them are there: its name is where the page has it.
+/// Stands on one chat until it is there: its name is where the page has it.
 pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyElement {
     crate::ui::webview_body::panel_overlay()
         .rounded(px(kamin_metrics::panel_body_radius()))
@@ -189,6 +212,18 @@ pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyEleme
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_ready_chat_does_not_wait_for_another() {
+        let now = Instant::now();
+        let mut quick = Arrival::new(now);
+        let mut slow = Arrival::new(now);
+        assert_eq!(quick.veil(now, true, true), 1.0);
+        assert_eq!(quick.veil(now + FADE, true, true), 0.0);
+        assert_eq!(slow.veil(now + FADE, false, true), 1.0);
+        assert_eq!(slow.veil(now + FADE + PATIENCE, false, true), 1.0);
+        assert_eq!(slow.veil(now + FADE * 2 + PATIENCE, false, true), 0.0);
+    }
 
     #[test]
     fn a_chat_counts_as_seen_when_half_of_what_fits_is_on_the_screen() {
