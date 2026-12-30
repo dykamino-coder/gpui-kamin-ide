@@ -41,6 +41,13 @@ fn steps_with(
 ) -> Vec<(u64, u64)> {
     let mut app = cx.clone();
     let (view, vcx) = open(&mut app, html);
+    // The mouse is where the wheel turns. Left at the corner it would rest on
+    // the track of a right-to-left page and light the thumb of one side only.
+    vcx.simulate_mouse_move(
+        gpui::point(px(at.0), px(at.1)),
+        None,
+        gpui::Modifiers::default(),
+    );
     frame(vcx);
     let frames =
         |vcx: &mut VisualTestContext| vcx.update(|_, cx| view.read(cx).document.retained_frames());
