@@ -14,7 +14,7 @@ use smol::channel::Sender;
 use crate::activity::{PanelSlot, PanelState};
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::pane;
 use crate::ui::panel_placeholder::SlotIcon;
 
@@ -25,29 +25,17 @@ pub(crate) fn open_tool_btn(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    div()
-        .id(SharedString::from(format!("opentool-{}", slot.as_str())))
-        .flex()
-        .items_center()
-        .gap(px(7.0))
-        .h(px(30.0))
-        .px(px(13.0))
-        .mt(px(m::SPACE_2))
-        .rounded(px(9.0))
-        .bg(rgba(p.pill))
-        .text_size(px(m::FS_TAB))
-        .text_color(rgba(p.pill_ink))
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.9))
-        .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
-        .child("Open Tool")
-        .child(crate::ui::icon::ui_icon("chevron-down", 14.0).text_color(rgba(p.pill_ink)))
-        .focus_ring(
-            &format!("opentool:{}", slot.as_str()),
-            9.0,
-            rgba(p.accent_primary),
-        )
-        .into_any_element()
+    ds_btn(
+        DsBtn::Primary,
+        format!("opentool:{}", slot.as_str()),
+        "Open Tool",
+        p,
+    )
+    .gap(px(m::SPACE_2))
+    .mt(px(m::SPACE_2))
+    .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
+    .child(crate::ui::icon::ui_icon("chevron-down", 14.0).text_color(rgba(p.pill_ink)))
+    .into_any_element()
 }
 
 /// The tabs of the slot as its head has room for them. `drag_over`: where the

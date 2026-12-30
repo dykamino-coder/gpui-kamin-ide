@@ -4,8 +4,8 @@
 //! uninstall (не builtin). Disabled-строка приглушена 0.55.
 //! (Реальные иконки расширений — data-URL с хоста — фаза расширений.)
 
+use crate::ui::ds::buttons::{DsBtn, ds_btn};
 pub use crate::ui::ext_row::ExtDesc;
-use crate::ui::focus_ring::FocusRing;
 
 use crate::events::CzEvent;
 use crate::ui::activate::Activate;
@@ -24,25 +24,11 @@ use crate::host_link::ShellEvent;
 
 /// Installs an extension from a file.
 pub(crate) fn install(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
-    let (tx, raise) = (tx.clone(), rgba(p.bg_surface));
-    div()
-        .id("ext-install-vsix")
-        .focus_ring("ext-install-vsix", 9.0, rgba(p.accent_primary))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap(px(7.0))
-        .h(px(30.0))
-        .px(px(m::SPACE_3))
-        .rounded(px(9.0))
-        .bg(rgba(p.raise))
-        .text_size(px(m::FS_TAB))
-        .text_color(rgba(p.text_primary))
-        .cursor_pointer()
-        .hover(move |s| s.bg(raise))
+    let tx = tx.clone();
+    ds_btn(DsBtn::Secondary, "ext-install-vsix", "", p)
+        .gap(px(m::SPACE_2))
         .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
-        .on_press(move |_, cx| {
-            cx.stop_propagation();
+        .on_press(move |_, _| {
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
         })
         .child(ui_icon("download", 14.0).text_color(rgba(p.text_secondary)))
