@@ -1,7 +1,7 @@
 .grid {
   display: grid;
   /* Up to three in a row, one on a phone. */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(220px, (100% - 25px) / 3)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(352px, (100% - 25px) / 3)), 1fr));
   gap: 12px;
   padding: 16px 24px 24px;
   overflow-y: auto;
@@ -17,8 +17,12 @@
    `auto` keyword upgrades to the real measured height once a card has been
    rendered once). Zero JS, handles the variable card heights (badges /
    sub-plugins / clone errors) gracefully, and degrades to a normal grid on
-   engines without support. ~180px is the typical collapsed card height. */
+   engines without support. ~340px is the typical collapsed card height. */
 .grid > * {
   content-visibility: auto;
-  contain-intrinsic-size: auto 180px;
+  contain-intrinsic-size: auto 340px;
+}
+
+@media (max-width: 520px) {
+  .grid { padding-inline: 12px; }
 }

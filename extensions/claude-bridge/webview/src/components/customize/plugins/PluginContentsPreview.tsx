@@ -40,41 +40,38 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
   return (
     <div class={styles.wrap}>
       <Button variant="ghost" aria-expanded={open}
-        style="align-self:flex-start"
+        size="compact" class={styles.toggle}
         onClick={toggle}
-        title={open ? 'Hide contents' : 'Show contents'}
+        title={open ? 'Hide contents' : dir ? 'Show contents' : 'Download to preview contents'}
       >
         <i class={`fas fa-chevron-${open ? 'down' : 'right'}`} />
         {open ? 'Hide' : 'Preview'} contents
       </Button>
       {open && (
-        <div class={styles.body}>
+        <div class={styles.body} aria-busy={loading} tabIndex={0} role="region" aria-label="Plugin contents">
           {loading && <div class={styles.muted}><i class="fas fa-spinner fa-spin" /> {dir ? 'Loading…' : 'Downloading…'}</div>}
           {error && <div class={styles.error}>{error}</div>}
           {contents && (
             <>
               <Section
                 icon="fa-graduation-cap"
-                color="var(--accent-purple)"
                 label="Skills"
                 items={contents.skills}
               />
               <Section
                 icon="fa-robot"
-                color="var(--accent-primary)"
                 label="Agents"
                 items={contents.agents}
               />
               <Section
                 icon="fa-terminal"
-                color="var(--accent-green)"
                 label="Commands"
                 prefix="/"
                 items={contents.commands}
               />
               {contents.mcpServers.length > 0 && (
                 <div class={styles.section}>
-                  <div class={styles.sectionHeader} style="color:var(--accent-yellow)">
+                  <div class={styles.sectionHeader}>
                     <i class="fas fa-plug" />
                     MCP servers ({contents.mcpServers.length})
                   </div>
@@ -87,7 +84,7 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
               )}
               {contents.hooks.length > 0 && (
                 <div class={styles.section}>
-                  <div class={styles.sectionHeader} style="color:var(--accent-orange)">
+                  <div class={styles.sectionHeader}>
                     <i class="fas fa-anchor" />
                     Hooks ({contents.hooks.length})
                   </div>
@@ -95,11 +92,11 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
                     {contents.hooks.map((h, i) => (
                       <li key={`${h.event}-${i}`} class={styles.item}>
                         <span class={styles.itemName} style="font-family:var(--font-mono);font-size:var(--fs-xs)">
-                          <strong style="color:var(--accent-orange)">{h.event}</strong>
+                          <strong>{h.event}</strong>
                           {h.matcher && <> · <code style="color:var(--text-secondary)">{h.matcher}</code></>}
                           <span style="color:var(--text-muted);margin-left:6px">[{h.type}]</span>
                         </span>
-                        {h.summary && <span class={styles.itemDesc}>{truncate(h.summary, 140)}</span>}
+                        {h.summary && <span class={styles.itemDesc}>{h.summary}</span>}
                       </li>
                     ))}
                   </ul>
@@ -121,16 +118,16 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
 }
 
 function Section({
-  icon, color, label, items, prefix,
+  icon, label, items, prefix,
 }: {
-  icon: string; color: string; label: string
+  icon: string; label: string
   items: { name: string; description?: string }[]
   prefix?: string
 }): JSX.Element | null {
   if (!items.length) return null
   return (
     <div class={styles.section}>
-      <div class={styles.sectionHeader} style={`color:${color}`}>
+      <div class={styles.sectionHeader}>
         <i class={`fas ${icon}`} />
         {label} ({items.length})
       </div>
@@ -139,16 +136,11 @@ function Section({
           <li key={it.name} class={styles.item}>
             <span class={styles.itemName}>{prefix || ''}{it.name}</span>
             {it.description && (
-              <span class={styles.itemDesc}>{truncate(it.description, 120)}</span>
+              <span class={styles.itemDesc}>{it.description}</span>
             )}
           </li>
         ))}
       </ul>
     </div>
   )
-}
-
-function truncate(s: string, max: number): string {
-  if (s.length <= max) return s
-  return s.slice(0, max - 1) + '…'
 }

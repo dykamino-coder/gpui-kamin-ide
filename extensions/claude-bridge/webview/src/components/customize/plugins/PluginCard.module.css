@@ -1,32 +1,28 @@
 .card {
-  background: var(--bg-sidebar);
-  border: 1px solid var(--ring-soft);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   padding: 16px;
-  cursor: default;
-  transition: border-color var(--motion-fast);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  overflow-wrap: anywhere;
 }
 
-.off {
-  background: transparent;
-  border-style: dashed;
+.footer {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
 }
 
-.card:hover {
-  border-color: var(--bg-overlay);
-}
-
-.author {
-  font-size: var(--fs-xs);
-  color: var(--text-disabled);
-}
+.remove { margin-left: auto; min-width: 7em; }
 
 .desc {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
   line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -41,7 +37,6 @@
   border-radius: var(--radius-xs);
   padding: 6px 10px;
   line-height: 1.4;
-  cursor: help;
 }
 
 .brokenWarning {
@@ -52,15 +47,6 @@
   padding: 6px 10px;
   line-height: 1.4;
 }
-
-.brokenActions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-
-.grow { flex: 1 1 auto; }
 
 button.subMarketplaceToggle {
   justify-content: flex-start;
@@ -76,8 +62,8 @@ button.subMarketplaceToggle {
   gap: 10px;
   padding: 10px;
   margin-top: 2px;
-  background: var(--tint-overlay-scrim);
-  border: 1px dashed var(--tint-primary-border);
+  background: transparent;
+  border: 1px dashed var(--line);
   border-radius: var(--radius-sm);
 }
 
@@ -94,4 +80,8 @@ button.subMarketplaceToggle {
   border-radius: var(--radius-xs);
   padding: 6px 10px;
   line-height: 1.4;
+}
+
+@media (max-width: 520px) {
+  .card { padding: 12px; }
 }

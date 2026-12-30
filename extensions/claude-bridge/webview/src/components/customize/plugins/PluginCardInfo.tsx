@@ -1,25 +1,32 @@
+// Show configured state independently of any problem that still needs attention.
 import type { JSX } from 'preact'
 import styles from './PluginCardInfo.module.css'
 
 interface Props {
   title: string
   version?: string
+  source: string
   isInstalled: boolean
-  isCached: boolean
   enabled: boolean
+  issue?: string
+  needsDependency?: boolean
 }
 
-export function PluginCardInfo({ title, version, isInstalled, isCached, enabled }: Props): JSX.Element {
+export function PluginCardInfo({ title, version, source, isInstalled, enabled, issue, needsDependency }: Props): JSX.Element {
   return (
-    <div class={styles.row}>
-      <span class={enabled ? styles.title : `${styles.title} ${styles.titleOff}`}>{title}</span>
-      {version && <span class={styles.version}>v{version}</span>}
-      {isInstalled && (
-        isCached
-          ? enabled && <span class={styles.cachedIcon} title="Cached locally"><i class="fas fa-check-circle" /></span>
-          : <span class={styles.notCachedIcon} title="Not in cache"><i class="fas fa-exclamation-circle" /></span>
-      )}
-      {!enabled && <span class={styles.offTag}>Disabled</span>}
+    <div class={styles.header}>
+      <i class="fas fa-puzzle-piece" aria-hidden="true" />
+      <div class={styles.info}>
+        <h3>{title}</h3>
+        <div class={styles.meta}>
+          {version && <span>v{version}</span>}
+          {source && <span>{isInstalled ? 'from' : 'by'} {source}</span>}
+        </div>
+      </div>
+      {isInstalled && <span class={styles.state}>
+        {enabled && !issue && !needsDependency && <i class="fas fa-check" aria-hidden="true" />}{enabled ? 'Enabled' : 'Disabled'}
+      </span>}
+      {issue && <span class={styles.issue}><i class="fas fa-exclamation-circle" aria-hidden="true" /> {issue}</span>}
     </div>
   )
 }

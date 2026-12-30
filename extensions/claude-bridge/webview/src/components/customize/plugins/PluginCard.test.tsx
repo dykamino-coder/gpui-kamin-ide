@@ -114,7 +114,7 @@ it('updates and turns off an installed plugin wherever it came from, and says wh
   await act(async () => button('Update').click())
   expect(bridge.updateExtension).toHaveBeenCalledWith('plugin/sample@local')
   expect(toasts.value).toEqual([])
-  await act(async () => button('Enabled').click())
+  await act(async () => button('Disable').click())
   expect(bridge.disableExtension).toHaveBeenCalledWith('plugin/sample@local')
   expect(toasts.value.map(t => [t.title, t.message])).toEqual([['sample: the server did not take the change', 'User sync error: timed out']])
   expect(refreshed).toHaveBeenCalledTimes(2)
@@ -142,4 +142,25 @@ it('shows the folder and the marketplace of an installed plugin: a click copies,
   expect([line('Copy plugin folder'), line('Open plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([true, false, false])
   show({ installPath: folder, marketplaceAddress: 'owner/repo' })
   expect([line('Copy plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([false, true])
+})
+
+it('names the missing actions and does not mark an enabled plugin ready with unmet dependencies', async () => {
+  const dependencies = [
+    { name: 'notes', requested: 'notes', installed: true, enabled: false },
+    { name: 'review', requested: 'review', installed: false, enabled: false },
+  ]
+  await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled isCached
+    dependencies={dependencies} onRefresh={vi.fn()} />, root))
+  expect(root.textContent).toContain('Enable notes to use this plugin.')
+  expect(root.textContent).toContain('Install review to use this plugin.')
+  expect(root.querySelector('.fa-check')).toBeNull()
+})
+
+it('offers a single confirmed removal for a marketplace installed as a plugin', () => {
+  act(() => render(<PluginCard name="sample" marketplace="demo" isInstalled counts={{ isBrokenMarketplace: true }}
+    onOpenAsMarketplace={vi.fn()} onRefresh={vi.fn()} />, root))
+  expect([...root.querySelectorAll('button')].filter(b => b.textContent?.includes('Uninstall'))).toHaveLength(1)
+  act(() => button('Uninstall').click())
+  expect(bridge.uninstallPlugin).not.toHaveBeenCalled()
+  expect(button('Confirm?')).toBeTruthy()
 })
