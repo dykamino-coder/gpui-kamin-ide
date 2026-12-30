@@ -44,7 +44,7 @@ it('reveals one device pixel at a time at both ends and sends nothing in between
   expect(send).toHaveBeenCalledTimes(33)
   for (let n = 32; n >= 0; --n) {
     listener.current!(1000, n / 1.5)
-    expect(last().below).toBe(n)
+    expect(last().below).toBe(n <= 1 ? 0 : n)
   }
   stop()
   expect(last().height).toBe(0)
@@ -63,9 +63,12 @@ it('does not pulse when the pinned answer grows before the scroll catches up', (
   scroll(1136, 8)
   scroll(1144, 0)
   expect(send).not.toHaveBeenCalled()
-  scroll(1143, 1)
+  // At 150%, a shorter tail can move scrollTop back while still at the end.
+  scroll(1104, 1)
+  expect(send).not.toHaveBeenCalled()
+  scroll(1103, 1.5)
   expect(last().below).toBe(2)
-  scroll(1110, 34)
+  scroll(1070, 34)
   expect(last().below).toBe(32)
   scroll(1144, 0)
   ownScroll(panel, false)

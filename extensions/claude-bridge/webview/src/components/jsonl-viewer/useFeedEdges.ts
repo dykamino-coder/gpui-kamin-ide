@@ -36,11 +36,13 @@ export function watchFeedEdges(
     // ownScroll disables browser anchoring while following the tail. A resize
     // can precede the pin's write, or that write can take several frames. The
     // temporary gap is not a scroll away from the end. A reader moving up
-    // releases this guard on the first pixel, even within the pin threshold.
+    // releases this guard even within the pin threshold.
     const following = last.height > 0 && !last.below && top >= previousTop &&
       panel.style.overflowAnchor === 'none'
     previousTop = top
-    const below = following ? 0 : extent(gap)
+    // Chromium rounds both heights to CSS pixels, but scrollTop is fractional.
+    // Use the pin's one-pixel landing tolerance, including after a row shrinks.
+    const below = following || gap <= 1 ? 0 : extent(gap)
     const next = above || below ? geometry : clear
     if (last.above === above && last.below === below && last.height === next.height &&
       last.top === next.top && last.bottom === next.bottom) return
