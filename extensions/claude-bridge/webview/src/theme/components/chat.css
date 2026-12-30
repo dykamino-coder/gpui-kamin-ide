@@ -143,8 +143,7 @@ body {
 .draft-operations > div { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--divider-soft); border-radius: 8px; }
 .draft-operations span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
-/* The IDE uses the composer's width and gutters. The browser also shows
-   routine save progress in the workspace header. */
+/* The IDE uses the composer's gutters. The browser floats the notice over the panels. */
 .ws-draft-status {
   display: flex;
   align-items: center;

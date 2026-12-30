@@ -23,7 +23,7 @@ import { PanelDock, panelCovered } from './shell/PanelDock'
 import { useChatInView } from './shell/useChatInView'
 import { connectShell, shellError, shellState, updateShell } from './shell/state'
 import { onBrowserConsoleRequest } from '../lib/webview-api'
-import { DraftNotice } from './drafts'
+import { DraftNotice, draftProgress } from './drafts'
 import './shell/workspace-shell.css'
 import './shell/workspace-dock.css'
 
@@ -123,7 +123,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
         {settings && settingsPanels.navigation}
         <ShellDivider size="sidebarWidth" />
       </div>}
-      <main class="ws-main" hidden={compact && drawer}>
+      <main class="ws-main" data-workspace-draft={draftProgress} hidden={compact && drawer}>
         <DraftNotice />
         {shellError.value && <div class="ws-layout-error" role="status">{shellError.value}</div>}
         <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>

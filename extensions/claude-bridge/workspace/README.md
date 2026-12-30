@@ -139,9 +139,8 @@ sets. Closing a session clears its identities. In-flight tools/PTY processes
 are not restored by this receipt recovery.
 
 Unsent composer text and attachment metadata are saved per session in
-`workspace-drafts.json` under `WORKSPACE_STORAGE`. Only **Draft saved** confirms
-the host has persisted that revision; keep a page open while it reports unsaved
-changes. Reopened pages and restarted hosts restore acknowledged drafts without
+`workspace-drafts.json` under `WORKSPACE_STORAGE`. Normal saves are silent. If the host cannot
+save a draft, keep the page open while it retries or choose **Try now**. Reopened pages and restarted hosts restore acknowledged drafts without
 submitting them. Preserve uploaded files at their existing workspace paths.
 Clean pages follow changes from other pages. Conflicting edits stay local until
 you choose **Use workspace draft** or **Keep this draft**. Reconnect reads state

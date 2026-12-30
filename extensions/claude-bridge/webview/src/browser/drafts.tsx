@@ -1,6 +1,6 @@
 // The native and browser pages bind the same SDK to their host transport.
 import { Button } from '../components/ui/Button'
-import { signal } from '@preact/signals'
+import { computed, signal } from '@preact/signals'
 import { invShown, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
@@ -185,10 +185,16 @@ function choose(id: string, act: () => void): void {
   if (client.status(id) !== before) dismissNotice(id)
 }
 
-/** One notice per tab: why a message came back stands beside the state of the
- *  draft, never instead of it. `problemsOnly`: the KaminIDE panel shows only what needs the person: a
- *  conflict or a failed save. */
-export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
+/** Keep the acknowledgement on the workspace itself, without announcing each keystroke. */
+export const draftProgress = computed(() => {
+  void revision.value
+  const id = activeTabId.value
+  const status = id && client.status(id)
+  return status === 'saved' || status === 'saving' || status === 'loading' ? status : undefined
+})
+
+/** One notice per tab. A return reason stays visible alongside a conflict or failed save. */
+export function DraftNotice() {
   void revision.value
   const id = activeTabId.value
   if (!id) return null
@@ -200,9 +206,9 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
     <Button size="compact" onClick={() => dismissNotice(id)}>Dismiss</Button></div>
-  if (problemsOnly && !problem) return null
+  if (!problem) return null
   const why = unanswered.get(id)?.replace(/\.$/, '')
-  const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
+  const text = {
     conflict: 'Draft changed in another page. Your local text is still here.',
     unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. It will be tried again. Keep this page open.` }[status]
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">

@@ -76,7 +76,21 @@
 .ws-settings-nav button { display: flex; flex-shrink: 0; align-items: center; gap: 11px; height: 36px; padding: 0 10px; border-radius: 11px; color: var(--text-secondary); text-align: left; }
 .ws-settings-nav i { width: 1.2em; color: var(--text-muted); font-size: 16px; }
 .ws-settings-content { flex: 1; min-height: 0; overflow: auto; }
-.ws-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: var(--bg-primary); }
+.ws-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: var(--bg-primary); }
+/* A failed save or a conflict stays actionable without moving the dock. */
+.ws-main > .ws-draft-status {
+  position: absolute;
+  inset: min(12%, 54px) 10px auto;
+  margin-inline: auto;
+  max-width: 36rem;
+  max-height: 42%;
+  overflow: auto;
+  z-index: 2;
+  background: var(--bg-raised);
+  border: 1px solid var(--accent-yellow);
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+}
 .ws-layout-error { padding: 6px 14px; color: var(--accent-red); font-size: 12px; }
 
 @media (max-width: 1000px) {
