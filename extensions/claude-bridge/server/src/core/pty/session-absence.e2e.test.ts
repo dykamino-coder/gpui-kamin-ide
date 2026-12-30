@@ -91,7 +91,7 @@ it('closing a writing chat ends it and marks the interrupted turn on reopening',
   client.ws.close()
   const back = await open(conversationId)
   await back.next((f) => f.type === 'jsonl:status' && f.replayComplete, 20_000)
-  const notices = back.entries().filter(e => e.subtype === TURN_INTERRUPTED)
+  const notices = back.entries().filter((e) => e.subtype === TURN_INTERRUPTED)
   expect(notices).toHaveLength(1)
   expect(notices[0]!.content).toContain('chat was closed')
   expect(await running()).toEqual([])
