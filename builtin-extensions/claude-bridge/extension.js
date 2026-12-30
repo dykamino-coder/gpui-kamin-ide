@@ -84355,7 +84355,8 @@ function rememberChatKey(sessionId, tab) {
 
 // src/session-indicators.ts
 var kaminide7 = __toESM(require("kaminide"), 1);
-var KEYS = ["bridgeStatus", "bridgeWorking", "bridgeAsks"];
+var KEYS = ["bridgeStatus", "bridgeProblem", "bridgeWorking", "bridgeAsks"];
+var LONGEST_PROBLEM = 300;
 var SessionIndicators = class {
   constructor(owners) {
     this.owners = owners;
@@ -84371,10 +84372,12 @@ var SessionIndicators = class {
     this.rows.set(tabId, row2);
     return row2;
   }
-  status(tabId, status) {
+  status(tabId, status, error) {
     const row2 = this.row(tabId);
-    if (row2 && (row2.pending?.bridgeStatus ?? row2.last.bridgeStatus) !== status)
-      this.patch(tabId, row2).bridgeStatus = status;
+    if (!row2) return;
+    if ((row2.pending?.bridgeStatus ?? row2.last.bridgeStatus) !== status) this.patch(tabId, row2).bridgeStatus = status;
+    const problem = status === "error" ? (error ?? "").slice(0, LONGEST_PROBLEM) : "";
+    if ((row2.pending?.bridgeProblem ?? row2.last.bridgeProblem ?? "") !== problem) this.patch(tabId, row2).bridgeProblem = problem;
   }
   activity(tabId, working, hookDriven) {
     const row2 = this.row(tabId);
@@ -84410,7 +84413,7 @@ var SessionIndicators = class {
     if (!closed || !row2 || row2.last.bridgeStatus === "disconnected" && !row2.last.bridgeWorking && !row2.last.bridgeAsks) return;
     if (!kaminide7.sessions.all.some((session) => session.id === row2.owner)) return;
     void kaminide7.sessions.updateSession(row2.owner, {
-      metadata: { bridgeStatus: "disconnected", bridgeWorking: false, ...row2.last.bridgeAsks ? { bridgeAsks: false } : {} }
+      metadata: { bridgeStatus: "disconnected", bridgeWorking: false, ...row2.last.bridgeProblem ? { bridgeProblem: "" } : {}, ...row2.last.bridgeAsks ? { bridgeAsks: false } : {} }
     }).catch((error) => console.warn("[sessions] Could not reset closed session indicators", error));
   }
   dispose() {
@@ -84696,7 +84699,7 @@ var SessionsBridge = class {
     this.follow(tm.hooks, "onSessionTitle", (tabId, title) => {
       if (title) update(tabId, { name: title });
     });
-    this.follow(tm.hooks, "onStatus", (id, status) => this.indicators.status(id, status));
+    this.follow(tm.hooks, "onStatus", (id, status) => this.indicators.status(id, status, tm.getConnection(id)?.getState().error));
     this.follow(tm.hooks, "onActivity", (id, working, hooks) => this.indicators.activity(id, working, hooks));
     this.follow(tm.hooks, "onAsking", (id, asks) => this.indicators.asking(id, asks));
     this.follow(tm, "onTabClosing", (tab) => this.noteTabClosed(tab.id));
