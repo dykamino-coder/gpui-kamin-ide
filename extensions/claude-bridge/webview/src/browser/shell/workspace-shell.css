@@ -61,7 +61,6 @@
 .ws-session-row .session-time { flex-shrink: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .ws-status { display: block; flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--bg-overlay); }
 .ws-status.connected { background: var(--accent-green); }
-.ws-status.asks { width: 8px; height: 8px; margin: 0 -1px; background: var(--accent-orange); }
 .ws-shell :is(.ws-row-pin, .ws-row-delete) { flex-shrink: 0; width: 24px; height: 24px; border-radius: 7px; color: var(--text-muted); font-size: 13px; opacity: 0; }
 .ws-session-row:not(:hover, :focus-within) > :is(.ws-row-pin:not(.pinned), .ws-row-delete) { display: none; }
 .ws-shell .ws-session-row:is(:hover, :focus-within) > :is(.ws-row-pin, .ws-row-delete), .ws-shell .ws-row-pin.pinned { opacity: 1; }

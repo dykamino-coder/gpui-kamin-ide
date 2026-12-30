@@ -2,6 +2,9 @@ import type { JSX } from 'preact'
 import { useBridge } from '../../hooks/useBridge'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { ConnectionStatusBadge } from './ConnectionStatusBadge'
+import { tabWaiting } from '../../signals/ui'
+import { hasPendingQuestion } from '../../signals/widgets'
+import { WaitingMark } from '../common/WaitingMark'
 import { activePlan } from '../../signals/plan'
 import { PlanProgress } from './PlanProgress'
 import { SessionMenu } from './SessionMenu'
@@ -20,6 +23,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
   const activeTab = tabs.value.find((t) => t.id === tabId) ?? null
   const status = (activeTab?.status ?? 'disconnected') as 'connected' | 'connecting' | 'disconnected' | 'error'
   const connected = status === 'connected' || status === 'connecting'
+  const waiting = status !== 'error' && (activeTab?.asks || tabWaiting.value.get(tabId) || hasPendingQuestion(tabId))
   const retryReason = status !== 'connecting' ? undefined
     : activeTab?.refusal === 'session-limit' ? 'Session limit'
     : activeTab?.transportFailure ? shortFailureLabel(activeTab.transportFailure) : undefined
@@ -35,7 +39,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
     <div class="chat-header" id="chat-header">
       <div class="chat-header-row">
         <div class="chat-controls">
-          <ConnectionStatusBadge
+          {waiting ? <WaitingMark /> : <ConnectionStatusBadge
             status={status}
             error={activeTab?.error}
             nextRetryAt={activeTab?.nextRetryAt}
@@ -43,7 +47,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
             refusal={activeTab?.refusal}
             transportFailure={activeTab?.transportFailure}
             syncFailed={activeTab?.workspaceSyncFailed}
-          />
+          />}
           <SessionMenu key={tabId} tabId={tabId} title={sessionName || 'Session'} connected={connected}
             conversationId={activeTab?.conversationId} />
           <div class="header-btn-group" style="margin-left:auto">

@@ -147,6 +147,7 @@ it('reports a pending card without a waiting hook, scoped to the chat and its re
   expect(status.textContent).toContain('Calling Read')
   act(() => showQuestion('tab', 'askUser', 'id', askCard('tab', 'id')))
   expect(status.textContent).toContain('Waiting for your response')
+  expect(status.querySelector('[aria-label="Waiting for you"]')).toBeTruthy()
   act(() => markAnswered('tab', 'askUser', 'id'))
   expect(status.textContent).toContain('Calling Read')
   act(() => { reopenQuestion('tab', 'askUser', 'id') })
@@ -154,4 +155,23 @@ it('reports a pending card without a waiting hook, scoped to the chat and its re
   act(() => settleQuestion('tab', 'id', 'askUser', { requestId: 'id', closed: 'connection-lost' }))
   expect(status.textContent).toContain('Calling Read')
   expect(box.querySelector('[role=status]')).toBe(status)
+})
+
+it('shows a question before work starts and hides elapsed work while a decision is pending', () => {
+  activeTabId.value = 'tab'
+  act(() => render(<ActivityStrip rows={[]} />, box))
+  act(() => showQuestion('tab', 'askUser', 'q', askCard('tab', 'q')))
+  expect(box.querySelector('[aria-label="Waiting for you"]')).not.toBeNull()
+  const rows = [prompt, call]
+  const fold = foldTurnSteps(rows, { working: true }).rows.filter(isTurnSteps).find(row => row._turnSteps.running)!
+  fold._turnSteps.startMs = Date.now() - 21 * 60_000
+  act(() => {
+    tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: '' }]])
+    render(<ActivityStrip rows={rows} fold={fold} />, box)
+  })
+  expect(box.querySelector('.turn-steps-time')).toBeNull()
+  expect(box.textContent).not.toContain('Working')
+  act(() => markAnswered('tab', 'askUser', 'q'))
+  expect(box.querySelector('.turn-steps-time')).not.toBeNull()
+  expect(box.querySelector('[aria-label="Waiting for you"]')).toBeNull()
 })
