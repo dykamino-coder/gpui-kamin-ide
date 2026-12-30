@@ -48,9 +48,10 @@ fn draw(r: &mut DirectXRenderer, key: [f32; 3], offset: u32, depth: u32, id: usi
     feed.pattern.width = gpui::ScaledPixels(-1.0);
     let actual = frame(r, [background, feed]);
     for y in 0..H {
-        for x in [0, 1, 12, 63, 64, 82, 111, 112, W - 1] {
+        for x in [0, 1, 12, 63, 64, 82, 111, 112, W - 21, W - 20, W - 1] {
             let alpha = match distance(y) {
                 _ if x < 2 => 0.0,
+                _ if x >= W - 20 => 1.0,
                 Some(d) if d < 16 && (64..112).contains(&x) => 1.0,
                 Some(d) if d < depth => {
                     let a = (32.5 - (depth - d) as f32) / 32.0;

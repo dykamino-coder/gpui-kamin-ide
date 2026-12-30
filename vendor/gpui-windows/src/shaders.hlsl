@@ -2012,7 +2012,10 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(KeyedSpriteFragmentInput inpu
             }
             float3 strip = t_sprite.Load(origin + int3(1, 0, 0)).rgb;
             float2 span = round(strip.gb * 255.0);
-            if (at.x < span.x * 16.0 || (span.y < 255.0 && at.x >= span.y * 16.0))
+            // The 4 CSS px outer gap and 11 px track put the inner edge
+            // of the inset scrollbar thumb within 20 texels up to 150% DPI.
+            bool control = at.x >= span.x * 16.0 && (span.y == 255.0 || at.x < span.y * 16.0);
+            if (!control && at.x <= tile_last.x - 20)
                 coverage *= smoothstep(0.0, 1.0, strip.r);
         }
     }
