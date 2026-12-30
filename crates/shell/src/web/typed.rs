@@ -61,7 +61,7 @@ pub(crate) fn send_without_key(id: &str, ch: char) {
 /// и возьмёт текст (поле `character` он не читает, см. шапку).
 fn send_char(id: &str, ch: char, mods: u32) {
     use cef::sys::cef_key_event_type_t as T;
-    use cef::{ImplBrowserHost, KeyEvent, KeyEventType};
+    use cef::{KeyEvent, KeyEventType};
     let code = ch as u32 as u16;
     let event = KeyEvent {
         size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
