@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest"
 import { mirrorSessions } from "./exthost-bridge/child.js"
 import { buildServiceMethods, disposeServices } from "./services/index.js"
 import { loadSessions } from "./services/seed-sessions.js"
-import { initSessions, listSessions, newSessionInFolder, reimportBridgeSessions, setActiveSession } from "./services/sessions.js"
+import { deleteSession, initSessions, listSessions, newSessionInFolder, reimportBridgeSessions, setActiveSession } from "./services/sessions.js"
 import { getWorkspaceFolder } from "./services/workspace.js"
 import { deferred, testDirectories } from "./test-directories.js"
 
@@ -94,6 +94,29 @@ it("checks both historical formats on disk and refuses deletion if the source ch
       await fs.writeFile(...args)
     })
     await expect(reimportBridgeSessions()).rejects.toThrow(/original files/)
+  } finally {
+    vi.unstubAllEnvs()
+    await disposeServices()
+  }
+})
+
+it("a delete after a rescan begins wins over its delayed legacy read", async () => {
+  const dir = tmp()
+  vi.stubEnv("APPDATA", dir)
+  try {
+    const legacy = join(dir, "Electron")
+    await mkdir(legacy)
+    await writeFile(join(legacy, "open-claude-bridge-config.json"), JSON.stringify({
+      savedSessionsByToken: { demo: [{ conversationId: "chat", label: "legacy" }] },
+    }))
+    initSessions(dir, vi.fn())
+    await disposeServices()
+    const id = listSessions().sessions[0]?.id
+    if (!id) throw new Error("missing seed")
+    const rescan = reimportBridgeSessions()
+    expect(deleteSession(id).sessions).toEqual([])
+    expect(await rescan).toBe(0)
+    expect(loadSessions(dir).get().sessions).toEqual([])
   } finally {
     vi.unstubAllEnvs()
     await disposeServices()

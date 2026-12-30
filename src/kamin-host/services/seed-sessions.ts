@@ -80,13 +80,19 @@ function bootFiles(): string[] {
   })
 }
 
-/** Deduplicate by conversation ID, including on forced reimport. */
-export function seedSessions(state: { sessions: KaminSession[] }, findOrCreateProject: (path: string | null) => KaminProject, files: (string | undefined)[] = bootFiles(), beforeRemoval = false): number {
-  const seen = new Set<string>()
-  for (const s of state.sessions) {
-    const cid = (s.metadata?.bridge as { conversationId?: string } | undefined)?.conversationId
-    if (cid) seen.add(cid)
+export function bridgeIds(sessions: KaminSession[]): Set<string> {
+  const ids = new Set<string>()
+  for (const s of sessions) {
+    const id = (s.metadata?.bridge as { conversationId?: string } | undefined)?.conversationId
+    if (id) ids.add(id)
   }
+  return ids
+}
+
+/** Deduplicate by conversation ID, including on forced reimport. */
+export function seedSessions(state: { sessions: KaminSession[] }, findOrCreateProject: (path: string | null) => KaminProject, files: (string | undefined)[] = bootFiles(), beforeRemoval = false, seen = new Set<string>()): number {
+  // A later delete must also win against an import already reading its source.
+  for (const id of bridgeIds(state.sessions)) seen.add(id)
   const toMs = (v: string | undefined): number => {
     const t = v ? Date.parse(v) : NaN
     return Number.isFinite(t) ? t : Date.now()
@@ -141,9 +147,8 @@ export async function verifyImport(root: string, files: (string | undefined)[], 
   const data: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await readFile(join(root, "sessions.json"))))
   if (!record(data)) return fail()
   repairSessions(data, fail)
-  const ids = (sessions: KaminSession[]) => sessions.map(s => (s.metadata?.bridge as { conversationId?: string } | undefined)?.conversationId)
-  const saved = new Set(ids(data.sessions as KaminSession[]))
-  if (ids(expected).some(id => id && !saved.has(id))) fail()
+  const saved = bridgeIds(data.sessions as KaminSession[])
+  for (const id of bridgeIds(expected)) if (!saved.has(id)) fail()
   const current = await readLegacySessions(true)
   if (files.length !== current.length || files.some((text, i) => text !== current[i])) fail()
 }
