@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PersistedTabState, TabInfo } from '@kamin/bridge-contracts/types'
-import { applyRestoredState, failTabsRestore, tabsPersistState, togglePinTab } from './tabs-persist'
+import { applyRestoredState, failTabsRestore, moveTopTab, tabsPersistState, togglePinTab } from './tabs-persist'
 import { savedTabsUnread } from './tabs-read'
-import { ghostPinnedTabs, pinnedTabs, tabs } from '../signals/tabs'
+import { ghostPinnedTabs, pinnedTabs, tabs, topTabsOrder } from '../signals/tabs'
 
 const g = globalThis as unknown as { window?: unknown }
 const pin: PersistedTabState = { id: 'old', engine: 'claude', title: 'Pinned', cwd: '/a', conversationId: 'conv-a', pinned: true, order: 0, topOrder: 0 }
@@ -12,6 +12,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   savedTabsUnread()
   tabs.value = [row('a', 'conv-a'), row('b', 'conv-b')]
+  topTabsOrder.value = []
   pinnedTabs.value = new Set()
   ghostPinnedTabs.value = []
 })
@@ -52,6 +53,34 @@ it('a start reply carrying the pins ends the separate read even if every answer 
   expect([...pinnedTabs.peek()].sort()).toEqual(['a', 'b'])
   expect(tabsPersistState.peek().saveError).toBeNull()
   expect(tabsPersistState.peek().restoreError).toBeNull()
+})
+
+it('saves the visible drag order even if the pins arrive after the save timer', async () => {
+  let reply!: (rows: PersistedTabState[]) => void
+  const restoreTabsState = () => new Promise<PersistedTabState[]>(resolve => { reply = resolve })
+  const saveTabsState = vi.fn(async (_rows: PersistedTabState[]) => ({ ok: true }))
+  g.window = { kaminBridge: { restoreTabsState, saveTabsState } }
+  moveTopTab('b', 'a')
+  await vi.advanceTimersByTimeAsync(250)
+  expect(topTabsOrder.peek()).toEqual(['b', 'a'])
+  expect(saveTabsState).not.toHaveBeenCalled()
+  tabs.value = [...tabs.peek(), row('c', 'conv-c')]
+  reply([pin, { ...pin, id: 'old-b', conversationId: 'conv-b', pinned: false, topOrder: 1 },
+    { ...pin, id: 'old-c', conversationId: 'conv-c', topOrder: 2 },
+    { ...pin, id: 'asleep', conversationId: 'conv-d', topOrder: 3 }])
+  await vi.advanceTimersByTimeAsync(0)
+  expect(topTabsOrder.peek()).toEqual(['b', 'a', 'c'])
+  expect(saveTabsState).toHaveBeenCalledTimes(1)
+  expect(saveTabsState.mock.calls[0]![0].map(t => [t.id, t.topOrder, t.pinned])).toEqual([
+    ['a', 1, true], ['b', 0, false], ['c', 2, true], ['asleep', 3, true],
+  ])
+})
+
+it('restores the saved order when the person only pinned a tab', () => {
+  togglePinTab('b')
+  applyRestoredState([{ ...pin, topOrder: 1 }, { ...pin, id: 'old-b', conversationId: 'conv-b', pinned: false }])
+  expect(topTabsOrder.peek()).toEqual(['b', 'a'])
+  expect([...pinnedTabs.peek()].sort()).toEqual(['a', 'b'])
 })
 
 it('does not retry a pending save under a different account', async () => {

@@ -150,9 +150,15 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
     ?? byFallback.get(matchKey({ conversationId: p.conversationId, cwd: p.cwd, sessionTitle: p.title }))
   // Folder ordering groups by cwd (lowercased) like SidebarTree grouping.
   const orderByFolder = new Map<string, Array<{ id: string; order: number }>>()
+  const topEntries: Array<{ id: string; topOrder: number }> = []
+  const ghosts: PersistedTabState[] = []
   for (const p of persisted) {
     const match = find(p)
-    if (!match) continue
+    if (!match) {
+      if (p.pinned) ghosts.push(p)
+      continue
+    }
+    if (typeof p.topOrder === 'number' && p.topOrder >= 0) topEntries.push({ id: match.id, topOrder: p.topOrder })
     if (p.color && !match.color) colors.set(match.id, p.color)
     if (p.pinned) pinned.add(match.id)
     const folderKey = normalizeCwdKey(match.cwd)
@@ -166,21 +172,12 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   }
   pinnedTabs.value = pinned
   tabOrder.value = orderMap
-  const topEntries: Array<{ id: string; topOrder: number }> = []
-  for (const p of persisted) {
-    const match = find(p)
-    if (match && typeof p.topOrder === 'number' && p.topOrder >= 0) topEntries.push({ id: match.id, topOrder: p.topOrder })
-  }
-  topEntries.sort((a, b) => a.topOrder - b.topOrder)
-  topTabsOrder.value = topEntries.map(e => e.id)
-  // Unmatched pins sleep in the top strip until resumed.
-  const ghosts: PersistedTabState[] = []
-  for (const p of persisted) {
-    if (!p.pinned) continue
-    const match = find(p)
-    if (match) continue
-    ghosts.push(p)
-  }
+  // A drag orders every visible tab. A late read can place newcomers after
+  // them, but must not undo the order already shown and about to be saved.
+  const live = new Set(tabList.map(tab => tab.id))
+  const order = new Set(topTabsOrder.peek().filter(id => live.has(id)))
+  for (const entry of topEntries.sort((a, b) => a.topOrder - b.topOrder)) order.add(entry.id)
+  topTabsOrder.value = [...order]
   ghostPinnedTabs.value = ghosts
   // Sync the `pinned` flag onto the tabs signal so SessionItem can read it.
   tabs.value = tabList.map(t => ({ ...t, color: t.color ?? colors.get(t.id), pinned: pinned.has(t.id) }))
