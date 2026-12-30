@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
+import { displayedNotice, holdPreview } from './interrupted-preview'
 import { lastUuidIn } from '../conversation/log-read'
 import { warnLog } from '../logging'
 import { readHistoryPage } from './jsonl-page'
@@ -52,7 +53,10 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
   if (!notices.length) return [...entries]
   const out: JsonlEntry[] = []
   for (const entry of entries) {
-    out.push(entry, ...notices.filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid))
+    out.push(entry)
+    for (const notice of notices) {
+      if (notice.parentUuid && notice.parentUuid === entry.uuid) out.push(displayedNotice(notice, transcript))
+    }
   }
   return out
 }
@@ -63,7 +67,9 @@ export async function noticesBefore(transcript: string, pos: number): Promise<Js
   const notices = noticesOf(transcript)
   if (!notices.length) return []
   const held = new Set((await readHistoryPage(transcript, pos)).records.map((row) => row.uuid))
-  return notices.filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
+  return notices
+    .filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
+    .map((notice) => displayedNotice(notice, transcript))
 }
 
 /** Called before a session is stopped. For one in a turn (or one whose agents work in the background): the
@@ -75,9 +81,25 @@ export function interruptedTurn(
 ): (() => void) | undefined {
   if (!works) return undefined
   const retry = latestTurnMessage(session)
+  let preview: ReturnType<typeof holdPreview>
+  try {
+    preview = holdPreview(session)
+  } catch {
+    // A missing journal must never prevent shutdown.
+  }
+  let recorded = false
   return () => {
+    if (recorded) return
+    recorded = true
     const transcript = session.jsonlWatcher?.getFilePath()
     if (!transcript) return
+    let saved
+    try {
+      saved = preview?.(transcript)
+    } catch {
+      // The ordinary notice still belongs to the chat.
+    }
+    if (saved === null) return // the prompt was removed or replaced
     const entry = {
       type: 'system',
       subtype: TURN_INTERRUPTED,
@@ -87,6 +109,7 @@ export function interruptedTurn(
       ...(retry ? { retry } : {}),
       uuid: randomUUID(),
       parentUuid: lastUuidIn(transcript),
+      ...saved,
       timestamp: new Date().toISOString(),
       sessionId: session.id,
     } as unknown as JsonlEntry
@@ -95,6 +118,6 @@ export function interruptedTurn(
     } catch (error) {
       warnLog('The interrupted-turn notice was not saved', { sessionId: session.id, error: String(error) })
     }
-    sendToClient(session.ws, { type: 'jsonl:entries', entries: [entry] })
+    sendToClient(session.ws, { type: 'jsonl:entries', entries: [displayedNotice(entry, transcript)] })
   }
 }

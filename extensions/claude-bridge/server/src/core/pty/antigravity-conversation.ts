@@ -211,8 +211,8 @@ export class AntigravityConversation {
       antigravityImports(id),
     )
     transcript.thinking = (index) => antigravityThinking(appDir, id, index)
-    transcript.streaming = (entry) => {
-      if (chat.session && chat.conversation?.transcript === transcript) return previewStream(chat.session, entry)
+    transcript.streaming = (entry, index) => {
+      if (chat.session && chat.conversation?.transcript === transcript) return previewStream(chat.session, entry, index)
     }
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,

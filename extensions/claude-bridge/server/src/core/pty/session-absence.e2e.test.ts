@@ -6,6 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { Client, type Frame } from '../../../test-support/session-client'
 import { createChat, port, say } from './session-enabled-engines.test-support'
 import { TURN_INTERRUPTED } from './restart-notice'
+import { streamEntry } from './stream-delivery'
 import { sessionWork } from './session-work'
 
 // The message behind the turn waits for its end instead of joining it.
@@ -84,7 +85,17 @@ it.each(engines)(
 )
 
 it('closing a writing chat ends it and marks the interrupted turn on reopening', async () => {
-  const { client, conversationId } = await chatInTurn('claude', TURNS.claude)
+  const { client, conversationId } = await chatInTurn('claude', '/fake-stream 10 4500')
+  await client.entry((e) => JSON.stringify(e).includes('[load turn seq=0'), 20_000)
+  // Simulate the stream before the native writer has committed its answer.
+  const [live] = await running()
+  const partial = 'So far, the last ship has reached the harbour.'
+  streamEntry(live!, {
+    type: 'assistant',
+    uuid: 'preview',
+    message: { id: 'msg_partial', role: 'assistant', content: [{ type: 'text', text: partial }] },
+    __streaming: true,
+  })
   client.send({ type: 'session:end', handoff: true })
   await client.next((f) => f.type === 'session:closed', 20_000)
   expect(await running()).toEqual([])
@@ -94,6 +105,8 @@ it('closing a writing chat ends it and marks the interrupted turn on reopening',
   const notices = back.entries().filter((e) => e.subtype === TURN_INTERRUPTED)
   expect(notices).toHaveLength(1)
   expect(notices[0]!.content).toContain('chat was closed')
+  expect(notices[0]!.interruptedPreview).toMatchObject({ id: 'msg_partial', text: partial })
+  expect(back.entries().some((e) => e.message?.id === 'msg_partial')).toBe(false)
   expect(await running()).toEqual([])
   back.ws.close()
 }, 60_000)

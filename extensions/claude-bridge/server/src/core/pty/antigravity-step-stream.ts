@@ -19,7 +19,10 @@ export class AntigravityStepStream {
   project(
     row: Record<string, unknown> & { type: string; status: string },
     ctx: StepContext,
-    publish: (entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number }) => void | (() => void),
+    publish: (
+      entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number },
+      index: number,
+    ) => void | (() => void),
   ): void {
     if (ctx.index === null || row.type !== 'PLANNER_RESPONSE') return
     const digest = createHash('sha256').update(JSON.stringify(row)).digest('hex')
@@ -33,12 +36,15 @@ export class AntigravityStepStream {
       turnStarted: () => {},
       write: (entry) => {
         if (entry.type !== 'assistant' || !Array.isArray(entry.message?.content)) return
-        const release = publish({
-          ...entry,
-          uuid: `stream-${entry.uuid}`,
-          __streaming: true,
-          __streamingActiveBlock: entry.message.content.length - 1,
-        })
+        const release = publish(
+          {
+            ...entry,
+            uuid: `stream-${entry.uuid}`,
+            __streaming: true,
+            __streamingActiveBlock: entry.message.content.length - 1,
+          },
+          ctx.index!,
+        )
         if (release) this.releases.set(ctx.index!, release)
       },
     })

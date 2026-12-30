@@ -1,14 +1,21 @@
 import { STREAM_STUB_TTL_MS, appendStreamingText, type StreamingTextDelta } from '@kamin/bridge-client/transcript'
 import type { PtySession } from '../types/pty'
+import { sizeIfPresent } from '../utils/file-state'
 import { onSocketWritable } from '../utils/socket-writes'
 import { trySendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 
 interface LiveEntry {
+  sessionId?: string
+  type?: string
+  isSidechain?: boolean
+  parentUuid?: string | null
   message: { id: string; content: unknown[] }
   __streaming: boolean
 }
 type Cursor = {
   entry: LiveEntry
+  step?: number
+  start?: { file: string; bytes: number }
   last: number
   socket?: PtySession['ws']
   blocked?: PtySession['ws']
@@ -58,6 +65,20 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   const reuse = entry.__streaming && pending?.stop && pending.blocked === session.ws
   if (!reuse) forgetStream(session, id)
   const cursor: Cursor = reuse ? pending! : { entry, last: 0 }
+  // Remember the first snapshot's boundary across later snapshots. Resolve
+  // its prompt only if the chat actually stops, never on the delta path.
+  if (entry.__streaming && !reuse && !entry.parentUuid) {
+    if (pending) cursor.start = pending.start
+    else {
+      try {
+        const file = session.jsonlWatcher?.getFilePath?.()
+        const bytes = file && sizeIfPresent(file)
+        if (file && typeof bytes === 'number') cursor.start = { file, bytes }
+      } catch {
+        // A log being replaced cannot identify a turn reliably.
+      }
+    }
+  }
   // A replacement may be shorter. The prior size belongs to the old entry.
   if (reuse) cursor.required = undefined
   if (!defer && !reuse) snapshot(session, cursor)
@@ -103,10 +124,30 @@ export function forgetStream(session: PtySession, id: string) {
 export function previewStream(
   session: PtySession,
   entry: { message?: { id?: string; content?: unknown }; __streaming: true },
+  step?: number,
 ) {
   const id = entry.message?.id
   const content = entry.message?.content
   if (!id || !Array.isArray(content)) return
   streamEntry(session, { ...entry, message: { ...entry.message, id, content } })
+  const cursor = live.get(session)?.get(id)
+  if (cursor && step !== undefined) cursor.step = step
   return () => forgetStream(session, id)
+}
+
+/** Take only the last active main answer. No thinking, tool inputs or results. */
+export function activePreview(session: PtySession) {
+  const entries = live.get(session)
+  if (!entries) return
+  for (const { entry, step, start } of [...entries.values()].reverse()) {
+    if (entry.type !== 'assistant' || entry.isSidechain) continue
+    const text = entry.message.content
+      .map((value) => {
+        const block = value as { type?: string; text?: unknown }
+        return block?.type === 'text' && typeof block.text === 'string' ? block.text : ''
+      })
+      .join('')
+    if (text.trim())
+      return { id: entry.message.id, text, parent: entry.parentUuid, step, start, nativeId: entry.sessionId }
+  }
 }
