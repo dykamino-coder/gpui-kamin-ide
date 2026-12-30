@@ -29,22 +29,16 @@ pub(crate) fn header(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
             let _ = tx.try_send(ShellEvent::Cz(event.clone()));
         }
     };
-    const GROUPS: [&str; 7] = [
-        "Controls",
-        "Navigation",
-        "Feedback",
-        "Tokens",
-        "Motion",
-        "Index",
-        "Measurements",
-    ];
-    let strip = pane::switch_strip("design-groups");
-    let group = |name| {
-        let chosen = state.group == name && state.query.is_empty();
+    let component = matches!(
+        state.group,
+        "Controls" | "Navigation" | "Feedback" | "Index"
+    );
+    let group = |strip, name: &'static str, title: &'static str, selected: bool| {
+        let chosen = selected && state.query.is_empty();
         let search = state.search.clone();
         let choose = send(CzEvent::DesignSample(DesignAction::Group(name)));
-        let id = format!("design-group-{name}");
-        pane::switch_item(strip, id.clone(), name, chosen, p)
+        let id = format!("design-group-{title}");
+        pane::switch_item(strip, id.clone(), title, chosen, p)
             .child(crate::probe::registry::probe_area(id))
             .on_press(move |window, cx| {
                 if let Some(input) = &search {
@@ -54,24 +48,50 @@ pub(crate) fn header(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
             })
     };
     let search = super::samples_input::sample_input(state.search.as_ref(), false, p);
-    let buttons = pane::switch(strip, p)
-        .min_w(px(0.0))
-        .flex_wrap()
-        .gap(px(pane::TAB_GAP))
-        .children(GROUPS.into_iter().map(group))
-        .child(
-            pane::switch_item(strip, "design-bridge", "Bridge ↗", false, p).on_press(send(
-                CzEvent::SetCustomizeContribPage("claudeBridgeCzDesign".into()),
-            )),
-        )
+    let strip = pane::switch_strip("design-groups");
+    let items = |s| {
+        pane::switch(s, p)
+            .min_w(px(0.))
+            .max_w_full()
+            .self_start()
+            .flex_wrap()
+            .gap(px(pane::TAB_GAP))
+    };
+    let buttons = items(strip)
+        .child(group(strip, "Index", "Components", component))
+        .child(group(strip, "Motion", "Motion", state.group == "Motion"))
+        .child(group(
+            strip,
+            "Measurements",
+            "Measurements",
+            state.group == "Measurements",
+        ))
+        .child(group(strip, "Tokens", "Theme", state.group == "Tokens"))
         .child(strip.layer());
     div()
         .flex()
         .flex_col()
         .min_w(px(0.0))
         .gap(px(m::SPACE_3))
-        .child(search)
         .child(buttons)
+        .when(component && state.query.is_empty(), |el| {
+            let s = pane::switch_strip("design-examples");
+            el.child(
+                items(s)
+                    .children(
+                        ["Index", "Controls", "Navigation", "Feedback"]
+                            .into_iter()
+                            .map(|name| group(s, name, name, state.group == name)),
+                    )
+                    .child(
+                        pane::switch_item(s, "design-bridge", "Bridge ↗", false, p).on_press(send(
+                            CzEvent::SetCustomizeContribPage("claudeBridgeCzDesign".into()),
+                        )),
+                    )
+                    .child(s.layer()),
+            )
+        })
+        .child(search)
         .when(!state.query.is_empty(), |el| {
             el.child(
                 div()
@@ -85,8 +105,8 @@ pub(crate) fn header(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
 
 pub(super) fn play(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     let strip = pane::switch_strip("design-switch");
-    let mut row = pane::switch(strip, p);
-    for (i, label) in ["One", "Two", "Three"].into_iter().enumerate() {
+    let mut row = pane::switch(strip, p).max_w_full().flex_wrap();
+    for (i, label) in ["Files", "Search", "Outline"].into_iter().enumerate() {
         let tx = tx.clone();
         row = row.child(
             pane::switch_item(strip, label, label, state.replay % 3 == i, p).on_press(
@@ -110,45 +130,8 @@ pub(super) fn play(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) ->
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Replay)));
             }),
         )
+        .child(super::showcase::page(state, p))
         .into_any_element()
-}
-
-pub(super) fn details(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
-    use kamin_metrics::controls as c;
-    let motion = if crate::ui::motion::at_once() {
-        "Reduced motion"
-    } else if crate::ui::motion::large_at_once() {
-        "Software rendering"
-    } else {
-        "Hardware rendering"
-    };
-    let lines = [
-        ("Pointer and selection", "Move over a chosen item and back. The highlight fades into its ground. Row actions follow the same spring.".to_owned()),
-        ("Panel layout",format!("Joined and Islands share one {} ms transition. Web content keeps its raster until the last frame.",c::MOTION_FOLD)),
-        ("Forms and pages",format!("Background controls resize in {} ms. Native tabs enter in {} ms. Web pages and terminals keep their own content.", c::MOTION_NORMAL,c::MOTION_PAGE)),
-        (motion,format!("Frame requests are spaced by at least {} ms on hardware or {} ms in software. Large surfaces appear immediately in software. Close, caret and text selection respond immediately.",c::FAST_FRAME_MS,c::SLOW_FRAME_MS)),
-    ];
-    let mut stack =
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(m::SPACE_3))
-            .when(state.query.is_empty(), |el| {
-                el.child(play(state, tx, p))
-                    .child(super::samples_nav::sample_tab_strip(state, tx, p))
-            });
-    for (heading, text) in lines {
-        stack = stack.child(super::layout::block(
-            heading,
-            div()
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_secondary))
-                .child(text)
-                .into_any_element(),
-            p,
-        ));
-    }
-    stack.into_any_element()
 }
 
 #[cfg(test)]

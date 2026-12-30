@@ -158,9 +158,13 @@ pub(crate) fn components_section(
         "Spring and timing",
         "hover selected row actions layout islands",
     ) {
-        entries.push(super::catalog::details(design, tx, p));
+        if design.query.is_empty() {
+            entries.push(super::showcase::gallery(design, tx, p));
+        } else {
+            entries.push(super::showcase::layout(design, tx, p));
+        }
     }
-    if let Some(results) = super::results::references(design, p) {
+    if let Some(results) = super::results::references(design, tx, p) {
         entries.push(results);
     }
     if let Some(index) = super::directory::directory(design, tx, p) {

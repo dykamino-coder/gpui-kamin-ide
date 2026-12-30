@@ -33,10 +33,10 @@ impl Behavior {
             (3, "static" | "direct") => "No timed transition",
             (3, "shared") => "No separate duration",
             (3, "cycle") => "Depends on the task",
-            (3, _) => "Timing not verified",
+            (3, _) => "Not measured yet",
             (_, "static") => "No animation work",
             (_, "shared") => "Included in the parent",
-            _ => "No release pair",
+            _ => "Not compared with an older version",
         }
     }
 

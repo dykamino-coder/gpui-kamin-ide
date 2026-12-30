@@ -1,11 +1,14 @@
 //! Hardware references are immutable, collected off line. Opening Design
 //! never attaches a profiler to the running window or starts a sampling timer.
 
+use super::readout as view;
 use crate::colors::rgba;
+use crate::host_link::ShellEvent;
 use crate::ui::design_samples::DesignState;
 use gpui::{AnyElement, div, prelude::*, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
+use smol::channel::Sender;
 
 fn runs() -> impl Iterator<Item = [&'static str; 4]> {
     include_str!("runs.txt")
@@ -43,14 +46,7 @@ pub(super) fn example(surface: &str, title: &str, sample: &str) -> Option<String
     Some(samples.join("\n\n"))
 }
 
-pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement> {
-    if design.group != "Measurements" && design.query.is_empty() {
-        return None;
-    }
-    let mut selected = runs()
-        .filter(|row| match_run(row, &design.query))
-        .peekable();
-    selected.peek()?;
+fn method(p: &Palette) -> AnyElement {
     let note = || {
         div()
             .text_size(px(m::FS_SM))
@@ -75,6 +71,13 @@ pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement
     let stack = stack.child(note().child(
         "Load compares total CPU and GPU time to 1.1.10 on hardware and 1.1.11 in software. Paired within a minute on AC at 60% clock or above, within 10% of each other. The largest median increase counts. Double the cost scores 5. Extra frames at rest score 0, except for the active caret.",
     ));
+    stack.into_any_element()
+}
+
+fn archive(design: &DesignState, p: &Palette) -> AnyElement {
+    let note = || view::note(p);
+    let query = &design.query;
+    let selected = runs().filter(|row| match_run(row, query));
     let card = |[name, source, frames, cost]: [&'static str; 4]| {
         div()
             .flex()
@@ -96,19 +99,58 @@ pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement
             .child(note().child(frames))
             .child(note().child(cost))
     };
-    Some(super::layout::block(
-        "Reference runs",
-        stack
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(m::SPACE_4))
-                    .children(selected.map(card)),
-            )
-            .into_any_element(),
-        p,
-    ))
+    view::line()
+        .items_start()
+        .children(selected.map(card))
+        .into_any_element()
+}
+
+pub(super) fn references(
+    design: &DesignState,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> Option<AnyElement> {
+    if !design.query.is_empty() {
+        return runs()
+            .any(|row| match_run(&row, &design.query))
+            .then(|| archive(design, p));
+    }
+    (design.group == "Measurements").then(|| {
+        let list = super::overview::table(design, tx, p);
+        let mut stack = view::stack().gap(px(m::SPACE_4)).child(list);
+        for (id, title) in [
+            ("method", "How this was measured"),
+            ("archive", "All test runs"),
+        ] {
+            let open = design.proof == Some(id);
+            stack = stack.child(view::line().child(view::proof(id, title, open, tx, p)));
+            if open {
+                stack = stack.child(if id == "method" {
+                    method(p)
+                } else {
+                    archive(design, p)
+                });
+            }
+        }
+        stack.into_any_element()
+    })
+}
+
+pub(super) fn sources(names: &str, p: &Palette) -> AnyElement {
+    view::stack()
+        .children(
+            runs()
+                .filter(|r| names.split(';').any(|name| name == r[0]))
+                .map(|[title, source, response, cost]| {
+                    view::stack()
+                        .gap(px(m::SPACE_1))
+                        .child(view::label(p).child(title))
+                        .child(view::note(p).child(source))
+                        .child(view::note(p).child(response))
+                        .child(view::note(p).child(cost))
+                }),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

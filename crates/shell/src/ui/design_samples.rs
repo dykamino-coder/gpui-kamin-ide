@@ -26,10 +26,12 @@ impl Default for DesignState {
         Self {
             search: None,
             query: String::new(),
-            group: "Controls",
+            group: "Index",
             index_page: 0,
             index_detail: None,
+            proof: None,
             replay: 0,
+            preview_islands: true,
             row: 0,
             dropdown_open: false,
             picked: "dark".into(),

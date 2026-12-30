@@ -2,6 +2,7 @@
 //! A partial review is never presented as a complete component score.
 
 use super::behavior::Behavior;
+use super::readout as view;
 use crate::colors::{rgba, tint};
 use gpui::{AnyElement, div, prelude::*, px};
 use kamin_metrics as m;
@@ -52,12 +53,15 @@ impl Grades {
                 _ => GUIDANCE[3],
             },
             Some((4, n)) if n < 10.0 => match behavior.key {
+                _ if sample.contains("Release · Row with actions") => {
+                    "Moving over rows takes more processing time than before."
+                }
                 "chat" => "Hover and tooltip cost more",
                 "rows" | "list" => "Row hover costs more in software",
                 "tools" => "Opening the menu costs more",
                 "palette" => "Opening the window costs more",
                 "edit" => "Higher CPU in software rendering",
-                _ => "Shared action costs more than in the release",
+                _ => "This interaction takes more processing time than before.",
             },
             Some((i, n)) if n < 10.0 => GUIDANCE[i],
             _ if self.0.iter().all(Option::is_some) => "All five checks pass",
@@ -100,36 +104,64 @@ impl Grades {
             .into_any_element()
     }
 
+    pub(super) fn next_step(&self, behavior: Behavior) -> &'static str {
+        match self.lowest() {
+            Some((4, n)) if n < 10. => match behavior.key {
+                "tools" | "palette" => {
+                    "Opening draws more frames than before. We’re testing how much of the window needs repainting."
+                }
+                "edit" => {
+                    "The extra work shows up in software rendering. Typing and the blinking caret need separate checks."
+                }
+                _ => {
+                    "The test includes every part that moves together. The next check is how much of the window repaints."
+                }
+            },
+            Some((3, n)) if n < 10. => {
+                "We’re checking the wait before the first change and pauses while the control moves."
+            }
+            Some((2, n)) if n < 10. => {
+                "The movement needs to follow the same timing as related controls."
+            }
+            Some((1, n)) if n < 10. => "Check the remaining colors in light and dark themes.",
+            Some((0, n)) if n < 10. => {
+                "Check local styling and interactions against the shared control."
+            }
+            _ => behavior.policy,
+        }
+    }
+
     pub(super) fn details(
         &self,
         behavior: Behavior,
         color_source: &'static str,
         p: &Palette,
     ) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(m::SPACE_1))
-            .text_size(px(m::FS_SM))
-            .text_color(rgba(p.text_secondary))
+        view::line()
+            .items_start()
             .children(
                 CHECKS
                     .into_iter()
                     .zip(self.0)
                     .enumerate()
                     .map(|(i, (label, score))| {
-                        let value = score.map(|n| format!("{n} / 10")).unwrap_or_else(|| {
-                            if i == 1 && !color_source.is_empty() {
-                                color_source.into()
+                        let mut cell = view::stack()
+                            .flex_basis(px(m::SPACE_7 * 4.))
+                            .flex_grow(1.)
+                            .child(view::note(p).child(label));
+                        if let Some(n) = score {
+                            cell = cell
+                                .child(view::label(p).text_size(px(m::FS_XL)).child(n.to_string()))
+                                .child(view::meter(n / 10., n >= 8., p));
+                        } else {
+                            let reason = if i == 1 && !color_source.is_empty() {
+                                color_source
                             } else {
-                                behavior.missing(i).into()
-                            }
-                        });
-                        div().flex().justify_between().child(label).child(
-                            div()
-                                .when(score.is_some(), |x| x.text_color(rgba(p.text_primary)))
-                                .child(value),
-                        )
+                                behavior.missing(i)
+                            };
+                            cell = cell.child(view::note(p).child(reason));
+                        }
+                        cell
                     }),
             )
             .into_any_element()
