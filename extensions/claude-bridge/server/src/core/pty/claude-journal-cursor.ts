@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import { readIfPresent } from '../utils/file-state'
 import path from 'node:path'
-import { isUtf8 } from 'node:buffer'
+import { finalRecord } from '../conversation/journal-record'
 import { writeFully } from '../utils/bounded-copy'
 import { backUpTail, dropOldTails } from './repair-backups'
 import { warnLog } from '../logging'
@@ -138,17 +138,6 @@ export async function readJournalCursor(file: string): Promise<JournalCursor> {
   }
   checkpointJournal(file, state)
   return state
-}
-
-// A missing newline does not by itself mean the last record is incomplete.
-function finalRecord(bytes: Buffer): JsonlEntry | null {
-  if (!isUtf8(bytes)) return null
-  try {
-    const row: unknown = JSON.parse(bytes.toString('utf8'))
-    return row && typeof row === 'object' && !Array.isArray(row) ? (row as JsonlEntry) : null
-  } catch {
-    return null
-  }
 }
 
 export async function appendJournal(file: string, lines: readonly JsonlEntry[], cursor?: JournalCursor) {

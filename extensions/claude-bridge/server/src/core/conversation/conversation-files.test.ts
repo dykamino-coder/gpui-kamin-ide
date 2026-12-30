@@ -122,6 +122,15 @@ describe('unified log', () => {
     expect(lines(file)[2]).toMatchObject({ parentUuid: 'a2' })
   })
 
+  it('preserves a complete final row without LF and indexes it once on resume', () => {
+    const file = path.join(tmp(), 'L.jsonl')
+    fs.writeFileSync(file, JSON.stringify(entry('a1', null)))
+    const log = new UnifiedLog(file)
+    log.append([entry('a1', null), entry('a2', 'a1')])
+    expect(lines(file).map((e) => e.uuid)).toEqual(['a1', 'a2'])
+    expect(lines(file)[1]).toMatchObject({ parentUuid: 'a1' })
+  })
+
   it('cuts a torn last line before appending instead of gluing onto it', () => {
     const dir = tmp()
     const file = path.join(dir, 'L.jsonl')

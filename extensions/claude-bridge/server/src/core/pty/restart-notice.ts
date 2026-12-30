@@ -7,6 +7,7 @@
 // The chat draws it as an error-level system row (TurnErrorNotice) and offers
 // to send the turn's message again (client view/turn-retry.ts).
 import fs from 'node:fs'
+import { appendRecord } from '../conversation/journal-record'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
@@ -91,7 +92,7 @@ export function interruptedTurn(
       sessionId: session.id,
     } as unknown as JsonlEntry
     try {
-      fs.appendFileSync(transcript + SUFFIX, JSON.stringify(entry) + '\n', { mode: 0o600 })
+      appendRecord(transcript + SUFFIX, entry)
     } catch (error) {
       warnLog('The interrupted-turn notice was not saved', { sessionId: session.id, error: String(error) })
     }
