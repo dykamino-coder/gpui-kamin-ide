@@ -70,11 +70,12 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
         const tab = tabs.getTab(id)
         if (!tab) return
         const c = tab.connection, engine = c.getEngine(), next = c.goesTo()
+        const receiptSession = !next && !c.isIdentityHeld() ? c.receiptSession() : undefined
         return { chatKey: tab.restoredKey, continuedFrom: tab.predecessor ? [tab.predecessor] : undefined, model: tab.model, effort: tab.effort,
           conversation: tab.conversationId ?? c.getConversationId() ?? '', engine, cwd: tab.config.cwd ?? '',
           ...(next && { leaving: engine, engine: next.engine, model: next.model ?? undefined, effort: undefined }),
           // The engine it leaves is given nothing written for the next one: no answer is owed for it there.
-          session: !next && c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
+          receiptSession, session: c.canSubmit() ? receiptSession : undefined }
       },
       wake, notice, draftOwner: drafts.chat,
       send: (tab, text, id, source) => tabs.getConnection(tab)?.submitText(text, id, source, true) ?? false,

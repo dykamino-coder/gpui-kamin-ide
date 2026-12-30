@@ -14,7 +14,6 @@ import type {
 } from '@kamin/bridge-contracts/types'
 import { RETURNED_BY_ESCAPE, type SubmissionAction } from '../session/desk.js'
 import type { HistoryCursor } from '../session/history.js'
-import { CLOSED_WARNING } from '../session/outbox.js'
 import type { SentRecord } from '../session/sent-record.js'
 import type { TabEngine } from '../session/tab-engine.js'
 import type { PermissionSelection, TabPermissions } from '../session/tab-permissions.js'
@@ -25,7 +24,7 @@ import { DELETION_TIMEOUT_MS, type DeletionResult } from './deletion.js'
 import type { RefusalRestore } from './refusal-restores.js'
 import type { SessionTabPorts, TabSocket, TabView } from './session-tab-ports.js'
 import type { ExtendedConnectionState } from './tab-connection.js'
-import type { DisconnectOptions } from './tab-end.js'
+import { disposeTab, type DisconnectOptions } from './tab-end.js'
 import { TabHooks } from './tab-hooks.js'
 import { TabSession } from './tab-session.js'
 import type { DownloadResult } from './transcript-download.js'
@@ -53,7 +52,11 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   getTabId(): string { return this.session.tabId }
   getSessionId(): string | undefined { return this.session.connection.state.sessionId }
-  canSubmit(): boolean { return this.session.connection.authenticated && this.session.core.link.open && !this.session.start.hooks.pending }
+  /** An attached chat can already confirm receipts while its hooks are still uploading. */
+  receiptSession(): string | undefined {
+    return this.session.connection.authenticated && this.session.core.link.open ? this.getSessionId() : undefined
+  }
+  canSubmit(): boolean { return !!this.receiptSession() && !this.session.start.hooks.pending }
   getSettingsDir(): string | null { return this.session.settingsDir }
   /** The CLI conversation id, also the name of the transcript on the server. */
   getConversationId(): string | null { return this.session.identity.conversationId }
@@ -87,16 +90,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   /** Final teardown. Only a tab the person closes, alone or with the app, ends the server CLI. */
   dispose(opts: Pick<DisconnectOptions, 'endSession' | 'leaving'> = {}): void {
-    const { session } = this
-    const { core } = session
-    if (session.disposed) return
-    session.disposed = true
-    core.desk.returnHeld(CLOSED_WARNING)
-    if (core.handoffWait) core.handoff.end([], false)
-    session.commands.dispose()
-    session.disconnect(opts)
-    core.handoffWait = undefined
-    session.history.clearJsonlCache()
+    disposeTab(this.session, opts)
   }
 
   /** The connection state as the views get it. */

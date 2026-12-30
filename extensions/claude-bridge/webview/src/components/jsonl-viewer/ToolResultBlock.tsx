@@ -141,9 +141,9 @@ export function ToolResultBlock({ block, opened = false }: { block: ContentBlock
             <span
               key={i}
               class="attachment-chip"
-              style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-xs);background:var(--bg-mantle);border:1px solid var(--ring-soft);color:var(--text-secondary);font-size:var(--fs-code);font-family:var(--font-mono)"
+              style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-xs);background:var(--bg-raised);border:1px solid var(--ring-soft);color:var(--text-secondary);font-size:var(--fs-code);font-family:var(--font-mono)"
             >
-              <i class="fas fa-paperclip" style="font-size:13px;color:var(--accent-primary)" />
+              <i class="fas fa-paperclip" style="font-size:13px;color:var(--text-secondary)" />
               <span>{att.label}</span>
               {att.detail && <span style="color:var(--text-muted)">· {att.detail}</span>}
             </span>

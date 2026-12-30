@@ -6,6 +6,7 @@ import { sendFrameNow } from '../pty/session-wire'
 import { randomUUID } from 'node:crypto'
 import type { WebSocket as WS } from 'ws'
 import { onClientLoss } from './client-loss'
+import { startupReceiptMs } from './startup-receipt'
 import { registeredTimers } from '../utils/registered-timers'
 import { runtimeCounter } from '../utils/runtime-counters'
 
@@ -25,7 +26,7 @@ export async function dispatchLocal(
   payload: HookInputPayload,
   ws: WS,
   timeoutMs: number,
-  detached?: boolean,
+  { detached, timeoutMs: callerLimit }: { detached?: boolean; timeoutMs?: number } = {},
   totalMs = timeoutMs,
 ): Promise<HookExecutionResult> {
   if (reg.handler.type !== 'command') {
@@ -55,9 +56,17 @@ export async function dispatchLocal(
       absentClientReported.add(reg.sessionId)
       finish({ ...errorResult('Client-host WS disconnected during local hook', start, reg), receipt: 'unacknowledged' })
     }
+    // An explicit caller deadline includes delivery. Never extend it, or
+    // the command timeout sent to the executor, to wait for the receipt.
+    const receiptMs = callerLimit === undefined ? startupReceiptMs(reg) : 0
     const timer = setTimeout(() => {
-      finish(timeoutResult(start, totalMs))
-    }, timeoutMs)
+      const result = timeoutResult(start, totalMs + receiptMs)
+      if (receiptMs) {
+        result.receipt = 'unacknowledged'
+        result.stderr = `No local hook response after ${totalMs + receiptMs}ms`
+      }
+      finish(result)
+    }, timeoutMs + receiptMs)
     const stopWatching = onClientLoss(ws, disconnected)
     pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start, detached })
     sendFrameNow(

@@ -1,7 +1,7 @@
 // A sleeping chat opened to be read (session:resume with startAsleep) shows its
 // history and starts no engine; the first act in it starts one, once.
-import './session-switch-fixture.test-support'
-import { createChat, port, say } from './session-codex-fixture.test-support'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { createChat, port, say } from './session-enabled-engines.test-support'
 import { switchTo } from './session-switch-fixture.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import { Client, text } from '../../../test-support/session-client'
@@ -137,6 +137,12 @@ it.each(
     chat.send({ type: 'engine:models', engine: 'codex', token: 'tok-a' })
     await chat.next((f) => f.type === 'engine:models')
     expect(await sessions()).toHaveLength(0)
+    const snapshot = await fetch(`http://127.0.0.1:${port}/api/sync/${tokenHash('tok-a')}/project`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-a', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectPath: '/work/project', plugins: {} }),
+    })
+    expect(snapshot.status, await snapshot.text()).toBe(200)
     // The start goes on, and the running chat answers the same way.
     chat.send({ type: 'session:config-ready', hookSyncFailed: false, codexHookProtocol: 1 })
     chat.send({ type: 'session:submitText', data: 'one', submissionId: 'one' })

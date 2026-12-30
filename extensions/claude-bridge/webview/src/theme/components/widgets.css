@@ -50,7 +50,7 @@
 /* Not `:focus-within`: that one stays while the page itself is not the focused
    one, and several chats side by side would all look ready to be typed in. */
 .input-wrapper:has(:focus) { box-shadow: inset 0 0 0 1px var(--accent-primary); }
-.input-bar.disabled .input-wrapper { background: var(--bg-sidebar); }
+.input-bar.disabled .input-wrapper { background: color-mix(in srgb, var(--bg-raised) 50%, transparent); }
 .input-bar.disabled .send-btn {
   opacity: 0.3;
   cursor: default;
@@ -307,7 +307,7 @@ button.attach-btn { font-size: var(--fs-md); }
 
 /* ─── Elicitation Widgets Panel ────────────────── */
 .widget-card {
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-lg);
   overflow: hidden;

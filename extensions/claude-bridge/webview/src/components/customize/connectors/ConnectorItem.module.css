@@ -12,18 +12,6 @@
   transition: background var(--motion-fast);
 }
 
-.icon {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--fs-md);
-  color: var(--text-disabled);
-  flex-shrink: 0;
-}
 
 .info {
   flex: 1;
@@ -45,7 +33,7 @@
 
 .desc {
   font-size: var(--fs-xs);
-  color: var(--text-disabled);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

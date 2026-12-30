@@ -107,7 +107,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
       <div
         onClick={(e) => e.stopPropagation()}
         style="
-          background:var(--bg-mantle);border-radius:var(--radius-lg);
+          background:var(--bg-raised);border-radius:var(--radius-lg);
           padding:var(--space-5);box-sizing:border-box;width:min(560px,96vw);min-width:0;max-height:85vh;
           overflow-y:auto;box-shadow:var(--shadow-lg);
         "

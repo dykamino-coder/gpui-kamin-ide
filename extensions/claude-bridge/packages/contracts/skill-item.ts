@@ -1,4 +1,6 @@
 export interface SkillItem {
+  iconKey?: string
+  pluginIconKey?: string
   canDelete: boolean
   name: string
   fileName: string

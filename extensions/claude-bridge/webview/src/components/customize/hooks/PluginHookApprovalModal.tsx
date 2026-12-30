@@ -222,7 +222,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                     <pre style="
                       margin:0;font-size:var(--fs-xs);color:var(--text-primary);
                       font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word;
-                      background:var(--bg-base);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);
+                      background:var(--bg-raised);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);
                       max-height:220px;overflow:auto;user-select:text;
                     ">
                       {formatHookDeclaration(h.handler)}

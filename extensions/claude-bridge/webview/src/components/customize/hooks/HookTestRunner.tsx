@@ -161,7 +161,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
       <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)">
         <div style="font-size:var(--fs-sm);color:var(--text-secondary)">
           <strong style="color:var(--text-primary)">{event}</strong>
-          {matcher && <> · matcher <code style="background:var(--bg-base);padding:1px 6px;border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:var(--fs-xs)">{matcher}</code></>}
+          {matcher && <> · matcher <code style="background:var(--bg-raised);padding:1px 6px;border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:var(--fs-xs)">{matcher}</code></>}
         </div>
         <Button onClick={regenSample}>
           <i class="fas fa-rotate" /> Regenerate sample
@@ -187,7 +187,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
       </div>
 
       {result && (
-        <div style="display:flex;flex-direction:column;gap:var(--space-2);background:var(--bg-base);border-radius:var(--radius-sm);padding:var(--space-3)">
+        <div style="display:flex;flex-direction:column;gap:var(--space-2);background:var(--bg-raised);border-radius:var(--radius-sm);padding:var(--space-3)">
           <div style="display:flex;align-items:center;gap:var(--space-3);font-size:var(--fs-sm);font-family:var(--font-mono)">
             <strong style={`color:${result.outcome === 'success' ? 'var(--accent-green)' : 'var(--accent-red)'}`}>
               {result.outcome}
@@ -229,17 +229,17 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
 
           <details style="font-size:var(--fs-xs);color:var(--text-secondary)">
             <summary style="cursor:pointer;font-weight:600;color:var(--text-secondary)">stdin sent ({payloadText.length} chars)</summary>
-            <pre style="margin:4px 0 0;font-family:var(--font-mono);font-size:var(--fs-xs);background:var(--bg-mantle);padding:var(--space-2);border-radius:var(--radius-xs);white-space:pre-wrap;color:var(--text-primary)">{payloadText}</pre>
+            <pre style="margin:4px 0 0;font-family:var(--font-mono);font-size:var(--fs-xs);background:var(--bg-raised);padding:var(--space-2);border-radius:var(--radius-xs);white-space:pre-wrap;color:var(--text-primary)">{payloadText}</pre>
           </details>
 
           <details open={!decision && !!result.stdout} style="font-size:var(--fs-xs);color:var(--text-secondary)">
             <summary style="cursor:pointer;font-weight:600;color:var(--text-secondary)">stdout ({result.stdout?.length ?? 0} chars)</summary>
-            <pre style="margin:4px 0 0;font-family:var(--font-mono);font-size:var(--fs-xs);background:var(--bg-mantle);padding:var(--space-2);border-radius:var(--radius-xs);white-space:pre-wrap;color:var(--text-primary)">{result.stdout || '(empty — the hook did not write to stdout)'}</pre>
+            <pre style="margin:4px 0 0;font-family:var(--font-mono);font-size:var(--fs-xs);background:var(--bg-raised);padding:var(--space-2);border-radius:var(--radius-xs);white-space:pre-wrap;color:var(--text-primary)">{result.stdout || '(empty — the hook did not write to stdout)'}</pre>
           </details>
           {result.stderr && (
             <details open style="font-size:var(--fs-xs);color:var(--accent-red)">
               <summary style="cursor:pointer;font-weight:600">stderr ({result.stderr.length} chars)</summary>
-              <pre style="margin:4px 0 0;font-family:var(--font-mono);font-size:var(--fs-xs);background:var(--bg-mantle);padding:var(--space-2);border-radius:var(--radius-xs);white-space:pre-wrap;color:var(--accent-red)">{result.stderr}</pre>
+              <pre style="margin:4px 0 0;font-family:var(--font-mono);font-size:var(--fs-xs);background:var(--bg-raised);padding:var(--space-2);border-radius:var(--radius-xs);white-space:pre-wrap;color:var(--accent-red)">{result.stderr}</pre>
             </details>
           )}
           {result.error && (

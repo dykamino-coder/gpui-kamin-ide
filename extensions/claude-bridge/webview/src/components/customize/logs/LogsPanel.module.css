@@ -34,7 +34,7 @@
 .list {
   flex: 1;
   overflow-y: auto;
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   padding: 6px 0;
@@ -63,7 +63,7 @@
 .row:hover {
   background: var(--bg-raised);
 }
-.rowExpanded { background: var(--bg-primary) !important; }
+.row.rowExpanded { background: var(--bg-surface); }
 .rowExpanded .stack { grid-column: 1 / -1; }
 
 .time { color: var(--text-muted); font-size: var(--fs-xs); padding-top: 1px; }

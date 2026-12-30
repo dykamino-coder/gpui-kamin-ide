@@ -1,13 +1,12 @@
 // A chat that wakes goes on from the records the client shows. The server does
 // not send them again, so the client must not drop them: the browser workspace
 // has no copy on disk and showed an empty chat after its next page load.
-import './session-switch-fixture.test-support'
+import { createChat, port, say } from './session-enabled-engines.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import { idles } from '../../../test-support/idle-chat'
 import { Client, text } from '../../../test-support/session-client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getSession } from './session-core'
-import { createChat, port, say } from './session-codex-fixture.test-support'
 
 afterEach(() => vi.unstubAllEnvs())
 

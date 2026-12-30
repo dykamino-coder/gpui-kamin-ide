@@ -92,7 +92,7 @@ export function QueueWidget(): JSX.Element | null {
         {queue.map((item, i) => (
           <div
             key={item.id}
-            style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)"
+            style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)"
           >
             <span style="color:var(--text-disabled);font-size:var(--fs-xs);flex-shrink:0;margin-top:2px">#{i + 1}</span>
             <span style="flex:1;display:flex;flex-direction:column;gap:4px;min-width:0">

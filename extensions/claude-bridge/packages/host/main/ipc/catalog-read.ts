@@ -19,3 +19,14 @@ export async function readCatalogText(file: string): Promise<string | null> {
     else available++
   }
 }
+
+/** До четырёх независимых обходов. Сохраняем порядок без очереди на весь каталог в libuv. */
+export async function catalogRows<T, R>(items: readonly T[], read: (item: T, index: number) => Promise<R>, lanes: 1 | 4 = 4): Promise<R[]> {
+  const rows: R[] = []
+  const entries = items.entries()
+  const next = async () => {
+    for (const [index, item] of entries) rows[index] = await read(item, index)
+  }
+  await Promise.all(Array.from({ length: Math.min(lanes, items.length) }, next))
+  return rows
+}
