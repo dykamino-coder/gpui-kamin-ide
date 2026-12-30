@@ -24,6 +24,16 @@ it('a chat that waits for the person has the same mark in the list and on its ta
   expect([...marks('[role=tab]'), ...marks('.ws-session-row')]).toEqual([])
 })
 
+it('puts a problem before waiting and pinning in both the list and tab', () => {
+  tabs.value = [{ ...Object(tab('paused', true)), status: 'error', error: 'Account expired' }]
+  pinnedTabs.value = new Set(['paused'])
+  act(() => render(<><SessionTabs /><SessionSidebar /></>, document.body))
+  expect(document.querySelector('[aria-label="Waiting for you"]')).toBeNull()
+  for (const row of ['[role=tab]', '.ws-session-row']) {
+    expect(document.querySelector(row + ' .connection-problem')?.getAttribute('data-tooltip')).toBe('Account expired')
+  }
+})
+
 it('keeps the same chat tile around a pin and on its row', () => {
   tabs.value = [{ ...Object(tab('painted')), color: '#1278ab' }]
   pinnedTabs.value = new Set(['painted'])

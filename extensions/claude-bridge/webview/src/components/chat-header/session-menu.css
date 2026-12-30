@@ -1,11 +1,3 @@
-.connection-problem {
-  display: flex;
-  flex: none;
-  color: var(--pill-ink);
-}
-[data-theme="dark"] .connection-problem {
-  color: rgb(from var(--accent-red) calc(r * 0.11) calc(g * 0.1) calc(b * 0.1));
-}
 .chat-header { position: relative; container-type: inline-size; }
 .header-btn-group .header-btn.retry-reason {
   display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 7px;
