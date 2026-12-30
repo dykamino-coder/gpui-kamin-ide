@@ -29,6 +29,41 @@ impl Trip {
     }
 }
 
+/// Доля ширины кнопок, которые появляются вместе и раздвигают соседей.
+/// При восстановлении окна первый кадр уже окончательный.
+#[derive(Default)]
+pub(crate) struct Fold(Option<Trip>);
+
+impl Fold {
+    pub(crate) fn show<V: 'static>(&mut self, on: bool, window: &Window, cx: &Context<V>) -> f32 {
+        let now = Instant::now();
+        let to = f32::from(on);
+        let trip = self.0.get_or_insert(Trip {
+            start: now,
+            from: to,
+            to,
+        });
+        let from = trip.sample(now.duration_since(trip.start).as_secs_f32() * 1000.0);
+        if super::at_once() || from == to {
+            *trip = Trip {
+                start: now,
+                from: to,
+                to,
+            };
+            return to;
+        }
+        if trip.to != to {
+            *trip = Trip {
+                start: now,
+                from,
+                to,
+            };
+        }
+        super::next_frame(window, cx);
+        from
+    }
+}
+
 thread_local! {
     static TRIP: Cell<Option<Trip>> = const { Cell::new(None) };
 }

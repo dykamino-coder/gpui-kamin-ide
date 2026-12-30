@@ -100,6 +100,9 @@ impl RootView {
     /// all of them when the mode was not used for long.
     pub(crate) fn zen_pages(&mut self, shown: bool) -> (Vec<String>, Vec<String>) {
         if !shown && !self.zen.all.is_empty() {
+            for view in &self.zen.all {
+                crate::web::page_head::console(view, false);
+            }
             let late = self.zen.left.is_some_and(|at| at.elapsed() > KEEP);
             let open: Vec<String> = self
                 .sessions
@@ -122,6 +125,7 @@ impl RootView {
     pub(super) fn zen_keeps(&mut self, kept: Vec<String>) {
         for view in std::mem::replace(&mut self.zen.all, kept) {
             if !self.zen.all.contains(&view) {
+                crate::web::page_head::console(&view, false);
                 self.zen.there.remove(&view);
                 crate::host::connect::forget_dynamic_webview(&view);
             }
