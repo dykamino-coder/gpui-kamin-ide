@@ -1,6 +1,7 @@
 // A post belongs to one document; only its JavaScript ACK confirms delivery.
 import { randomUUID } from "node:crypto"
 import { WebviewDocumentState, type DocumentFailure } from "./webview-document-state.js"
+import * as limits from "./webview-post-limits.js"
 import { refusedLog, transportLog } from "./webview-transport-log.js"
 import type { Broadcast } from "./webview-types.js"
 
@@ -12,17 +13,8 @@ interface Post extends PostTarget {
   timer: ReturnType<typeof setTimeout>
 }
 interface Barrier { terminal?: boolean; after: number; bytes: number; run: () => unknown; waiting?: boolean }
-const MAX_MESSAGE_BYTES = 1_048_576
-const MAX_PENDING_BYTES = 16_777_216
-const MAX_OWNER_BYTES = 4_194_304
-const MAX_FRAME_POSTS = 8
-const MAX_FRAME_BYTES = 12_288
-const MAX_PENDING_POSTS = 512
 const ACK_DEADLINE_MS = 10_000
 const CONTROL_RETRY_MS = 250
-const MAX_CONTROL_BYTES = 33_554_432
-const MAX_PUBLICATION_BYTES = 134_217_728
-const MAX_OWNER_PUBLICATION_BYTES = 67_108_864
 
 export class WebviewPostQueue {
   private readonly pending = new Set<Post>()
@@ -70,8 +62,8 @@ export class WebviewPostQueue {
     }
     let ownerBytes = 0
     for (const post of this.pending) if (post.owner === owner) ownerBytes += post.bytes
-    if (bytes > MAX_MESSAGE_BYTES || this.bytes + bytes > MAX_PENDING_BYTES ||
-        ownerBytes + bytes > MAX_OWNER_BYTES || !this.hasCapacity(owner, bytes)) {
+    if (bytes > limits.MAX_MESSAGE_BYTES || this.bytes + bytes > limits.MAX_PENDING_BYTES ||
+        ownerBytes + bytes > limits.MAX_OWNER_BYTES || !this.hasCapacity(owner, bytes)) {
       transportLog.warn("[webview] post rejected: pending message quota", id)
       return Promise.resolve(false)
     }
@@ -94,9 +86,9 @@ export class WebviewPostQueue {
     let owned = 0
     for (const post of this.pending) if (post.owner === owner) owned += post.bytes
     for (const barrier of this.barriers.get(owner) ?? []) owned += barrier.bytes
-    return this.pending.size + this.controlCount < MAX_PENDING_POSTS &&
-      this.bytes + this.controlBytes + bytes <= MAX_PUBLICATION_BYTES &&
-      owned + bytes <= MAX_OWNER_PUBLICATION_BYTES
+    return this.pending.size + this.controlCount < limits.MAX_PENDING_POSTS &&
+      this.bytes + this.controlBytes + bytes <= limits.MAX_PUBLICATION_BYTES &&
+      owned + bytes <= limits.MAX_OWNER_PUBLICATION_BYTES
   }
 
   acknowledge(id: string, target: PostTarget, accepted: boolean): void {
@@ -156,7 +148,7 @@ export class WebviewPostQueue {
     let bytes = 0
     for (const post of this.pending) {
       if (!this.eligible(post)) continue
-      if (batch.length >= MAX_FRAME_POSTS || (batch.length > 0 && bytes + post.bytes > MAX_FRAME_BYTES)) break
+      if (batch.length >= limits.MAX_FRAME_POSTS || (batch.length > 0 && bytes + post.bytes > limits.MAX_FRAME_BYTES)) break
       post.sent = true; batch.push(post); bytes += post.bytes
     }
     if (!batch.length) return
@@ -196,11 +188,8 @@ export class WebviewPostQueue {
     // Controls have their own per-item ceiling: HTML is not a postMessage body.
     const wire = JSON.stringify(payload)
     const bytes = Buffer.byteLength(wire, "utf8")
-    // A modal has one terminal frame. It must remain ordered, even when a
-    // different page consumes all post slots. Limit the extra state updates.
-    const reserved = channel === "kamin:webview:modal" && bytes <= 4096 &&
-      this.pending.size + this.controlCount < MAX_PENDING_POSTS + 32
-    if (bytes > MAX_CONTROL_BYTES || !(terminal || reserved || this.hasCapacity(owner, bytes))) {
+    const reserved = limits.reservesModalSlot(channel, bytes, this.pending.size + this.controlCount)
+    if (bytes > limits.MAX_CONTROL_BYTES || !(terminal || reserved || this.hasCapacity(owner, bytes))) {
       throw new RangeError("KaminIDE webview publication capacity exceeded")
     }
     const snapshot: unknown = JSON.parse(wire)
@@ -216,7 +205,7 @@ export class WebviewPostQueue {
   private release(owner: string): void {
     const barriers = this.barriers.get(owner)
     let released = 0
-    while (barriers?.length && !this.blocked.has(owner) && released++ < MAX_FRAME_POSTS) {
+    while (barriers?.length && !this.blocked.has(owner) && released++ < limits.MAX_FRAME_POSTS) {
       const barrier = barriers[0]
       if (!barrier || barrier.waiting) break
       if ([...this.pending].some(post => post.owner === owner && post.sequence <= barrier.after)) break

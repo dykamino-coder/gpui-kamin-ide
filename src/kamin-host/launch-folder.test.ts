@@ -10,10 +10,10 @@ import { testDirectories } from "./test-directories.js"
 vi.mock("node:fs", { spy: true })
 const tmp = testDirectories()
 const fs = await vi.importActual<{ readFileSync: typeof readFileSync }>("node:fs")
-afterEach(() => {
-  disposeServices()
-  vi.mocked(readFileSync).mockReset()
+afterEach(async () => {
   vi.useRealTimers()
+  await disposeServices()
+  vi.mocked(readFileSync).mockReset()
 })
 
 /** A profile whose last session was in folder "last". */
