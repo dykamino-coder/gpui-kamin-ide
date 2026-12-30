@@ -1,27 +1,32 @@
 // A list of marks the user gave connectors in Bridge, kept in its own state file.
 import { bridgeStatePath } from '../bridge-state'
 import { enqueueState, jsonChunks, replaceFile } from '../../state-writer'
-import { readJsonFile } from '../durable-file'
+import { readForUpdate, readJsonFile, UnreadableStateError } from '../durable-file'
+
+function decode(file: string, value: unknown): Set<string> {
+  if (!Array.isArray(value) || !value.every(key => typeof key === 'string')) {
+    throw new UnreadableStateError(file, new Error('expected a list of keys'), true)
+  }
+  return new Set(value)
+}
 
 export class SavedKeys {
   private keys: Set<string> | undefined
 
   constructor(private readonly file: string) {}
 
-  private list(): Set<string> {
-    if (this.keys) return this.keys
-    let saved: unknown
-    try {
-      saved = readJsonFile(bridgeStatePath(this.file))
-    } catch (error) {
-      console.error(`[MCP] ${this.file} could not be read:`, error)
+  has(key: string, unavailable = false): boolean {
+    if (!this.keys) {
+      const file = bridgeStatePath(this.file)
+      try {
+        const saved = readJsonFile(file)
+        this.keys = saved === undefined ? new Set() : decode(file, saved)
+      } catch (error) {
+        console.error(`[MCP] ${this.file} could not be read:`, error)
+        return unavailable
+      }
     }
-    this.keys = new Set(Array.isArray(saved) ? saved.filter((key) => typeof key === 'string') : [])
-    return this.keys
-  }
-
-  has(key: string): boolean {
-    return this.list().has(key)
+    return this.keys.has(key)
   }
 
   private batch?: Map<string, boolean>
@@ -29,28 +34,27 @@ export class SavedKeys {
   /** Keep uncommitted approvals invisible to scans. Apply each batch to
    * the last successful set, so a failure cannot leak into a later save. */
   set(...changes: [string, boolean][]): Promise<void> {
-    const keys = this.list()
-    if (!this.batch && !this.saving && changes.every(([key, on]) => keys.has(key) === on)) return Promise.resolve()
     const file = bridgeStatePath(this.file)
     const batch = this.batch ??= new Map<string, boolean>()
     for (const [key, on] of changes) batch.set(key, on)
     return enqueueState(file, async () => {
       this.batch = undefined
-      this.saving = true
       try {
-        const next = new Set(keys)
+        const next = await readForUpdate(file, value => decode(file, value)) ?? new Set<string>()
+        if ([...batch].every(([key, on]) => next.has(key) === on)) {
+          this.keys = next
+          return
+        }
         for (const [key, on] of batch) {
           if (on) next.add(key)
           else next.delete(key)
         }
         await replaceFile(file, jsonChunks([...next]))
-        keys.clear()
-        for (const key of next) keys.add(key)
+        this.keys = next
       } catch (error) {
         console.error(`[MCP] ${this.file} could not be saved:`, error)
         throw error
-      } finally { this.saving = false }
+      }
     }, batch)
   }
-  private saving = false
 }

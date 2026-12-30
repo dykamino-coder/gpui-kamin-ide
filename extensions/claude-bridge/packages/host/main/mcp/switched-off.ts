@@ -14,7 +14,7 @@ export class SwitchedOff {
   private readonly saved = new SavedKeys('mcp-switched-off.json')
 
   has(config: Named): boolean {
-    return this.saved.has(keyOf(config)) || (config.offInFile === true && !this.saved.has(onKey(config)))
+    return this.saved.has(keyOf(config), true) || (config.offInFile === true && !this.saved.has(onKey(config)))
   }
 
   set(config: Named, off: boolean) {
