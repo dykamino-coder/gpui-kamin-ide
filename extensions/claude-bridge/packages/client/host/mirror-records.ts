@@ -33,6 +33,16 @@ export function contiguous<T extends { _pos?: number; _posEnd?: number }>(sorted
   return out
 }
 
+/** The rows of `sorted` after its last hole. */
+export function newestRun<T extends { _pos?: number; _posEnd?: number }>(sorted: readonly T[]): readonly T[] {
+  let run = sorted
+  for (;;) {
+    const joined = contiguous(run, run[0]?._pos ?? 0)
+    if (joined.length === run.length) return run
+    run = run.slice(joined.length)
+  }
+}
+
 export interface MirrorCursor {
   /** Fingerprint of the server file this mirror was built from. */
   head: string

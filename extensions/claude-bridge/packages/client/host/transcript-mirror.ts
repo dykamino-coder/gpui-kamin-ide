@@ -1,12 +1,17 @@
 import { byteLength, transcriptStorage } from './transcript-storage.js'
-import { MAX_APPEND_GAP_BYTES, contiguous, uuidProof } from './mirror-records.js'
+import { MAX_APPEND_GAP_BYTES, contiguous, newestRun, uuidProof } from './mirror-records.js'
 import { TranscriptMirrorIO } from './transcript-mirror-io.js'
 export type { MirrorCursor, MirrorState } from './mirror-records.js'
 
+interface MirrorRow { _pos?: number; _posEnd?: number; uuid?: string }
+
 export class TranscriptMirror extends TranscriptMirrorIO {
   /** Append records as they arrive. Never rewrites the file: an append-only
-   *  mirror can be resumed after a crash, a rewritten one cannot. */
-  append(records: readonly { _pos?: number; _posEnd?: number; uuid?: string }[], head: string): Promise<void> {
+   *  mirror can be resumed after a crash, a rewritten one cannot. The exception
+   *  is a hole before them: then `held`, what the host has in memory, takes the
+   *  place of the copy. Without it the copy ended there for good, and a chat
+   *  without a connection showed that end after a restart. */
+  append(records: readonly MirrorRow[], head: string, held?: () => readonly MirrorRow[]): Promise<void> {
     if (records.length === 0 || this.closed || this.state !== 'ok') return this.queue
     // Serialized once, here: the size bounds what may wait for the disk.
     const lines = records
@@ -23,14 +28,16 @@ export class TranscriptMirror extends TranscriptMirrorIO {
     return this.enqueue(async () => {
       try {
         if (this.state === 'failed') return
-        await this.appendNow(lines, head)
+        if (await this.appendNow(lines, head) || !held) return
+        await this.takeOver(held(), head)
       } finally {
         this.pendingBytes -= bytes
       }
     })
   }
 
-  private async appendNow(lines: { r: { _pos?: number; _posEnd?: number; uuid?: string }; line: string }[], head: string): Promise<void> {
+  /** False when a hole kept some of them out. */
+  private async appendNow(lines: { r: MirrorRow; line: string }[], head: string): Promise<boolean> {
       // Only bytes BEYOND the cursor. Every resume replays the whole history
       // again, and appending it unfiltered duplicated the transcript per
       // resume — a real mirror was measured at 460MB for a ~20k-entry session,
@@ -54,7 +61,8 @@ export class TranscriptMirror extends TranscriptMirrorIO {
         fresh.push(item)
         end = item.r._posEnd ?? item.r._pos! + byteLength(item.line) + 1
       }
-      if (fresh.length === 0) return
+      const whole = fresh.length === sorted.length
+      if (fresh.length === 0) return whole
       this.stream ??= this.openStream()
       const stream = this.stream
       const payload = fresh.map(({ line }) => line).join('\n') + '\n'
@@ -84,6 +92,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       // pairs. The cursor in memory is always current; a sidecar one second
       // behind only asks for a little more after a restart.
       this.scheduleSidecar()
+      return whole
   }
 
   /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
@@ -100,41 +109,48 @@ export class TranscriptMirror extends TranscriptMirrorIO {
    *  a one-time reconciliation, after which live growth appends normally. The
    *  windowed store never asks for more than SCROLL_UP_MAX (< the ~20k cache this
    *  is fed), so capping the mirror to the cache costs the reader nothing. */
-  async rewriteInOrder(records: readonly { _pos?: number; _posEnd?: number; uuid?: string }[], head: string): Promise<void> {
+  async rewriteInOrder(records: readonly MirrorRow[], head: string): Promise<void> {
+    if (!records.some((r) => typeof r._pos === 'number') || this.closed || this.state === 'failed') return this.queue
+    return this.enqueue(async () => {
+      if (this.state !== 'failed') await this.takeOver(records, head)
+    })
+  }
+
+  private async takeOver(records: readonly MirrorRow[], head: string): Promise<void> {
     // Dedup by uuid while ordering — a duplicate delivery upstream must not
     // become two lines on disk (which would double the message on scroll-up).
-    const byUuid = new Map<string, { _pos?: number; _posEnd?: number; uuid?: string }>()
-    const noUuid: { _pos?: number; _posEnd?: number; uuid?: string }[] = []
+    const byUuid = new Map<string, MirrorRow>()
+    const noUuid: MirrorRow[] = []
     for (const r of records) {
       if (typeof r._pos !== 'number') continue
       if (r.uuid) byUuid.set(r.uuid, r); else noUuid.push(r)
     }
     // Source positions preserve final replies with absent or skewed timestamps.
-    const ordered = [...byUuid.values(), ...noUuid].sort(
+    const ordered = newestRun([...byUuid.values(), ...noUuid].sort(
       (a, b) => (a._pos ?? 0) - (b._pos ?? 0),
-    )
-    if (ordered.length === 0 || this.closed || this.state === 'failed') return this.queue
-    return this.enqueue(async () => {
-      if (this.state === 'failed') return
-      // Preserve earlier cached pages when the server identity still matches.
-      // A different identity replaces the snapshot instead of mixing files.
-      const existing = await this.readCursor()
-      if (existing?.head === head) {
-        const fresh = contiguous(ordered.filter((r) => r._pos! >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos)
-        if (fresh.length === 0) return
+    ))
+    const last = ordered.at(-1)
+    if (!last) return
+    // Preserve earlier cached pages when the server identity still matches and
+    // nothing is missing between them and these. A different identity replaces
+    // the snapshot instead of mixing files, and so does a hole: the end of the
+    // chat is what a person looks for, the server has the pages before.
+    const existing = await this.readCursor()
+    if (existing?.head === head) {
+      const fresh = contiguous(ordered.filter((r) => r._pos! >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos)
+      if (fresh.length > 0) {
         await this.closeStream()
         await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join('\n') + '\n')
-        const last = fresh.at(-1)!
-        this.cursor = { head, pos: last._posEnd ?? existing.pos, ...uuidProof(fresh, existing) }
+        this.cursor = { head, pos: fresh.at(-1)!._posEnd ?? existing.pos, ...uuidProof(fresh, existing) }
         await this.writeSidecar()
         return
       }
-      await this.closeStream() // drop any append stream — we're initialising the file
-      const payload = ordered.map((r) => JSON.stringify(r)).join('\n') + '\n'
-      await transcriptStorage().writeText(this.file, payload) // fresh, in order
-      const last = ordered[ordered.length - 1]!
-      this.cursor = { head, pos: last._posEnd ?? 0, ...uuidProof(ordered) }
-      await this.writeSidecar()
-    })
+      if (ordered[0]!._pos! - existing.pos <= MAX_APPEND_GAP_BYTES) return
+    }
+    await this.closeStream() // drop any append stream — we're initialising the file
+    const payload = ordered.map((r) => JSON.stringify(r)).join('\n') + '\n'
+    await transcriptStorage().writeText(this.file, payload) // fresh, in order
+    this.cursor = { head, pos: last._posEnd ?? 0, ...uuidProof(ordered) }
+    await this.writeSidecar()
   }
 }
