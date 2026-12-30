@@ -112,7 +112,7 @@ export class TabStart<S extends TabSocket> {
   look(engine: AgentEngine): boolean {
     const { core, window, tabId } = this.tab
     const error = core.staysClosed()
-    if (error) emitPageEvent(window.webContents, 'engine-models', tabId, { engine, models: [], error })
+    if (error) emitPageEvent(window.webContents, 'engine-models', tabId, { engine, models: [], noReply: true, error })
     else this.openAsleep()
     return !error
   }

@@ -24,6 +24,8 @@ export interface EngineModelsPayload {
   engine: AgentEngine | null
   models: readonly CodexModelInfo[]
   error?: string
+  /** A local transport failure, not a negative answer from this engine. */
+  noReply?: true
   /** This server cannot run the engine (not installed, does not start). */
   unavailable?: string | null
   /** The engine's account is not signed in: the reason. */
