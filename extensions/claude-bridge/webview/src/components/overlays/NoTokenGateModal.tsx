@@ -57,18 +57,27 @@ function httpBaseFromServerUrl(serverUrl: string): string {
 
 export function NoTokenGateModal(): JSX.Element | null {
   const bridge = useBridge()
-  const [serverUrl, setServerUrl] = useState('ws://localhost:3456/ws/session')
+  const [serverUrl, setServerUrl] = useState('ws://localhost:3456')
   const [machineId, setMachineId] = useState('')
+  // The form is shown once, with all it says: nothing in it comes later.
+  const [ready, setReady] = useState(false)
   const [pasteMode, setPasteMode] = useState(false)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    bridge.getConfig().then((cfg) => {
-      if (cfg?.serverUrl) setServerUrl(cfg.serverUrl)
-    }).catch(() => { /* first-launch */ })
-    bridge.getMachineId().then(setMachineId).catch(() => setMachineId('this-machine'))
+    let gone = false
+    void Promise.all([
+      bridge.getConfig().catch(() => undefined /* first-launch */),
+      bridge.getMachineId().catch(() => 'this-machine'),
+    ]).then(([config, machine]) => {
+      if (gone) return
+      if (config?.serverUrl) setServerUrl(config.serverUrl)
+      setMachineId(machine)
+      setReady(true)
+    })
+    return () => { gone = true }
   }, [])
 
   if (hasToken.value !== false) return null
@@ -78,6 +87,8 @@ export function NoTokenGateModal(): JSX.Element | null {
       <div class={styles.waiting}><strong>{onePage.value.name}<span class="session-folder" /></strong><p>Waiting for the bridge token</p></div>
     </div>
   )
+
+  if (!ready) return <div class={styles.page} aria-busy="true" />
 
   const canonicalUrl = normalizeServerUrl(serverUrl)
   const httpUrl = httpBaseFromServerUrl(serverUrl)
@@ -133,7 +144,7 @@ export function NoTokenGateModal(): JSX.Element | null {
           <p>{pasteMode ? 'Use a token you already have on this server.'
             : 'Create a token for this computer on your server.'}</p>
         </header>
-        <Field label="Server URL" htmlFor="gate-url" hint={canonicalUrl && canonicalUrl !== serverUrl && <code>{canonicalUrl}</code>}>
+        <Field label="Server URL" htmlFor="gate-url" hint={<code class={styles.address}>{canonicalUrl !== serverUrl && canonicalUrl}</code>}>
           <TextInput id="gate-url" type="text" value={serverUrl} disabled={busy} spellcheck={false}
             onInput={e => setServerUrl(e.currentTarget.value)} placeholder="localhost:3456" />
         </Field>

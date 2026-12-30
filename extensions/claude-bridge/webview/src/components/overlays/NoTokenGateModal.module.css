@@ -24,6 +24,8 @@
 .form p { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--text-secondary); }
 @container (max-width: 370px) { .form header p { min-height: 2.9em; } }
 .form code { border: none; background: transparent; padding: 0; font-family: var(--font-mono); overflow-wrap: anywhere; font-size: var(--fs-tab); }
+/* Its line is there without a text: the fields under it do not move. */
+.address { display: block; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slot { grid-template-columns: minmax(0, 1fr); height: calc(var(--button-submit-height) + var(--space-7)); display: grid; align-items: center; }
 .slot code { display: block; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .footer { display: grid; grid-template-columns: minmax(0, 1fr); }
