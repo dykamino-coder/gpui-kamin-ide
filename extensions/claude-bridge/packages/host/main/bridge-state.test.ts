@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
-  home: `${process.env.KAMIN_TEST_EVIDENCE_ROOT ?? process.env.TEMP ?? '/tmp'}/bridge-profile-fixture-${process.pid}`,
+  home: `${process.env.KAMIN_TEST_EVIDENCE_ROOT ?? process.getBuiltinModule('os').tmpdir()}/bridge-profile-fixture-${process.pid}`,
   handlers: new Map<string, (...args: any[]) => any>(),
   pluginRoot: '',
 }))
