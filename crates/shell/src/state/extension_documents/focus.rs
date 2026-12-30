@@ -62,6 +62,7 @@ impl RootView {
         #[cfg(not(test))]
         let client = host_link::client();
         let Some(client) = client else { return };
+        self.sync_shown(&client, cx);
         // A page of the built-in browser covers the file, so no file is in front.
         let tab = (self.layout.file_panel_mode != "web")
             .then(|| self.ed.editor_tabs.get(self.ed.editor_active))

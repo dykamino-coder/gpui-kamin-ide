@@ -21,6 +21,7 @@ impl RootView {
     fn reseed_exthost_documents(&mut self, cx: &mut Context<Self>) {
         self.ed.owners.mirrors.clear();
         self.ed.owners.focus = None;
+        self.ed.owners.shown.clear();
         self.forget_painted(cx);
         self.sync_documents(cx);
         self.sync_focus(cx);

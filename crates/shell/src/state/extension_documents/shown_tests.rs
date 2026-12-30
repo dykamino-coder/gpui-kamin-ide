@@ -1,0 +1,193 @@
+//! Every session keeps its own file and selection, whichever of them is in front.
+use super::*;
+use crate::state::editor_journal::{Entry, Sheet};
+use crate::{events::EdEvent, host_link::ShellEvent};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, div};
+use kamin_ws::{HostReply, RpcFrame};
+use std::{net::TcpListener, time::Duration};
+use tungstenite::Message;
+
+#[test]
+fn a_selection_names_the_lines_it_covers() {
+    let text = Rope::from("one\r\ntwo\nthree\n");
+    let whole = |from, to| lines(&text, &(from..to));
+    assert_eq!(whole(1, 1), (1, 1));
+    assert_eq!(
+        whole(5, 5),
+        (2, 2),
+        "a caret at the start of a line is on it"
+    );
+    assert_eq!(whole(0, 5), (1, 1), "the break at its end adds no line");
+    assert_eq!(whole(0, 6), (1, 2));
+    assert_eq!(whole(5, text.len()), (2, 3));
+}
+
+#[test]
+fn a_long_selection_ends_one_unit_past_what_the_host_keeps() {
+    let text = Rope::from("\u{1F600}".repeat(LONGEST));
+    let sent = cut(&text, 0..text.len());
+    assert_eq!(
+        sent.encode_utf16().count(),
+        LONGEST - 1,
+        "never half a pair"
+    );
+    assert_eq!(cut(&Rope::from("abc"), 1..3), "bc");
+}
+
+/// A host that says what it hears of the files of the sessions.
+fn host() -> (Arc<WsClient>, impl Fn() -> (String, Value)) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (heard, news) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+        while let Ok(Message::Text(data)) = ws.read() {
+            let Ok(RpcFrame::Req { id, method, params }) = serde_json::from_str(&data) else {
+                continue;
+            };
+            if method == "kamin:editor:session" {
+                let said = (params[0].as_str().unwrap().to_owned(), params[1].clone());
+                let _ = heard.send(said);
+            }
+            let reply = RpcFrame::Res {
+                id,
+                ok: true,
+                value: Some(json!(true)),
+                error: None,
+            };
+            let reply = serde_json::to_string(&reply).unwrap();
+            if ws.send(Message::text(reply)).is_err() {
+                break;
+            }
+        }
+    });
+    let client = WsClient::connect(
+        port,
+        "fixture",
+        Arc::new(|_, _| {}),
+        Arc::new(|_, _, _| HostReply::Later),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let next = move || news.recv_timeout(Duration::from_secs(10)).expect("news");
+    (Arc::new(client), next)
+}
+
+struct Blank;
+impl gpui::Render for Blank {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        div()
+    }
+}
+
+fn show(root: &Entity<RootView>, active: &str, open: &[&str], cx: &mut VisualTestContext) {
+    let sessions: Vec<_> = ["a", "b", "c"]
+        .iter()
+        .map(|id| {
+            json!({"id": id, "name": id, "projectId": "p", "lastOpened": 1, "createdAt": 1,
+                   "pinned": false, "color": "#89b4fa", "open": open.contains(id)})
+        })
+        .collect();
+    let all = json!({
+        "projects": [{"id": "p", "folderPath": null, "createdAt": 1}],
+        "sessions": sessions,
+        "activeSessionId": active
+    });
+    root.update(cx, |root, cx| {
+        root.sessions = Some(serde_json::from_value(all).unwrap());
+        root.sync_editor_owner(cx);
+        root.sync_focus(cx);
+    });
+}
+
+/// Opens a file in the session in front, as a click in the tree does.
+fn open(root: &Entity<RootView>, name: &str, cx: &mut VisualTestContext) -> String {
+    let dir = crate::test_temp::dir("shown-files");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, "first\nsecond\nthird\n").unwrap();
+    let path = path.display().to_string();
+    cx.update(|window, cx| {
+        root.update(cx, |root, cx| {
+            root.open_owned(path.clone(), None);
+            let ticket = root.ed.owners.pending.last().unwrap().ticket;
+            let file = crate::editor_file::read(&path).unwrap();
+            root.apply(ShellEvent::Ed(EdEvent::FileOpened(ticket, file)), cx);
+            root.frame_editor_open(window, cx);
+        })
+    });
+    path
+}
+
+fn select(root: &Entity<RootView>, range: Range<usize>, cx: &mut VisualTestContext) {
+    root.update(cx, |root, cx| {
+        let input = root.ed.editor_tabs[root.ed.editor_active].input.clone();
+        input.update(cx, |input, cx| input.set_selected_range(range, cx));
+        root.sync_focus(cx);
+    });
+}
+
+fn file(path: &str, start: usize, end: usize, text: &str) -> Value {
+    json!({ "path": path, "startLine": start, "endLine": end, "text": text })
+}
+
+#[gpui::test]
+fn every_open_session_tells_its_own_file_and_only_what_changed(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (client, news) = host();
+    let (tx, _rx) = smol::channel::unbounded();
+    let root = cx.new(|cx| RootView::initial_state(tx, cx));
+    let window = cx.add_window(|window, cx| {
+        let blank = cx.new(|_| Blank);
+        gpui_component::Root::new(blank, window, cx)
+    });
+    let mut visual = VisualTestContext::from_window(*window, cx);
+    let cx = &mut visual;
+    // The files of "c" were not read since the program started.
+    let asleep = crate::test_temp::dir("shown-files").join("asleep.rs");
+    let asleep = asleep.display().to_string();
+    root.update(cx, |root, _| {
+        root.ed.owners.test_client = Some(client);
+        let entry = Entry {
+            path: asleep.clone(),
+            ..Default::default()
+        };
+        let sheet = Sheet {
+            active: Some(asleep.clone()),
+            tabs: vec![entry],
+        };
+        let books = &mut root.ed.owners.journal.books;
+        books.insert("c".into(), Arc::new(sheet));
+    });
+
+    show(&root, "a", &["a", "b", "c"], cx);
+    assert_eq!(news(), ("c".into(), file(&asleep, 1, 1, "")));
+    let one = open(&root, "one.rs", cx);
+    assert_eq!(news(), ("a".into(), file(&one, 1, 1, "")));
+    select(&root, 6..13, cx);
+    assert_eq!(news(), ("a".into(), file(&one, 2, 2, "second\n")));
+
+    // Another session comes in front: nothing is news but its own file.
+    show(&root, "b", &["a", "b", "c"], cx);
+    let two = open(&root, "two.rs", cx);
+    assert_eq!(news(), ("b".into(), file(&two, 1, 1, "")));
+    show(&root, "a", &["a", "b", "c"], cx);
+    show(&root, "b", &["a", "b", "c"], cx);
+    select(&root, 3..3, cx);
+    select(&root, 7..7, cx);
+    assert_eq!(news(), ("b".into(), file(&two, 2, 2, "")));
+
+    // A session that is closed has no file. A new extension host hears of all.
+    show(&root, "b", &["a", "b"], cx);
+    assert_eq!(news(), ("c".into(), Value::Null));
+    root.update(cx, |root, cx| {
+        root.ed.owners.shown.clear();
+        root.sync_focus(cx);
+    });
+    assert_eq!(news(), ("a".into(), file(&one, 2, 2, "second\n")));
+    assert_eq!(news(), ("b".into(), file(&two, 2, 2, "")));
+}
