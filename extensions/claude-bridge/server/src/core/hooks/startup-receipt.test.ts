@@ -45,7 +45,11 @@ it('allows for the native relay and the client reply without changing the comman
   expect(frame.timeoutMs).toBe(5000)
   await vi.advanceTimersByTimeAsync(5270)
   handleLocalHookResponse(ws, frame.requestId, {
-    outcome: 'success', exitCode: 0, stdout: 'context', stderr: '', durationMs: 4608,
+    outcome: 'success',
+    exitCode: 0,
+    stdout: 'context',
+    stderr: '',
+    durationMs: 4608,
   })
   expect(await pending).toMatchObject({ outcome: 'success', stdout: 'context', receipt: 'acknowledged' })
   expect(ws.send).toHaveBeenCalledTimes(1)
@@ -56,7 +60,11 @@ it('preserves a real command timeout instead of mistaking it for loss of the rep
   const { pending, ws, frame } = start()
   await vi.advanceTimersByTimeAsync(5030)
   handleLocalHookResponse(ws, frame.requestId, {
-    outcome: 'timeout', exitCode: 124, stdout: '', stderr: '[hook killed after 5000ms]', durationMs: 5010,
+    outcome: 'timeout',
+    exitCode: 124,
+    stdout: '',
+    stderr: '[hook killed after 5000ms]',
+    durationMs: 5010,
   })
   expect(await pending).toMatchObject({ outcome: 'timeout', receipt: 'acknowledged', durationMs: 5010 })
 })
@@ -66,6 +74,18 @@ it('keeps the hard deadline of a caller even when delivery is slow', async () =>
   expect(frame.timeoutMs).toBe(200)
   await vi.advanceTimersByTimeAsync(200)
   expect(await pending).toMatchObject({ outcome: 'timeout', durationMs: 200 })
+})
+
+it('reports a missing reply without retrying or claiming the command was killed', async () => {
+  const { pending, ws } = start()
+  await vi.advanceTimersByTimeAsync(6500)
+  expect(await pending).toMatchObject({
+    outcome: 'timeout',
+    receipt: 'unacknowledged',
+    stderr: 'No local hook response after 6500ms',
+  })
+  expect(ws.send).toHaveBeenCalledTimes(1)
+  expect(ws.listenerCount('close')).toBe(0)
 })
 
 it('releases a closed session even while draining the reply', async () => {
