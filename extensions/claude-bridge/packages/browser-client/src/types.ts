@@ -228,6 +228,6 @@ export interface HookDraft { event: string; matcher?: string; handler: HookHandl
 export interface HookTestResult { ok: boolean; effectiveHost?: string; result?: Record<string, unknown>; error?: string; [key: string]: unknown }
 export interface PluginHook { event: string; matcher?: string; handler: HookHandler; hash: string }
 /** Hooks of an enabled plugin that do not run until approved (`plugin-hooks:awaiting-approval`). */
-export interface PendingPluginHookApproval { pluginId: string; hooks: PluginHook[]; approvedHashes: string[] }
+export interface PendingPluginHookApproval { pluginId: string; hooks: PluginHook[]; approvedHashes: string[]; later?: boolean }
 /** What the user was shown when answering. The host saves nothing when it has changed since; without `hooks` only the stored approval is compared. */
 export type ShownHookReview = Pick<PendingPluginHookApproval, 'pluginId' | 'approvedHashes'> & Partial<Pick<PendingPluginHookApproval, 'hooks'>>

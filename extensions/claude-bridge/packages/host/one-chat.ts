@@ -77,7 +77,8 @@ export function tellName(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view:
 
 const place = (page: OneChat) => ({ name: page.name?.() ?? '', front: page.front?.() ?? true })
 
-/** Without a token there is no chat, and one page of all asks for it. */
+/** One page of all asks what concerns the whole program: the token, the things
+ *  to bring, the hooks that wait. It is the page of the chosen chat. */
 export function tellPlace(host: Pick<PageHost, 'sendTo'>, view: vscode.Webview, page: OneChat): void {
   void host.sendTo(view, pageEventFrame('page:one', place(page)) as HostFrame)
 }

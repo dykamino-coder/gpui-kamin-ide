@@ -66927,6 +66927,7 @@ init_enabled();
 init_hook_declarations();
 init_plugin_hooks();
 init_project_hooks();
+var putOffReviews = /* @__PURE__ */ new Map();
 function hookReviewMarker(hashes) {
   const digest2 = import_crypto3.default.createHash("sha256").update([...hashes].sort().join(","), "utf-8").digest("hex").slice(0, 16);
   return `reviewed:${digest2}`;
@@ -66946,7 +66947,8 @@ function approvalEntries(pluginId, hooks) {
       }
     }
   }
-  return { pluginId, hooks: flat, approvedHashes: approvedHashes(pluginId) ?? [] };
+  const later = putOffReviews.get(pluginId) === hookReviewMarker(flat.map((hook) => hook.hash));
+  return { pluginId, hooks: flat, approvedHashes: approvedHashes(pluginId) ?? [], ...later ? { later } : {} };
 }
 async function currentApproval(owner3) {
   const projectPath = projectOfOwner(owner3);
@@ -67014,7 +67016,10 @@ function announceWaiting(pending6) {
 }
 async function requestHookApproval(pluginId, pluginRoot, catalog) {
   const pending6 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
-  if (pending6) announceWaiting(pending6);
+  if (pending6 && !pending6.later) announceWaiting(pending6);
+}
+function putOffHookReview(owner3, hashes) {
+  putOffReviews.set(owner3, hookReviewMarker(hashes));
 }
 function announceHookReview(pluginId) {
   pluginStateChanged("changed");
@@ -67238,6 +67243,7 @@ function registerHooksIPC(ctx) {
     void requestProjectHookApproval(owner3);
   });
   ipcMain.handle("hooks:list-pending-plugin-approvals", (_e, owner3) => owner3 ? hookApprovalOf(owner3) : listPendingHookApprovals());
+  ipcMain.handle("hooks:put-off-review", (_e, owner3, hashes) => putOffHookReview(owner3, hashes));
   ipcMain.handle("hooks:get-plugin-approval", async (_e, pluginId) => {
     try {
       const hashes = readJsonObject(bridgeStatePath("plugin-hook-approvals.json"))[pluginId];
@@ -70564,10 +70570,19 @@ async function giveUp(source, keys) {
 
 // ../packages/host/main/ipc/sources.ts
 function registerSourcesIPC(reload, firstUse = false) {
+  const answered = [];
+  const during = async (source, work) => {
+    answered.push(source);
+    try {
+      return await work;
+    } finally {
+      answered.splice(answered.indexOf(source), 1);
+    }
+  };
   ipcMain.handle("sources:found", () => foundSources());
   ipcMain.handle("sources:list", (_event, source) => listSource(source));
-  ipcMain.handle("sources:offer", (_event, source) => offerFrom(source, firstUse));
-  ipcMain.handle("sources:put-off", (_event, source) => putOff(source));
+  ipcMain.handle("sources:offer", (_event, source) => answered.includes(source) ? { left: 0 } : offerFrom(source, firstUse));
+  ipcMain.handle("sources:put-off", (_event, source) => during(source, putOff(source)));
   ipcMain.handle("sources:leave", async (_event, source, keys) => {
     try {
       await giveUp(source, keys);
@@ -70578,7 +70593,7 @@ function registerSourcesIPC(reload, firstUse = false) {
   });
   ipcMain.handle("sources:take", async (event, source, keys) => {
     try {
-      return await takeFromSource(source, keys, (progress) => emitPageEvent(event.sender, "sources:progress", progress));
+      return await during(source, takeFromSource(source, keys, (progress) => emitPageEvent(event.sender, "sources:progress", progress)));
     } catch (error) {
       throw inWords(error);
     } finally {
@@ -84906,7 +84921,7 @@ var ChatViews = class {
         this.follow();
       }),
       kaminide11.sessions.onDidChangeActiveSession(() => {
-        if (!this.host.getConfigStore().get().token) this.places();
+        this.places();
       })
     ];
     const token = this.host.getConfigStore().onDidChange((now, before) => {
@@ -84949,7 +84964,7 @@ var ChatViews = class {
     this.draw(sessionId, page);
     const changes = view.onDidChangeVisibility(() => {
       this.draw(sessionId, page);
-      if (view.visible && !this.host.getConfigStore().get().token) tellPlace(this.host, view.webview, this.of(sessionId));
+      if (view.visible) tellPlace(this.host, view.webview, this.of(sessionId));
     });
     return {
       dispose: () => {

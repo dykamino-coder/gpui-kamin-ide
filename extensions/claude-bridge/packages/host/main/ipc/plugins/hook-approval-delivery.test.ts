@@ -14,7 +14,7 @@ vi.mock('../../plugins/effective-manifest', async importOriginal => ({
 import { BrowserWindow, registerShimWindow, unregisterShimWindow } from '@kaminide/host-compat'
 import { initBridgeState } from '../../bridge-state'
 import {
-  announceHookReview, getPendingHookApproval, hookApprovalOf, listPendingHookApprovals, requestHookApproval, requestProjectHookApproval,
+  announceHookReview, getPendingHookApproval, hookApprovalOf, listPendingHookApprovals, putOffHookReview, requestHookApproval, requestProjectHookApproval,
 } from '../../sync/hook-approvals'
 import { publishedProjectHooks, watchOpenedProjects } from '../../sync/project-hooks'
 
@@ -58,6 +58,18 @@ it('does not prompt any sink for an already reviewed hook', async () => {
   }))
   await requestHookApproval('sample@local', root)
   expect(chat).not.toHaveBeenCalled()
+})
+
+it('keeps a review that was put off for every page, until the hooks are others', async () => {
+  const chat = sink()
+  const pending = await getPendingHookApproval('sample@local', root)
+  putOffHookReview('sample@local', pending!.hooks.map(({ hash }) => hash))
+  expect(await getPendingHookApproval('sample@local', root), 'it still waits').toEqual({ ...pending, later: true })
+  await requestHookApproval('sample@local', root)
+  expect(chat).not.toHaveBeenCalled()
+  putOffHookReview('sample@local', ['another'])
+  await requestHookApproval('sample@local', root)
+  expect(chat).toHaveBeenCalledOnce()
 })
 
 it('tells every open page that a review was saved', () => {

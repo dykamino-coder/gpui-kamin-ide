@@ -6,7 +6,8 @@
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
-import { usePageRead } from '../../../lib/page-shown'
+import { onePageAsks, useOneAsks } from '../../../lib/one-asks'
+import { ownErrors } from '../../../lib/own-errors'
 import { showToast } from '../../../signals/toasts'
 import type { ApprovalHandler } from './hook-approval-display'
 
@@ -14,6 +15,8 @@ export interface PendingApproval {
   pluginId: string
   hooks: Array<{ event: string; matcher?: string; handler: ApprovalHandler; hash: string }>
   approvedHashes?: string[]
+  /** Put off in another page. */
+  later?: boolean
 }
 
 const PROJECT = 'project:'
@@ -68,11 +71,11 @@ export function useHookApprovalQueue(requestedOnly = false) {
   const asked = useRef(new Set<string>())
   /** Put off by the person, until the page starts anew or the hooks are others. */
   const later = useRef(new Map<string, string>())
-  const putOff = (item: PendingApproval) => later.current.get(item.pluginId) === hookSet(item)
+  const putOff = (item: PendingApproval) => item.later || later.current.get(item.pluginId) === hookSet(item)
 
   /** Shows what waits on the host now: a review saved elsewhere leaves, one that
    *  changed is shown as it is now, new ones follow. Only the last read counts. */
-  const { known, reread } = usePageRead(async (latest) => {
+  const { known, reread } = useOneAsks(requestedOnly || onePageAsks(), async (latest) => {
     arrived.current.clear()
     const items = await bridge.hooksListPendingPluginApprovals()
     if (!latest()) return
@@ -81,6 +84,7 @@ export function useHookApprovalQueue(requestedOnly = false) {
     setQueue((current) => {
       const kept = current.flatMap((item) => {
         const now = items.find(({ pluginId }) => pluginId === item.pluginId)
+        if (now && putOff(now) && !asked.current.has(item.pluginId)) return []
         return now ? [now] : arrived.current.has(item.pluginId) || asked.current.has(item.pluginId) ? [item] : []
       })
       const added = requestedOnly ? [] : items.filter(item => !putOff(item) && !current.some(({ pluginId }) => pluginId === item.pluginId))
@@ -98,7 +102,6 @@ export function useHookApprovalQueue(requestedOnly = false) {
         arrived.current.add(data.pluginId)
         setQueue(current => [...current.filter(item => item.pluginId !== data.pluginId), data])
       }))
-      refresh()
     }
     return () => { for (const stop of stops) stop?.() }
   }, [])
@@ -118,6 +121,8 @@ export function useHookApprovalQueue(requestedOnly = false) {
     later.current.set(item.pluginId, hookSet(item))
     asked.current.delete(item.pluginId)
     setQueue(current => current.filter(({ pluginId }) => pluginId !== item.pluginId))
+    // Not kept by the host: another page asks once more.
+    void ownErrors(bridge).hooksPutOffReview(item.pluginId, item.hooks.map(({ hash }) => hash)).catch(() => {})
   }
 
   return { queue, setQueue, reread, known, decideLater }

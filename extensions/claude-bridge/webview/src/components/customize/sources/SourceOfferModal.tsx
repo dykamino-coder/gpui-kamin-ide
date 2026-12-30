@@ -1,11 +1,11 @@
 import modal from '@kamin/bridge-ui/Modal.module.css'
 import type { JSX } from 'preact'
-import { useCallback, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList, SourceOffer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
-import { useShownRead } from '../../../lib/page-shown'
+import { onePageAsks, useOneAsks } from '../../../lib/one-asks'
 import { hasToken } from '../../../signals/ui'
 import { Button } from '../../ui/Button'
 import { SourcePicker } from './SourcePicker'
@@ -24,15 +24,23 @@ export interface SourceQuestion {
   fresh: boolean
 }
 
-/** The question itself. `onClose(left)`: how many things were put off. */
-export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion & { onClose: (left: number) => void }): JSX.Element {
+/** The question itself. `onClose(left)`: how many things were put off.
+ *  `open`: it stands here now; closed, it keeps what is selected. `onWork`: its
+ *  transfer runs or has just ended, and is seen to the end where it was begun. */
+export function SourceOfferDialog({ from, list, fresh, open = true, onWork, onClose }: SourceQuestion & {
+  open?: boolean
+  onWork?: (working: boolean) => void
+  onClose: (left: number) => void
+}): JSX.Element | null {
   const bridge = useBridge()
   const view = useSource(from, list, wasInUse)
   const dialog = useRef<HTMLDivElement>(null)
   const idle = idleHooks(view.items)
   const decided = !!view.result?.brought.length
-  useDialogFocus(true, dialog)
-  useEscapeLayer(true, escapePriority.dialog, () => { void close() }, () => dialog.current)
+  const working = !!view.progress || !!view.result
+  useEffect(() => { onWork?.(working) }, [working])
+  useDialogFocus(open, dialog)
+  useEscapeLayer(open, escapePriority.dialog, () => { void close() }, () => dialog.current)
 
   async function close(): Promise<void> {
     if (view.progress) return
@@ -41,6 +49,7 @@ export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion
     try { await bridge.putOffSource(from.id) } catch { /* it is asked again at the next start */ }
   }
 
+  if (!open) return null
   return (
     <div class={modal.overlay}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1} class={modal.modal} style="width:640px">
@@ -76,24 +85,32 @@ export function SourceOfferDialog({ from, list, fresh, onClose }: SourceQuestion
 export function SourceOfferModal(): JSX.Element | null {
   const bridge = useBridge()
   const [question, setQuestion] = useState<SourceQuestion>()
+  const [working, setWorking] = useState(false)
+  const busy = useRef(false)
+  const work = (now: boolean) => { busy.current = now; setWorking(now) }
   const answered = useRef(new Set<string>())
+  const asks = onePageAsks() && hasToken.value === true
 
   // A program is read when its turn comes: what came from the one before is in Bridge by then.
-  const look = useCallback(async () => {
+  const { known, reread } = useOneAsks(asks, async (latest) => {
+    if (!asks || busy.current) return
     const sources = await bridge.getSources().catch((): SourceInfo[] => [])
+    let next: SourceQuestion | undefined
     for (const from of sources.filter(({ id }) => !answered.current.has(id))) {
       // One that cannot be read does not hide the others, and is asked about at the next start.
       const { list, fresh } = await bridge.getSourceOffer(from.id).catch((): SourceOffer => ({ left: 0 }))
-      if (list) return setQuestion(current => current ?? { from, list, fresh: !!fresh })
+      if (!latest()) return
+      if (list) { next = { from, list, fresh: !!fresh }; break }
     }
-  }, [bridge])
-  useShownRead(look, [look])
+    setQuestion(current => current && current.from.id === next?.from.id ? current : next)
+  })
 
-  function next(id: string): void {
+  function close(id: string): void {
     answered.current.add(id)
     setQuestion(undefined)
-    void look()
+    work(false)
+    void reread()
   }
-  if (!question || hasToken.value !== true) return null
-  return <SourceOfferDialog key={question.from.id} {...question} onClose={() => next(question.from.id)} />
+  if (!question) return null
+  return <SourceOfferDialog key={question.from.id} {...question} open={known || working} onWork={work} onClose={() => close(question.from.id)} />
 }

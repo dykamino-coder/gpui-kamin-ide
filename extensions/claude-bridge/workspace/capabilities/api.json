@@ -837,6 +837,17 @@
     }
   },
   {
+    "id": "api:hooksPutOffReview",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:hooks:put-off-review"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
     "id": "api:hooksSave",
     "status": "supported-in-browser-host",
     "provider": "routes",

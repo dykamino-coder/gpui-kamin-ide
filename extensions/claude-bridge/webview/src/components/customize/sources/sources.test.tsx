@@ -21,7 +21,7 @@ vi.mock('../../../signals/toasts', () => ({ showToast }))
 const { SourcesPanel } = await import('./SourcesPanel')
 const { SourceOfferModal } = await import('./SourceOfferModal')
 const { SourceLeftNotice } = await import('./SourceLeftNotice')
-const { hasToken } = await import('../../../signals/ui')
+const { hasToken, initializing } = await import('../../../signals/ui')
 
 const item = (key: string, more: Partial<SourceItem> = {}): SourceItem =>
   ({ key, kind: key.split('/')[0] as SourceItem['kind'], name: key.split('/')[1]!, state: 'new', ...more })
@@ -49,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   bridge.getSources.mockResolvedValue([CLAUDE])
   hasToken.value = true
+  initializing.value = false
 })
 afterEach(() => { render(null, root); root.remove() })
 

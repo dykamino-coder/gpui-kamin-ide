@@ -33,8 +33,7 @@ export function PluginsPanel(): JSX.Element {
   const [installedPlugins, setInstalledPlugins] = useState<InstalledPluginInfo[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  // Background revalidation in progress (cache already painted) — drives the
-  // thin non-blocking progress bar instead of the full-surface spinner.
+  // Read again behind the cards that are shown already: the bar, not the spinner.
   const [bgRefreshing, setBgRefreshing] = useState(false)
   const [loadProgress, setLoadProgress] = useState<{ done: number; total: number; current: string | null } | null>(null)
   const [showCloneForm, setShowCloneForm] = useState(false)

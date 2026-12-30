@@ -19,9 +19,9 @@ let container: HTMLDivElement
 let listed: ReturnType<typeof approval>[]
 let reviewed: (pluginId: string) => void
 
-beforeEach(() => {
-  vi.resetModules()
-  toasts.showToast.mockClear()
+beforeEach(async () => {
+  vi.resetModules(); toasts.showToast.mockClear()
+  ;(await import('../../../signals/ui')).initializing.value = false
   container = document.createElement('div')
   document.body.append(container)
   listed = [approval('t188cx@t188local'), approval('t188ok@t188local')]
@@ -30,7 +30,7 @@ beforeEach(() => {
     onPluginHooksReviewed: (listener: typeof reviewed) => { reviewed = listener; return () => {} },
     hooksListPendingPluginApprovals: vi.fn(async (owner?: string) => listed.filter(item => !owner || item.pluginId === owner)),
     hooksSetPluginApproval: vi.fn(async () => ({ ok: true })),
-    hooksPluginApprovalUpload: vi.fn(async () => ({ ok: true })),
+    hooksPluginApprovalUpload: vi.fn(async () => ({ ok: true })), hooksPutOffReview: vi.fn(async () => {}),
   } as unknown as Window['kaminBridge']
 })
 afterEach(() => {

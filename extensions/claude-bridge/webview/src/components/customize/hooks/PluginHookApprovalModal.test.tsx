@@ -2,6 +2,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { initializing } from '../../../signals/ui'
 import { PluginHookApprovalModal } from './PluginHookApprovalModal'
 import { showToast } from '../../../signals/toasts'
 
@@ -42,7 +43,9 @@ beforeEach(() => {
     hooksListPendingPluginApprovals: () => new Promise<Approval[]>(resolve => { resolvePending = resolve }),
     hooksSetPluginApproval: save,
     hooksPluginApprovalUpload: uploaded,
+    hooksPutOffReview: async () => {},
   } as unknown as Window['kaminBridge']
+  initializing.value = false
   act(() => { render(<PluginHookApprovalModal />, container) })
 })
 afterEach(() => {
@@ -74,7 +77,8 @@ function tab(shiftKey = false) {
 }
 
 it('focuses mount-time pending approvals as soon as the dialog is committed', async () => {
-  await act(async () => { resolvePending([approval('first')]) })
+  // No time passes: a focus put off to the next frame would come too late.
+  await act(async () => { resolvePending([approval('first')]); await vi.advanceTimersByTimeAsync(0) })
   expect(document.activeElement).toBe(dialog())
 })
 

@@ -92,7 +92,7 @@ it('tells the page of a chat its new name, once', () => {
   expect(tell.tellName.mock.calls[0][2].name()).toBe('Harbour')
 })
 
-it('one page of all asks for the token, and every page learns that it is there', () => {
+it('one page of all asks what concerns the whole program, and every page learns that the token is there', () => {
   ide.all = [{ id: 'a', open: true, name: 'A' }, { id: 'b', open: true, name: 'B' }]
   ide.active = { id: 'a' }
   const f = fixture()
@@ -101,7 +101,7 @@ it('one page of all asks for the token, and every page learns that it is there',
   tell.tellPlace.mockClear()
   ide.active = { id: 'b' }
   ide.activated!()
-  expect(fronts(), 'with a token nobody asks').toEqual([])
+  expect(fronts()).toEqual([['A', false], ['B', true]])
   f.save('')
   expect(f.broadcast).toHaveBeenLastCalledWith('config-ready', false)
   expect(fronts()).toEqual([['A', false], ['B', true]])

@@ -98,8 +98,12 @@ export interface HooksApi {
         hash: string
       }>
       approvedHashes: string[]
+      /** Put off in this run of the program: no page opens it by itself. */
+      later?: boolean
     }>
   >
+  /** "Not now" to the review of these hooks: for every page, until the next start. */
+  hooksPutOffReview(owner: string, hashes: string[]): Promise<void>
   /** `seen`: what the review showed. The host refuses to save a review of anything else. */
   hooksSetPluginApproval(
     pluginId: string,

@@ -17,7 +17,7 @@ const independent = new Set([
   'get-connection-state', 'get-cwd', 'get-editor-selection', 'get-machine-id', 'home-sync:get',
   'home-sync:set', 'hooks:active', 'hooks:clear-log', 'hooks:delete', 'hooks:get-library',
   'hooks:get-plugin-approval', 'hooks:install-template', 'hooks:list', 'hooks:list-all',
-  'hooks:list-pending-plugin-approvals', 'hooks:plugin-approval-upload', 'hooks:save',
+  'hooks:list-pending-plugin-approvals', 'hooks:plugin-approval-upload', 'hooks:put-off-review', 'hooks:save',
   'hooks:set-plugin-approval', 'hooks:test', 'jsonl:download-all', 'layout:get', 'layout:set', 'logs:clear',
   'logs:list', 'lsp:list', 'lsp:restart', 'mcp-deny', 'mcp-respond', 'mcp:add-server', 'mcp:clear-test-log',
   'mcp:get-prompt', 'mcp:get-prompts', 'mcp:get-resources', 'mcp:get-servers', 'mcp:get-test-log',

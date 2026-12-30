@@ -17,7 +17,12 @@ export interface PendingPluginHookApproval {
   pluginId: string
   hooks: Array<{ event: string; matcher?: string; handler: any; hash: string }>
   approvedHashes: string[]
+  /** The person put this review off: no page opens it by itself in this run. */
+  later?: boolean
 }
+
+/** The hooks of the reviews that were put off, by owner. */
+const putOffReviews = new Map<string, string>()
 
 function hookReviewMarker(hashes: string[]): string {
   const digest = crypto.createHash('sha256').update([...hashes].sort().join(','), 'utf-8').digest('hex').slice(0, 16)
@@ -40,7 +45,8 @@ function approvalEntries(pluginId: string, hooks: HookSettings): PendingPluginHo
       }
     }
   }
-  return { pluginId, hooks: flat, approvedHashes: approvedHashes(pluginId) ?? [] }
+  const later = putOffReviews.get(pluginId) === hookReviewMarker(flat.map(hook => hook.hash))
+  return { pluginId, hooks: flat, approvedHashes: approvedHashes(pluginId) ?? [], ...(later ? { later } : {}) }
 }
 
 /** What the owner's hooks are now; null: no such plugin. */
@@ -131,7 +137,12 @@ function announceWaiting(pending: PendingPluginHookApproval): void {
 
 export async function requestHookApproval(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<void> {
   const pending = await getPendingHookApproval(pluginId, pluginRoot, catalog)
-  if (pending) announceWaiting(pending)
+  if (pending && !pending.later) announceWaiting(pending)
+}
+
+/** "Not now" holds for every page, until the program starts anew or the hooks are others. */
+export function putOffHookReview(owner: string, hashes: string[]): void {
+  putOffReviews.set(owner, hookReviewMarker(hashes))
 }
 
 /** Every page drops this plugin's open review and re-reads what it shows of it. */

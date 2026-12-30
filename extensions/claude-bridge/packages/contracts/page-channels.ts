@@ -65,6 +65,7 @@ export const INVOKE = {
   hooksListPendingPluginApprovals: 'hooks:list-pending-plugin-approvals',
   hooksSetPluginApproval: 'hooks:set-plugin-approval',
   hooksPluginApprovalUpload: 'hooks:plugin-approval-upload',
+  hooksPutOffReview: 'hooks:put-off-review',
   openImageDialog: 'open-image-dialog',
   openFileDialog: 'open-file-dialog',
   openExternal: 'open-external',

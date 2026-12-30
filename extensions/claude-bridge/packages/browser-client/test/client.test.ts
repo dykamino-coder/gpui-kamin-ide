@@ -425,7 +425,7 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   await call(client.hooks.setPluginApproval('p@m', ['h1']), 'hooks:set-plugin-approval', ['p@m', ['h1']], { ok: true })
   await call(client.hooks.setPluginApproval(review, []), 'hooks:set-plugin-approval', ['p@m', [], { hooks: ['h1'], approved: ['h0'] }], { ok: false })
   await call(client.hooks.pluginApprovalUpload('p@m'), 'hooks:plugin-approval-upload', ['p@m'], { ok: true, live: true })
-
+  await call(client.hooks.putOffReview(review), 'hooks:put-off-review', ['p@m', ['h1']], undefined)
   await call(client.sources.found(), 'sources:found', [], [{ id: 'claude', name: 'Claude Code', folder: '~/.claude' }])
   await call(client.sources.list('claude'), 'sources:list', ['claude'], { source: 'claude', items: [], unreadable: [] })
   await call(client.sources.take('claude', ['skill/a']), 'sources:take', ['claude', ['skill/a']], { brought: ['skill/a'], failed: [] })
