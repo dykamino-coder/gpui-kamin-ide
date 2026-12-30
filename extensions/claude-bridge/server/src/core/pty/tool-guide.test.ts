@@ -2,7 +2,7 @@
 import 'reflect-metadata'
 import { expect, it } from 'vitest'
 import { CLIENT_TOOLS, type ClientToolName } from '@kamin/bridge-contracts/client-tools'
-import { KNOWN_ENGINES } from '@kamin/bridge-contracts/engine-types'
+import { AGENT_ENGINES } from '../engine/engines'
 import { offeredByBridge, TOOL_GUIDE } from '@kamin/bridge-contracts/tool-guide'
 import { sessionToolCatalog } from './mcp-session-catalog'
 
@@ -18,7 +18,7 @@ it('describes every registered client tool', () => {
   }
 })
 
-for (const { id } of KNOWN_ENGINES) {
+for (const id of AGENT_ENGINES) {
   it('shows the client tools available through the gateway for ' + id, () => {
     const catalog = sessionToolCatalog({ engine: id, host, registeredTools: [] })
     const names = new Set(catalog.tools.map(tool => tool.name))
