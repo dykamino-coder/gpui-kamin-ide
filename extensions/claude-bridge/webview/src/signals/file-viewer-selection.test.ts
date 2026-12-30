@@ -1,23 +1,40 @@
 // W02: the editor selection read when listeners start is older than any
 // selection event that arrived meanwhile; it must not replace a newer one.
-import { afterEach, expect, it } from 'vitest'
-import { applyEditorSelection, hostEditorSelection, seedEditorSelection } from './file-viewer'
+import { activeTabId } from './tabs'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { activeSelection, applyEditorSelection, hostEditorSelection, seedEditorSelection } from './file-viewer'
 
 const sel = (path: string) => ({ path, startLine: 1, endLine: 2, text: path }) as never
+beforeEach(() => { activeTabId.value = 'a' })
 afterEach(() => { hostEditorSelection.value = null })
 
 it('a late initial read does not replace a selection event that came after it was asked', async () => {
   let answer!: (value: never) => void
-  const seeded = seedEditorSelection(() => new Promise((resolve) => { answer = resolve }))
-  applyEditorSelection(sel('new.ts'))
-  answer(sel('old.ts'))
+  const seeded = seedEditorSelection('a', () => new Promise((resolve) => { answer = resolve }))
+  applyEditorSelection('a', sel('new.ts'))
+  answer({ tabId: 'a', selection: sel('old.ts') } as never)
   await seeded
-  expect(hostEditorSelection.value).toEqual(sel('new.ts'))
+  expect(activeSelection.value).toEqual(sel('new.ts'))
 })
 
 it('the initial read is used when no event came first, and a failed read changes nothing', async () => {
-  await seedEditorSelection(async () => sel('first.ts'))
-  expect(hostEditorSelection.value).toEqual(sel('first.ts'))
-  await seedEditorSelection(async () => { throw new Error('no editor') })
-  expect(hostEditorSelection.value).toEqual(sel('first.ts'))
+  await seedEditorSelection('a', async () => ({ tabId: 'a', selection: sel('first.ts') }))
+  expect(activeSelection.value).toEqual(sel('first.ts'))
+  await seedEditorSelection('a', async () => { throw new Error('no editor') })
+  expect(activeSelection.value).toEqual(sel('first.ts'))
+})
+it('ignores focus changes in other chats, unscoped replies and late events', async () => {
+  applyEditorSelection('a', sel('own.ts'))
+  applyEditorSelection('b', null)
+  applyEditorSelection('b', sel('other.ts'))
+  expect(activeSelection.value).toEqual(sel('own.ts'))
+  activeTabId.value = 'b'
+  expect(activeSelection.value).toBeNull()
+  await seedEditorSelection('b', async () => sel('legacy.ts'))
+  expect(activeSelection.value).toBeNull()
+  applyEditorSelection('b', sel('other.ts'))
+  applyEditorSelection('a', null)
+  expect(activeSelection.value).toEqual(sel('other.ts'))
+  applyEditorSelection('b', null)
+  expect(activeSelection.value).toBeNull()
 })

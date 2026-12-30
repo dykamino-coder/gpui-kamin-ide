@@ -1,6 +1,7 @@
 import type { JSX, RefObject } from 'preact'
 import { useRef, useEffect, useState } from 'preact/hooks'
 import { tabPromptReady, mcpLoading } from '../../signals/connection'
+import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
 import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
@@ -50,7 +51,8 @@ export function PromptTextarea({
   const isBusy = turnBusy(tabId) || (!isDisconnected && mcp)
 
   const resumeNotFound = tab?.resumeNotFound === true
-  const placeholder = resumeNotFound
+  const paused = activeEngineRefusal.value !== null
+  const placeholder = paused ? 'Chat paused. You can still draft a message.' : resumeNotFound
     ? ''
     : isBusy
       ? 'Type to queue message... (will send when ready)'
@@ -70,7 +72,8 @@ export function PromptTextarea({
     return () => observer.disconnect()
   }, [ref])
   const tiny = size === 'tiny'
-  const hint = size === 'wide' || resumeNotFound ? placeholder
+  const hint = paused && size !== 'wide' ? (tiny ? 'Draft…' : 'Chat paused. Draft a message…')
+    : size === 'wide' || resumeNotFound ? placeholder
     : isBusy ? (tiny ? 'Queue…' : 'Queue a message…')
     : tab?.dormant ? (tiny ? 'Continue…' : 'Continue this chat…')
     : tab?.refusal === 'session-limit' && connStatus !== 'connected' ? (tiny ? 'Session limit' : 'Session limit reached')

@@ -107,9 +107,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   stopHost = dispose
   context.subscriptions.push({ dispose: () => dispose() })
-  // Push the host Monaco editor's active file + selection to the composer's
-  // "attach file" toggle (editor-context on send).
-  context.subscriptions.push(installEditorContext(host))
+  context.subscriptions.push(installEditorContext(host, sessionsBridge))
   // Status-bar item: MCP servers connected/errored → click opens the MCP page.
   context.subscriptions.push(installMcpStatusBar(host.getMcpManager()))
 

@@ -9,7 +9,7 @@ const f = vi.hoisted(() => ({
   port: undefined as InputDraftPort | undefined,
   storage: new Map<string, string>(),
   persist: vi.fn(), sent: vi.fn(), selection: vi.fn(), stop: vi.fn(),
-  bridge: { getConfig: async () => ({}), listSkills: async () => [] },
+  bridge: { retryStoredConversation: vi.fn(), openExternal: vi.fn(), getConfig: async () => ({ serverUrl: 'wss://bridge.example.test/ws/session' }), listSkills: async () => [] },
 }))
 vi.mock('../../lib/storage', () => ({ storage: { batch: (apply: () => void) => apply(),
   getItem: (key: string) => f.storage.get(key) ?? null,
@@ -38,7 +38,7 @@ import type { NavigationPanel as Panel } from '@kamin/bridge-submissions/navigat
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
-import { pendingAttachments } from '../../signals/ui'
+import { modelMenuRequest, pendingAttachments } from '../../signals/ui'
 import { attachActiveFile } from '../../signals/file-viewer'
 import { draftOwner, draftOperations, draftValue, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
@@ -73,8 +73,28 @@ afterEach(async () => {
 })
 async function mount() { await act(() => render(<InputBar />, root)); await tick() }
 
-
-
+it('shows a refusal on mount, opens the model menu and retries without losing a draft', async () => {
+  const id = activeTabId.peek()!
+  tabs.value = [{ ...tabs.peek()[0]!, status: 'error', error: 'Claude is not signed in on this Bridge server.' }]
+  await mount()
+  const notice = root.querySelector('.engine-refusal')!
+  expect(notice.textContent).toContain('Claude is signed out')
+  await type('keep this')
+  await enter()
+  expect(f.sent).not.toHaveBeenCalled()
+  const [dashboard, choose, retry] = notice.querySelectorAll('button')
+  dashboard!.click()
+  await tick()
+  expect(f.bridge.openExternal).toHaveBeenCalledWith('https://bridge.example.test/ui')
+  choose!.click()
+  expect(modelMenuRequest.peek()).not.toBeNull()
+  modelMenuRequest.value = null
+  retry!.click()
+  expect(f.bridge.retryStoredConversation).toHaveBeenCalledWith(id)
+  await act(() => { tabs.value = [{ ...tabs.peek()[0]!, status: 'connected', engine: 'codex' }] })
+  expect(root.querySelector('.engine-refusal')).toBeNull()
+  expect(field().value).toBe('keep this')
+})
 
 it('opens the keyboard picker from the real composer before passive effects, navigates and returns focus', async () => {
   tabs.value = tabs.peek().map((tab) => ({ ...tab, engine: 'codex' }))

@@ -17,7 +17,13 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
   const args = frame.args as unknown[]
   const [first] = args
   switch (frame.channel) {
+    // Списки и вход принадлежат аккаунту. Ответ приходит с id чата, давшего сокет.
+    case 'agent-preferences':
+    case 'engine-models':
+    case 'codex-models':
+      return chat && typeof first === 'string' && (first === chat || page.sameAccount?.(chat, first)) ? frame : undefined
     // Which chat the window has in front is no matter of this page.
+    case 'editor-selection': return first === chat ? frame : undefined
     case 'tab:switched': return undefined
     case 'tab:list-changed': return { ...frame, args: [only(first, page), ...args.slice(1)] } as HostFrame
     case 'tab:created': return (first as Listed | undefined)?.id === chat ? frame : undefined
@@ -30,7 +36,9 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
 export interface OneChat {
   chat: () => string | undefined
   name?: () => string | undefined
+  editor?: () => NonNullable<StartState['editor']>['selection']
   front?: () => boolean
+  sameAccount?: (a: string, b: string) => boolean
 }
 type Page = { one?: OneChat } | undefined
 
@@ -42,10 +50,12 @@ export function answerOfChat(page: Page, channel: string, result: unknown): unkn
   switch (channel) {
     case 'view:start': {
       const { activeSwitch: _, ...start } = result as StartState
-      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one) }
+      const editor = chat && one.editor ? { tabId: chat, selection: one.editor() } : undefined
+      return { ...start, editor, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one) }
     }
     case 'tab:list': return only(result, one)
     case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }
+    case 'get-editor-selection': return chat && (result as { tabId?: string } | null)?.tabId === chat ? result : null
     case 'tab:get-active': return chat ?? null
     // The pins and the order are the window's, as in `view:start`.
     case 'tabs:restore-state': return []

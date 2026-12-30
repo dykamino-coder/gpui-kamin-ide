@@ -19,6 +19,7 @@ import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
 import { PromptTextarea } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
+import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
 import { KeptRefusalNotice } from './KeptRefusalNotice'
 import { sendHint, SendButton } from './SendButton'
@@ -68,10 +69,11 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const tabId = activeTabId.value
   const tab = tabs.value.find((t) => t.id === tabId)
   const atSessionLimit = waitingForSessionSlot(tab)
-  const connStatus = tab?.status ?? 'disconnected'
+  const refusal = activeEngineRefusal.value
+  const connStatus = refusal ? 'error' : tab?.status ?? 'disconnected'
   // The same answer the Escape key uses (lib/turn-busy): a prompt not known to
   // be ready or an engine still reporting work keeps Stop in place.
-  const isBusy = turnBusy(tabId)
+  const isBusy = !refusal && turnBusy(tabId)
   const canSteer = isBusy && !!engineInfo(tab?.engine).immediateClarification
   // The chat still shows the PREVIOUS session while a big one replays, but
   // `activeTabId` already points at the new one. Sending in that window delivers
@@ -131,7 +133,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
       returnToMessage(tabId)
       return
     }
-    if (tab?.resumeNotFound || atSessionLimit) return
+    if (tab?.resumeNotFound || atSessionLimit || refusal) return
 
     // Never send into the gap between "session selected" and "session shown", or
     // while its transcript is still downloading. A reconnecting chat takes the
@@ -259,7 +261,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
     const typed = !!value.trim()
     setHasText(typed)
     // A synchronized draft resizes the prompt but only its author wakes the CLI.
-    if (restored || !tabId || !typed) return
+    if (restored || !tabId || !typed || refusal) return
     if (waking) wakeDormant()
     else if (tabHibernation.peek().get(tabId) === 'asleep') {
       setTabHibernation(tabId, 'waking')
@@ -295,11 +297,9 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         </div>
       )}
       {tabId && <KeptRefusalNotice bridge={bridge} tabId={tabId} input={() => textareaRef.current?.value ?? ''} />}
-      {connStatus === 'error' && tab?.error && !(tab.resumeNotFound && tab.error === RESUME_NOT_FOUND) && (
-        <ConnectionErrorNotice
-          error={tab.error}
-          onRetry={tabId && !tab.resumeNotFound ? () => bridge.retryStoredConversation(tabId) : undefined}
-        />
+      {tab && (refusal || (connStatus === 'error' && tab.error && !(tab.resumeNotFound && tab.error === RESUME_NOT_FOUND))) && (
+        <ConnectionErrorNotice error={tab.error ?? ''} refusal={refusal}
+          onRetry={tab.resumeNotFound ? undefined : () => waking ? wakeDormant() : bridge.retryStoredConversation(tab.id)} />
       )}
       <ActiveFileStatusBar />
       <div class="input-wrapper">
@@ -362,9 +362,9 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
               />
               <SendButton
                 mode={sendMode}
-                hint={sendHint(isBusy, canSteer)}
+                hint={refusal?.message ?? sendHint(isBusy, canSteer)}
                 queueCount={qCount}
-                disabled={sendMode !== 'stop' && currentOperations.length > 0}
+                disabled={sendMode !== 'stop' && (!!refusal || currentOperations.length > 0)}
                 onClick={() => handleButtonClick()}
               />
             </>

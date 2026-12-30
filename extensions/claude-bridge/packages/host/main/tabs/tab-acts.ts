@@ -3,6 +3,7 @@
 import type { SubmissionAction } from '@kamin/bridge-submissions'
 import type { AgentEngine } from '../../shared/types'
 import type { ConnectionManager } from '../ws/kaminide-tab'
+import { requestAccountModels } from './account-models'
 import { wakeTab } from './attach'
 import type { OpenTabs } from './open-tabs'
 
@@ -91,15 +92,26 @@ export class TabActs {
     if (before !== chat?.goesTo()?.engine) this.open.tellListChanged()
   }
 
+  sameAccount(first: string, second: string): boolean {
+    const a = this.open.byId.get(first)?.config
+    const b = this.open.byId.get(second)?.config
+    return !!a && !!b && a.serverUrl === b.serverUrl && a.token === b.token
+  }
+
   /** An engine's model list belongs to the account, not to a chat: a chat
    *  without a socket (dormant) asks over another open chat. With none open,
    *  opening its menu is an act in it: it attaches and asks once it is back. */
   requestEngineModels(tabId: string, engine: AgentEngine, preferences: boolean): void {
-    const own = this.connection(tabId)
-    if (!own) return
-    if (own.requestEngineModels(engine, preferences)) return
-    for (const { connection } of this.open.byId.values())
-      if (connection !== own && connection.requestEngineModels(engine, preferences)) return
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    const own = tab.connection
+    const refused = own.getState().status === 'error'
+    if (!refused && own.requestEngineModels(engine, preferences)) return
+    for (const [id, { connection }] of this.open.byId) {
+      if (connection === own || !this.sameAccount(tabId, id)) continue
+      if (connection.getState().status === 'connected' && connection.requestEngineModels(engine, preferences)) return
+    }
+    if (refused) return requestAccountModels(this.open, tab, engine, preferences)
     wakeTab(this.open, tabId)
     own.requestEngineModels(engine, preferences, true)
   }
