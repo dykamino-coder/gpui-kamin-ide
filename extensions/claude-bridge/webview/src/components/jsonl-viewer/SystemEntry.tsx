@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { NoticeLine } from './NoticeLine'
-import { plainNotice, serviceLabel, endedPromptLine, systemEntryDraws } from '@kamin/bridge-client/chat-view'
+import { plainNotice, serviceLabel, singleLineNotice, endedPromptLine, systemEntryDraws } from '@kamin/bridge-client/chat-view'
 import { hasCliXmlTags } from './cli-xml'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { CliXmlContent } from './CliXmlContent'
@@ -135,7 +135,7 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   if (entry.subtype === 'permissions_reset') return <PermissionsResetLine entry={entry} />
   // turn_duration / other meta subtypes are CLI timing bookkeeping — hide.
   if (entry.subtype === 'turn_duration') return null
-  if (entry.subtype === 'api_error' || entry.subtype === 'task_notification') return <NoticeLine entry={entry} />
+  if (entry.subtype === 'api_error' || entry.subtype === 'task_notification' || singleLineNotice(entry)) return <NoticeLine entry={entry} />
   const ended = endedPromptLine(entry)
   const command = typeof entry.content === 'string' && hasCliXmlTags(entry.content) && /<(?:command-name|bash-input|(?:local-command|bash)-std)/.test(entry.content)
   if (!ended && !command && entry.level !== 'warning' && entry.level !== 'error') return <NoticeLine entry={entry} />

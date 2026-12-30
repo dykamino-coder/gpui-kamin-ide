@@ -15,7 +15,6 @@ import {
   LEGACY_ENGINE,
   LEGACY_MODEL_REQUESTS,
   undescribedEngine,
-  type KaminBridgeApi,
   type AgentEngine,
   type AgentEngineInfo,
   type DescribedEngineInfo,
@@ -114,6 +113,7 @@ export function requestingCatalog(engine: AgentEngine, timeoutMs = CATALOG_REPLY
       ...engineCatalogs.value,
       [engine]: {
         ...(catalog ?? { engine, models: [] }),
+        noReply: true,
         error: `${engineInfo(engine).name} did not send its models. Open this menu again to retry.`,
       },
     }
@@ -131,7 +131,9 @@ export function receiveEngineModels(payload: EngineModelsPayload): void {
     rememberModelNames(engine, models)
     // A list that could not be read again is still the last one known.
     const known = payload.error && !models.length ? engineCatalogs.peek()[engine] : undefined
-    engineCatalogs.value = { ...engineCatalogs.peek(), [engine]: { ...known, ...payload, models: known?.models ?? models } }
+    const next = { ...known, ...payload, models: known?.models ?? models }
+    if (!payload.noReply) delete next.noReply
+    engineCatalogs.value = { ...engineCatalogs.peek(), [engine]: next }
   })
 }
 
@@ -144,6 +146,7 @@ export function receiveEngineAccount(engine: unknown, account: CodexAccountInfo)
     const auth = engineAuth.value
     if (auth) engineAuth.value = { ...auth, [engine]: { loggedIn: account.loggedIn, reason } }
     engineCatalogs.value = { ...engineCatalogs.value, [engine]: { ...catalog, signedOut: reason } }
+    if (account.loggedIn) clearRefusal(engine)
   })
 }
 
@@ -186,13 +189,24 @@ export function receiveLegacyModels(data: CodexModelsPayload): void {
   }
 }
 
+function clearRefusal(engine: AgentEngine): void {
+  const catalog = engineCatalogs.peek()[engine]
+  if (!catalog?.error && !catalog?.signedOut && !catalog?.unavailable) return
+  engineCatalogs.value = { ...engineCatalogs.peek(), [engine]: { engine, models: catalog.models } }
+}
+
 export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
   batch(() => {
     const support = registrySupport(data)
     if (support !== null) serverListsEngines.value = support
     if (isAgentEngine(data.defaultEngine)) defaultEngine.value = data.defaultEngine
     if (Array.isArray(data.engines)) engines.value = data.engines.filter((info) => isAgentEngine(info?.id))
-    if (data.auth && typeof data.auth === 'object') engineAuth.value = data.auth
+    if (data.auth && typeof data.auth === 'object') {
+      for (const { id } of engines.peek()) {
+        if (data.auth[id]?.loggedIn && !engineAuth.peek()?.[id]?.loggedIn) clearRefusal(id)
+      }
+      engineAuth.value = data.auth
+    }
   })
 }
 
@@ -214,7 +228,8 @@ export function engineBlock(
   if (catalog?.unavailable) return `${name} is unavailable: ${catalog.unavailable}`
   // The live push (preferences or account) is newer than the last list reply.
   const state = auth?.[engine]
-  if (state?.loggedIn === false) return state.reason ?? `${name} is not signed in on this Bridge server.`
+  if (state?.loggedIn === false) return state.reason ?? catalog?.signedOut ??
+    (!catalog?.noReply && catalog?.error || `${name} is not signed in on this Bridge server.`)
   if (state?.loggedIn === true) return null
   return catalog?.signedOut ?? null
 }
@@ -231,18 +246,4 @@ export function noEngineNotice(names: readonly string[]): string {
   return `${list} ${verb} signed in on this Bridge server. Sign in from the Bridge dashboard.`
 }
 
-/** The Bridge dashboard of the server behind `serverUrl` (ws(s)://host/ws/session). */
-export function dashboardUrl(serverUrl: string): string {
-  const base = serverUrl
-    .trim()
-    .replace(/^ws(s?):\/\//i, 'http$1://')
-    .replace(/\/ws\/session\/?$/, '')
-    .replace(/\/+$/, '')
-  return `${base}/ui`
-}
-
-export function openBridgeDashboard(bridge: KaminBridgeApi): void {
-  void bridge.getConfig()
-    .then(cfg => { if (cfg?.serverUrl) return bridge.openExternal(dashboardUrl(cfg.serverUrl)) })
-    .catch(() => { /* no server configured */ })
-}
+export { dashboardUrl, openBridgeDashboard } from '../lib/bridge-dashboard'

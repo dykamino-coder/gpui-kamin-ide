@@ -687,6 +687,22 @@ pre.hljs-block::-webkit-scrollbar-corner,
 }
 
 .file-selection-count { flex-shrink: 0; }
+.file-selection-many { flex-shrink: 0; }
+.file-selection-many > span:last-child { display: none; }
 @container file-status (max-width: 455px) {
-  .file-selection-count { display: none; }
+  .file-selection-count, .file-selection-span { display: none; }
+}
+@container file-status (max-width: 355px) {
+  .file-selection-many ~ span [role=switch] > span:last-child {
+    position: absolute;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container file-status (max-width: 290px) {
+  .file-selection-many > span:first-child { display: none; }
+  .file-selection-many > span:last-child { display: inline; }
 }

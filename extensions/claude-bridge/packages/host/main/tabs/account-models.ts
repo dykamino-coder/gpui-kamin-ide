@@ -22,7 +22,7 @@ function start(open: OpenTabs, tab: Tab): Ask {
   const target = open.window.webContents
   const fail = (engine: AgentEngine) => {
     if (current()) emitPageEvent(target, 'engine-models', tab.id, {
-      engine, models: [], error: 'Could not load models. Reopen the menu to retry.',
+      engine, models: [], noReply: true, error: 'Could not load models. Reopen the menu to retry.',
     })
   }
   let socket: WebSocket

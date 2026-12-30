@@ -58,4 +58,4 @@ export { createTodoReader, type TodoSnapshot } from './view/tasks/todos.js'
 export type { TaskHistory, TaskReader, TaskSource } from './view/tasks/task-reader.js'
 export { projectTaskRows } from './view/tasks/task-rows.js'
 
-export { feedKind, hiddenContext, delivery, taskState, serviceLabel, plainNotice, serviceFailure } from './view/services/index.js'
+export { feedKind, hiddenContext, delivery, taskState, serviceLabel, plainNotice, serviceFailure, singleLineNotice } from './view/services/index.js'

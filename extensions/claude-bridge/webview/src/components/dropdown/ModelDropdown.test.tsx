@@ -78,6 +78,7 @@ function rows(node: VNode<any>): Row[] {
 }
 
 const row = (node: VNode<any>, name: string): Row => rows(node).find(r => r.name === name)!
+const mainAgent = (node: VNode<any>, name: string) => submenu(node, 'Main agent for new chats').find(o => o.name === name)!
 const submenu = (node: VNode<any>, name: string): Option[] => options(row(node, name).children)
 
 /** The one line at the top of a submenu saying what a pick there does. */
@@ -365,7 +366,6 @@ describe('model selector follows which engines the server is signed in to', () =
 
   const claudeModels = (node: VNode<any>) => submenu(node, 'Claude')
   const gptModel = (node: VNode<any>) => submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!
-  const mainAgent = (node: VNode<any>, name: string) => submenu(node, 'Main agent for new chats').find(o => o.name === name)!
 
   it('offers only the engines the server reports', () => {
     signedIn(true, true)
@@ -487,6 +487,30 @@ describe('model selector with a family-variant engine', () => {
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
     submenu(render(), 'Antigravity').find(o => o.name === 'Claude Opus 5.6')!.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6-low', 'antigravity')
+  })
+
+  it.each([false, null])('handles the 6.3.289 catalog error from a healthy chat (loggedIn %s)', loggedInState => {
+    tab('claude', 'claude-opus-5-6')
+    const error = 'Antigravity is not signed in on this Bridge server. Ask an administrator to sign in from the dashboard.'
+    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: { loggedIn: loggedInState, reason: null } } })
+    receiveEngineModels({ engine: 'antigravity', models: [], error })
+    const detail = loggedInState === false ? 'Signed out' : 'Unavailable'
+    const node = render()
+    expect(row(node, 'Antigravity')).toMatchObject({ detail, disabledReason: error })
+    expect(mainAgent(node, 'Antigravity')).toMatchObject({ disabled: true, description: detail, disabledReason: error })
+    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: loggedIn } })
+    expect(mainAgent(render(), 'Antigravity').disabled).toBe(false)
+  })
+
+  it('distinguishes no reply from an error that includes cached models', () => {
+    tab('claude', 'claude-opus-5-6')
+    const error = 'No list available'
+    receiveEngineModels({ engine: 'antigravity', models: [], error, noReply: true })
+    expect(mainAgent(render(), 'Antigravity').disabled).toBe(false)
+    receiveEngineModels({ engine: 'antigravity', models: [neon], error })
+    expect(row(render(), 'Antigravity')).toMatchObject({ detail: 'Unavailable', disabledReason: error })
+    receiveEngineModels({ engine: 'antigravity', models: [neon] })
+    expect(mainAgent(render(), 'Antigravity').disabled).toBe(false)
   })
 
   it('offers it as the main agent and greys it out when signed out', () => {

@@ -1,0 +1,1 @@
+Expose all anchor and caret byte offsets in primary-first order so extensions and chat can follow column and multiple selections without copying the buffer.
