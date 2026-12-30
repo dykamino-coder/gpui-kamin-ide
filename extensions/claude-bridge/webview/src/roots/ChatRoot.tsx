@@ -54,7 +54,9 @@ function ChatPanelContents(): JSX.Element {
 // terminal + input + widgets + agent tiles + plan/todos. Sessions themselves are
 // KaminIDE-native (bound by the extension's SessionsBridge); this panel just
 // shows whichever is active. Runs its own bridge listeners (separate iframe).
-export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}): JSX.Element {
+// A mounted Preact node links back to its parents. Keeping one in the root
+// props can hold the previous chat trees across every switch.
+export function ChatRoot({ renderAboveInput }: { renderAboveInput?: () => ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const { isDragging } = useDragDrop()
   const promptDebounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
@@ -122,7 +124,7 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
           <PluginUpdateNotice tabId={tabId} />
           <CliLinkNotice tabId={tabId} />
           <WidgetsPanel />
-          <InputBar>{aboveInput}</InputBar>
+          <InputBar>{renderAboveInput?.()}</InputBar>
         </ZenBody>
       </div>
       {overlays}
