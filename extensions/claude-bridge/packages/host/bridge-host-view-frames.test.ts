@@ -21,9 +21,11 @@ const of = (page: ReturnType<ReturnType<typeof host>['attach']>, channel: string
 const cap = { type: 'session:submission', sessionId: 's1', id: '', capable: true, retryable: false }
 const idle = { rawTitle: '', isWorking: false, hookDriven: true, promptReady: true, waiting: false }
 
-it('keeps the standalone console off the history path on startup, reveal and live delivery', async () => {
+it('gives the standalone console only its requested local tail, without catch-up or live transcript delivery', async () => {
+  const tail = [{ type: 'user', uuid: 'earlier', message: { content: 'previous question' } }]
   const replayJsonlToRenderer = vi.fn()
-  const f = host({ getConnection: () => ({ replayJsonlToRenderer }) })
+  const tab = { replayJsonlToRenderer, getChatEntries: vi.fn(() => tail) }
+  const f = host({ getConnection: () => tab })
   const consoleView = f.attach('tools', { console: true }), plan = f.attach('tools')
   const parts = { transcript: { tabId: 'tab', source: 'replay' as const } }
   catchUp(f.bridge, [consoleView.view] as never, parts)
@@ -32,7 +34,9 @@ it('keeps the standalone console off the history path on startup, reveal and liv
   expect(replayJsonlToRenderer).toHaveBeenCalledTimes(1)
   const emit = vi.spyOn(ipc, 'emit')
   try {
-    consoleView.say({ kind: 'send', channel: 'jsonl:request-replay', args: ['tab'] })
+    expect(tab.getChatEntries).not.toHaveBeenCalled()
+    await consoleView.say({ kind: 'send', channel: 'jsonl:request-replay', args: ['tab'] })
+    expect(tab.getChatEntries.mock.calls).toEqual([[80]])
     expect(emit).not.toHaveBeenCalled()
   } finally { emit.mockRestore() }
   f.bridge.broadcast('jsonl-status', 'tab', { status: 'watching', replayComplete: true })
@@ -40,7 +44,7 @@ it('keeps the standalone console off the history path on startup, reveal and liv
   f.bridge.broadcast('pty-output', 'tab', 'terminal')
   await settle()
   expect(of(consoleView, 'jsonl-status')).toEqual([])
-  expect(of(consoleView, 'jsonl-entries')).toEqual([])
+  expect(of(consoleView, 'jsonl-entries')).toEqual([['tab', tail]])
   expect(of(consoleView, 'pty-output')).toEqual([['tab', 'terminal']])
   expect(of(plan, 'jsonl-status')).toHaveLength(1)
 })
