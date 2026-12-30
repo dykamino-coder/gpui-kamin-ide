@@ -63634,6 +63634,7 @@ function chatNotices(tabs2, pageVisible, open) {
     return tab?.sessionTitle || tab?.label || otherwise;
   };
   const known2 = /* @__PURE__ */ new Map();
+  const waiting5 = /* @__PURE__ */ new Set();
   let marked = /* @__PURE__ */ new Set();
   const asked3 = ({ channel, args }) => {
     const words = WORDS[channel];
@@ -63649,6 +63650,20 @@ function chatNotices(tabs2, pageVisible, open) {
     spawnToast({ kind: "finished", tabId, title: "Session finished", message: `\xAB${nameOf2(tabId, rawTitle)}\xBB has answered.` });
   };
   return {
+    observe(channel, args) {
+      const [id, frame] = args;
+      if (typeof id !== "string") return;
+      let waits2 = false;
+      if (channel === "session:activity") {
+        const activity = frame;
+        if (!activity?.hibernation && (!activity?.hookDriven || typeof activity.waiting !== "boolean")) return;
+        waits2 = !activity.hibernation && activity.waiting === true;
+      } else if (channel !== "tab:closed") return;
+      if (waiting5.has(id) === waits2) return;
+      if (waits2) waiting5.add(id);
+      else waiting5.delete(id);
+      this.update();
+    },
     /** A card came or went, or the person may see another chat now. A card is
      *  announced once: when it comes and nobody sees it. */
     update() {
@@ -63658,7 +63673,6 @@ function chatNotices(tabs2, pageVisible, open) {
         known2.delete(key2);
         closeNotice(tabId, requestId);
       }
-      const unseen = cards2.filter(({ tabId }) => !onScreen(tabId));
       for (const { key: key2, tabId, card: { requestId }, words } of cards2) {
         const before = known2.get(key2);
         if (onScreen(tabId)) closeNotice(before?.tabId ?? tabId, requestId);
@@ -63668,7 +63682,7 @@ function chatNotices(tabs2, pageVisible, open) {
         const [title, text8] = words(`Tab \xAB${nameOf2(tabId)}\xBB`);
         spawnToast({ kind: "question", tabId, requestId, title, message: text8.slice(0, 240), sticky: true });
       }
-      const asking2 = new Set(unseen.map(({ tabId }) => tabId));
+      const asking2 = /* @__PURE__ */ new Set([...waiting5, ...cards2.map(({ tabId }) => tabId)]);
       const changed2 = [...marked, ...asking2].filter((tabId) => marked.has(tabId) !== asking2.has(tabId));
       marked = asking2;
       for (const tabId of changed2) {
@@ -74932,7 +74946,7 @@ var TabActs = class {
   isDrawn(tabId) {
     return this.open.isDrawn(tabId);
   }
-  /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
+  /** The chat needs a response even while it is on screen (chat-notices.ts). */
   markAsking(tabId, asks) {
     const tab = this.open.byId.get(tabId);
     if (!tab) return;
@@ -83883,6 +83897,7 @@ var BridgeHost = class extends PageHost {
   broadcast(channel, ...args) {
     this.leftQuestions?.observe(channel, args);
     super.broadcast(channel, ...args);
+    if (channel === "session:activity" || channel === "tab:closed") this.notices?.observe(channel, args);
     if (channel === "tab:switched") this.notices?.update();
   }
   setWebviewVisible(webview, visible) {
@@ -84653,6 +84668,7 @@ var SessionIndicators = class {
     const row2 = this.row(tabId);
     if (!row2) return;
     if ((row2.pending?.bridgeStatus ?? row2.last.bridgeStatus) !== status) this.patch(tabId, row2).bridgeStatus = status;
+    this.showActivity(tabId, row2);
     const problem = status === "error" ? (error ?? "").slice(0, LONGEST_PROBLEM) : "";
     if ((row2.pending?.bridgeProblem ?? row2.last.bridgeProblem ?? "") !== problem) this.patch(tabId, row2).bridgeProblem = problem;
   }
@@ -84660,12 +84676,26 @@ var SessionIndicators = class {
     const row2 = this.row(tabId);
     if (!row2 || row2.hookDriven && !hookDriven) return;
     if (hookDriven) row2.hookDriven = true;
-    if ((row2.pending?.bridgeWorking ?? row2.last.bridgeWorking) !== working)
-      this.patch(tabId, row2).bridgeWorking = working;
+    row2.working = working;
+    this.showActivity(tabId, row2);
   }
   asking(tabId, asks) {
     const row2 = this.row(tabId);
-    if (row2 && (row2.pending?.bridgeAsks ?? row2.last.bridgeAsks ?? false) !== asks) this.patch(tabId, row2).bridgeAsks = asks;
+    if (!row2) return;
+    row2.asks = asks;
+    this.showActivity(tabId, row2);
+  }
+  // The shell times the working flag. Keep the two inputs independent so
+  // resolving a card can resume the clock without a new lifecycle frame.
+  showActivity(tabId, row2) {
+    const status = row2.pending?.bridgeStatus ?? row2.last.bridgeStatus;
+    const live = !status || status === "connected";
+    const asks = live && !!row2.asks;
+    const working = live && !asks && !!row2.working;
+    if ((row2.pending?.bridgeAsks ?? row2.last.bridgeAsks ?? false) !== asks)
+      this.patch(tabId, row2).bridgeAsks = asks;
+    if (row2.working !== void 0 && (row2.pending?.bridgeWorking ?? row2.last.bridgeWorking) !== working)
+      this.patch(tabId, row2).bridgeWorking = working;
   }
   patch(tabId, row2) {
     if (row2.pending) return row2.pending;
