@@ -1,57 +1,45 @@
-//! What was not saved when the program ended. It stands in the file the next
-//! launch waits for: written before the saving begins, so that an end nobody
-//! could finish is told too, and emptied when all is saved.
-
+//! The profile owner records uncertainty before it starts any writers.
+//! Only the final drain can narrow or clear it. Closing the window needs no I/O.
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, Write as _};
-use std::path::Path;
 use std::sync::Mutex;
 
 pub(super) const CHATS: &str = "chats";
 pub(super) const LAYOUT: &str = "layout";
 
-/// What the program before this one left, until it is told.
 static LEFT: Mutex<Option<String>> = Mutex::new(None);
 
 pub(super) fn write(mut file: &File, parts: &[&str]) -> io::Result<()> {
-    file.set_len(0)?;
+    // Never truncate away the warning before writing its replacement.
+    let next = parts.join(",");
     file.rewind()?;
-    file.write_all(parts.join(",").as_bytes())
+    file.write_all(next.as_bytes())?;
+    file.set_len(next.len() as u64)?;
+    file.sync_all()
 }
 
-/// Reads it once: a later start has nothing to say about this end.
-fn take(path: &Path) -> io::Result<String> {
-    let mut file = File::options().read(true).write(true).open(path)?;
-    let mut parts = String::new();
-    file.read_to_string(&mut parts)?;
-    if !parts.is_empty() {
-        file.set_len(0)?;
-    }
-    Ok(parts)
+fn arm(mut file: &File) -> io::Result<Option<&'static str>> {
+    file.rewind()?;
+    let mut old = Vec::new();
+    file.take(32).read_to_end(&mut old)?;
+    write(file, &[CHATS, LAYOUT])?;
+    Ok(match old.as_slice() {
+        b"" => None,
+        b"chats" => Some(
+            "KaminADE could not confirm the last save. Check the last messages and drafts in your chats.",
+        ),
+        b"layout" => {
+            Some("KaminADE could not confirm the last layout save. Check your panels and tabs.")
+        }
+        _ => Some(
+            "KaminADE could not confirm the last save. Check your messages, drafts, panels and tabs.",
+        ),
+    })
 }
 
-/// This program is the next one and nobody is closing any more.
-pub(super) fn keep(path: &Path) {
-    if let Ok(parts) = take(path)
-        && let Some(text) = text(&parts)
-    {
-        crate::web::startup_log(format!("[launch] not saved before: {parts}"));
-        *LEFT.lock().unwrap() = Some(text.into());
-    }
-}
-
-fn text(parts: &str) -> Option<&'static str> {
-    if parts.contains(CHATS) {
-        Some(
-            "KaminADE closed before everything was saved. Check the last messages and drafts in your chats.",
-        )
-    } else if parts.contains(LAYOUT) {
-        Some(
-            "KaminADE closed before the layout was saved. Panels and tabs may stand as they did before.",
-        )
-    } else {
-        None
-    }
+pub(super) fn begin(file: &File) -> io::Result<()> {
+    *LEFT.lock().unwrap() = arm(file)?.map(str::to_owned);
+    Ok(())
 }
 
 pub(crate) fn tell_what_was_not_saved() {
@@ -77,19 +65,16 @@ mod tests {
 
     #[test]
     fn an_end_is_told_once_and_only_when_something_was_not_saved() {
-        let dir = crate::test_temp::dir("not-saved");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("closing.lock");
-        let file = File::create(&path).unwrap();
-        write(&file, &[CHATS, LAYOUT]).unwrap();
-        // The program died here.
-        assert!(text(&take(&path).unwrap()).unwrap().contains("drafts"));
-        assert_eq!(text(&take(&path).unwrap()), None, "told already");
-        write(&file, &[CHATS, LAYOUT]).unwrap();
+        let file = tempfile::tempfile().unwrap();
+        assert_eq!(arm(&file).unwrap(), None);
+        // No exit callback after a crash.
+        let both = arm(&file).unwrap().unwrap();
+        assert!(both.contains("drafts") && both.contains("panels"));
         write(&file, &[LAYOUT]).unwrap();
-        assert!(text(&take(&path).unwrap()).unwrap().contains("Panels"));
+        assert!(arm(&file).unwrap().unwrap().contains("panels"));
         write(&file, &[CHATS]).unwrap();
+        assert!(arm(&file).unwrap().unwrap().contains("drafts"));
         write(&file, &[]).unwrap();
-        assert_eq!(take(&path).unwrap(), "", "all was saved");
+        assert_eq!(arm(&file).unwrap(), None);
     }
 }

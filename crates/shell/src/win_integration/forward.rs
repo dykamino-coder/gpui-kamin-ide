@@ -9,11 +9,21 @@ const CONNECT: Duration = Duration::from_millis(700);
 const ANSWER: Duration = Duration::from_secs(3);
 
 /// Whether the program took it. Anybody else on its old port does not count.
+#[cfg(test)]
 pub(crate) fn forward_to(to: &Running, folder: Option<&Path>) -> bool {
+    offer(to, folder, &mut None)
+}
+
+pub(super) fn offer(to: &Running, folder: Option<&Path>, sent: &mut Option<String>) -> bool {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], to.port));
     // Порт свободен — живого инстанса нет. Соединением это не узнать быстро:
     // Windows повторяет SYN на закрытый порт, и каждый запуск ждал весь таймаут.
     if std::net::TcpListener::bind(addr).is_ok() {
+        return false;
+    }
+    // A record can survive a crash and its port can be reused.
+    #[cfg(windows)]
+    if super::legacy::listener(to.port).ok().flatten() != Some(to.pid) {
         return false;
     }
     let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, CONNECT) else {
@@ -32,6 +42,7 @@ pub(crate) fn forward_to(to: &Running, folder: Option<&Path>) -> bool {
     if writeln!(stream, "{req}").is_err() {
         return false;
     }
+    *sent = Some(to.key.clone());
     let mut line = String::new();
     let mut answer = BufReader::new(stream.take(4096));
     if answer.read_line(&mut line).is_err() {

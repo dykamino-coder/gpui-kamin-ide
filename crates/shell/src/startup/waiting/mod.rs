@@ -1,8 +1,7 @@
 //! The program is started while the one before is still closing. A person who
 //! sees nothing presses the icon again and again, so a wait that is longer than
-//! a moment has a window: at the place of the program, on its ground, with one
-//! text until the end. It goes when the program has painted its own window, which
-//! stands under it by then.
+//! a moment has a window. Before ownership it uses the default appearance and
+//! needs no profile reads. It goes when the program has painted its own window.
 //!
 //! It is a plain window of its own thread. The program itself cannot open one
 //! yet: the web runtime has to start before it, and that waits for the profile.
@@ -34,14 +33,36 @@ use std::time::Duration;
 /// A shorter wait is not announced.
 const SILENT: Duration = Duration::from_millis(400);
 
-pub(super) const TITLE: &str = "KaminADE is starting";
-pub(super) const TEXT: &str = "It opens as soon as the previous window has finished closing.";
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static LEGACY: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn legacy(old: bool) {
+    if LEGACY.swap(old, Ordering::Relaxed) != old {
+        window::tell(Tell::Changed);
+    }
+}
+
+fn words(old: bool) -> (&'static str, &'static str) {
+    if old {
+        (
+            "An older KaminADE may be using this profile",
+            "Close the older program to continue.",
+        )
+    } else {
+        (
+            "Waiting for this profile",
+            "Cannot open safely yet. Waiting for exclusive access.",
+        )
+    }
+}
 
 /// What the program tells the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tell {
     /// The window of the program is open and paints its first picture.
     Opened,
+    Changed,
     Over,
 }
 
@@ -111,6 +132,13 @@ pub(crate) fn over() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_listener_explains_what_to_close() {
+        assert!(words(true).0.contains("older"));
+        assert!(words(true).1.contains("Close"));
+        assert!(!words(false).0.contains("older"));
+    }
 
     #[test]
     fn only_a_wait_that_lasts_is_shown() {

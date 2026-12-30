@@ -107,9 +107,6 @@ fn main() {
     // Общий Job: дети CEF в группе приложения и умирают вместе с ним.
     job::adopt_children();
 
-    // Crash handler сохраняет модуль/адрес в cache/crash.log даже без консоли.
-    kamin_crash::install("main", kamin_crash::AfterReport::SystemDialog);
-
     // DirectComposition сохраняет прозрачность при ресайзе. WM_SIZE +
     // resize_boost чинят разворот; GPUI_DISABLE_DIRECT_COMPOSITION=true → blit.
     // SAFETY: до Application::new, второго потока ещё нет.
@@ -121,6 +118,8 @@ fn main() {
         return;
     }
 
+    // Only the owner can write crash.log in this profile.
+    kamin_crash::install("main", kamin_crash::AfterReport::SystemDialog);
     #[cfg(feature = "probe")]
     probe::host::start();
     #[cfg(not(feature = "probe"))]

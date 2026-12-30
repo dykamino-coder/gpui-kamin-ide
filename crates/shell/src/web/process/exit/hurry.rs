@@ -58,7 +58,6 @@ fn give_way() {}
 /// Ends the process where it stands: no code of a library runs any more, and
 /// the job takes the host with it.
 pub(crate) fn end_now() {
-    now();
     #[cfg(windows)]
     // SAFETY: the handle is the constant one of this process.
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), 1) };

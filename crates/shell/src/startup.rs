@@ -149,11 +149,12 @@ pub fn forward_launch() -> bool {
     // Single-instance: живой инстанс (probe-порт отвечает) получает нашу
     // папку из argv («Open with KaminIDE») или просто фокус — а мы выходим.
     // СТРОГО до probe::host::start(), иначе начнём отбирать порт у живого.
+    // Even checking a folder from Explorer may wait for a disk.
+    waiting::begin();
     let launch_folder = crate::win_integration::launch_folder();
     if crate::win_integration::forward_to_running_instance(launch_folder.as_deref()) {
         return true;
     }
-    crate::shutdown::prepare_exit();
     crate::win_integration::set_launch_folder(launch_folder);
     // Self-heal контекстного меню Explorer: фоном, reg.exe небыстрый.
     std::thread::spawn(crate::win_integration::register_context_menu);

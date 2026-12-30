@@ -126,7 +126,14 @@ pub fn run_once(
     if let Some(folder) = &config.open_folder {
         command.arg(format!("--open-folder={}", folder.display()));
     }
-    let mut child = match start_owned(&mut command, crate::job::attach) {
+    let mut child = match start_owned(&mut command, |child| {
+        crate::job::attach(child)?;
+        #[cfg(windows)]
+        if let Some(file) = state.profile {
+            crate::job::hold_profile(child, file)?;
+        }
+        Ok(())
+    }) {
         Ok(child) => child,
         Err(reason) => {
             return Outcome {
