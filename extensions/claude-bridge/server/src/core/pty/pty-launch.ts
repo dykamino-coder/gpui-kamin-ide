@@ -90,9 +90,8 @@ export function wireInteractiveLifecycle(
   virtualBinding?: { dispose(): void },
 ): void {
   session.pty.onExit(({ exitCode }) => {
-    const suppressed = session.isRestarting && !virtualBinding
-    lifecycleLog('pty_exit', { sessionId: session.id, exitCode, suppressed })
-    if (suppressed) return
+    // Replacement suppresses the chat's finalizer, never the process exit.
+    lifecycleLog('pty_exit', { sessionId: session.id, exitCode, suppressed: session.isRestarting })
     session.state = 'exited'
     virtualBinding?.dispose()
     if (!session.isRestarting) host.finalizeExit(session.id, exitCode)

@@ -166,7 +166,7 @@ async function restartResumed(
   session.segmentPump?.stop()
 
   // Reject the OLD session's in-flight MCP calls before we drop it — the restart
-  // path skips cleanupSession() (isRestarting suppresses onExit), so without this
+  // path skips cleanupSession() (isRestarting suppresses finalization), so without this
   // an interactive tool call pending at model/effort-change time would leak in the
   // shared pendingMcpCalls map forever.
   rejectPendingForSession(sessionId, 'Session restarting')

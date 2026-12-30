@@ -9,7 +9,8 @@ import { codexBinding } from './codex-bindings'
 import { engineDriver } from './engine-drivers'
 import { createSession } from './session-create'
 import { ConversationAlreadyOwnedError, pendingHandover } from './session-conversation-owner'
-import { findSessionByConversation, sessions } from './session-registry'
+import { SessionAdmission } from './session-admission'
+import { countUserSessions, findSessionByConversation, sessions } from './session-registry'
 
 const events: string[] = []
 const opened = new Map<string, PtySession>()
@@ -158,9 +159,11 @@ it.each(PAIRS)(
     const id = old!.id
     const alias = 'earlier-' + id
     old!.conversationAliases = [alias]
+    let liveAtExit = -1
     let protectedAtExit = false
     let competing: Promise<unknown> | undefined
     old!.pty.onExit(() => {
+      liveAtExit = countUserSessions('tid-a')
       protectedAtExit = !!pendingHandover('tid-a', [alias]) && !findSessionByConversation('tid-a', alias)
       competing = createSession(client.ws, 'alice', 'tid-a', { resumeConversationId: alias }).catch((error) => error)
     })
@@ -171,7 +174,16 @@ it.each(PAIRS)(
     expect((conflict as ConversationAlreadyOwnedError).session).toBe(sessions.get(next))
     expect(findSessionByConversation('tid-a', alias)).toBe(sessions.get(next))
     expect(old!.isRestarting).toBe(true)
-    expect(old!.state).toBe(from === 'codex' ? 'exited' : 'running')
+    // Eight other chats plus this one. A tenth chat must fit during the handoff.
+    const admission = new SessionAdmission(
+      () => sessions.size,
+      () => liveAtExit + 8,
+      200,
+    )
+    const release = admission.reserve('tid-a')
+    expect(() => admission.reserve('tid-a')).toThrow('Max sessions reached')
+    release()
+    expect(old!.state).toBe('exited')
     expect([...sessions.keys()]).toEqual([next])
     const handoff = [...creation(id, from), ...creation(next, to), ...retirement(id, from)]
     expect(events).toEqual(handoff)
