@@ -2,6 +2,8 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { hasToken, onePage, sidebarMode, activeCustomizePanel } from '../../signals/ui'
+import { RestoringContent, waitingTextLeft } from '../layout/EmptyState'
+import { firstScreenShown } from '../../lib/first-screen'
 import { ownErrors } from '../../lib/own-errors'
 import { Button } from '../ui/Button'
 
@@ -67,7 +69,7 @@ export function NoTokenGateModal(): JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    let gone = false
+    let gone = false, shown: ReturnType<typeof setTimeout> | undefined
     void Promise.all([
       bridge.getConfig().catch(() => undefined /* first-launch */),
       bridge.getMachineId().catch(() => 'this-machine'),
@@ -75,20 +77,25 @@ export function NoTokenGateModal(): JSX.Element | null {
       if (gone) return
       if (config?.serverUrl) setServerUrl(config.serverUrl)
       setMachineId(machine)
-      setReady(true)
+      const left = waitingTextLeft()
+      if (left) shown = setTimeout(() => setReady(true), left)
+      else setReady(true)
     })
-    return () => { gone = true }
+    return () => { gone = true; clearTimeout(shown) }
   }, [])
 
-  if (hasToken.value !== false) return null
+  const asked = hasToken.value === false
+  // The form is the first screen then, and what it says waits for that.
+  useEffect(() => { if (asked) firstScreenShown() }, [asked])
+
+  if (!asked) return null
+  if (!ready) return <div class={styles.page} aria-busy="true"><RestoringContent /></div>
   // One of all the chats on the screen asks for it.
   if (onePage.value?.front === false) return (
     <div class={styles.page}>
       <div class={styles.waiting}><strong>{onePage.value.name}<span class="session-folder" /></strong><p>Waiting for the bridge token</p></div>
     </div>
   )
-
-  if (!ready) return <div class={styles.page} aria-busy="true" />
 
   const canonicalUrl = normalizeServerUrl(serverUrl)
   const httpUrl = httpBaseFromServerUrl(serverUrl)
