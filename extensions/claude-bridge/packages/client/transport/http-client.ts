@@ -95,7 +95,7 @@ export class HttpClient {
         signal: limit.signal,
         ...(redirect ? { redirect } : {}),
         ...(this.options.session ? { credentials: 'same-origin', cache: 'no-store' } : {}),
-      })
+      }, limit.progress)
       // A server without the header (1.0.182, the workspace host) speaks wire 1;
       // a host's own fetch may answer without headers at all.
       const echoed = response.headers?.get?.(WIRE_HEADER) ?? null
