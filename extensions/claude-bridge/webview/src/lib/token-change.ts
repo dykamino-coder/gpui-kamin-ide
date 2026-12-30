@@ -1,6 +1,7 @@
 import type { PersistedTabState } from '@kamin/bridge-contracts/types'
 import { ghostPinnedTabs, pinnedTabs, tabOrder, tabs, topTabsOrder } from '../signals/tabs'
 import { applyRestoredState, failTabsRestore, flushTabsState } from './tabs-persist'
+import { savedTabsUnread } from './tabs-read'
 import { ownErrors } from './own-errors'
 
 interface ConfigBridge {
@@ -24,6 +25,7 @@ export async function setConfigAndHandleTokenChange(bridge: ConfigBridge, next: 
   await ownErrors(bridge).setConfig(next)
   if (!moves) return
   // Nothing of the previous account's pins and order stays on screen.
+  savedTabsUnread()
   pinnedTabs.value = new Set()
   tabOrder.value = new Map()
   topTabsOrder.value = []

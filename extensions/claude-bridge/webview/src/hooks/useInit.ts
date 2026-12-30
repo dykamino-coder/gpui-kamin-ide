@@ -19,6 +19,7 @@ import { hydrateTurnSteps } from '../signals/turn-steps'
 import { hydrateAttachActiveFile } from '../signals/file-viewer'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
+import { savedTabsRead } from '../lib/tabs-read'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
 import { askHost } from '../lib/page-shown'
@@ -174,9 +175,8 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => ownErrors(bridge).restoreTabsState())
         persisted = undefined
         if (saved === null) throw new Error('the saved tabs could not be read')
-        if (Array.isArray(saved) && saved.length > 0) {
-          applyRestoredState(saved)
-        }
+        if (Array.isArray(saved) && saved.length > 0) applyRestoredState(saved)
+        else savedTabsRead()
       } catch (error) {
         // The sessions still open; what could not be read is the saved pins and
         // order — said so, not passed off as "nothing was pinned".

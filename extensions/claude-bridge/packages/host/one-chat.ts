@@ -47,6 +47,8 @@ export function answerOfChat(page: Page, channel: string, result: unknown): unkn
     case 'tab:list': return only(result, one)
     case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }
     case 'tab:get-active': return chat ?? null
+    // The pins and the order are the window's, as in `view:start`.
+    case 'tabs:restore-state': return []
   }
   return result
 }
