@@ -5,6 +5,7 @@
 // the files of the project, sessions, the renderer link) cross the fork boundary as RPC.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { SessionsHost, StorageHost, WatchEvent, WorkspaceHost } from "../../exthost/host-services.js"
+import { trackWrite } from "../confirm-writes.js"
 import * as config from "../services/config.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
@@ -104,7 +105,7 @@ export function buildStorageHost(requestRenderer: SecretRelay): StorageHost {
       const stored = storage.secretGet(extId, key)
       return stored === undefined ? undefined : await unsealSecret(requestRenderer, stored)
     },
-    secretSet: async (extId, key, value) => { storage.secretSet(extId, key, await sealSecret(requestRenderer, value)) },
+    secretSet: (extId, key, value) => trackWrite(async () => { storage.secretSet(extId, key, await sealSecret(requestRenderer, value)) }),
     secretDelete: (extId, key) => { storage.secretDelete(extId, key) },
     secretKeys: (extId) => storage.secretKeys(extId),
     onSecretChange: (extId, fn) => storage.onSecretChange(extId, fn),

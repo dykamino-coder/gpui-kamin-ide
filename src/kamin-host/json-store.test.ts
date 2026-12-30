@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync } from "node:fs"
-import { rename, writeFile } from "node:fs/promises"
+import { link, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { JsonStore } from "./json-store.js"
@@ -9,7 +9,7 @@ import { testDirectories } from "./test-directories.js"
 vi.mock("node:fs/promises", { spy: true })
 
 const tmp = testDirectories()
-const fs = await vi.importActual<{ writeFile: typeof writeFile; rename: typeof rename }>("node:fs/promises")
+const fs = await vi.importActual<{ writeFile: typeof writeFile; rename: typeof rename; link: typeof link }>("node:fs/promises")
 let dir: string
 let path: string
 let store: JsonStore<{ revision: number }>
@@ -165,4 +165,62 @@ it("coalesces a burst, cancels its timer after a forced save and accepts later e
   vi.advanceTimersByTime(200)
   await vi.waitFor(() => { expect(read()).toBe(501); })
   expect(writeFile).toHaveBeenCalledTimes(1)
+})
+
+it("a blocked backup cannot stall edits or let a concurrent close pass a newer revision", async () => {
+  store.set({ revision: 1 })
+  expect(await JsonStore.flushAll()).toBe(true)
+  const entered = barrier()
+  const gate = barrier()
+  vi.mocked(link).mockImplementationOnce(async (...args) => {
+    entered.release()
+    await gate.wait
+    await fs.link(...args)
+  })
+  store.set({ revision: 2 })
+  vi.advanceTimersByTime(200)
+  await entered.wait
+  let answered = false
+  const first = JsonStore.flushAll().then(saved => { answered = true; return saved })
+  const other = new JsonStore(dir, "app-prefs", { revision: 0 })
+  other.set({ revision: 4 })
+  const second = JsonStore.flushAll()
+  store.set({ revision: 3 })
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(answered).toBe(false)
+  expect(store.get().revision).toBe(3)
+  expect(read()).toBe(1)
+  gate.release()
+  expect(await Promise.all([first, second])).toEqual([true, true])
+  expect(read()).toBe(3)
+  expect(JSON.parse(readFileSync(`${path}.previous`, "utf8"))).toEqual({ revision: 2 })
+  expect(new JsonStore(dir, "app-prefs", { revision: 0 }).get().revision).toBe(4)
+})
+
+it("fails a drain on disk error and retries the same edit without a new set", async () => {
+  vi.mocked(writeFile).mockRejectedValueOnce(new Error("disk full"))
+  store.set({ revision: 1 })
+  expect(await JsonStore.flushAll()).toBe(false)
+  expect(store.get().revision).toBe(1)
+  expect(await JsonStore.flushAll()).toBe(true)
+  expect(read()).toBe(1)
+})
+
+it("refuses a live barrier as soon as one store fails while another is blocked", async () => {
+  const gate = barrier()
+  vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+    await gate.wait
+    await fs.writeFile(...args)
+  }).mockRejectedValueOnce(new Error("disk full"))
+  store.set({ revision: 1 })
+  const other = new JsonStore(dir, "app-prefs", { revision: 0 })
+  other.set({ revision: 2 })
+  try {
+    expect(await JsonStore.flushAll()).toBe(false)
+    expect(existsSync(path)).toBe(false)
+  } finally {
+    gate.release()
+    expect(await JsonStore.flushAll()).toBe(true)
+  }
+  expect(read()).toBe(1)
 })

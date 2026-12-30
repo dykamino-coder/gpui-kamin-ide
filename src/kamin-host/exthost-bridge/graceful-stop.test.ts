@@ -98,7 +98,9 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     const [code] = await Promise.race([exited, wait(SHELL_MS, null, { ref: false }).then(() => [null])])
     const duration = performance.now() - start
     console.info("Host exit", mode, duration, "ms")
-    expect(code).toBe(0)
+    // An extension that never returned to its event loop cannot have
+    // confirmed its final storage. The shell must report this on restart.
+    expect(code).toBe(mode === "blocked" ? 1 : 0)
     if (mode === "reason") expect(readFileSync(done, "utf8")).toBe(String(leaving))
     else if (mode !== "idle") expect(readFileSync(done, "utf8")).toBe(
       mode === "hung" || mode === "blocked" ? "begin" : "begin-end",

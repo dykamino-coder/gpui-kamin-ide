@@ -32,6 +32,7 @@ export const EXTHOST_ROLE_VALUE = "exthost"
 export const CHILD_INVOKE = "exthost:invoke"
 /** Child signals it has booted + activated its extensions. */
 export const CHILD_READY = "exthost:ready"
+export const CHILD_FLUSH = "exthost:flushStorage"
 export const CHILD_STOP = "exthost:stop"
 export const CHILD_RESTART = "exthost:restart"
 /** Whether any extension listens to file events (boolean). */

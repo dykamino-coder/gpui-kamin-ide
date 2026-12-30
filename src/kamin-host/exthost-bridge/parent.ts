@@ -11,7 +11,7 @@ import { containedPatterns, findFiles } from "../services/find-files.js"
 import { serveBroadcast } from "./broadcast.js"
 import { childPort, killProcessTree, type ParentDeps, type ExtHostHandle } from "./child-port.js"
 import {
-  CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_WATCHES,
+  CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_WATCHES,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
   type ExtHostSeed, type HostFilesOp, type HostFsOp, type HostSessionOp,
   HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
@@ -31,14 +31,14 @@ const RESPAWN_GIVE_UP = 6
 /** One card for the state of the extension host: a newer one replaces it. */
 const HOST_NOTICE = "exthost-state"
 
-export function forkExtHost(deps: ParentDeps): ExtHostHandle {
+export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage(): Promise<boolean> } {
   let endpoint: RpcEndpoint | null = null
   let child: ChildProcess | null = null
   let disposed = false
-  let stopping: Promise<void> | undefined
-  const stop = (why?: unknown): Promise<void> => {
+  let stopping: Promise<boolean> | undefined
+  const stop = (why?: unknown): Promise<boolean> => {
     ready = false
-    if (!child || !endpoint) return Promise.resolve()
+    if (!child || !endpoint) return Promise.resolve(false)
     stopping ??= stopChild(child, endpoint, why)
     return stopping
   }
@@ -246,6 +246,12 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   spawn()
 
   return {
+    flushStorage: async () => {
+      const peer = endpoint
+      if (!peer || stopping || disposed) return false
+      const saved = await peer.call<unknown>(CHILD_FLUSH).catch(() => false)
+      return peer === endpoint && saved === true
+    },
     invoke: async <T,>(method: string, ...params: unknown[]): Promise<T> => {
       await whenReady() // block until the child's dispatch table is live (or time out)
       if (!endpoint) throw new Error("exthost child not ready")
@@ -254,7 +260,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     dispose: (why) => {
       disposed = true
       failReadyWaiters("exthost disposed")
-      return stop(why).finally(() => { logs.close() })
+      return stop(why).finally(() => { void logs.close() })
     },
   }
 }
