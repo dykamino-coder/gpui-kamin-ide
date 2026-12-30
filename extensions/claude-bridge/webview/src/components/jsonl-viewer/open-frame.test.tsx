@@ -15,6 +15,7 @@ const host = vi.hoisted(() => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => host }))
 
 import { JsonlViewer } from './JsonlViewer'
+import { segmentIndexByTab } from '../../signals/all-segments'
 import { appendJsonlEntries, forgetJsonlTab } from '../../signals/jsonl'
 import { applyTabSwitch, tabs } from '../../signals/tabs'
 import { boundTabId, sessionBindingPending } from '../../signals/session-binding'
@@ -50,10 +51,29 @@ afterEach(() => {
     forgetJsonlTab(id)
   }
   submissions.value = new Map()
+  segmentIndexByTab.value = new Map()
   boundTabId.value = null
   vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+it.each(['a', 'b'])('keeps the inset with the visible rows when only %s has a history rail', (tab) => {
+  act(() => {
+    segmentIndexByTab.value = new Map([[tab, {
+      boundaries: [{ ts: '2026-01-01T00:00:00Z' }], counts: [3, 1],
+    }]])
+  })
+  const inset = () => !!root.querySelector('[data-rail-space]')
+  choose('a', ++seq)
+  expect(inset()).toBe(tab === 'a')
+  choose('b', ++seq)
+  expect(root.textContent).toContain('Previous')
+  expect(inset()).toBe(tab === 'a')
+  row('b', 'Next')
+  say({ replayComplete: true })
+  expect(root.textContent).toContain('Next')
+  expect(inset()).toBe(tab === 'b')
 })
 
 it('keeps the previous rows inert until the entire requested window is laid out', () => {

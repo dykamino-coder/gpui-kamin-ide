@@ -5,6 +5,11 @@
 import { computed } from '@preact/signals'
 import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { displaySegments, type DisplaySegment } from '../../signals/compact-segments'
+import { getJsonlEntries } from '../../signals/jsonl'
+import { replayProgressByTab } from '../../signals/replay-progress'
+import { segmentNavByTab } from '../../signals/segment-nav'
+import { STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
+import { activeTabId } from '../../signals/tabs'
 
 export const RAIL_PLAIN = 20
 export const RAIL_GROUP = 10
@@ -28,6 +33,15 @@ export const railSegments = computed<readonly DisplaySegment[]>(() => {
     FACTS.every((fact) => seg[fact] === drawn[i]![fact]) && (i === last || seg.count === drawn[i]!.count))
   if (!same) drawn = next
   return drawn
+})
+
+/** The rail and the inset of the rows beside it have one visibility rule. */
+export const railState = computed(() => {
+  const tab = activeTabId.value
+  if (!tab || replayProgressByTab.value.has(tab)) return 'hidden'
+  if (tabLoadFailures.value.get(tab) === STALLED_REASON && getJsonlEntries(tab).length) return 'stalled'
+  if (segmentNavByTab.value.get(tab)?.status === 'failed') return 'failed'
+  return railSegments.value.length >= 2 ? 'marks' : 'hidden'
 })
 
 interface Choice {

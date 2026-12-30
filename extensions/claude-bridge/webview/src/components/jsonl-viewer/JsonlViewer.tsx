@@ -42,6 +42,7 @@ import { pageRange, useOlderPages } from './useOlderPages'
 import { useRestingTail } from './useRestingTail'
 import { openingTabs } from '../../signals/tab-load'
 import { FeedFrame, QuietWait, useOldFrame } from './open-frame'
+import { railState } from './rail-groups'
 import { useShownChat } from './useShownChat'
 import { MissedRows } from './MissedRows'
 import styles from './JsonlViewer.module.css'
@@ -157,6 +158,10 @@ export function JsonlViewer(): JSX.Element {
   const showCover = empty && !missing && !load.reason && (loadingUnderway || first.preparing || unread)
   first.note(showCover, timeline.rows, viewport)
   const hold = useOldFrame(currentTabId, !empty, showCover)
+  // The controls switch immediately. Until the rows switch too, keep
+  // their original width so the old answer does not rewrap for a frame.
+  const railSpace = useRef(false)
+  if (!hold) railSpace.current = railState.value === 'marks'
   const silentTopUpPct = !empty ? replayPct : undefined
   // A stuck cover is read from outside through the shell's wvjs probe.
   window.__coverDiag = {
@@ -205,7 +210,7 @@ export function JsonlViewer(): JSX.Element {
       )}
       <ArchiveEdge.Provider value={edge}>
         {hold && <QuietWait />}
-        <div ref={containerRef} class={styles.container} inert={hold}>
+        <div ref={containerRef} class={styles.container} inert={hold} data-rail-space={railSpace.current || undefined}>
           <FeedFrame hold={hold}>
             {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
               <HistoryPageStatus {...older.status} older />
