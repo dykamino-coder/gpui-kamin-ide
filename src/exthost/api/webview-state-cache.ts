@@ -33,8 +33,9 @@ export class WebviewStateCache extends Map<string, unknown> {
   }
 
   override set(key: string, state: unknown): this {
-    this.store?.queueViewState?.(key, state)
-    this.remember(key, state)
+    const bytes = this.store?.queueViewState ? stateBytes(state) : undefined
+    if (bytes !== undefined) this.store?.queueViewState?.(key, state, bytes)
+    this.remember(key, state, bytes)
     return this
   }
 
@@ -44,11 +45,11 @@ export class WebviewStateCache extends Map<string, unknown> {
     super.delete(key)
   }
 
-  private remember(key: string, state: unknown): void {
+  private remember(key: string, state: unknown, bytes?: number): void {
     this.discard(key)
     super.set(key, state)
     if (!this.store?.saveViewState && !this.store?.queueViewState) return
-    const size = stateBytes(state)
+    const size = bytes ?? stateBytes(state)
     this.bytes += size
     this.sizes.set(key, size)
     for (const [oldKey, value] of this) {

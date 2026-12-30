@@ -80,7 +80,7 @@ export interface WebviewStore {
   load: (root?: string | null) => PersistedPanel[]
   save: (panels: PersistedPanel[], root?: string | null) => void
   loadViewState?: (key: string) => unknown
-  queueViewState?: (key: string, state: unknown) => void
+  queueViewState?: (key: string, state: unknown, bytes: number) => void
   saveViewState?: (key: string, state: unknown) => void
   forgetViewStates?: (extensionId: string, provider: string, viewId: string) => void
 }

@@ -16,7 +16,7 @@ export function setStoreReporter(fn: typeof publish): void { publish = fn }
 const CONTENTS: Record<string, string> = {
   sessions: "Projects and sessions", config: "Settings", "app-prefs": "App preferences",
   workspace: "Open folder", "global-state": "Extension data", "workspace-state": "Extension data",
-  secrets: "Extension secrets", "webview-panels": "Open panels",
+  "webview-view-states": "Drafts", secrets: "Extension secrets", "webview-panels": "Open panels",
 }
 
 /** The toast shows the first lines only: what happened first, paths last. A notice
@@ -27,6 +27,10 @@ export function notice(path: string, state: string, message: string, sticky = fa
     id: `storage:${path}`, title: `${CONTENTS[basename(path, ".json")] ?? "KaminADE data"}: ${state}`,
     severity: "warning", message, sticky,
   })
+}
+
+export function dismissNotice(path: string): void {
+  publish?.("kamin:notification:dismiss", { id: `storage:${path}` })
 }
 
 function parse(bytes: Buffer, repair?: Repair) {

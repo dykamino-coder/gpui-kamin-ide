@@ -90,7 +90,7 @@ export function saveWebviewPanels(panels: PersistedWebviewPanel[], root = getWor
 }
 
 export const loadWebviewState = (key: string): unknown => archive?.load(key)
-export const saveWebviewState = (key: string, state: unknown): void => { archive?.save(key, state) }
+export const saveWebviewState = (key: string, state: unknown, bytes?: number): void => { archive?.save(key, state, bytes) }
 export const forgetWebviewStates = (extensionId: string, provider: string, viewId: string): void => { archive?.forget(extensionId, provider, viewId) }
 export const flushWebviewStates = (closing = false) => archive?.flush(closing) ?? Promise.resolve(true)
 

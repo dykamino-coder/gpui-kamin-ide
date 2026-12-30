@@ -2,6 +2,7 @@ import type * as Promises from "node:fs/promises"
 import { readFile, writeFile } from "node:fs/promises"
 import { expect, it, vi } from "vitest"
 import { ViewOwnerKey } from "../../exthost/api/webview-key.js"
+import { setStoreReporter } from "../store-recovery.js"
 import { deferred, testDirectories } from "../test-directories.js"
 import { ViewArchive } from "./view-archive.js"
 import { loadViewState, saveViewState } from "./webview-state-store.js"
@@ -88,5 +89,59 @@ it("refuses immediately while a second draft is blocked and joins it at shutdown
     gate.resolve(undefined)
     await archive.flush(true)
     expect(await archive.flush()).toBe(true)
+  }
+})
+
+it.each(["short", "age", "bytes", "error"])("one draft notice and automatic dismissal (%s)", async mode => {
+  const archive = new ViewArchive(tmp())
+  const gate = deferred<undefined>()
+  const entered = deferred<undefined>()
+  const emit = vi.fn()
+  vi.useFakeTimers()
+  setStoreReporter(emit)
+  try {
+    vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+      entered.resolve(undefined)
+      await gate.promise
+      if (mode === "error") throw new Error("disk full")
+      await fs.writeFile(...args)
+    })
+    archive.save(key, "first")
+    await entered.promise
+    if (mode === "error") {
+      gate.resolve(undefined)
+      expect(await archive.flush()).toBe(false)
+    } else {
+      await vi.advanceTimersByTimeAsync(22_000)
+      archive.save(key, "replacement")
+      expect(emit).not.toHaveBeenCalled()
+      if (mode === "bytes") {
+        const limit = 16 * 1024 * 1024
+        archive.save(key, "smaller", limit - 1)
+        archive.save(key, "same size", limit - 1)
+        expect(emit).not.toHaveBeenCalled()
+        archive.save("other", "extra", 1)
+      }
+      if (mode === "age") await vi.advanceTimersByTimeAsync(8000)
+    }
+    if (mode !== "short") {
+      expect(emit).toHaveBeenCalledWith("kamin:notification:show", expect.objectContaining({
+        id: "storage:webview-view-states", sticky: true,
+      }))
+      if (mode !== "error") await vi.advanceTimersByTimeAsync(31_000)
+      expect(emit).toHaveBeenCalledTimes(1)
+    }
+    gate.resolve(undefined)
+    expect(await archive.flush()).toBe(true)
+    await vi.advanceTimersByTimeAsync(31_000)
+    if (mode === "short") expect(emit).not.toHaveBeenCalled()
+    else {
+      expect(emit).toHaveBeenCalledTimes(2)
+      expect(emit).toHaveBeenLastCalledWith("kamin:notification:dismiss", { id: "storage:webview-view-states" })
+    }
+  } finally {
+    gate.resolve(undefined)
+    setStoreReporter(undefined)
+    vi.useRealTimers()
   }
 })

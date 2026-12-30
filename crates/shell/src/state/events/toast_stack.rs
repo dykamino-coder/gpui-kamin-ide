@@ -13,6 +13,16 @@ impl RootView {
         // Общий таймер приостанавливается на hover/focus; ошибки постоянны.
         // Общий планировщик шлёт ExpireToast, UI повторно проверяет таймер:
         // наведение после постановки события в очередь отменяет истечение.
+        // The quit flow already asks what to do about unconfirmed saves.
+        if t.id == "storage:webview-view-states"
+            && (self.pending_quit
+                || self.saving_for_quit.is_some()
+                || self.modal.as_ref().is_some_and(|m| {
+                    matches!(m.action, crate::ui::modal::ModalAction::QuitWithoutSaving)
+                }))
+        {
+            return;
+        }
         self.record_toast(&t);
         let timer = std::sync::Arc::new(crate::ui::toasts::ToastTimer::new(
             t.sticky,

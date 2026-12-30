@@ -41,6 +41,13 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                 ));
             }
         }
+        "kamin:notification:dismiss" => {
+            if let Some(id) = payload.get("id").and_then(Value::as_str)
+                && id.starts_with("storage:")
+            {
+                let _ = on_event_tx.try_send(ShellEvent::DismissToast(id.into()));
+            }
+        }
         "kamin:notification:show" => {
             let id = payload
                 .get("id")

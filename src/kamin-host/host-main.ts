@@ -81,7 +81,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const notices: [string, unknown][] = []
   const broadcast = (channel: string, payload: unknown, selection?: sessions.Selection): boolean => {
     if (ws?.broadcast(channel, payload, selection)) return true
-    const storage = channel === "kamin:notification:show" && String((payload as { id?: string }).id).startsWith("storage:")
+    const storage = (channel === "kamin:notification:show" || channel === "kamin:notification:dismiss") && String((payload as { id?: string }).id).startsWith("storage:")
     if (storage || channel === "kamin:fs:moved") notices.push([channel, payload])
     return false
   }
