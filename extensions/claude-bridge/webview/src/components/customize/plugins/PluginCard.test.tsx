@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PluginCard } from './PluginCard'
 import { toasts } from '../../../signals/toasts'
 
-const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), updateExtension: vi.fn(), enableExtension: vi.fn(), disableExtension: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
+const bridge = vi.hoisted(() => ({ onMcpServersChanged: vi.fn(), getCatalogIcon: vi.fn(), getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), updateExtension: vi.fn(), enableExtension: vi.fn(), disableExtension: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
 const host = vi.hoisted(() => ({ browser: false }))
 vi.mock('../../../lib/webview-api', () => ({ isBrowserHost: () => host.browser }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
@@ -146,11 +146,13 @@ it('shows the folder and the marketplace of an installed plugin: a click copies,
 
 it('names the missing actions and does not mark an enabled plugin ready with unmet dependencies', async () => {
   const dependencies = [
+    { name: 'map', requested: 'map@partner', installed: true, enabled: true, issue: 'Version 1 does not satisfy ^2' },
     { name: 'notes', requested: 'notes', installed: true, enabled: false },
     { name: 'review', requested: 'review', installed: false, enabled: false },
   ]
   await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled enabled isCached
     dependencies={dependencies} onRefresh={vi.fn()} />, root))
+  expect(root.textContent).toContain('Version 1 does not satisfy ^2')
   expect(root.textContent).toContain('Enable notes to use this plugin.')
   expect(root.textContent).toContain('Install review to use this plugin.')
   expect(root.querySelector('.fa-check')).toBeNull()
@@ -195,4 +197,22 @@ it('does not fetch values for 100 cached cards before Configure', async () => {
   )}</>, root))
   expect(root.querySelectorAll('[aria-label="Configure plugin options"]')).toHaveLength(100)
   expect(bridge.getPluginOptionsSchema).not.toHaveBeenCalled()
+})
+
+it('follows connector revisions in an open preview and after reopening', async () => {
+  const logo = 'data:image/svg+xml;base64,PHN2Zy8+'
+  bridge.getCatalogIcon.mockResolvedValue(logo)
+  bridge.getPluginContents.mockResolvedValueOnce({ ...preview('map'), serverIcons: ['server:one'] })
+    .mockResolvedValueOnce({ ...preview('map'), serverIcons: ['server:three'] })
+  card('/plugin')
+  await act(async () => toggle())
+  expect(bridge.getCatalogIcon).toHaveBeenCalledWith('server:one')
+  const changed = bridge.onMcpServersChanged.mock.calls[0]![0]
+  await act(async () => changed([{ pluginName: 'sample', marketplace: 'demo', pluginServerName: 'map', iconKey: 'server:two' }]))
+  expect(bridge.getCatalogIcon).toHaveBeenLastCalledWith('server:two')
+  await act(async () => changed([]))
+  expect(root.querySelector('img')).toBeNull()
+  toggle()
+  await act(async () => toggle())
+  expect(bridge.getCatalogIcon).toHaveBeenLastCalledWith('server:three')
 })

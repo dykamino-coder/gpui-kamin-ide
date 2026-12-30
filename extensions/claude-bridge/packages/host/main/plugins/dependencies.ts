@@ -1,35 +1,9 @@
 import fs from 'fs'
-import semver from 'semver'
+import { dependencyProblem, pluginDependencies } from './dependency-requirements'
 import { assertUniqueEnabledPluginNames, listEnabledInstalledPlugins } from './enabled'
 import { resolvePluginSource } from './source'
 import type { PluginRegistry } from './registry'
 import { pluginManifestObject, pluginManifestObjectAsync } from './manifest-file'
-
-interface PluginDependency { id: string; version?: string }
-
-export function pluginDependencies(manifest: any, marketplace: string): PluginDependency[] {
-  if (!Array.isArray(manifest?.dependencies)) return []
-  const out: PluginDependency[] = []
-  const seen = new Set<string>()
-  for (const raw of manifest.dependencies) {
-    let name = ''
-    let declaredMarketplace = ''
-    let version: string | undefined
-    if (typeof raw === 'string') name = raw
-    else if (raw && typeof raw === 'object') {
-      if (typeof raw.name === 'string') name = raw.name
-      if (typeof raw.marketplace === 'string') declaredMarketplace = raw.marketplace
-      if (typeof raw.version === 'string' && raw.version.trim()) version = raw.version.trim()
-    }
-    if (!name) continue
-    const id = name.includes('@') ? name : `${name}@${declaredMarketplace || marketplace}`
-    const key = JSON.stringify([id, version])
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push({ id, version })
-  }
-  return out
-}
 
 function mergeMarketplaceDependencies(data: PluginRegistry, pluginName: string, marketplace: string, manifest: any): any {
   const marketplaceEntry = data.catalog.entry(pluginName, marketplace) ?? {}
@@ -65,16 +39,10 @@ export function resolveDependencyClosure(data: PluginRegistry, pluginId: string,
     const effectiveManifest = mergeMarketplaceDependencies(data, pluginName, marketplace, manifest ?? installedManifest(data, id))
     for (const dependency of pluginDependencies(effectiveManifest, marketplace)) {
       const depId = dependency.id
-      if (!data?.plugins?.[depId]?.[0]?.installPath) {
-        throw new Error(`Missing dependency ${depId} required by ${id}. Install it first.`)
-      }
-      if (dependency.version) {
-        const installedVersion = String(data.plugins[depId][0].version ?? '')
-        if (!semver.validRange(dependency.version)) throw new Error(`Invalid dependency range ${dependency.version} for ${depId}`)
-        if (!semver.valid(installedVersion) || !semver.satisfies(installedVersion, dependency.version, { includePrerelease: true })) {
-          throw new Error(`Dependency ${depId}@${installedVersion || 'unknown'} does not satisfy ${dependency.version} required by ${id}`)
-        }
-      }
+      const row = data.plugins[depId]?.[0]
+      const present = !!row?.installPath && !!fs.statSync(row.installPath, { throwIfNoEntry: false })?.isDirectory()
+      const issue = dependencyProblem(id, dependency, present, row?.version)
+      if (issue) throw new Error(issue)
       visit(depId)
       result.add(depId)
     }
@@ -108,7 +76,7 @@ export async function ensureDependencyClosure(data: PluginRegistry, pluginId: st
       const depAt = depId.lastIndexOf('@')
       const depName = depAt > 0 ? depId.slice(0, depAt) : depId
       const depMarketplace = depAt > 0 ? depId.slice(depAt + 1) : marketplace
-      let installed = data?.plugins?.[depId]?.[0]
+      const installed = data?.plugins?.[depId]?.[0]
 
       if (!installed?.installPath) {
         if (!data.catalog.allows(rootMarketplace, depMarketplace)) {
@@ -131,22 +99,12 @@ export async function ensureDependencyClosure(data: PluginRegistry, pluginId: st
         }
         const localManifest = await pluginManifestObjectAsync(source.dir) ?? {}
         const version = String(localManifest.version ?? catalogEntry.version ?? '1.0.0')
-        if (dependency.version) {
-          if (!semver.validRange(dependency.version)) throw new Error(`Invalid dependency range ${dependency.version} for ${depId}`)
-          if (!semver.valid(version) || !semver.satisfies(version, dependency.version, { includePrerelease: true })) {
-            throw new Error(`Dependency ${depId}@${version} does not satisfy ${dependency.version} required by ${id}`)
-          }
-        }
+        const issue = dependencyProblem(id, dependency, true, version)
+        if (issue) throw new Error(issue)
         await data.stage(depName, depMarketplace, version, source.dir)
-        installed = data.plugins[depId]![0]
-      }
-
-      if (dependency.version) {
-        const installedVersion = String(installed.version ?? '')
-        if (!semver.validRange(dependency.version)) throw new Error(`Invalid dependency range ${dependency.version} for ${depId}`)
-        if (!semver.valid(installedVersion) || !semver.satisfies(installedVersion, dependency.version, { includePrerelease: true })) {
-          throw new Error(`Dependency ${depId}@${installedVersion || 'unknown'} does not satisfy ${dependency.version} required by ${id}`)
-        }
+      } else {
+        const issue = dependencyProblem(id, dependency, true, installed.version)
+        if (issue) throw new Error(issue)
       }
 
       await visit(depId)

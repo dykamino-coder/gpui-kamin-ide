@@ -2,14 +2,12 @@
 import path from 'node:path'
 import { constants } from 'node:fs'
 import { lstat, open, realpath, readdir } from 'node:fs/promises'
-import { iconLimit, thumbnail } from './image'
+import { iconLimit, imageUrl } from './image'
 
-export interface LocalIcon {
-  base: string
-  root: string
-  files: string[]
-  revision: string
-}
+export type LocalIcon = { base: string; root: string } & (
+  | { folder: string }
+  | { files: string[]; revision: string }
+)
 
 function inside(root: string, file: string): boolean {
   const rel = path.relative(root, file)
@@ -17,7 +15,7 @@ function inside(root: string, file: string): boolean {
 }
 
 /** Refuse links, devices and files that grew while we were reading them. */
-export async function readImage(file: string, root: string, limit = iconLimit): Promise<Buffer | null> {
+export async function readImage(file: string, root: string, limit = iconLimit, take = limit): Promise<Buffer | null> {
   try {
     if (!inside(root, file)) return null
     let at = root
@@ -35,9 +33,9 @@ export async function readImage(file: string, root: string, limit = iconLimit): 
       const info = await handle.stat()
       if (info.dev !== before.dev || info.ino !== before.ino || await realpath(file) !== actual) return null
       if (!info.isFile() || info.size <= 0 || info.size > limit || info.nlink !== 1) return null
-      const bytes = Buffer.alloc(info.size)
+      const bytes = Buffer.alloc(Math.min(info.size, take))
       const read = await handle.read(bytes, 0, bytes.length, 0)
-      return read.bytesRead === info.size ? bytes : null
+      return read.bytesRead === bytes.length ? bytes : null
     } finally {
       await handle.close()
     }
@@ -64,9 +62,18 @@ export function mayHaveIcon(entries: { name: string }[]) {
   return entries.some(e => /^(assets|icon\.(png|svg))$/i.test(e.name))
 }
 
-export async function localSource(base: string, root: string, folder: string, declared?: string): Promise<LocalIcon | null | undefined> {
-  if (!inside(root, folder) || !await trustedFolder(base, folder)) return null
-  const names = declared === undefined ? usual : [declared, '.claude-plugin/icon.png', '.claude-plugin/icon.svg', ...usual]
+// Discovery already saw an icon or assets directory. Only visible skills
+// pay for checking the chain of directories and opening a candidate.
+export function skillSource(base: string, root: string, file: string): LocalIcon | undefined {
+  const folder = path.dirname(file)
+  if (!inside(base, root) || !inside(root, folder)) return
+  return { base, root, folder }
+}
+
+export async function localSource(base: string, root: string, declared: string): Promise<LocalIcon | null | undefined> {
+  const folder = root
+  if (!await trustedFolder(base, folder)) return null
+  const names = [declared, '.claude-plugin/icon.png', '.claude-plugin/icon.svg', ...usual]
   const entries = new Set((await readdir(folder).catch(() => [] as string[])).map(name => name.toLowerCase()))
   const files: string[] = []
   const revisions: string[] = []
@@ -89,11 +96,12 @@ export async function localSource(base: string, root: string, folder: string, de
 export async function localImage(source: LocalIcon): Promise<string | null> {
   if (!await trustedFolder(source.base, source.root)) return null
   let left = iconLimit
-  for (const file of source.files) {
+  const files = 'folder' in source ? usual.map(name => path.join(source.folder, name)) : source.files
+  for (const file of files) {
     const bytes = await readImage(file, source.root, left)
     if (!bytes) continue
     left -= bytes.length
-    const url = await thumbnail(bytes)
+    const url = imageUrl(bytes)
     if (url) return url
   }
   return null

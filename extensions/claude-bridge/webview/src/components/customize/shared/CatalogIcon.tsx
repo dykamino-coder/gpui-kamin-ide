@@ -33,11 +33,6 @@ function Tile({ name, iconKey, pluginIconKey, pluginName, small, title, ownOnly 
   const [image, show] = useState<{ src: string; inherited: boolean }>()
   const [failed, fail] = useState(false)
   useEffect(() => {
-    if (!failed) return
-    const retry = setTimeout(() => fail(false), 60_000)
-    return () => clearTimeout(retry)
-  }, [failed])
-  useEffect(() => {
     const key = failed ? undefined : iconKey
     if (!tile.current || (!key && !pluginIconKey) || !bridge?.getCatalogIcon) return
     return whenVisible(tile.current, async live => {

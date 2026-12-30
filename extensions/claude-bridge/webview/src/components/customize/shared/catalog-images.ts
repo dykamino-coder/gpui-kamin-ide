@@ -5,8 +5,8 @@ import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 let observer: IntersectionObserver | undefined
 const observed = new WeakMap<Element, (visible: boolean) => void>()
 const queue = new Set<() => Promise<void>>()
-const cache = new Map<string, { result: Promise<string | null>; until: number; size: number }>()
-const ttl = 60_000
+const cache = new Map<string, { result: Promise<string | null>; size: number }>()
+const maxDataUrl = 96 * 1024 / 3 * 4 + 32 // base64 and MIME prefix
 let size = 0
 let active = 0
 
@@ -22,27 +22,21 @@ function pump() {
 // Выход отменяет очередь и поздний результат. В DOM и состоянии остаются только видимые картинки.
 export function whenVisible(tile: Element, load: (live: () => boolean) => Promise<void>, clear: () => void) {
   let revision = 0
-  let timer: ReturnType<typeof setTimeout>
   let visible = false
   const run = async () => {
     const current = revision
     const live = () => visible && current === revision
     if (!live()) return
     await load(live)
-    if (live()) timer = setTimeout(schedule, ttl)
-  }
-  const schedule = () => {
-    if (!visible) return
-    queue.add(run)
-    pump()
   }
   const update = (inside: boolean) => {
     if (inside === visible) return
     visible = inside
     revision++
-    if (inside) schedule()
-    else {
-      clearTimeout(timer)
+    if (inside) {
+      queue.add(run)
+      pump()
+    } else {
       queue.delete(run)
       clear()
     }
@@ -57,7 +51,6 @@ export function whenVisible(tile: Element, load: (live: () => boolean) => Promis
   }
   return () => {
     visible = false
-    clearTimeout(timer)
     queue.delete(run)
     observed.delete(tile)
     observer?.unobserve(tile)
@@ -71,16 +64,16 @@ function forget(key: string) {
 
 export function readIcon(bridge: KaminBridgeApi, key: string): Promise<string | null> {
   const saved = cache.get(key)
-  if (saved && saved.until > Date.now()) return saved.result
-  forget(key)
+  if (saved) return saved.result
   const result = Promise.resolve().then(() => bridge.getCatalogIcon(key)).then(
-    url => url && url.length <= 44000 && /^data:image\/png;base64,/.test(url) ? url : null, () => null,
+    url => url && url.length <= maxDataUrl && /^data:image\/(?:png|jpeg|svg\+xml);base64,/.test(url) ? url : null, () => null,
   )
-  const entry = { result, until: Date.now() + ttl, size: 0 }
+  const entry = { result, size: 0 }
   cache.set(key, entry)
   void result.then(url => {
     if (cache.get(key) !== entry) return
-    if (!url) return forget(key)
+    // A connector can revoke its offer. Share only its in-flight request.
+    if (!url || key.startsWith('server:')) return forget(key)
     entry.size = url.length
     size += entry.size
     while (size > 4 * 1024 * 1024 || cache.size > 512) forget(cache.keys().next().value!)

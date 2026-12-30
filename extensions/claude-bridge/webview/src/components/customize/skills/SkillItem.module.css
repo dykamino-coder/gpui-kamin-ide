@@ -10,6 +10,18 @@
   text-align: start;
 }
 
+.icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-md);
+  color: var(--text-disabled);
+  flex-shrink: 0;
+}
 
 .info {
   flex: 1;

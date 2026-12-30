@@ -12,7 +12,6 @@
     "knip:production": "node ../../../scripts/ci/bridge-knip.mjs extension"
   },
   "dependencies": {
-    "@resvg/resvg-wasm": "2.6.2",
     "fast-glob": "^3.3.3",
     "micromatch": "^4.0.8",
     "semver": "^7.8.6",

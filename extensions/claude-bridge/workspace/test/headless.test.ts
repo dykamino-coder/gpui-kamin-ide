@@ -148,7 +148,7 @@ test('the packed host contains the exact cli composition and declarations genera
   const manifest = JSON.parse(fs.readFileSync(path.join(stage, 'package.json'), 'utf8'))
   assert.equal(manifest.name, '@kaminide/bridge-workspace-host')
   assert.equal(manifest.bridge.server, JSON.parse(fs.readFileSync(path.join(here, '../../server/package.json'), 'utf8')).version)
-  for (const name of ['ws', '@homebridge/node-pty-prebuilt-multiarch', '@resvg/resvg-wasm']) assert.ok(manifest.dependencies[name], name)
+  for (const name of ['ws', '@homebridge/node-pty-prebuilt-multiarch']) assert.ok(manifest.dependencies[name], name)
   // Git Bash's tar interprets the drive letter as a remote host.
   const listing = spawnSync('tar', ['-tzf', path.basename(packed.stdout.trim())], { cwd: out, encoding: 'utf8' })
   assert.equal(listing.status, 0, listing.stderr)

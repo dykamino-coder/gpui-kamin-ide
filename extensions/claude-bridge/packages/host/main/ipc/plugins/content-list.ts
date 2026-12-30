@@ -15,7 +15,7 @@ async function item(file: string, root?: string, iconsBase?: string): Promise<Pl
   const base = path.basename(file)
   const name = base.toLowerCase() === 'skill.md' ? path.basename(path.dirname(file)) : base.replace(/\.md$/i, '')
   const text = await readCatalogText(file).catch(() => null)
-  return { name, ...(root ? { iconKey: await skillIcon(file, root, iconsBase!) } : {}), description: text === null ? undefined : oneLine(frontmatterFields(text).text('description')) }
+  return { name, ...(root ? { iconKey: skillIcon(file, root, iconsBase!) } : {}), description: text === null ? undefined : oneLine(frontmatterFields(text).text('description')) }
 }
 
 const byName = (a: PluginContentItem, b: PluginContentItem): number => a.name.localeCompare(b.name)

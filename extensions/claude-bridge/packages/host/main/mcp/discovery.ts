@@ -162,7 +162,6 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
     const own = typeof manifest.description === 'string' ? manifest.description.trim() : ''
     const desc = own || (await scan.entry(name, marketplace))?.description
     const pluginId = `${name}@${marketplace}`
-    const pluginIconKey = await pluginIcon(installPath, manifest.icon)
     const servers = new Map<string, ExternalMcpServerConfig>()
     for (const file of await connectorFiles(installPath, name, manifest)) {
       for (const config of parseMcpJson(file.value, file.path, pluginId)) {
@@ -171,12 +170,15 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
         config.sourceType = 'plugin'
         config.pluginName = name
         Object.assign(config, { [connectorRoot]: installPath })
-        config.pluginIconKey = pluginIconKey
         config.pluginServerName = pluginServerName
         config.marketplace = marketplace
         if (desc) config.description = desc
         servers.set(pluginServerName, config)
       }
+    }
+    if (servers.size) {
+      const key = await pluginIcon(installPath, manifest.icon)
+      for (const config of servers.values()) config.pluginIconKey = key
     }
     return [...servers.values()]
   }))

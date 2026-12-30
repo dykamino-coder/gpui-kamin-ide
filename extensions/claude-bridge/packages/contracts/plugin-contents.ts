@@ -34,7 +34,7 @@ export interface InstalledPluginInfo {
   counts: PluginContentCounts
   /** A plugin of no marketplace that was downloaded. */
   repository?: GitPlace & { commit: string }
-  dependencies: Array<{ name: string; requested: string; installed: boolean; enabled: boolean }>
+  dependencies: Array<{ name: string; requested: string; installed: boolean; enabled: boolean; issue?: string }>
 }
 
 export interface PluginContentItem { iconKey?: string; name: string; description?: string }

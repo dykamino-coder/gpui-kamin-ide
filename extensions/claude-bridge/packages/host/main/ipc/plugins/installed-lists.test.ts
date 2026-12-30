@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PluginRegistry } from '../../plugins/registry'
+import { resolveDependencyClosure } from '../../plugins/dependencies'
 import { loadPluginOptions } from '../../plugins/options'
 import { registerBrowseHandlers } from './handlers-browse'
 import { registerContentHandlers } from './handlers-content'
@@ -54,7 +56,7 @@ it('lists references only and resolves the declared icon and skill art through t
   put(path.join(cache, 'art/brand.svg'), svg)
   const [row] = await call('plugins:list-installed')
   expect(JSON.stringify(row)).not.toContain('base64')
-  expect(await call('plugins:catalog-icon', row.iconKey)).toMatch(/^data:image\/png;/)
+  expect(await call('plugins:catalog-icon', row.iconKey)).toMatch(/^data:image\/svg\+xml;/)
   const preview = await call('plugins:get-contents', cache)
   expect(preview.iconKey).toBe(row.iconKey)
   expect(await call('plugins:catalog-icon', preview.skills[0].iconKey)).toBeNull()
@@ -161,4 +163,29 @@ it('keeps artwork in the authorized checkout even when a catalogue points out th
     expect(rows.every((r: any) => !r.iconKey)).toBe(true)
   }
   expect(await call('plugins:browse-nested-marketplace', cache)).toEqual([])
+})
+
+it('checks the exact marketplace, files and range used by Enable', async () => {
+  const dep = path.join(home, 'dep')
+  const parent = { [ID]: [{ installPath: cache }], 'dep@shop': [{ installPath: market, version: '2.1.0' }] }
+  put(path.join(cache, '.claude-plugin/plugin.json'), {
+    name: 'lint', dependencies: [{ name: 'dep', marketplace: 'partner', version: '^2.0.0' }],
+  })
+  async function show(version?: string) {
+    const extra = version ? { 'dep@partner': [{ installPath: dep, version }] } : {}
+    registry({ version: 2, plugins: { ...parent, ...extra } })
+    const rows = await call('plugins:list-installed')
+    return rows.find((row: { name: string }) => row.name === 'lint').dependencies[0]
+  }
+  const enable = () => resolveDependencyClosure(new PluginRegistry(), ID)
+  expect(await show()).toMatchObject({ installed: false, requested: 'dep@partner ^2.0.0' })
+  expect(enable).toThrow('Missing dependency dep@partner')
+  expect(await show('2.1.0')).toMatchObject({ installed: false, issue: expect.stringContaining('missing files') })
+  expect(enable).toThrow('Missing dependency dep@partner')
+  fs.mkdirSync(dep)
+  const mismatch = await show('1.0.0')
+  expect(mismatch.issue).toContain('does not satisfy ^2.0.0')
+  expect(enable).toThrow(mismatch.issue)
+  expect(await show('2.1.0')).toMatchObject({ installed: true, enabled: true, issue: undefined })
+  expect(enable()).toEqual(['dep@partner'])
 })

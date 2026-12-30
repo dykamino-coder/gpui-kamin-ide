@@ -5,7 +5,7 @@ import { mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promise
 import path from 'node:path'
 import { bridgeStatePath } from '../bridge-state'
 import { downloadServerIcon } from '../mcp/transports/server-icon'
-import { thumbnail, iconLimit } from './image'
+import { imageUrl, iconLimit } from './image'
 import { readImage } from './local'
 import { mcpConnectionFingerprint } from '../mcp/lazy-tools'
 import type { McpServerState } from '../mcp/transports/context'
@@ -60,10 +60,16 @@ export function serverSource(state: McpServerState, answered: boolean, icons?: u
   const id = identity(state.config)
   const offers = answered ? candidates(state.config, icons) : []
   const revision = answered ? digest(JSON.stringify(offers)) : undefined
-  if (answered && !offers.length) {
+  if (answered) {
     try {
       const file = bridgeStatePath('catalog-icons', id)
-      void update(id, () => unlink(file))
+      void update(id, async () => {
+        if (offers.length) {
+          const header = await readImage(file, path.dirname(file), iconLimit + 64, 64)
+          if (header?.toString('ascii') === revision) return
+        }
+        await unlink(file)
+      })
     } catch { /* нет профиля */ }
   }
   return { id, offers, revision, cancel: new AbortController(), owner: new WeakRef(state) }
@@ -89,11 +95,11 @@ export async function serverImage(source: ServerIcon): Promise<string | null> {
   const dir = bridgeStatePath('catalog-icons')
   const file = path.join(dir, id)
   await writing.get(id)
-  const saved = await readImage(file, dir, 33 * 1024)
+  const saved = await readImage(file, dir, iconLimit + 64)
   const age = saved ? Date.now() - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) : Infinity
   const same = !revision || saved?.toString('ascii', 0, 64) === revision
-  const cached = saved && same && age < 86_400_000 ? await thumbnail(saved.subarray(64), 'image/png') : null
-  if (!revision || (cached && age < 60_000)) return cached
+  const cached = saved && same && age < 86_400_000 ? imageUrl(saved.subarray(64)) : null
+  if (!revision || cached) return cached
   const live = () => {
     const state = owner.deref()
     return !cancel.signal.aborted && state?.config.enabled === true && state.status === 'connected' && identity(state.config) === id
@@ -105,10 +111,9 @@ export async function serverImage(source: ServerIcon): Promise<string | null> {
     if (!live() || signal.aborted || !budget.left) break
     const data = await downloadServerIcon(offer.src, budget, signal).catch(() => null)
     if (!data || !live()) continue
-    const url = await thumbnail(data.bytes, offer.mime, data.type)
+    const url = imageUrl(data.bytes, offer.mime, data.type)
     if (!url || !live()) continue
-    const bytes = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
-    await update(id, () => store(dir, file, Buffer.concat([Buffer.from(revision), bytes]), live))
+    await update(id, () => store(dir, file, Buffer.concat([Buffer.from(revision), data.bytes]), live))
     return live() ? url : null
   }
   return cached

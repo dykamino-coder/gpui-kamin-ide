@@ -1,8 +1,7 @@
 //! Страница знает только ключ. Разрешение на чтение принадлежит хосту и конкретному соединению.
-import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { McpServerState } from '../mcp/transports/context'
-import { localImage, localSource, type LocalIcon } from './local'
+import { localImage, localSource, skillSource, type LocalIcon } from './local'
 import { digest, serverImage, serverSource, type ServerIcon } from './server'
 
 // Не зависит от наличия логотипа у плагина. Символ сохраняется при копировании
@@ -31,7 +30,8 @@ export function previewKeys(root: string, names: string[]) {
 
 function remember(source?: LocalIcon | null) {
   if (!source) return
-  const key = digest(generation + JSON.stringify(source))
+  // Skill folders have no file stat until visible. Each discovery gets a new key.
+  const key = 'folder' in source ? randomUUID() : digest(generation + JSON.stringify(source))
   index(locals, key, source)
   return key
 }
@@ -39,20 +39,23 @@ function remember(source?: LocalIcon | null) {
 export async function pluginIcon(root: string, icon: unknown, base = root) {
   if (!root) return
   const declared = typeof icon === 'string' && icon.length <= 512 ? icon : ''
-  const local = await localSource(base, root, root, declared)
+  const local = await localSource(base, root, declared)
   if (local === null) return
   const iconKey = remember(local)
   index(plugins, root, { base, iconKey })
   return iconKey
 }
 
-export async function skillIcon(file: string, root: string, base = root) {
-  return remember(await localSource(base, root, path.dirname(file)))
+export function skillIcon(file: string, root: string, base = root) {
+  return remember(skillSource(base, root, file))
 }
 
 export function revokeIcon(state: McpServerState) {
   connections.get(state)?.cancel.abort()
   connections.delete(state)
+  const config: typeof state.config & { [connectorRoot]?: string } = state.config
+  const slot = config[connectorRoot] + ':' + config.pluginServerName
+  if (connectors.get(slot) === state.iconKey) connectors.delete(slot)
   if (state.iconKey) servers.delete(state.iconKey)
   state.iconKey = undefined
 }
@@ -72,7 +75,7 @@ export function serverIcon(state: McpServerState) {
     source = serverSource(state, false)
     connections.set(state, source)
   }
-  const key = state.iconKey ??= randomUUID()
+  const key = state.iconKey ??= 'server:' + randomUUID()
   index(servers, key, new WeakRef(source))
   const config: typeof state.config & { [connectorRoot]?: string } = state.config
   const root = config[connectorRoot]
@@ -88,7 +91,8 @@ export function catalogIcon(key: string): Promise<string | null> {
   if (same) return same
   if (pending.size >= 16) return Promise.resolve(null)
   const read = local ? localImage(local) : serverImage(server!)
-  const result = read.catch(() => null).finally(() => pending.delete(key))
+  const result = read.then(url => server?.cancel.signal.aborted ? null : url, () => null)
+    .finally(() => pending.delete(key))
   pending.set(key, result)
   return result
 }

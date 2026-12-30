@@ -52,16 +52,25 @@ it('only shows actual child artwork inside the plugin, without repeating its log
   expect(root.querySelector('[title="Other"] img')).toBeTruthy()
 })
 
-it('retries visible misses and clears withdrawn artwork even without a remount', async () => {
+it('leaves successful images and misses idle, then follows a new revision', async () => {
   vi.useFakeTimers()
   try {
-    bridge.getCatalogIcon.mockResolvedValueOnce(null).mockResolvedValueOnce(logo).mockResolvedValueOnce(null)
-    await act(async () => render(<CatalogIcon name="Visible" iconKey="revised" />, root))
-    expect(root.querySelector('img')).toBeNull()
-    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
-    expect(root.querySelector('img')).toBeTruthy()
-    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
-    expect(root.querySelector('img')).toBeNull()
+    const svg = 'data:image/svg+xml;base64,PHN2Zy8+'
+    bridge.getCatalogIcon.mockResolvedValueOnce(logo).mockResolvedValueOnce(svg).mockResolvedValue(null)
+    const display = (key: string) => render(<>
+      <CatalogIcon name="Local" iconKey="local:quiet" />
+      <CatalogIcon name="Server" iconKey={key} />
+      <CatalogIcon name="Missing" iconKey="missing:quiet" />
+    </>, root)
+    await act(async () => display('server:first'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(185_000) })
+    expect(root.querySelectorAll('img')).toHaveLength(2)
+    expect(bridge.getCatalogIcon).toHaveBeenCalledTimes(3)
+    await act(async () => display('server:withdrawn'))
+    expect(root.querySelectorAll('img')).toHaveLength(1)
+    await act(async () => display('server:first'))
+    expect(root.querySelectorAll('img')).toHaveLength(1)
+    expect(bridge.getCatalogIcon).toHaveBeenCalledTimes(5)
   } finally { vi.useRealTimers() }
 })
 

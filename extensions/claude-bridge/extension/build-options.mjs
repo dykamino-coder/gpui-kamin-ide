@@ -1,16 +1,9 @@
 // Bundle the extension host for the native GPUI shell.
 import path from "node:path"
-import { readFileSync } from "node:fs"
-import { gzipSync } from "node:zlib"
-import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 import { bridgeContractEntries, bridgeHostDependencies, bridgePackageAliases } from "./build-packages.mjs"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
-// В установленном расширении есть только extension.js. Декодер распакует рабочий поток.
-const resolve = createRequire(import.meta.url).resolve
-const decoder = ["@resvg/resvg-wasm", "@resvg/resvg-wasm/index_bg.wasm"]
-  .map(name => gzipSync(readFileSync(resolve(name))).toString("base64"))
 const hostCompat = path.resolve(dir, "../packages/host/shim/host-compat.ts")
 const outfile = path.resolve(dir, "../../../builtin-extensions/claude-bridge/extension.js")
 
@@ -19,7 +12,6 @@ export const extensionBuildOptions = {
   preserveSymlinks: true,
   entryPoints: [path.resolve(dir, "src/index.ts")],
   bundle: true,
-  define: { CATALOG_DECODER: JSON.stringify(decoder) },
   platform: "node",
   format: "cjs",
   target: "node18",

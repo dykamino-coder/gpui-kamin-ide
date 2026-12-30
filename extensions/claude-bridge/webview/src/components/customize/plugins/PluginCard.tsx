@@ -1,3 +1,4 @@
+import type { InstalledPluginInfo } from '@kamin/bridge-contracts/plugin-contents'
 import type { JSX } from 'preact'
 import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
@@ -20,13 +21,6 @@ import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Counts = Partial<PluginContentCounts>
 
-interface Dependency {
-  name: string
-  requested: string
-  installed: boolean
-  enabled: boolean
-}
-
 interface Props {
   iconKey?: string
   name: string
@@ -43,7 +37,7 @@ interface Props {
   installPath?: string
   pluginPath?: string
   counts?: Counts
-  dependencies?: Dependency[]
+  dependencies?: InstalledPluginInfo['dependencies']
   /** True when marketplace.json declares the plugin source as a git URL —
    *  the Update button then downloads the declared commit before
    *  refreshing the installed cache. */
@@ -134,7 +128,7 @@ export function PluginCard({
   return (
     <div class={styles.slot} data-plugin-slot=""><div class={styles.card}>
       <PluginCardInfo iconKey={iconKey || (isDownloaded ? undefined : downloadedIcon)} title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
-        source={authorDisplay} needsDependency={dependencies?.some(dep => !dep.installed || !dep.enabled)}
+        source={authorDisplay} needsDependency={dependencies?.some(dep => !dep.installed || !dep.enabled || !!dep.issue)}
         issue={cloneFailed ? 'Files unavailable' : isBrokenMarketplace ? 'This is a marketplace of plugins'
           : isInstalled && !isCached ? 'Plugin files are not cached locally' : undefined} />
       {dependencies && dependencies.length > 0 && (

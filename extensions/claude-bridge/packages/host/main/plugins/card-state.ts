@@ -5,6 +5,7 @@ import { installedPluginRows, pluginSwitches } from './installed'
 import { mergePluginDeclarations } from './effective-manifest'
 import { manifestFiles, pluginManifestObject } from './manifest-file'
 import { readMarketplace } from './marketplace-file'
+import { dependencyProblem, pluginDependencies, type PluginDependency } from './dependency-requirements'
 import { splitPluginId } from './plugin-id'
 
 type Declaration = Record<string, any>
@@ -16,15 +17,16 @@ export class PluginCards {
   private readonly markets = new Map<string, Map<string, Declaration>>()
   private readonly files = new Map<string, ReturnType<typeof manifestFiles>>()
   private readonly declarations = new Map<string, Promise<Declaration>>()
-  private readonly byName = new Map<string, string[]>()
+  private readonly available = new Map<string, Promise<boolean>>()
 
-  constructor() {
-    for (const id of Object.keys(this.installed)) {
-      const { name } = splitPluginId(id)
-      const ids = this.byName.get(name) ?? []
-      ids.push(id)
-      this.byName.set(name, ids)
+  private cached(id: string) {
+    let result = this.available.get(id)
+    if (!result) {
+      const root = this.installed[id]?.[0]?.installPath
+      result = root ? stat(root).then(s => s.isDirectory(), () => false) : Promise.resolve(false)
+      this.available.set(id, result)
     }
+    return result
   }
 
   index(marketplace: string, plugins: Declaration[]) {
@@ -61,29 +63,30 @@ export class PluginCards {
     return this.switches.get(id) ?? ((await this.manifest(id)).defaultEnabled !== false)
   }
 
-  private async dependency(requested: string, marketplace: string) {
-    const { name } = splitPluginId(requested)
-    const qualified = name !== requested
-    const exact = qualified || !marketplace ? requested : name + '@' + marketplace
-    const ids = this.byName.get(name) ?? []
-    const id = this.installed[exact] ? exact : !qualified && ids.length === 1 ? ids[0] : undefined
-    return { name, requested, installed: !!id, enabled: !!id && await this.enabled(id) }
+  private async dependency(parent: string, dep: PluginDependency) {
+    const { id, version } = dep
+    const row = this.installed[id]?.[0]
+    const installed = await this.cached(id)
+    const requested = version ? id + ' ' + version : id
+    const issue = dependencyProblem(parent, dep, installed, row?.version)
+    return {
+      name: splitPluginId(id).name, requested, installed, enabled: installed && await this.enabled(id),
+      issue: row && !installed ? 'Reinstall ' + requested + ' to restore missing files.' : row && issue,
+    }
   }
 
   async state(id: string) {
     const installPath = this.installed[id]?.[0]?.installPath
-    const isCached = !!installPath && await stat(installPath).then(s => s.isDirectory(), () => false)
+    const isCached = await this.cached(id)
     if (!this.installed[id]) return { isInstalled: false as const, isCached, installPath: undefined }
     const manifest = await this.manifest(id)
     const { marketplace } = splitPluginId(id)
-    const names = (Array.isArray(manifest.dependencies) ? manifest.dependencies : [])
-      .map((dep: unknown) => typeof dep === 'object' && dep && 'name' in dep ? dep.name : dep)
-      .filter((name: unknown): name is string => typeof name === 'string' && !!name)
+    const requirements = pluginDependencies(manifest, marketplace)
     const schema = manifest.userConfig
     return {
       isInstalled: true as const, isCached, ...(isCached ? { installPath } : {}),
       enabled: await this.enabled(id),
-      dependencies: await Promise.all(names.map((name: string) => this.dependency(name, marketplace))),
+      dependencies: await Promise.all(requirements.map(dep => this.dependency(id, dep))),
       hasOptions: isCached && !!schema && typeof schema === 'object' && Object.keys(schema).length > 0,
     }
   }
