@@ -6,6 +6,7 @@ import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
 import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
+import { ScrollDownPill } from './ScrollDownPill'
 
 interface PromptTextareaProps {
   textareaRef?: RefObject<HTMLTextAreaElement | null>
@@ -29,6 +30,15 @@ export function getPlaceholder(
   if (connStatus === 'connecting') return 'Connecting to bridge...'
   if (!promptReady) return 'Claude is working...'
   return 'Type your message... (Enter to send, Shift+Enter for new line)'
+}
+
+export function ComposerPrompt(props: PromptTextareaProps): JSX.Element {
+  return (
+    <div class="composer-prompt">
+      <PromptTextarea {...props} />
+      <ScrollDownPill />
+    </div>
+  )
 }
 
 export function PromptTextarea({

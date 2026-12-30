@@ -9,6 +9,7 @@ import { EngineIcon } from '../../components/common/EngineIcon'
 import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
 import { shellState, updateShell } from './state'
+import { sessionNames } from './session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
 
@@ -77,7 +78,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
             <Button size="bare" class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
               <ChatMark chat={tab} sidebar />
-              <span>{tab.sessionTitle || tab.label || 'Session'}</span><SessionAge createdAt={tab.createdAt} />
+              <span>{sessionNames.value.get(tab.id)}</span><SessionAge createdAt={tab.createdAt} />
             </Button>
             <Button size="bare" class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
               onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></Button>

@@ -14,7 +14,7 @@ interface SendButtonProps {
 
 // While a turn runs, Enter queues the draft for the next turn; say so where the
 // user looks before pressing it, and name the clarification shortcut when the
-// engine accepts one (its own button may be squeezed out on a narrow panel).
+// engine accepts one.
 export function sendHint(busy: boolean, canSteer: boolean): string | undefined {
   if (!busy) return undefined
   return canSteer

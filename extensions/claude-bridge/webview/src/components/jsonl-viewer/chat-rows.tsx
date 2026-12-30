@@ -137,7 +137,10 @@ export function chatRows(opts: {
         hasActivity = true
         continue
       }
-      const wrapCls = p.index >= liveFrom
+      // The live fold moves to an ordinary wrapper when prose follows.
+      // Its expanded contents must keep their real height on that first frame.
+      const handoff = p.index === liveFrom - 1 && isTurnSteps(p.entry)
+      const wrapCls = handoff || p.index >= liveFrom
         ? `${styles.entryWrapper} ${styles.liveEntry}`
         : styles.entryWrapper
       out.push(

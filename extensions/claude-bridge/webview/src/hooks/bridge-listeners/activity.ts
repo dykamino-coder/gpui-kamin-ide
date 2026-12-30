@@ -43,6 +43,11 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
     if (isClosedTab(tabId)) return
     if (hasTabSnapshot() && !tabs.peek().some(tab => tab.id === tabId) && activeTabId.peek() !== tabId) return
     setTabHibernation(tabId, d.hibernation === 'asleep' || d.hibernation === 'waking' ? d.hibernation : null)
+    if (d.hibernation && tabWaiting.peek().get(tabId)) {
+      const next = new Map(tabWaiting.peek())
+      next.delete(tabId)
+      tabWaiting.value = next
+    }
     noteCliLink(tabId, d.cliLink)
     notePendingPlugins(tabId, d.pluginsPending)
 

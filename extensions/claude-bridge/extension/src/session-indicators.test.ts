@@ -38,3 +38,23 @@ it('a problem comes with its reason and leaves with it', async () => {
     { bridgeStatus: 'disconnected' },
   ])
 })
+
+it('publishes trouble before a question, then resumes work only after the answer', async () => {
+  sessions.updateSession.mockClear()
+  const state = new SessionIndicators(new Map([['t', 'native']]))
+  state.activity('t', true, true)
+  state.asking('t', true)
+  await Promise.resolve()
+  state.status('t', 'error')
+  await Promise.resolve()
+  state.status('t', 'connected')
+  await Promise.resolve()
+  state.asking('t', false)
+  await Promise.resolve()
+  expect(sessions.updateSession.mock.calls).toEqual([
+    ['native', { metadata: { bridgeWorking: false, bridgeAsks: true } }],
+    ['native', { metadata: { bridgeStatus: 'error', bridgeAsks: false } }],
+    ['native', { metadata: { bridgeStatus: 'connected', bridgeAsks: true } }],
+    ['native', { metadata: { bridgeWorking: true, bridgeAsks: false } }],
+  ])
+})

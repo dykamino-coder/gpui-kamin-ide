@@ -39,7 +39,7 @@
 
 .text {
   flex: 0 0 auto;
-  max-width: 100%;
+  max-width: calc(100% - 15px - var(--space-2));
   font-size: var(--fs-sm);
   color: var(--text-muted);
   white-space: nowrap;

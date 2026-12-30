@@ -45,3 +45,16 @@ it('keeps the same chat tile around a pin and on its row', () => {
   expect(tile.style.getPropertyValue('--chat-color')).toBe('#1278ab')
   expect(tile.style.getPropertyValue('--chat-color')).toBe(row.style.getPropertyValue('--chat-color'))
 })
+
+it('keeps the difference at the start when duplicate chats change places', () => {
+  const name = 'The same long session name in the same project'
+  const pair = ['a', 'b'].map(id => ({ ...Object(tab(id)), sessionTitle: name }))
+  tabs.value = pair
+  act(() => render(<><SessionTabs /><SessionSidebar /></>, document.body))
+  const label = (id: string) => document.querySelector('[data-tab-id="' + id + '"]')?.textContent
+  expect(label('a')).toBe('1 · ' + name)
+  expect(label('b')).toBe('2 · ' + name)
+  act(() => { tabs.value = [...pair].reverse() })
+  expect(label('a')).toBe('1 · ' + name)
+  expect(document.querySelector('.ws-session-row')?.parentElement?.textContent).toContain('2 · ' + name)
+})
