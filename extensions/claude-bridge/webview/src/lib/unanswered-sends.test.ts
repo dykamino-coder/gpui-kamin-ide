@@ -1,0 +1,141 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
+
+const host = vi.hoisted(() => ({ admission: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ admitted: false })), input: undefined as WorkspaceDraft | undefined }))
+vi.mock('./bridge-transport', async original => ({ ...await original<object>(), inv: host.admission }))
+vi.mock('./input-draft-port', () => ({ inputDraftPort: () => ({
+  edit(_tab: string, change: (value: WorkspaceDraft) => WorkspaceDraft) { host.input = change(host.input ?? { text: '', attachments: [] }) } }) }))
+
+const draft = { text: 'hello', attachments: [{ path: 'C:/a.png', name: 'a.png', ext: 'png' }] }
+const wire = 'hello\nC:/a.png'
+const chat = { id: 'tab', chatKey: 'chat', connectionAuthority: 'opened-1', account: 'mine', engine: 'claude' }
+let stored = new Map<string, string>()
+
+/** One page of the chat: its modules are its own, the storage is shared. */
+async function page(tab: Partial<typeof chat> = {}) {
+  vi.resetModules()
+  const { tabs } = await import('../signals/tabs')
+  tabs.value = [{ ...chat, ...tab } as unknown as TabInfo]
+  const sends = await import('./unanswered-sends')
+  const { sendMessageToTab, rememberOriginal } = await import('./send-message')
+  const { receiveSubmission } = await import('../signals/submissions')
+  const calls = { submitText: vi.fn(), submissionAction: vi.fn() }
+  const bridge = calls as unknown as KaminBridgeApi
+  const id = tab.id ?? chat.id
+  return { ...sends, receiveSubmission, submitText: calls.submitText,
+    send() { rememberOriginal(id, wire, draft); return sendMessageToTab(bridge, id, wire) },
+    async settle() { sends.settleSends(bridge, id); await new Promise(resolve => setTimeout(resolve, 0)) } }
+}
+
+beforeEach(() => {
+  stored = new Map()
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => { stored.set(key, value) }, removeItem: (key: string) => { stored.delete(key) } })
+  host.admission.mockReset().mockResolvedValue({ admitted: false })
+  host.input = undefined
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it('goes out once more from the next page, under the same id, and is then forgotten', async () => {
+  const id = (await page()).send()
+  host.admission.mockResolvedValue({ admitted: true })
+  const second = await page()
+  await second.settle()
+  expect(second.submitText.mock.calls).toEqual([['tab', wire, id, draft]])
+  expect(host.input).toBeUndefined()
+  expect(stored.size).toBe(0)
+  const third = await page()
+  await third.settle()
+  expect(third.submitText).not.toHaveBeenCalled()
+})
+
+it('forgets a message as soon as the host has answered it', async () => {
+  const first = await page()
+  const id = first.send()
+  expect(stored.size).toBe(1)
+  await first.settle()
+  expect(first.submitText).toHaveBeenCalledTimes(1)
+  first.receiveSubmission('tab', { id, state: 'queued' })
+  expect(stored.size).toBe(0)
+  const restarted = await page({ connectionAuthority: 'opened-2' })
+  await restarted.settle()
+  expect(restarted.submitText).not.toHaveBeenCalled()
+  expect(host.input).toBeUndefined()
+})
+
+it.each([
+  ['the program was restarted or the chat closed', { connectionAuthority: 'opened-2' }, 0],
+  ['the chat came back in another tab', { id: 'other', connectionAuthority: 'opened-2' }, 0],
+  ['the chat runs on another engine', { engine: 'codex' }, 0],
+  ['more than a minute has passed', {}, 61_000],
+])('stands in the input again and is not sent when %s', async (_name, tab, later) => {
+  ;(await page()).send()
+  if (later) { const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now + later) }
+  const next = await page(tab)
+  await next.settle()
+  vi.restoreAllMocks()
+  expect(next.submitText).not.toHaveBeenCalled()
+  expect(host.input).toEqual(draft)
+  expect(stored.size).toBe(0)
+})
+
+it('stands in the input again after an Escape', async () => {
+  const first = await page()
+  first.send()
+  first.takeBackSends('tab')
+  const next = await page()
+  await next.settle()
+  expect(next.submitText).not.toHaveBeenCalled()
+  expect(host.input).toEqual(draft)
+})
+
+it('leaves the input alone when the host had taken the message after all', async () => {
+  (await page()).send()
+  host.admission.mockResolvedValue({ admitted: true })
+  const next = await page({ connectionAuthority: 'opened-2' })
+  await next.settle()
+  expect(host.input).toBeUndefined()
+  expect(stored.size).toBe(0)
+})
+
+it('neither sends nor shows it under another account, and has it when that one is back', async () => {
+  (await page()).send()
+  const other = await page({ connectionAuthority: 'opened-2', account: 'theirs' })
+  await other.settle()
+  expect(host.admission).not.toHaveBeenCalled()
+  expect(host.input).toBeUndefined()
+  await (await page({ connectionAuthority: 'opened-3' })).settle()
+  expect(host.input).toEqual(draft)
+})
+
+it('waits for a further page when this one gets no answer either', async () => {
+  (await page()).send()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  host.admission.mockRejectedValueOnce(new Error('page ended'))
+  await (await page()).settle()
+  expect(stored.size).toBe(1)
+  const third = await page()
+  await third.settle()
+  expect(third.submitText).toHaveBeenCalledTimes(1)
+  expect(stored.size).toBe(0)
+  warn.mockRestore()
+})
+
+it('is not kept when it was refused on the spot: the composer still holds it', async () => {
+  const first = await page()
+  first.submitText.mockImplementation(() => { throw new Error('transport failed') })
+  expect(() => first.send()).toThrow('transport failed')
+  expect(stored.size).toBe(0)
+})
+
+it('joins what was typed since, and is not doubled when the input was never cleared', async () => {
+  (await page()).send()
+  host.input = { text: 'next thought', attachments: [] }
+  await (await page({ connectionAuthority: 'opened-2' })).settle()
+  expect(host.input).toEqual({ text: 'hello\nnext thought', attachments: draft.attachments })
+  ;(await page()).send()
+  host.input = structuredClone(draft)
+  await (await page({ connectionAuthority: 'opened-2' })).settle()
+  expect(host.input).toEqual(draft)
+})

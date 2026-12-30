@@ -25,7 +25,10 @@ export interface TabInfo extends PermissionState {
   folderName: string // basename(cwd) for grouping
   createdAt: string // ISO timestamp
   status: ConnectionState['status']
+  /** Its own from the moment the chat is opened: another after a close or a restart. */
   connectionAuthority: string
+  /** A digest of the address and token the chat runs under. */
+  account?: string
   connectionAuthorityGeneration: number
   connectionAuthoritySequence: number
   connectionRevision: number

@@ -70,8 +70,15 @@ export const choosing = (entry: DraftEntry) => entry.status === 'conflict'
 
 export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoices): boolean {
   if (!choices || entry.loaded || (entry.desired !== undefined && !entry.kept)) return false
-  const saved = entry.kept && entry.desired ? { ...entry.kept, local: entry.desired } : choices.read(id)
+  const shown = entry.kept && entry.desired
+  const saved = entry.kept && shown ? { ...entry.kept, local: shown } : choices.read(id)
   entry.kept = undefined
+  if (shown && equal(shown, entry.state.value)) {
+    // The save had arrived, only its answer was lost: the input shows it already.
+    Object.assign(entry, { desired: undefined, over: undefined, loaded: true, status: 'saved' })
+    choices.write(id, undefined)
+    return true
+  }
   if (!saved || (saved.unsaved && equal(saved.local, entry.state.value))) return false
   // Nobody else wrote the draft since the save failed: the text goes on from there.
   const base = saved.over ?? saved.revision
@@ -85,7 +92,7 @@ export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoi
   entry.failures = goesOn ? 1 : 0
   entry.loaded = true
   entry.blocked = !goesOn
-  for (const apply of entry.listeners) apply(entry.desired)
+  if (!shown || !equal(shown, entry.desired)) for (const apply of entry.listeners) apply(entry.desired)
   return true
 }
 

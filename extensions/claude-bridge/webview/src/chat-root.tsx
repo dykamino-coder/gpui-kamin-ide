@@ -17,6 +17,7 @@ import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
 import { connectDrafts, DraftNotice } from './browser/drafts'
 import { keepChoicesIn } from './browser/draft-choices'
+import { settleShownChat } from './lib/unanswered-sends'
 import { holdUntilFirstScreen } from './lib/first-screen'
 
 // Reads the chat's first screen does not need wait until it is drawn
@@ -35,6 +36,8 @@ installExternalLinkHandler()
 // `window.bridgeCmd` — scripted access to the same functions the buttons call.
 // Installed after `./bridge-shim`, which populates `window.kaminBridge`.
 installCommandApi(window.kaminBridge)
+// A message an earlier page of the chat sent and never heard of again.
+settleShownChat(window.kaminBridge)
 
 const root = document.getElementById('root') ?? (() => {
   const d = document.createElement('div'); d.id = 'root'; document.body.appendChild(d); return d

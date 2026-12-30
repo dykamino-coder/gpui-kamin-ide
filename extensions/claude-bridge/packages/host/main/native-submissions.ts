@@ -197,15 +197,15 @@ export class NativeSubmissions {
     }
   }
 
-  /** Browser-only admission evidence. Reads run behind the original send,
+  /** Has the host taken this message? Reads run behind the original send,
    * including a reservation still waiting for disk. Closed chats have no
    * visible draft but still have an owner or a durable outcome. */
   async admission(tab: string, id: string, address?: Address) {
-    const account = this.account
+    const ready = this.ready(tab), account = this.account
     const journal = account.presentation.journal
     const pending = journal.reservations.busy
     if (pending) await pending
-    if (account.storage || !account.active()) throw new Error('Workspace submission journal unavailable')
+    if (!ready || !account.active()) throw new Error('Workspace submission journal unavailable')
     const key = address && journal.delivery?.key(tab, address)
     const legacy = address?.conversation && deliveryKey({ ...address, chatKey: undefined })
     const known = () => {

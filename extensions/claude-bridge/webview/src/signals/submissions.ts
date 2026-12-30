@@ -5,6 +5,7 @@
 // this view keeps its signals and what a settled send releases here.
 import { optimisticPrompts, rememberOptimisticPrompt, settle, settledIds } from './submission-memory'
 import { receiptForQueue } from './submission-receipt'
+import { sendAnswered } from '../lib/unanswered-sends'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import {
   delivered,
@@ -57,6 +58,7 @@ export const submissions = signal(new Map<string, Submission[]>())
 const DISPLAY = 256
 
 export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
+  if (data.id) sendAnswered(data.id)
   updateSubmission(tabId, data)
 }
 
