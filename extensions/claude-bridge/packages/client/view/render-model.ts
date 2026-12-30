@@ -22,6 +22,7 @@
 // (the store's part); (3) the stub patch is provably identical to a full
 // recompute when structure is unchanged.
 
+import { showInterrupted } from './interrupted-preview.js'
 import type { ChatRow } from './chat-row.js'
 import { branchView } from '../session/active-branch.js'
 import { ToolResults, type PrependedSince, type ToolResultMap } from './tool-results.js'
@@ -115,18 +116,22 @@ function computeModel(
   const tipCtx = { ...visCtx, chainUuids: null }
   const visibleMerged: ChatRow[] = []
   const timingRows: ChatRow[] = []
+  const cuts: number[] = []
   for (let i = 0; i < merged.length; i++) {
     const e = merged[i]!
     const ctx = i >= tip ? tipCtx : visCtx
     const visible = entryIsVisible(e, ctx)
     if (visible || (isWorkStop(e) && (!e.uuid || !ctx.chainUuids || ctx.chainUuids.has(e.uuid)))) timingRows.push(e)
     if (replaced.has(e) || isInterruptUserEntry(e) || isSkippedUserEntry(e) || !visible) continue
+    if (e.subtype === 'turn_interrupted' && e.type === 'system') cuts.push(visibleMerged.length)
     const interrupted = interruptFlags.has(e)
     const skipped = skippedFlags.has(e)
     visibleMerged.push(interrupted || skipped
       ? { ...e, interruptedByUser: interrupted || undefined, skippedByUser: skipped || undefined }
       : e)
   }
+
+  for (const at of cuts.reverse()) showInterrupted(visibleMerged, at)
 
   // До первой реплики выбор модели уже виден в селекторе.
   if (isLatestSegment && segIdx === 0 && visibleMerged.every(row =>
