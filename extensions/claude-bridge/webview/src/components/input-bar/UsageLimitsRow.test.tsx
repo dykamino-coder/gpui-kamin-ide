@@ -47,8 +47,7 @@ describe('status row under the chat input', () => {
     show('claude')
     const before = row().getAttribute('style')!
     expect(before.replace(/\s+/g, '')).toContain(`min-height:${ROW_HEIGHT}px`)
-    expect(row().textContent).toContain('plan —')
-    expect(row().textContent).toContain('Context')
+    expect(row().textContent).toBe('')
     expect(before).not.toContain('flex-wrap:wrap')
     act(() => { setTabUsage('t1', claudeUsage()) })
     expect(row().textContent).toContain('7d')
@@ -79,11 +78,13 @@ describe('status row under the chat input', () => {
     }
   })
 
-  it('a chat on ChatGPT does not show the Claude plan windows and says it has no plan data', () => {
+  it('keeps the plan slot empty until ChatGPT reports its own usage', () => {
     setTabUsage('t1', claudeUsage())
     show('codex')
     expect(row().textContent).not.toContain('7d')
     expect(row().textContent).not.toContain('34%')
+    expect(row().textContent).toBe('')
+    act(() => { setTabUsage('t1', { ...claudeUsage(), engine: 'codex', windows: [] }) })
     expect(container.querySelector('[data-testid="usage-plan-no-data"]')?.textContent).toBe('planno data')
   })
 

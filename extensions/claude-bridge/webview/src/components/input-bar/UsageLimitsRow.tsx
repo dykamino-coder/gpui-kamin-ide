@@ -70,7 +70,7 @@ export function UsageLimitsRow(): JSX.Element | null {
   // An engine whose plan windows come from the server (registry
   // `saysNoPlanLimits`) says when there are none instead of leaving the slot
   // to look like "no limits" (or to another agent's numbers).
-  const noPlanData = engineInfo(engine).saysNoPlanLimits && items.length === 0
+  const noPlanData = usage && engineInfo(engine).saysNoPlanLimits && items.length === 0
 
   return (
     <div
@@ -107,7 +107,6 @@ export function UsageLimitsRow(): JSX.Element | null {
             <span>no data</span>
           </span>
         )}
-        {!items.length && !noPlanData && <span title="No plan limits reported">plan —</span>}
       </div>
       <SessionStats variant="pills" meters={meters} />
     </div>
