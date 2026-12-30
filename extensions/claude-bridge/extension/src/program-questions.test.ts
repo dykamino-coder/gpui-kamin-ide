@@ -85,6 +85,24 @@ it('defers the displayed version once even when its page leaves and does not awa
   expect(detached).toHaveBeenCalledOnce()
 })
 
+it('rejoins a dismissed review on reveal until that page accepts its reply', async () => {
+  vi.useFakeTimers()
+  try {
+    const { chat, zen, webview, programQuestion, createModal, questions } = setup()
+    const request = { ticket: 'a', programQuestion }
+    zen.send(request)
+    chat.postMessage.mockResolvedValueOnce(false)
+    webview.send({ programDialog: 'later' })
+    await vi.advanceTimersByTimeAsync(20)
+    chat.send(request)
+    await vi.advanceTimersByTimeAsync(170)
+    expect(createModal).toHaveBeenCalledOnce()
+    expect(chat.postMessage).toHaveBeenCalledTimes(2)
+    for (const view of [chat, zen]) expect(view.postMessage).toHaveBeenCalledWith({ ticket: 'a', questionEnd: 'dismissed' })
+    questions.dispose()
+  } finally { vi.useRealTimers() }
+})
+
 it('acknowledges each ticket, retrying a refused end without asking twice', async () => {
   vi.useFakeTimers()
   try {
