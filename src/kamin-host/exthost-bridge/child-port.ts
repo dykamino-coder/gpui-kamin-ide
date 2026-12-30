@@ -45,7 +45,7 @@ export interface ExtHostHandle {
   /** Route a renderer-facing call into the child (returns its result). */
   invoke: <T>(method: string, ...params: unknown[]) => Promise<T>
   /** `why`: what the shell said of the end (EVT_LEAVING). */
-  dispose: (why?: unknown) => Promise<void>
+  dispose: (why?: unknown) => Promise<boolean>
 }
 
 export function childPort(child: ChildProcess): MessagePortLike {

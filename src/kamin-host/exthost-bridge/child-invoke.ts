@@ -6,6 +6,7 @@ import { join as joinPath } from "node:path"
 import type { ExtHost } from "../../exthost/index.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
+import { flushChildStorage } from "./flush-storage.js"
 
 type Fn = (...params: unknown[]) => unknown
 
@@ -62,7 +63,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     resolveWebviewView: (viewId, snapshot, hidden) => { host.resolveWebviewView(s(viewId), snapshot as { provider: string; state: unknown; hasState?: boolean } | undefined, hidden === true) },
     restoreWebviews: () => { host.restoreWebviews() },
     webviewPersistState: (id, state, provider, hasState, project, owner) => host.webviewPersistState(s(id), state, typeof provider === "string" ? provider : undefined, hasState !== false, project as string | null | undefined, typeof owner === "string" ? owner : undefined),
-    flushWebviewState: () => host.flushWebviewState(),
+    flushWebviewState: () => host.flushWebviewState() && flushChildStorage(),
     // ── tree views (B7b/B10) ──
     treeGetChildren: (viewId, handle) => host.treeGetChildren(s(viewId), handle as string | undefined),
     treeReportSelection: (viewId, handles) => { host.treeReportSelection(s(viewId), handles as string[]) },

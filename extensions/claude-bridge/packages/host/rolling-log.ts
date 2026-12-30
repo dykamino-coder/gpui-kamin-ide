@@ -1,18 +1,7 @@
-// Bounded synchronous writer for the extension-host incident trail.
-//
-// Child stdout/stderr arrives in already-sized pipe chunks. Synchronous writes
-// keep rotation deterministic on Windows: closing the descriptor before rename
-// avoids racing a still-flushing WriteStream against `MoveFileEx` semantics.
-
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeSync,
-} from "node:fs"
+// Bounded diagnostic queue. Only one append or rotation owns the path. Each
+// append closes its descriptor before the next rename (Windows sharing).
+import { appendFile, mkdir, rename, rm, stat } from "node:fs/promises"
+import { dirname } from "node:path"
 
 export interface RollingLogOptions {
   maxBytes: number
@@ -20,156 +9,128 @@ export interface RollingLogOptions {
   rotateOnOpen?: boolean
 }
 
-function removeIfPresent(path: string): void {
-  try { if (existsSync(path)) unlinkSync(path) } catch { /* best-effort log */ }
+const QUEUE_BYTES = 8 * 1024 * 1024
+const QUEUE_ITEMS = 16384
+const BATCH_BYTES = 64 * 1024
+
+export async function rotateLogFiles(path: string, backups: number): Promise<boolean> {
+  try {
+    if (!backups) await rm(path, { force: true })
+    else {
+      for (let i = backups; i > 0; i--) {
+        const from = i === 1 ? path : `${path}.${String(i - 1)}`
+        try { await rename(from, `${path}.${String(i)}`) }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error }
+      }
+    }
+    return true
+  } catch { return false }
 }
 
-/** Shift `path.N` backups and move the current file to `path.1`. */
-export function rotateLogFiles(path: string, backups: number): boolean {
-  if (backups <= 0) {
-    removeIfPresent(path)
-    return !existsSync(path)
-  }
-  removeIfPresent(`${path}.${String(backups)}`)
-  for (let i = backups - 1; i >= 1; i -= 1) {
-    const from = `${path}.${String(i)}`
-    if (!existsSync(from)) continue
-    const to = `${path}.${String(i + 1)}`
-    removeIfPresent(to)
-    try { renameSync(from, to) } catch { /* best-effort log */ }
-  }
-  if (existsSync(path)) {
-    removeIfPresent(`${path}.1`)
-    try { renameSync(path, `${path}.1`) } catch { return false }
-  }
-  return true
-}
+interface Entry { data: Buffer; record: boolean }
 
 export class RollingLogWriter {
-  private fd: number | null = null
+  private closed = false
   private bytes = 0
-  private permanentlyClosed = false
+  private queued = 0
+  private queue: Entry[] = []
+  private running: Promise<void> | undefined
+  private failed = false
+  private initialized = false
 
-  constructor(
-    readonly path: string,
-    private readonly options: RollingLogOptions,
-  ) {
+  constructor(readonly path: string, private readonly options: RollingLogOptions) {
     if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
       throw new Error("rolling log maxBytes must be a positive safe integer")
     }
     if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
       throw new Error("rolling log backups must be a non-negative safe integer")
     }
-    if (options.rotateOnOpen && existsSync(path) && statSync(path).size > 0) {
-      rotateLogFiles(path, options.backups)
-    }
-    this.open()
+    this.start()
   }
 
-  /**
-   * Append one structured record atomically with respect to rotation.
-   *
-   * `write()` fills the remaining bytes of the current generation before it
-   * rotates — right for a raw stream, wrong for `[incident] <json>` lines:
-   * a rotation boundary inside the record left its head in `.1` and its tail
-   * in the new file, and neither fragment parsed as JSONL. Here a record that
-   * fits an empty generation but not the current remainder rotates first and
-   * is then written whole. A record larger than `maxBytes` is refused (returns
-   * `false`) instead of weakening the retention cap; the caller decides what
-   * bounded marker to emit instead.
-   */
-  writeRecord(record: string | Buffer): boolean {
-    if (this.permanentlyClosed) return false
-    const data = Buffer.isBuffer(record) ? record : Buffer.from(record, "utf8")
-    if (data.length === 0) return true
-    if (data.length > this.options.maxBytes) return false
-    if (this.fd === null) this.open()
-    if (this.bytes > 0 && this.bytes + data.length > this.options.maxBytes) this.rotate()
-    // Read through a method: `rotate()` may have closed the descriptor, and a
-    // plain property check here would be narrowed away by the compiler.
-    const fd = this.descriptor()
-    if (fd === null) return false
-    let offset = 0
-    while (offset < data.length) {
-      try {
-        const written = writeSync(fd, data, offset, data.length - offset)
-        if (written <= 0) return false
-        this.bytes += written
-        offset += written
-      } catch {
-        this.closeDescriptor()
-        return false
-      }
-    }
+  private async initialize(): Promise<void> {
+    await mkdir(dirname(this.path), { recursive: true })
+    try { this.bytes = (await stat(this.path)).size }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error }
+    if (this.bytes && this.options.rotateOnOpen) await this.rotate()
+    this.initialized = true
+  }
+
+  private async rotate(): Promise<void> {
+    if (!await rotateLogFiles(this.path, this.options.backups)) throw new Error("Log rotation failed")
+    this.bytes = 0
+  }
+
+  /** Admission, not a durability acknowledgement. Drop diagnostics on overflow. */
+  writeRecord(data: string | Buffer): boolean { return this.enqueue(data, true) }
+  write(data: string | Buffer): void { this.enqueue(data, false) }
+
+  private enqueue(data: string | Buffer, record: boolean): boolean {
+    if (this.closed || this.failed) return false
+    const size = Buffer.byteLength(data)
+    if (record && size > this.options.maxBytes) return false
+    if (this.queued + size > QUEUE_BYTES || this.queue.length >= QUEUE_ITEMS) return false
+    if (!size) return true
+    this.queue.push({ data: Buffer.from(data), record })
+    this.queued += size
+    if (!this.running) this.start()
     return true
   }
 
-  write(chunk: string | Buffer): void {
-    if (this.permanentlyClosed) return
-    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8")
-    let offset = 0
-    while (offset < data.length) {
-      if (this.bytes >= this.options.maxBytes) this.rotate()
-      const remaining = this.options.maxBytes - this.bytes
-      const size = Math.min(remaining, data.length - offset)
-      if (size <= 0) break
-      try {
-        if (this.fd === null) this.open()
-        if (this.fd === null) return
-        const written = writeSync(this.fd, data, offset, size)
-        if (written <= 0) return
-        this.bytes += written
-        offset += written
-      } catch {
-        this.closeDescriptor()
-        return
+  private start(): void {
+    const ready = this.initialized ? Promise.resolve() : this.initialize()
+    this.running = ready.then(async () => {
+      while (this.queue.length) {
+        const batch = this.queue
+        this.queue = []
+        await this.append(batch)
+      }
+    }).catch(() => {
+      // After a partial append the file may end mid-record. Do not join
+      // another JSON line to it, or exceed the cap on a failed rotation.
+      // A failed first open wrote nothing. Let a later line try again.
+      this.failed = this.initialized
+      this.queued = 0
+      this.queue = []
+    }).finally(() => {
+      this.running = undefined
+      if (this.queue.length) this.start()
+    })
+  }
+
+  private async append(entries: Entry[]): Promise<void> {
+    const chunks: Buffer[] = []
+    let length = 0
+    const flush = async (): Promise<void> => {
+      await appendFile(this.path, Buffer.concat(chunks, length))
+      this.queued -= length
+      length = 0
+      chunks.length = 0
+    }
+    for (const { data, record } of entries) {
+      let offset = 0
+      while (offset < data.length) {
+        const left = this.options.maxBytes - this.bytes
+        if (left <= 0 || (record && left < data.length)) {
+          if (length) await flush()
+          await this.rotate()
+          continue
+        }
+        const n = Math.min(left, data.length - offset)
+        chunks.push(data.subarray(offset, offset + n))
+        this.bytes += n
+        offset += n
+        length += n
+        if (length >= BATCH_BYTES) await flush()
       }
     }
+    if (length) await flush()
   }
 
-  close(): void {
-    this.permanentlyClosed = true
-    this.closeDescriptor()
-  }
+  async drain(): Promise<void> { while (this.running) await this.running }
 
-  private descriptor(): number | null {
-    return this.fd
-  }
-
-  private closeDescriptor(): void {
-    if (this.fd === null) return
-    try { closeSync(this.fd) } catch { /* best-effort log */ }
-    this.fd = null
-  }
-
-  private open(): void {
-    if (this.permanentlyClosed) return
-    try {
-      this.fd = openSync(this.path, "a")
-      try {
-        this.bytes = statSync(this.path).size
-      } catch {
-        this.closeDescriptor()
-        this.bytes = 0
-        return
-      }
-      if (this.bytes >= this.options.maxBytes) this.rotate()
-    } catch {
-      this.fd = null
-      this.bytes = 0
-    }
-  }
-
-  private rotate(): void {
-    this.closeDescriptor()
-    const rotated = rotateLogFiles(this.path, this.options.backups)
-    this.bytes = 0
-    try {
-      this.fd = openSync(this.path, rotated ? "a" : "w")
-      this.bytes = statSync(this.path).size
-    } catch {
-      this.closeDescriptor()
-      this.bytes = 0
-    }
+  close(): Promise<void> {
+    this.closed = true
+    return this.drain()
   }
 }

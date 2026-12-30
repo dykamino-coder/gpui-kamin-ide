@@ -1,8 +1,9 @@
 //! Keep exact recovery copies. Never include parser diagnostics or file contents in notices.
 import { createHash, randomUUID } from "node:crypto"
 import { copyFileSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, constants } from "node:fs"
+import { copyFile, link, rm } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
-import { renameWithRetrySync } from "./rename.js"
+import { renameWithRetry, renameWithRetrySync } from "./rename.js"
 
 export type Fields = Record<string, unknown>
 export type Repair = (fields: Fields, invalid: () => void) => void
@@ -90,6 +91,18 @@ export function retainPrevious(path: string, previous: string, mode: "live" | "e
   }
   try { renameWithRetrySync(temp, previous, mode) }
   finally { rmSync(temp, { force: true }) }
+}
+
+export async function retainPreviousAsync(path: string, previous: string): Promise<void> {
+  const temp = `${previous}.${randomUUID()}`
+  try { await link(path, temp) }
+  catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw err
+    await copyFile(path, temp, constants.COPYFILE_EXCL)
+  }
+  // On POSIX rename can succeed without consuming a second link to the same inode.
+  try { await renameWithRetry(temp, previous) }
+  finally { await rm(temp, { force: true }) }
 }
 
 const HOUR_MS = 3_600_000

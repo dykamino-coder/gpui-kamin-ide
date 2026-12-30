@@ -10,6 +10,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
+import { trackWrite } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
 import { renameWithRetry } from "../rename.js"
 import { repairConfig } from "./store-repairs.js"
@@ -183,7 +184,7 @@ async function doWriteWorkspaceSetting(folder: string, key: string, value: unkno
  *  API (PRESERVES comments/formatting). `undefined` removes the key. Serialized
  *  + atomic. The same reader handles external changes and our writes. */
 function writeWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
-  const run = wsWriteQueue.then(() => doWriteWorkspaceSetting(folder, key, value))
+  const run = trackWrite(() => wsWriteQueue.then(() => doWriteWorkspaceSetting(folder, key, value)))
   wsWriteQueue = run.catch(() => { /* keep the chain alive past a failed write */ })
   return run
 }
