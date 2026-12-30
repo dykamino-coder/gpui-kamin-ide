@@ -56,7 +56,7 @@
   --slide: calc(var(--switch-width) - var(--switch-thumb) - 2 * var(--switch-edge));
   background: var(--accent-primary, var(--accent-blue));
 }
-[role="switch"]:enabled:active > .ade-track { --swell: 1.1; }
+[role="switch"]:enabled:not([aria-disabled="true"]):active > .ade-track { --swell: 1.1; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: var(--motion-reduced) !important;

@@ -36,7 +36,7 @@ it('separates names from help and keeps one tab stop for the full row', () => {
 
 it('leaves native Enter and Space activation alone and waits for the model to commit', () => {
   function view(checked: boolean, busy: boolean) {
-    act(() => render(<button {...switchButton(checked, busy, change)} aria-label="Access" />, root))
+    act(() => render(<button {...switchButton(checked, busy ? 'saving' : false, change)} aria-label="Access" />, root))
     return root.querySelector('button')!
   }
   const toggle = view(true, false)
@@ -46,10 +46,17 @@ it('leaves native Enter and Space activation alone and waits for the model to co
     expect(toggle.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))).toBe(true)
   }
   expect(change).not.toHaveBeenCalled()
+  toggle.focus()
   toggle.click()
   const pending = view(true, true)
+  expect(pending.disabled).toBe(false)
+  expect(pending.getAttribute('aria-disabled')).toBe('true')
+  expect(pending.getAttribute('aria-busy')).toBe('true')
   expect(pending.getAttribute('aria-checked')).toBe('true')
   pending.click()
   expect(change).toHaveBeenCalledExactlyOnceWith(false)
   expect(view(false, false).getAttribute('aria-checked')).toBe('false')
+  expect(document.activeElement).toBe(toggle)
+  expect(toggle.hasAttribute('aria-disabled')).toBe(false)
+  expect(toggle.hasAttribute('aria-busy')).toBe(false)
 })

@@ -111,8 +111,7 @@ export function EngineCard({
         ]}
         titleExtra={
           <button
-            {...switchButton(engine.enabled, saving, toggle)}
-            aria-busy={saving}
+            {...switchButton(engine.enabled, saving ? 'saving' : false, toggle)}
             aria-label={`Enable ${engine.displayName}`}
             title={engine.enabled ? 'Enabled' : 'Disabled'}
             class="ade-switch"
