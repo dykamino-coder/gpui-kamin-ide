@@ -223,14 +223,14 @@ describe('sync turned on or off while a chat runs', () => {
     await switchTo(client, 'antigravity')
   }, 120_000)
 
-  it("a failed upload still refuses Antigravity: only the owner's choice means defaults", async () => {
+  it.each(['claude', 'codex', 'antigravity'])('refuses a failed upload before launching %s', async (engine) => {
     const client = await Client.open(port)
     client.send({
       type: 'session:create',
       token: 'tok-a',
       ...V1,
       hookSyncFailed: true,
-      engine: 'antigravity',
+      engine,
       cwd: '/work/failed',
     })
     const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error', 30_000)

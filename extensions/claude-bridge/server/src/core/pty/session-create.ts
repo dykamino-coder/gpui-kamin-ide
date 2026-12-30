@@ -15,7 +15,7 @@ import { followCompactLinks, loadCompactLinks, recordCompactLink } from './compa
 import { assertNotBeingDeleted, holdOpening } from './conversation-gate'
 import { preparationWorkspaceAttachments, withWorkspaceAttachments } from './conversation-media'
 import { engineDriver } from './engine-drivers'
-import { EngineResumeUnsupportedError } from './engine-driver'
+import { EngineConfigurationError, EngineResumeUnsupportedError } from './engine-driver'
 import { SessionAdmission } from './session-admission'
 import { assertConversationAvailable, withConversationOwner } from './session-conversation-owner'
 import { isDisposableUnattached } from './session-disposable'
@@ -192,10 +192,12 @@ async function createAdmittedSession(
         )
       // The id the chain led to may be one a deletion is removing.
       if (config.resumeConversationId) assertNotBeingDeleted(tokenId, config.resumeConversationId)
-      // A Codex/Antigravity CLI reads its hooks at start: they are on the server
-      // only once the client's upload finished.
+      // A legacy host may still report a failed upload. No driver may start
+      // with stale hooks. A live attachment has its own gate for the next turn.
       if (opening) await startupStep(signal, 'Waiting for client configuration', () => opening.ready())
       signal?.throwIfAborted()
+      if (config.hookSyncFailed)
+        throw new EngineConfigurationError('Configuration snapshot synchronization failed. Retry workspace sync.')
 
       return startupStep(signal, 'Starting session engine', () =>
         launchWithPlugins(driver, {
