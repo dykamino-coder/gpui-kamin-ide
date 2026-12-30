@@ -20,6 +20,22 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let owner = crate::host::webview_owner::key(&d.id);
+        if let Some(state) = crate::web::unavailable() {
+            // No page can come up in this process. The card says why, and nothing
+            // of a page that is still awaited lies over it.
+            self.webview_cover.remove(&owner);
+            crate::web::page_head::waits(&d.id, None);
+            return div()
+                .relative()
+                .size_full()
+                .when(d.own_head, |section| {
+                    section
+                        .overflow_hidden()
+                        .rounded(px(kamin_metrics::panel_body_radius()))
+                })
+                .child(crate::ui::web_unavailable::card(state, &self.tx, p))
+                .into_any_element();
+        }
         let alive = crate::host::webview_documents::has_html(&d.id);
         // Оригинал (`ContributedContainerBody.tsx:25-28`): backoff
         // 350ms × 1.5 до 3s, до 45 попыток (~2 мин). Плоские 5s давали
@@ -162,3 +178,7 @@ fn cover_failure_hint(not_taken: bool, retries: u8) -> &'static str {
         (false, _) => "The chat page still does not show it. Retry reloads the chat panel.",
     }
 }
+
+#[cfg(test)]
+#[path = "contributed_webview_tests.rs"]
+mod tests;

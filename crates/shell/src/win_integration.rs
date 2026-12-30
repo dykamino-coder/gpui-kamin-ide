@@ -7,8 +7,8 @@
 //! само запущено из этой папки. Дев/портативный/тестовый запуск меню не
 //! трогает (раньше каждый тестовый экземпляр уводил меню владельца на себя).
 //!
-//! Single-instance: вместо мьютекса — probe-порт 9333. Живой инстанс отвечает
-//! на TCP; второй запуск шлёт `{"cmd":"openFolder","path":…}` и выходит.
+//! Single-instance: программа этого профиля записывает рядом с ним, где её
+//! слышно (`instance.rs`); второй запуск отдаёт ей папку или фокус и выходит.
 
 use std::path::{Path, PathBuf};
 
@@ -216,16 +216,11 @@ pub fn reduce_motion() -> bool {
 
 /// Offer the launch only to a window that is staying open.
 pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
-    let port: u16 = crate::environment::var("KAMIN_PROBE_PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(9333);
-    crate::shutdown::forward(|| {
-        forward_to(std::net::SocketAddr::from(([127, 0, 0, 1], port)), folder)
-    })
+    crate::shutdown::forward(|| instance::last().is_some_and(|it| forward_to(&it, folder)))
 }
 
 mod forward;
+pub(crate) mod instance;
 pub(crate) use forward::forward_to;
 
 #[cfg(test)]

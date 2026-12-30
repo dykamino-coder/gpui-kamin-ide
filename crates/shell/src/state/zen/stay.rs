@@ -38,6 +38,11 @@ fn ready(view: &str) -> bool {
 
 impl Zen {
     pub(super) fn covered(&mut self, comes: bool) -> f32 {
+        if crate::web::unavailable().is_some() {
+            // No page will come: each chat says why.
+            self.arrival = Arrival::Over;
+            return 0.0;
+        }
         let there = |view: &String| {
             self.there.contains(view) || crate::web::panel_load(view) == PanelLoad::Failed
         };

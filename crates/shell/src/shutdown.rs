@@ -11,7 +11,7 @@ use kamin_sidecar::{HostState, Leaving};
 // signal wakes HostState::stop early on a normal shutdown.
 const HOST_LIMIT: Duration = Duration::from_secs(8);
 mod relaunch;
-pub(crate) use relaunch::{closing, forward, listening};
+pub(crate) use relaunch::{closing, forward, listening, saved};
 pub(crate) fn prepare_exit() {
     relaunch::prepare_exit();
 }
@@ -38,6 +38,7 @@ pub fn run() {
         crate::web::shutdown(|| save_and_stop_host() && layout)
     });
     crate::web::flush_startup_log(LOG_LIMIT);
+    crate::web::hurry_the_end();
 }
 
 fn save_and_stop_host() -> bool {

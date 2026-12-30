@@ -41,7 +41,12 @@ fn launch_guard_two_folders_start_once_and_forward_the_other() {
             let deadline = Instant::now() + Duration::from_secs(5);
             bounded(&closing, deadline, || ready.send(()).unwrap()).unwrap();
             let guard = turn(&closing, deadline).unwrap();
-            let forwarded = crate::win_integration::forward_to(addr, Some(Path::new(folder)));
+            let to = crate::win_integration::instance::Running {
+                pid: std::process::id(),
+                port: addr.port(),
+                key: "ours".into(),
+            };
+            let forwarded = crate::win_integration::forward_to(&to, Some(Path::new(folder)));
             results.send((folder, forwarded, guard)).unwrap();
         }));
     }
@@ -64,7 +69,7 @@ fn launch_guard_two_folders_start_once_and_forward_the_other() {
         std::io::BufReader::new(&socket)
             .read_line(&mut line)
             .unwrap();
-        writeln!(&socket, "{{\"ok\":true}}").unwrap();
+        writeln!(&socket, "{{\"ok\":true,\"instance\":\"ours\"}}").unwrap();
         ack.send(serde_json::from_str::<serde_json::Value>(&line).unwrap())
             .unwrap();
     });

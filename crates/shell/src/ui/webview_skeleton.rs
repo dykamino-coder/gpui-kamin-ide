@@ -82,20 +82,20 @@ pub fn error_card(
         "triangle-alert",
         title,
         hint,
-        ("wv-retry", "Retry", retry),
+        Some(("wv-retry", "Retry", retry)),
         tx,
         p,
     )
     .into_any_element()
 }
 
-/// Панель без страницы: знак, что случилось, подсказка и одна кнопка
-/// (id, подпись, событие).
+/// Панель без страницы: знак, что случилось, подсказка и кнопка (id, подпись,
+/// событие), если человек может что-то сделать.
 pub fn notice_card(
     icon: &'static str,
     title: &'static str,
     hint: impl Into<gpui::SharedString>,
-    (id, label, press): (&'static str, &'static str, ShellEvent),
+    press: Option<(&'static str, &'static str, ShellEvent)>,
     tx: &Sender<ShellEvent>,
     p: &'static Palette,
 ) -> gpui::Div {
@@ -125,16 +125,18 @@ pub fn notice_card(
                 .text_color(rgba(p.text_muted))
                 .child(hint.into()),
         )
-        .child(
-            ds_btn(DsBtn::Secondary, id, "", p)
-                .relative()
-                .mt(px(m::SPACE_4))
-                .gap(px(m::SPACE_2))
-                .child(crate::probe::registry::probe_area(id))
-                .child(ui_icon("refresh-cw", 14.0).text_color(rgba(p.text_secondary)))
-                .child(label)
-                .on_press(move |_, _| {
-                    let _ = tx.try_send(press.clone());
-                }),
-        )
+        .when_some(press, |card, (id, label, press)| {
+            card.child(
+                ds_btn(DsBtn::Secondary, id, "", p)
+                    .relative()
+                    .mt(px(m::SPACE_4))
+                    .gap(px(m::SPACE_2))
+                    .child(crate::probe::registry::probe_area(id))
+                    .child(ui_icon("refresh-cw", 14.0).text_color(rgba(p.text_secondary)))
+                    .child(label)
+                    .on_press(move |_, _| {
+                        let _ = tx.try_send(press.clone());
+                    }),
+            )
+        })
 }

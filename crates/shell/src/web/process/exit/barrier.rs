@@ -39,6 +39,11 @@ pub(super) fn finish(save_and_stop_host: impl FnOnce() -> bool) {
         started.elapsed().as_millis()
     ));
     let saved = save_and_stop_host();
+    if saved {
+        // What is left holds the browser profile only, and the next program waits
+        // for that with its window open.
+        crate::shutdown::saved();
+    }
     let armed = cookies && saved;
     log(format!(
         "[exit] entering CEF shutdown, deadline armed: {armed}"
@@ -47,6 +52,7 @@ pub(super) fn finish(save_and_stop_host: impl FnOnce() -> bool) {
     guarded(armed, SHUTDOWN, cef::shutdown, || {
         log("[exit] CEF did not return after persistence, releasing the profile".into());
         crate::web::flush_startup_log(Duration::from_millis(100));
+        super::hurry::now();
         std::process::exit(0);
     });
     log(format!(

@@ -26,7 +26,22 @@ static STATE: Mutex<Option<Unavailable>> = Mutex::new(None);
 
 /// `None` — CEF жив (или ещё не стартовал): панели рисуются как обычно.
 pub fn unavailable() -> Option<Unavailable> {
+    #[cfg(test)]
+    if let Some(state) = IN_TEST.get() {
+        return Some(state);
+    }
     STATE.lock().ok().and_then(|s| *s)
+}
+
+#[cfg(test)]
+thread_local! {
+    static IN_TEST: std::cell::Cell<Option<Unavailable>> = const { std::cell::Cell::new(None) };
+}
+
+/// What the panels drawn by the thread of a test see.
+#[cfg(test)]
+pub(crate) fn unavailable_in_test(state: Option<Unavailable>) {
+    IN_TEST.set(state);
 }
 
 /// Записать отказ `initialize`. При занятом профиле — запустить наблюдателя.

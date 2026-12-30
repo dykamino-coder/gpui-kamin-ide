@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 mod barrier;
+pub(crate) mod hurry;
 
 static OPEN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
@@ -31,6 +32,7 @@ fn count() -> usize {
 /// Never send a browser with an outstanding close straight to CefShutdown.
 pub(super) fn stop_cef(save_and_stop_host: impl FnOnce() -> bool) {
     let started = Instant::now();
+    let hurry = hurry::start();
     let ids = browsers::ids();
     let registered = ids.iter().filter(|id| browsers::exists(id)).count();
     log(format!(
@@ -63,6 +65,7 @@ pub(super) fn stop_cef(save_and_stop_host: impl FnOnce() -> bool) {
         started.elapsed().as_millis()
     ));
     barrier::finish(save_and_stop_host);
+    drop(hurry);
 }
 
 // A browser retired by a renderer replacement has no logical slot. Only

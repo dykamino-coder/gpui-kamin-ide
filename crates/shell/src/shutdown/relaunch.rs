@@ -1,5 +1,6 @@
 //! A launch waits for a closing profile before probing or initializing CEF.
-//! The OS releases the exclusive handle at process exit, including on a crash.
+//! It is released when all is saved; the OS does it at the end of a process,
+//! including after a crash.
 use std::{
     fs::File,
     io,
@@ -36,7 +37,16 @@ pub(super) fn prepare_exit() {
     });
 }
 
+/// Everything the next program reads is on the disk and the host has ended.
+pub(crate) fn saved() {
+    if let Some(Some(file)) = GATE.get() {
+        let _ = file.unlock();
+    }
+}
+
 pub(crate) fn closing() {
+    // From here on this window takes no folder and no focus.
+    crate::win_integration::instance::withdraw();
     static LOCKED: OnceLock<()> = OnceLock::new();
     // A probe may hold a short shared lock. Retry at window-closed and
     // shutdown if it raced the first attempt, without blocking the UI.
@@ -54,8 +64,7 @@ pub(crate) fn closing() {
 }
 use std::time::{Duration, Instant};
 // Layout 1.5s + page worker 5s + browsers 2.6s + cookies 1s +
-// page state 1s + host 8s + guarded CEF 4s + final log 0.5s.
-// A failed persistence barrier requires a normal CEF shutdown.
+// page state 1s + host 8s. After a failed save: until the end of the process.
 const LIMIT: Duration = Duration::from_secs(25);
 const POLL: Duration = Duration::from_millis(25);
 
