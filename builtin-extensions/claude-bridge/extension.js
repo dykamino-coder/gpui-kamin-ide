@@ -77,9 +77,9 @@ function enqueueState(file, run2, group, delayMs = 0) {
   if (!jobs2) {
     jobs2 = [];
     queues.set(key2, jobs2);
-    const start = () => void drain(key2, jobs2);
-    if (delayMs) setTimeout(start, delayMs);
-    else queueMicrotask(start);
+    const start2 = () => void drain(key2, jobs2);
+    if (delayMs) setTimeout(start2, delayMs);
+    else queueMicrotask(start2);
   }
   const last = jobs2.at(-1);
   if (last && group !== void 0 && last.group === group) {
@@ -116,8 +116,8 @@ async function flushStateWrites(timeout = 8e3) {
   });
   try {
     while (queues.size) {
-      const pending6 = [...active.values(), ...Array.from(queues.values(), (jobs2) => jobs2.at(-1)?.done)];
-      if (!await Promise.race([Promise.allSettled(pending6), deadline2])) {
+      const pending7 = [...active.values(), ...Array.from(queues.values(), (jobs2) => jobs2.at(-1)?.done)];
+      if (!await Promise.race([Promise.allSettled(pending7), deadline2])) {
         console.warn("[bridge] Timed out waiting for state writes");
         return false;
       }
@@ -285,10 +285,10 @@ var init_powershell_output = __esm({
 
 // ../packages/host/main/mcp/tools/warm-shell.ts
 function acceptorCommand(kind) {
-  const start = "IFS= read -r __ocb_d && IFS= read -r REPLY || exit 0; ";
+  const start2 = "IFS= read -r __ocb_d && IFS= read -r REPLY || exit 0; ";
   const enter = '__ocb_s=${OLDPWD+x}; __ocb_o=${OLDPWD-}; cd -- "$__ocb_d" || exit 1; if [ -n "$__ocb_s" ]; then OLDPWD=$__ocb_o; else unset OLDPWD; fi; unset __ocb_d __ocb_o __ocb_s; . "$REPLY"';
-  if (kind === "bash-hook") return start + enter;
-  return kind === "bash" ? start + "exec 0</dev/null; " + enter : POWERSHELL_OUTPUT_SETUP + "Invoke-Expression '$null = Get-Location; $null = Write-Output 1 | Out-String -Stream'; $__ocb_in = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8); $__ocb_d = $__ocb_in.ReadLine(); if ($null -eq $__ocb_d) { exit 0 }; try { Set-Location -LiteralPath $__ocb_d -ErrorAction Stop; [System.IO.Directory]::SetCurrentDirectory($__ocb_d) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }; Remove-Variable __ocb_d; " + bufferedOutputRunner("Invoke-Expression $([IO.File]::ReadAllText($__ocb_in.ReadLine()); Remove-Variable __ocb_in)", "");
+  if (kind === "bash-hook") return start2 + enter;
+  return kind === "bash" ? start2 + "exec 0</dev/null; " + enter : POWERSHELL_OUTPUT_SETUP + "Invoke-Expression '$null = Get-Location; $null = Write-Output 1 | Out-String -Stream'; $__ocb_in = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8); $__ocb_d = $__ocb_in.ReadLine(); if ($null -eq $__ocb_d) { exit 0 }; try { Set-Location -LiteralPath $__ocb_d -ErrorAction Stop; [System.IO.Directory]::SetCurrentDirectory($__ocb_d) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }; Remove-Variable __ocb_d; " + bufferedOutputRunner("Invoke-Expression $([IO.File]::ReadAllText($__ocb_in.ReadLine()); Remove-Variable __ocb_in)", "");
 }
 function warmKey(shell2, flags, env4) {
   return JSON.stringify([shell2, flags, Object.entries(env4).sort(([a], [b]) => a < b ? -1 : 1)]);
@@ -370,11 +370,11 @@ function handOff(child, kind, cwd, scriptPath) {
   if (!child) return null;
   child.ref?.();
   for (const stream of [child.stdout, child.stderr, child.stdin]) stream?.ref?.();
-  const start = `${cwd}
+  const start2 = `${cwd}
 ${scriptPath}
 `;
-  if (kind === "bash-hook") child.stdin?.write(start);
-  else child.stdin?.end(start);
+  if (kind === "bash-hook") child.stdin?.write(start2);
+  else child.stdin?.end(start2);
   return child;
 }
 function powerShellStandby(shell2, flags, env4, directory, scriptPath) {
@@ -1165,8 +1165,8 @@ async function getOrCreateSnapshot(bashPath) {
   const again = capture !== void 0;
   retryAt = Infinity;
   const owner3 = new AbortController();
-  const result = captureSnapshot(bashPath, owner3).then((snapshot2) => {
-    if (snapshot2 || capture?.owner !== owner3) return snapshot2;
+  const result = captureSnapshot(bashPath, owner3).then((snapshot) => {
+    if (snapshot || capture?.owner !== owner3) return snapshot;
     retryAt = Date.now() + Math.min(RETRY_MS * 2 ** failures++, MAX_RETRY_MS);
     return null;
   });
@@ -1174,16 +1174,16 @@ async function getOrCreateSnapshot(bashPath) {
   return again ? null : (await result)?.file ?? null;
 }
 async function disposeShellSnapshot() {
-  const pending6 = capture;
+  const pending7 = capture;
   capture = void 0;
   failures = 0;
   retryAt = Infinity;
-  if (!pending6) return;
-  pending6.owner.abort();
-  const snapshot2 = await pending6.result;
-  if (!snapshot2) return;
-  process.removeListener("exit", snapshot2.remove);
-  snapshot2.remove();
+  if (!pending7) return;
+  pending7.owner.abort();
+  const snapshot = await pending7.result;
+  if (!snapshot) return;
+  process.removeListener("exit", snapshot.remove);
+  snapshot.remove();
 }
 function wrapCommandWithSnapshot(command, snapshotFile) {
   if (!snapshotFile) return command;
@@ -1808,9 +1808,9 @@ var init_settings_file = __esm({
         });
       }
       /** A connection becomes visible only after its exact snapshot commits. */
-      commit(snapshot2, publish2, group, delayMs = 0) {
+      commit(snapshot, publish2, group, delayMs = 0) {
         return enqueueState(this.file, async () => {
-          const result = snapshot2();
+          const result = snapshot();
           const value2 = result instanceof Promise ? await result : result;
           if (value2 === void 0) return;
           if (this.inTheWay) {
@@ -1823,14 +1823,14 @@ var init_settings_file = __esm({
       }
       pending;
       write(value2) {
-        const snapshot2 = typeof value2 === "function" ? value2 : () => value2;
-        this.pending = snapshot2;
+        const snapshot = typeof value2 === "function" ? value2 : () => value2;
+        this.pending = snapshot;
         const delayMs = typeof value2 === "function" ? 20 : 0;
-        return this.commit(snapshot2, void 0, this, delayMs).then(() => true, (error) => {
+        return this.commit(snapshot, void 0, this, delayMs).then(() => true, (error) => {
           console.error(`[bridge] ${import_path5.default.basename(this.file)} was not saved:`, error instanceof Error ? error.message : error);
           return false;
         }).finally(() => {
-          if (this.pending === snapshot2) this.pending = void 0;
+          if (this.pending === snapshot) this.pending = void 0;
         });
       }
     };
@@ -2719,23 +2719,23 @@ var init_warm_search = __esm({
             }
           }
           const answer2 = this.header;
-          const pending6 = this.pending.get(answer2.id);
+          const pending7 = this.pending.get(answer2.id);
           const count = Math.min(chunk.length - offset, answer2.stdoutLen - this.buffered);
-          if (pending6 && count) this.chunks.push(chunk.subarray(offset, offset + count));
+          if (pending7 && count) this.chunks.push(chunk.subarray(offset, offset + count));
           offset += count;
           this.buffered += count;
           if (this.buffered < answer2.stdoutLen) return;
-          if (pending6 && answer2.stdoutLen) answer2.stdout = Buffer.concat(this.chunks, answer2.stdoutLen);
+          if (pending7 && answer2.stdoutLen) answer2.stdout = Buffer.concat(this.chunks, answer2.stdoutLen);
           this.chunks = [];
           this.buffered = 0;
           this.header = null;
-          if (!pending6) continue;
+          if (!pending7) continue;
           if (answer2.progress === true) {
-            pending6.progress?.();
+            pending7.progress?.();
             continue;
           }
           this.pending.delete(answer2.id);
-          pending6.settle(answer2);
+          pending7.settle(answer2);
         }
       }
       /** ripgrep's output for `args`, or null when ripgrep must run. */
@@ -2746,12 +2746,12 @@ var init_warm_search = __esm({
         const child = this.child;
         const id = this.nextId++;
         const stop = (timedOut) => {
-          const pending6 = this.pending.get(id);
-          if (!pending6) return;
+          const pending7 = this.pending.get(id);
+          if (!pending7) return;
           this.pending.delete(id);
           child.stdin?.write(`${JSON.stringify({ id, cancel: true })}
 `);
-          pending6.settle({ id, code: timedOut ? 2 : 1, stdoutLen: 0, timedOut });
+          pending7.settle({ id, code: timedOut ? 2 : 1, stdoutLen: 0, timedOut });
           if (timedOut && !this.pending.size && this.child === child) this.dispose();
         };
         const onAbort = () => {
@@ -2851,10 +2851,10 @@ var init_shell_prewarm = __esm({
 
 // ../packages/submission-contract/bridge-context.ts
 function withoutBridgeContext(text8) {
-  const start = text8.indexOf(OPEN);
-  if (start < 0) return text8;
+  const start2 = text8.indexOf(OPEN);
+  if (start2 < 0) return text8;
   const end = text8.lastIndexOf(CLOSE);
-  if (end < start) return text8;
+  if (end < start2) return text8;
   let visible = "";
   let from = 0;
   for (const marker of text8.matchAll(/<!-- bridge-context hmac=[a-f0-9]{64} length=(\d+) -->\n(?=<bridge-context>)/g)) {
@@ -2864,7 +2864,7 @@ function withoutBridgeContext(text8) {
     from = text8.startsWith(CLOSE, after - CLOSE.length) ? after : end + CLOSE.length;
   }
   if (from) return (visible + text8.slice(from)).trim();
-  return `${text8.slice(0, start)}
+  return `${text8.slice(0, start2)}
 ${text8.slice(end + CLOSE.length)}`.trim();
 }
 var OPEN, CLOSE;
@@ -3063,7 +3063,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   const rows3 = /* @__PURE__ */ new Map();
   const commands8 = /* @__PURE__ */ new Map();
   const pictured = /* @__PURE__ */ new Map();
-  const pending6 = items2.map((item2) => {
+  const pending7 = items2.map((item2) => {
     const text8 = item2.uuid ? "" : normalizePrompt(item2.content);
     const command = item2.uuid ? void 0 : typedCommand(item2.content);
     rows3.set(text8, []);
@@ -3074,7 +3074,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   });
   const textLengths = new Set([...rows3.keys()].map((text8) => text8.length));
   const identities = /* @__PURE__ */ new Map();
-  for (const { item: item2 } of pending6) identities.set(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`, []);
+  for (const { item: item2 } of pending7) identities.set(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`, []);
   const textFallback = items2.some((item2) => !item2.uuid && !item2.requireSubmissionId);
   const seen = /* @__PURE__ */ new Set();
   for (const [position3, entry] of entries3.entries()) {
@@ -3134,7 +3134,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   let cursor = 0;
   const used = /* @__PURE__ */ new Set();
   const directMatches = /* @__PURE__ */ new Map();
-  for (const { item: item2 } of pending6) {
+  for (const { item: item2 } of pending7) {
     const candidates = identities.get(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`) ?? [];
     const match = firstEligible(candidates, 0, item2, used);
     if (match) {
@@ -3142,7 +3142,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
       used.add(match.position);
     }
   }
-  for (const { item: item2, text: text8, command, pictures } of pending6) {
+  for (const { item: item2, text: text8, command, pictures } of pending7) {
     let match = directMatches.get(item2);
     if (!match && item2.requireSubmissionId) continue;
     if (!match && !item2.uuid) match = firstEligible(rows3.get(text8), cursor, item2, used);
@@ -4524,7 +4524,7 @@ function recentToolUsage(entries3, name, limit, order = cacheReorderIfNeeded(ent
   if (!name || !Number.isSafeInteger(limit) || limit <= 0) return [];
   const selected = /* @__PURE__ */ new Set();
   const ids = /* @__PURE__ */ new Set();
-  let start = entries3.length;
+  let start2 = entries3.length;
   for (let i = entries3.length - 1; i >= 0 && selected.size < limit; i--) {
     const row2 = entries3[order?.[i] ?? i];
     if (row2.type !== "assistant") continue;
@@ -4536,11 +4536,11 @@ function recentToolUsage(entries3, name, limit, order = cacheReorderIfNeeded(ent
       if (block.id && ids.has(block.id)) continue;
       if (block.id) ids.add(block.id);
       selected.add(block);
-      start = i;
+      start2 = i;
     }
   }
   const out = [];
-  for (let i = start; i < entries3.length; i++) {
+  for (let i = start2; i < entries3.length; i++) {
     const row2 = entries3[order?.[i] ?? i];
     const content = row2.message?.content;
     if (!Array.isArray(content)) continue;
@@ -7182,18 +7182,18 @@ ${indent}${text8.slice(fold + 1, end2)}`;
     }
     function consumeMoreIndentedLines(text8, i, indent) {
       let end = i;
-      let start = i + 1;
-      let ch = text8[start];
+      let start2 = i + 1;
+      let ch = text8[start2];
       while (ch === " " || ch === "	") {
-        if (i < start + indent) {
+        if (i < start2 + indent) {
           ch = text8[++i];
         } else {
           do {
             ch = text8[++i];
           } while (ch && ch !== "\n");
           end = i;
-          start = i + 1;
-          ch = text8[start];
+          start2 = i + 1;
+          ch = text8[start2];
         }
       }
       return end;
@@ -7224,12 +7224,12 @@ var require_stringifyString = __commonJS({
       const strLen = str.length;
       if (strLen <= limit)
         return false;
-      for (let i = 0, start = 0; i < strLen; ++i) {
+      for (let i = 0, start2 = 0; i < strLen; ++i) {
         if (str[i] === "\n") {
-          if (i - start > limit)
+          if (i - start2 > limit)
             return true;
-          start = i + 1;
-          if (strLen - start <= limit)
+          start2 = i + 1;
+          if (strLen - start2 <= limit)
             return false;
         }
       }
@@ -7243,19 +7243,19 @@ var require_stringifyString = __commonJS({
       const minMultiLineLength = ctx.options.doubleQuotedMinMultiLineLength;
       const indent = ctx.indent || (containsDocumentMarker(value2) ? "  " : "");
       let str = "";
-      let start = 0;
+      let start2 = 0;
       for (let i = 0, ch = json[i]; ch; ch = json[++i]) {
         if (ch === " " && json[i + 1] === "\\" && json[i + 2] === "n") {
-          str += json.slice(start, i) + "\\ ";
+          str += json.slice(start2, i) + "\\ ";
           i += 1;
-          start = i;
+          start2 = i;
           ch = "\\";
         }
         if (ch === "\\")
           switch (json[i + 1]) {
             case "u":
               {
-                str += json.slice(start, i);
+                str += json.slice(start2, i);
                 const code = json.substr(i + 2, 4);
                 switch (code) {
                   case "0000":
@@ -7289,14 +7289,14 @@ var require_stringifyString = __commonJS({
                       str += json.substr(i, 6);
                 }
                 i += 5;
-                start = i + 1;
+                start2 = i + 1;
               }
               break;
             case "n":
               if (implicitKey || json[i + 2] === '"' || json.length < minMultiLineLength) {
                 i += 1;
               } else {
-                str += json.slice(start, i) + "\n\n";
+                str += json.slice(start2, i) + "\n\n";
                 while (json[i + 2] === "\\" && json[i + 3] === "n" && json[i + 4] !== '"') {
                   str += "\n";
                   i += 2;
@@ -7305,14 +7305,14 @@ var require_stringifyString = __commonJS({
                 if (json[i + 2] === " ")
                   str += "\\";
                 i += 1;
-                start = i + 1;
+                start2 = i + 1;
               }
               break;
             default:
               i += 1;
           }
       }
-      str = start ? str + json.slice(start) : json;
+      str = start2 ? str + json.slice(start2) : json;
       return implicitKey ? str : foldFlowLines.foldFlowLines(str, indent, foldFlowLines.FOLD_QUOTED, getFoldOptions(ctx, false));
     }
     function singleQuotedString(value2, ctx) {
@@ -7391,10 +7391,10 @@ ${indent}`) + "'";
         else
           break;
       }
-      let start = value2.substring(0, startNlPos < startEnd ? startNlPos + 1 : startEnd);
-      if (start) {
-        value2 = value2.substring(start.length);
-        start = start.replace(/\n+/g, `$&${indent}`);
+      let start2 = value2.substring(0, startNlPos < startEnd ? startNlPos + 1 : startEnd);
+      if (start2) {
+        value2 = value2.substring(start2.length);
+        start2 = start2.replace(/\n+/g, `$&${indent}`);
       }
       const indentSize = indent ? "2" : "1";
       let header = (startWithSpace ? indentSize : "") + chomp;
@@ -7412,14 +7412,14 @@ ${indent}`) + "'";
             literalFallback = true;
           };
         }
-        const body2 = foldFlowLines.foldFlowLines(`${start}${foldedValue}${end}`, indent, foldFlowLines.FOLD_BLOCK, foldOptions);
+        const body2 = foldFlowLines.foldFlowLines(`${start2}${foldedValue}${end}`, indent, foldFlowLines.FOLD_BLOCK, foldOptions);
         if (!literalFallback)
           return `>${header}
 ${indent}${body2}`;
       }
       value2 = value2.replace(/\n+/g, `$&${indent}`);
       return `|${header}
-${indent}${start}${value2}${end}`;
+${indent}${start2}${value2}${end}`;
     }
     function plainString(item2, ctx, onComment, onChompKeep) {
       const { type, value: value2 } = item2;
@@ -8050,23 +8050,23 @@ ${indent}${line}` : "\n";
         lines2.push(str);
         linesAtValue = lines2.length;
       }
-      const { start, end } = flowChars;
+      const { start: start2, end } = flowChars;
       if (lines2.length === 0) {
-        return start + end;
+        return start2 + end;
       } else {
         if (!reqNewline) {
           const len = lines2.reduce((sum, line) => sum + line.length + 2, 2);
           reqNewline = ctx.options.lineWidth > 0 && len > ctx.options.lineWidth;
         }
         if (reqNewline) {
-          let str = start;
+          let str = start2;
           for (const line of lines2)
             str += line ? `
 ${indentStep}${indent}${line}` : "\n";
           return `${str}
 ${indent}${end}`;
         } else {
-          return `${start}${fcPadding}${lines2.join(" ")}${fcPadding}${end}`;
+          return `${start2}${fcPadding}${lines2.join(" ")}${fcPadding}${end}`;
         }
       }
     }
@@ -9861,7 +9861,7 @@ var require_resolve_props = __commonJS({
       let newlineAfterProp = null;
       let comma = null;
       let found = null;
-      let start = null;
+      let start2 = null;
       for (const token of tokens) {
         if (reqSpace) {
           if (token.type !== "space" && token.type !== "newline" && token.type !== "comma")
@@ -9913,7 +9913,7 @@ var require_resolve_props = __commonJS({
             if (token.source.endsWith(":"))
               onError(token.offset + token.source.length - 1, "BAD_ALIAS", "Anchor ending in : is ambiguous", true);
             anchor = token;
-            start ?? (start = token.offset);
+            start2 ?? (start2 = token.offset);
             atNewline = false;
             hasSpace = false;
             reqSpace = true;
@@ -9922,7 +9922,7 @@ var require_resolve_props = __commonJS({
             if (tag)
               onError(token, "MULTIPLE_TAGS", "A node can have at most one tag");
             tag = token;
-            start ?? (start = token.offset);
+            start2 ?? (start2 = token.offset);
             atNewline = false;
             hasSpace = false;
             reqSpace = true;
@@ -9970,7 +9970,7 @@ var require_resolve_props = __commonJS({
         tag,
         newlineAfterProp,
         end,
-        start: start ?? end
+        start: start2 ?? end
       };
     }
     exports2.resolveProps = resolveProps;
@@ -10072,8 +10072,8 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key: key2, sep, value: value2 } = collItem;
-        const keyProps = resolveProps.resolveProps(start, {
+        const { start: start2, key: key2, sep, value: value2 } = collItem;
+        const keyProps = resolveProps.resolveProps(start2, {
           indicator: "explicit-key-ind",
           next: key2 ?? sep?.[0],
           offset,
@@ -10100,14 +10100,14 @@ var require_resolve_block_map = __commonJS({
             continue;
           }
           if (keyProps.newlineAfterProp || utilContainsNewline.containsNewline(key2)) {
-            onError(key2 ?? start[start.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
+            onError(key2 ?? start2[start2.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
           }
         } else if (keyProps.found?.indent !== bm.indent) {
           onError(offset, "BAD_INDENT", startColMsg);
         }
         ctx.atKey = true;
         const keyStart = keyProps.end;
-        const keyNode = key2 ? composeNode(ctx, key2, keyProps, onError) : composeEmptyNode(ctx, keyStart, start, null, keyProps, onError);
+        const keyNode = key2 ? composeNode(ctx, key2, keyProps, onError) : composeEmptyNode(ctx, keyStart, start2, null, keyProps, onError);
         if (ctx.schema.compat)
           utilFlowIndentCheck.flowIndentCheck(bm.indent, key2, onError);
         ctx.atKey = false;
@@ -10177,8 +10177,8 @@ var require_resolve_block_seq = __commonJS({
         ctx.atKey = false;
       let offset = bs.offset;
       let commentEnd = null;
-      for (const { start, value: value2 } of bs.items) {
-        const props = resolveProps.resolveProps(start, {
+      for (const { start: start2, value: value2 } of bs.items) {
+        const props = resolveProps.resolveProps(start2, {
           indicator: "seq-item-ind",
           next: value2,
           offset,
@@ -10199,7 +10199,7 @@ var require_resolve_block_seq = __commonJS({
             continue;
           }
         }
-        const node = value2 ? composeNode(ctx, value2, props, onError) : composeEmptyNode(ctx, props.end, start, null, props, onError);
+        const node = value2 ? composeNode(ctx, value2, props, onError) : composeEmptyNode(ctx, props.end, start2, null, props, onError);
         if (ctx.schema.compat)
           utilFlowIndentCheck.flowIndentCheck(bs.indent, value2, onError);
         offset = node.range[2];
@@ -10283,8 +10283,8 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key: key2, sep, value: value2 } = collItem;
-        const props = resolveProps.resolveProps(start, {
+        const { start: start2, key: key2, sep, value: value2 } = collItem;
+        const props = resolveProps.resolveProps(start2, {
           flow: fcName,
           indicator: "explicit-key-ind",
           next: key2 ?? sep?.[0],
@@ -10324,7 +10324,7 @@ var require_resolve_flow_collection = __commonJS({
             onError(props.start, "MISSING_CHAR", `Missing , between ${fcName} items`);
           if (props.comment) {
             let prevItemComment = "";
-            loop: for (const st of start) {
+            loop: for (const st of start2) {
               switch (st.type) {
                 case "comma":
                 case "space":
@@ -10357,7 +10357,7 @@ var require_resolve_flow_collection = __commonJS({
         } else {
           ctx.atKey = true;
           const keyStart = props.end;
-          const keyNode = key2 ? composeNode(ctx, key2, props, onError) : composeEmptyNode(ctx, keyStart, start, null, props, onError);
+          const keyNode = key2 ? composeNode(ctx, key2, props, onError) : composeEmptyNode(ctx, keyStart, start2, null, props, onError);
           if (isBlock(key2))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
@@ -10520,10 +10520,10 @@ var require_resolve_block_scalar = __commonJS({
     "use strict";
     var Scalar = require_Scalar();
     function resolveBlockScalar(ctx, scalar, onError) {
-      const start = scalar.offset;
+      const start2 = scalar.offset;
       const header = parseBlockScalarHeader(scalar, ctx.options.strict, onError);
       if (!header)
-        return { value: "", type: null, comment: "", range: [start, start, start] };
+        return { value: "", type: null, comment: "", range: [start2, start2, start2] };
       const type = header.mode === ">" ? Scalar.Scalar.BLOCK_FOLDED : Scalar.Scalar.BLOCK_LITERAL;
       const lines2 = scalar.source ? splitLines(scalar.source) : [];
       let chompStart = lines2.length;
@@ -10536,10 +10536,10 @@ var require_resolve_block_scalar = __commonJS({
       }
       if (chompStart === 0) {
         const value3 = header.chomp === "+" && lines2.length > 0 ? "\n".repeat(Math.max(1, lines2.length - 1)) : "";
-        let end2 = start + header.length;
+        let end2 = start2 + header.length;
         if (scalar.source)
           end2 += scalar.source.length;
-        return { value: value3, type, comment: header.comment, range: [start, end2, end2] };
+        return { value: value3, type, comment: header.comment, range: [start2, end2, end2] };
       }
       let trimIndent = scalar.indent + header.indent;
       let offset = scalar.offset + header.length;
@@ -10620,8 +10620,8 @@ var require_resolve_block_scalar = __commonJS({
         default:
           value2 += "\n";
       }
-      const end = start + header.length + scalar.source.length;
-      return { value: value2, type, comment: header.comment, range: [start, end, end] };
+      const end = start2 + header.length + scalar.source.length;
+      return { value: value2, type, comment: header.comment, range: [start2, end, end] };
     }
     function parseBlockScalarHeader({ offset, props }, strict, onError) {
       if (props[0].type !== "block-scalar-header") {
@@ -11143,7 +11143,7 @@ var require_compose_doc = __commonJS({
     var composeNode = require_compose_node();
     var resolveEnd = require_resolve_end();
     var resolveProps = require_resolve_props();
-    function composeDoc(options, directives, { offset, start, value: value2, end }, onError) {
+    function composeDoc(options, directives, { offset, start: start2, value: value2, end }, onError) {
       const opts = Object.assign({ _directives: directives }, options);
       const doc = new Document.Document(void 0, opts);
       const ctx = {
@@ -11153,7 +11153,7 @@ var require_compose_doc = __commonJS({
         options: doc.options,
         schema: doc.schema
       };
-      const props = resolveProps.resolveProps(start, {
+      const props = resolveProps.resolveProps(start2, {
         indicator: "doc-start",
         next: value2 ?? end?.[0],
         offset,
@@ -11166,7 +11166,7 @@ var require_compose_doc = __commonJS({
         if (value2 && (value2.type === "block-map" || value2.type === "block-seq") && !props.hasNewline)
           onError(props.end, "MISSING_CHAR", "Block collection cannot start on same line with directives-end marker");
       }
-      doc.contents = value2 ? composeNode.composeNode(ctx, value2, props, onError) : composeNode.composeEmptyNode(ctx, props.end, start, null, props, onError);
+      doc.contents = value2 ? composeNode.composeNode(ctx, value2, props, onError) : composeNode.composeEmptyNode(ctx, props.end, start2, null, props, onError);
       const contentEnd = doc.contents.range[2];
       const re = resolveEnd.resolveEnd(end, contentEnd, false, onError);
       if (re.comment)
@@ -11615,9 +11615,9 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key: key2, sep, value: value2 }) {
+    function stringifyItem({ start: start2, key: key2, sep, value: value2 }) {
       let res = "";
-      for (const st of start)
+      for (const st of start2)
         res += st.source;
       if (key2)
         res += stringifyToken(key2);
@@ -12407,8 +12407,8 @@ var require_line_counter = __commonJS({
             return { line: low + 1, col: 1 };
           if (low === 0)
             return { line: 0, col: offset };
-          const start = this.lineStarts[low - 1];
-          return { line: low, col: offset - start + 1 };
+          const start2 = this.lineStarts[low - 1];
+          return { line: low, col: offset - start2 + 1 };
         };
       }
     };
@@ -12788,7 +12788,7 @@ var require_parser = __commonJS({
       *scalar(scalar) {
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
-          const start = getFirstKeyStartProps(prev);
+          const start2 = getFirstKeyStartProps(prev);
           let sep;
           if (scalar.end) {
             sep = scalar.end;
@@ -12800,7 +12800,7 @@ var require_parser = __commonJS({
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep }]
+            items: [{ start: start2, key: scalar, sep }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -12875,7 +12875,7 @@ var require_parser = __commonJS({
         if (this.indent >= map.indent) {
           const atMapIndent = !this.onKeyLine && this.indent === map.indent;
           const atNextItem = atMapIndent && (it.sep || it.explicitKey) && this.type !== "seq-item-ind";
-          let start = [];
+          let start2 = [];
           if (atNextItem && it.sep && !it.value) {
             const nl = [];
             for (let i = 0; i < it.sep.length; ++i) {
@@ -12895,14 +12895,14 @@ var require_parser = __commonJS({
               }
             }
             if (nl.length >= 2)
-              start = it.sep.splice(nl[1]);
+              start2 = it.sep.splice(nl[1]);
           }
           switch (this.type) {
             case "anchor":
             case "tag":
               if (atNextItem || it.value) {
-                start.push(this.sourceToken);
-                map.items.push({ start });
+                start2.push(this.sourceToken);
+                map.items.push({ start: start2 });
                 this.onKeyLine = true;
               } else if (it.sep) {
                 it.sep.push(this.sourceToken);
@@ -12915,8 +12915,8 @@ var require_parser = __commonJS({
                 it.start.push(this.sourceToken);
                 it.explicitKey = true;
               } else if (atNextItem || it.value) {
-                start.push(this.sourceToken);
-                map.items.push({ start, explicitKey: true });
+                start2.push(this.sourceToken);
+                map.items.push({ start: start2, explicitKey: true });
               } else {
                 this.stack.push({
                   type: "block-map",
@@ -12933,12 +12933,12 @@ var require_parser = __commonJS({
                   if (includesToken(it.start, "newline")) {
                     Object.assign(it, { key: null, sep: [this.sourceToken] });
                   } else {
-                    const start2 = getFirstKeyStartProps(it.start);
+                    const start3 = getFirstKeyStartProps(it.start);
                     this.stack.push({
                       type: "block-map",
                       offset: this.offset,
                       indent: this.indent,
-                      items: [{ start: start2, key: null, sep: [this.sourceToken] }]
+                      items: [{ start: start3, key: null, sep: [this.sourceToken] }]
                     });
                   }
                 } else if (it.value) {
@@ -12948,10 +12948,10 @@ var require_parser = __commonJS({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start, key: null, sep: [this.sourceToken] }]
+                    items: [{ start: start2, key: null, sep: [this.sourceToken] }]
                   });
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
-                  const start2 = getFirstKeyStartProps(it.start);
+                  const start3 = getFirstKeyStartProps(it.start);
                   const key2 = it.key;
                   const sep = it.sep;
                   sep.push(this.sourceToken);
@@ -12961,10 +12961,10 @@ var require_parser = __commonJS({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key: key2, sep }]
+                    items: [{ start: start3, key: key2, sep }]
                   });
-                } else if (start.length > 0) {
-                  it.sep = it.sep.concat(start, this.sourceToken);
+                } else if (start2.length > 0) {
+                  it.sep = it.sep.concat(start2, this.sourceToken);
                 } else {
                   it.sep.push(this.sourceToken);
                 }
@@ -12972,7 +12972,7 @@ var require_parser = __commonJS({
                 if (!it.sep) {
                   Object.assign(it, { key: null, sep: [this.sourceToken] });
                 } else if (it.value || atNextItem) {
-                  map.items.push({ start, key: null, sep: [this.sourceToken] });
+                  map.items.push({ start: start2, key: null, sep: [this.sourceToken] });
                 } else if (includesToken(it.sep, "map-value-ind")) {
                   this.stack.push({
                     type: "block-map",
@@ -12992,7 +12992,7 @@ var require_parser = __commonJS({
             case "double-quoted-scalar": {
               const fs120 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs120, sep: [] });
+                map.items.push({ start: start2, key: fs120, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
                 this.stack.push(fs120);
@@ -13016,7 +13016,7 @@ var require_parser = __commonJS({
                     return;
                   }
                 } else if (atMapIndent) {
-                  map.items.push({ start });
+                  map.items.push({ start: start2 });
                 }
                 this.stack.push(bv);
                 return;
@@ -13153,7 +13153,7 @@ var require_parser = __commonJS({
             yield* this.step();
           } else if (this.type === "map-value-ind" && parent.type !== "flow-collection") {
             const prev = getPrevProps(parent);
-            const start = getFirstKeyStartProps(prev);
+            const start2 = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
             const sep = fc.end.splice(1, fc.end.length);
             sep.push(this.sourceToken);
@@ -13161,7 +13161,7 @@ var require_parser = __commonJS({
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep }]
+              items: [{ start: start2, key: fc, sep }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -13220,35 +13220,35 @@ var require_parser = __commonJS({
           case "explicit-key-ind": {
             this.onKeyLine = true;
             const prev = getPrevProps(parent);
-            const start = getFirstKeyStartProps(prev);
-            start.push(this.sourceToken);
+            const start2 = getFirstKeyStartProps(prev);
+            start2.push(this.sourceToken);
             return {
               type: "block-map",
               offset: this.offset,
               indent: this.indent,
-              items: [{ start, explicitKey: true }]
+              items: [{ start: start2, explicitKey: true }]
             };
           }
           case "map-value-ind": {
             this.onKeyLine = true;
             const prev = getPrevProps(parent);
-            const start = getFirstKeyStartProps(prev);
+            const start2 = getFirstKeyStartProps(prev);
             return {
               type: "block-map",
               offset: this.offset,
               indent: this.indent,
-              items: [{ start, key: null, sep: [this.sourceToken] }]
+              items: [{ start: start2, key: null, sep: [this.sourceToken] }]
             };
           }
         }
         return null;
       }
-      atIndentedComment(start, indent) {
+      atIndentedComment(start2, indent) {
         if (this.type !== "comment")
           return false;
         if (this.indent <= indent)
           return false;
-        return start.every((st) => st.type === "newline" || st.type === "space");
+        return start2.every((st) => st.type === "newline" || st.type === "space");
       }
       *documentEnd(docEnd) {
         if (this.type !== "doc-mode") {
@@ -13542,7 +13542,7 @@ function changeJsonAtomic(file, edit) {
     return await edit(data) ? data : void 0;
   });
 }
-function write(file, snapshot2) {
+function write(file, snapshot) {
   return enqueueState(file, async () => {
     const link = await import_node_fs22.default.promises.lstat(file).catch((error) => {
       if (error.code !== "ENOENT") throw error;
@@ -13550,7 +13550,7 @@ function write(file, snapshot2) {
     });
     const target = link?.isSymbolicLink() ? await import_node_fs22.default.promises.realpath(file) : file;
     const commit = async () => {
-      const data = await snapshot2();
+      const data = await snapshot();
       if (data !== void 0) await replaceFile(target, jsonChunks(data, true));
     };
     if (target === file) await commit();
@@ -13639,7 +13639,7 @@ var init_publication_budget = __esm({
         let bytes = Buffer.byteLength(body2);
         let count = bytes < SYNC_MAX_NODES * 2 ? 0 : nodes(data);
         if (bytes <= SYNC_MAX_BODY_BYTES && count <= SYNC_MAX_NODES) return body2;
-        const pending6 = [];
+        const pending7 = [];
         for (const { skills: skills2, componentSources } of [data, ...Object.values(data.plugins ?? {})]) {
           if (!componentSources) continue;
           for (const keys of this.groups.get(skills2) ?? []) {
@@ -13649,13 +13649,13 @@ var init_publication_budget = __esm({
             }
             bytes -= size;
             count -= keys.length * 2;
-            pending6.push({ skills: skills2, componentSources, keys, size });
+            pending7.push({ skills: skills2, componentSources, keys, size });
           }
         }
         if (bytes > SYNC_MAX_BODY_BYTES || count > SYNC_MAX_NODES) {
           throw new Error("Sync snapshot exceeds server limits even without optional skill resources");
         }
-        for (const { skills: skills2, componentSources, keys, size } of pending6) {
+        for (const { skills: skills2, componentSources, keys, size } of pending7) {
           if (bytes + size <= SYNC_MAX_BODY_BYTES && count + keys.length * 2 <= SYNC_MAX_NODES) {
             bytes += size;
             count += keys.length * 2;
@@ -14196,9 +14196,9 @@ function orderedFiles(files3) {
   return Object.fromEntries(Object.keys(files3).sort().map((key2) => [key2, files3[key2]]));
 }
 async function walkComponentTree(root, recursive, visit) {
-  const pending6 = [root];
-  while (pending6.length) {
-    const dirs = pending6.splice(-WIDTH);
+  const pending7 = [root];
+  while (pending7.length) {
+    const dirs = pending7.splice(-WIDTH);
     const batches = await Promise.all(dirs.map(async (dir) => {
       try {
         return await import_node_fs25.default.promises.readdir(dir, { withFileTypes: true });
@@ -14214,7 +14214,7 @@ async function walkComponentTree(root, recursive, visit) {
         if (entry.isDirectory() && skipComponentDirectory(entry.name)) continue;
         const full = import_node_path30.default.join(entry.parentPath, entry.name);
         if (recursive && entry.isDirectory()) {
-          pending6.push(full);
+          pending7.push(full);
           continue;
         }
         try {
@@ -14951,7 +14951,7 @@ function boundedText() {
   };
   return state;
 }
-function collectHookResult(proc, payload, start, timeoutMs) {
+function collectHookResult(proc, payload, start2, timeoutMs) {
   return new Promise((resolve3) => {
     let settled3 = false;
     const finish = (result) => {
@@ -14984,7 +14984,7 @@ function collectHookResult(proc, payload, start, timeoutMs) {
 [hook killed after ${timeoutMs}ms]`,
         exitCode: 124,
         outcome: "timeout",
-        durationMs: Date.now() - start
+        durationMs: Date.now() - start2
       });
     }, timeoutMs);
     let drain3;
@@ -15008,7 +15008,7 @@ function collectHookResult(proc, payload, start, timeoutMs) {
         exitCode: code ?? 1,
         outcome: code === 0 ? "success" : "error",
         jsonOutput,
-        durationMs: Date.now() - start
+        durationMs: Date.now() - start2
       });
     };
     let exitCode = null;
@@ -15030,7 +15030,7 @@ function collectHookResult(proc, payload, start, timeoutMs) {
 spawn error: ${err.message}`,
         exitCode: 127,
         outcome: "error",
-        durationMs: Date.now() - start
+        durationMs: Date.now() - start2
       });
     });
     proc.stdin?.on("error", () => {
@@ -15102,7 +15102,7 @@ function warmHookShell(shell2, scriptPath, cwd, env4) {
   return tryWarmShell("bash-hook", shell2.bin, shell2.args, env4, toPosixShellPath(cwd), toPosixShellPath(scriptPath));
 }
 async function executeHook(req, fallbackCwd, execution = {}) {
-  const start = Date.now();
+  const start2 = Date.now();
   const timeoutMs = req.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const cwd = resolveHookCwd(req.cwd, fallbackCwd);
   const execForm = req.args !== void 0;
@@ -15116,7 +15116,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
         stderr: err instanceof Error ? err.message : String(err),
         exitCode: 127,
         outcome: "error",
-        durationMs: Date.now() - start
+        durationMs: Date.now() - start2
       };
     }
   }
@@ -15132,7 +15132,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
         stderr: `Plugin ${req.pluginId} is not installed on the client host`,
         exitCode: 127,
         outcome: "error",
-        durationMs: Date.now() - start
+        durationMs: Date.now() - start2
       };
     }
     const options = loadPluginOptions(req.pluginId);
@@ -15147,7 +15147,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
         stderr: "Shell-form plugin hook commands cannot reference ${user_config.*}; use exec-form args or CLAUDE_PLUGIN_OPTION_<KEY>",
         exitCode: 2,
         outcome: "error",
-        durationMs: Date.now() - start
+        durationMs: Date.now() - start2
       };
     }
     if (execForm) {
@@ -15208,14 +15208,14 @@ async function executeHook(req, fallbackCwd, execution = {}) {
       stderr: `spawn failed: ${err instanceof Error ? err.message : String(err)}`,
       exitCode: 127,
       outcome: "error",
-      durationMs: Date.now() - start
+      durationMs: Date.now() - start2
     };
   }
   if (script) {
     proc.once("exit", script.file.dispose);
     proc.once("error", script.file.dispose);
   }
-  return collectHookResult(proc, payload, start, timeoutMs);
+  return collectHookResult(proc, payload, start2, timeoutMs);
 }
 var import_node_child_process6, import_node_fs31, import_node_path41, DEFAULT_TIMEOUT_MS;
 var init_executor = __esm({
@@ -15277,9 +15277,9 @@ var init_circular_buffer = __esm({
       toArray() {
         if (this.size === 0) return [];
         const out = new Array(this.size);
-        const start = (this.head + this.capacity - this.size) % this.capacity;
+        const start2 = (this.head + this.capacity - this.size) % this.capacity;
         for (let i = 0; i < this.size; i++) {
-          out[i] = this.buffer[(start + i) % this.capacity];
+          out[i] = this.buffer[(start2 + i) % this.capacity];
         }
         return out;
       }
@@ -15289,10 +15289,10 @@ var init_circular_buffer = __esm({
         if (count <= 0 || this.size === 0) return [];
         const take = Math.min(count, this.size);
         const out = new Array(take);
-        const start = (this.head + this.capacity - this.size) % this.capacity;
+        const start2 = (this.head + this.capacity - this.size) % this.capacity;
         const offset = this.size - take;
         for (let i = 0; i < take; i++) {
-          out[i] = this.buffer[(start + offset + i) % this.capacity];
+          out[i] = this.buffer[(start2 + offset + i) % this.capacity];
         }
         return out;
       }
@@ -16285,34 +16285,34 @@ var require_trim_comparator_whitespace = __commonJS({
     var isLetter = (char) => char !== void 0 && (char >= "a" && char <= "z" || char >= "A" && char <= "Z");
     var isIdentifierCharacter = (char) => isDigit(char) || isLetter(char) || char === "-";
     var isVersionStart = (char) => isDigit(char) || char === "x" || char === "X" || char === "*";
-    var findDigitsEndIndex = (range, start, limit, digitRuns) => {
-      if (!isDigit(range[start])) {
-        return start;
+    var findDigitsEndIndex = (range, start2, limit, digitRuns) => {
+      if (!isDigit(range[start2])) {
+        return start2;
       }
-      if (start >= digitRuns.start && start < digitRuns.end) {
-        return Math.min(start + limit, digitRuns.end);
+      if (start2 >= digitRuns.start && start2 < digitRuns.end) {
+        return Math.min(start2 + limit, digitRuns.end);
       }
-      if (start >= digitRuns.previousStart && start < digitRuns.previousEnd) {
-        return Math.min(start + limit, digitRuns.previousEnd);
+      if (start2 >= digitRuns.previousStart && start2 < digitRuns.previousEnd) {
+        return Math.min(start2 + limit, digitRuns.previousEnd);
       }
-      let end = start + 1;
+      let end = start2 + 1;
       while (isDigit(range[end])) {
         end++;
       }
       digitRuns.previousStart = digitRuns.start;
       digitRuns.previousEnd = digitRuns.end;
-      digitRuns.start = start;
+      digitRuns.start = start2;
       digitRuns.end = end;
-      return Math.min(start + limit, end);
+      return Math.min(start2 + limit, end);
     };
-    var findVersionNumberEndIndex = (range, start, loose, digitRuns) => {
-      if (!loose && range[start] === "0") {
-        return start + 1;
+    var findVersionNumberEndIndex = (range, start2, loose, digitRuns) => {
+      if (!loose && range[start2] === "0") {
+        return start2 + 1;
       }
-      return findDigitsEndIndex(range, start, loose ? MAX_LENGTH : MAX_LENGTH + 1, digitRuns);
+      return findDigitsEndIndex(range, start2, loose ? MAX_LENGTH : MAX_LENGTH + 1, digitRuns);
     };
-    var findPrereleaseIdentifierEndIndex = (range, start, loose, digitRuns) => {
-      const digitsEnd = findDigitsEndIndex(range, start, MAX_LENGTH, digitRuns);
+    var findPrereleaseIdentifierEndIndex = (range, start2, loose, digitRuns) => {
+      const digitsEnd = findDigitsEndIndex(range, start2, MAX_LENGTH, digitRuns);
       if (isLetter(range[digitsEnd]) || range[digitsEnd] === "-") {
         let end = digitsEnd + 1;
         const limit = end + MAX_SAFE_BUILD_LENGTH;
@@ -16321,20 +16321,20 @@ var require_trim_comparator_whitespace = __commonJS({
         }
         return end;
       }
-      return findVersionNumberEndIndex(range, start, loose, digitRuns);
+      return findVersionNumberEndIndex(range, start2, loose, digitRuns);
     };
-    var findPrereleaseEndIndex = (range, start, loose, digitRuns) => {
-      const hyphen = range[start] === "-";
+    var findPrereleaseEndIndex = (range, start2, loose, digitRuns) => {
+      const hyphen = range[start2] === "-";
       if (!loose && !hyphen) {
-        return start;
+        return start2;
       }
-      const identifierStart = start + (hyphen ? 1 : 0);
+      const identifierStart = start2 + (hyphen ? 1 : 0);
       let end = findPrereleaseIdentifierEndIndex(range, identifierStart, loose, digitRuns);
       if (end === identifierStart) {
         if (!loose || !hyphen) {
-          return start;
+          return start2;
         }
-        end = findPrereleaseIdentifierEndIndex(range, start, loose, digitRuns);
+        end = findPrereleaseIdentifierEndIndex(range, start2, loose, digitRuns);
       }
       while (range[end] === ".") {
         const next = findPrereleaseIdentifierEndIndex(range, end + 1, loose, digitRuns);
@@ -16345,20 +16345,20 @@ var require_trim_comparator_whitespace = __commonJS({
       }
       return end;
     };
-    var findBuildIdentifierEndIndex = (range, start) => {
-      let end = start;
-      while (end - start < MAX_SAFE_BUILD_LENGTH && isIdentifierCharacter(range[end])) {
+    var findBuildIdentifierEndIndex = (range, start2) => {
+      let end = start2;
+      while (end - start2 < MAX_SAFE_BUILD_LENGTH && isIdentifierCharacter(range[end])) {
         end++;
       }
       return end;
     };
-    var findBuildEndIndex = (range, start) => {
-      if (range[start] !== "+") {
-        return start;
+    var findBuildEndIndex = (range, start2) => {
+      if (range[start2] !== "+") {
+        return start2;
       }
-      let end = findBuildIdentifierEndIndex(range, start + 1);
-      if (end === start + 1) {
-        return start;
+      let end = findBuildIdentifierEndIndex(range, start2 + 1);
+      if (end === start2 + 1) {
+        return start2;
       }
       while (range[end] === ".") {
         const next = findBuildIdentifierEndIndex(range, end + 1);
@@ -16369,17 +16369,17 @@ var require_trim_comparator_whitespace = __commonJS({
       }
       return end;
     };
-    var findLooseFullVersionEndIndex = (range, start, digitRuns) => {
-      let end = start;
+    var findLooseFullVersionEndIndex = (range, start2, digitRuns) => {
+      let end = start2;
       for (let component = 0; component < 3; component++) {
         const next = findVersionNumberEndIndex(range, end, true, digitRuns);
         if (next === end) {
-          return start;
+          return start2;
         }
         end = next;
         if (component < 2) {
           if (range[end] !== ".") {
-            return start;
+            return start2;
           }
           end++;
         }
@@ -16387,14 +16387,14 @@ var require_trim_comparator_whitespace = __commonJS({
       const prereleaseEnd = findPrereleaseEndIndex(range, end, true, digitRuns);
       return findBuildEndIndex(range, prereleaseEnd);
     };
-    var findPartialVersionComponentEndIndex = (range, start, digitRuns) => {
-      if (isDigit(range[start])) {
-        return findVersionNumberEndIndex(range, start, false, digitRuns);
+    var findPartialVersionComponentEndIndex = (range, start2, digitRuns) => {
+      if (isDigit(range[start2])) {
+        return findVersionNumberEndIndex(range, start2, false, digitRuns);
       }
-      return isVersionStart(range[start]) ? start + 1 : start;
+      return isVersionStart(range[start2]) ? start2 + 1 : start2;
     };
-    var findPartialVersionEndIndex = (range, start, digitRuns) => {
-      let end = findPartialVersionComponentEndIndex(range, start, digitRuns);
+    var findPartialVersionEndIndex = (range, start2, digitRuns) => {
+      let end = findPartialVersionComponentEndIndex(range, start2, digitRuns);
       for (let component = 0; component < 2; component++) {
         if (range[end] !== ".") {
           return end;
@@ -16408,9 +16408,9 @@ var require_trim_comparator_whitespace = __commonJS({
       const prereleaseEnd = findPrereleaseEndIndex(range, end, false, digitRuns);
       return findBuildEndIndex(range, prereleaseEnd);
     };
-    var findVersionEndIndex = (range, start, digitRuns) => {
-      const fullVersionEnd = findLooseFullVersionEndIndex(range, start, digitRuns);
-      return fullVersionEnd !== start ? fullVersionEnd : findPartialVersionEndIndex(range, start, digitRuns);
+    var findVersionEndIndex = (range, start2, digitRuns) => {
+      const fullVersionEnd = findLooseFullVersionEndIndex(range, start2, digitRuns);
+      return fullVersionEnd !== start2 ? fullVersionEnd : findPartialVersionEndIndex(range, start2, digitRuns);
     };
     var findRemovableWhitespaceIndex = (range, matchStart) => {
       let position3 = matchStart;
@@ -17723,8 +17723,8 @@ function githubExecutable(zip) {
       const local = zip.readUInt32LE(offset + 42);
       const method = zip.readUInt16LE(offset + 10);
       if (zip.readUInt32LE(local) !== 67324752 || method !== 8 && method !== 0) break;
-      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-      const bytes = zip.subarray(start, start + zip.readUInt32LE(offset + 20));
+      const start2 = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const bytes = zip.subarray(start2, start2 + zip.readUInt32LE(offset + 20));
       const image = method === 8 ? (0, import_node_zlib.inflateRawSync)(bytes, { maxOutputLength: 128 * 1024 * 1024 }) : bytes;
       if (image.length !== zip.readUInt32LE(offset + 24) || image.toString("ascii", 0, 2) !== "MZ") break;
       return image;
@@ -18588,11 +18588,11 @@ ${codeblock}`, options);
       return readDate(ctx, ctx.s.slice(startPtr, ctx.p), 2, unsafeSeparator, startPtr);
     }
     function parseTime(ctx, c, endChr) {
-      let start = ctx.p;
+      let start2 = ctx.p;
       if (!isDigit(c) || !isDigit(ctx.s.charCodeAt(++ctx.p))) return parseNumber(ctx, --ctx.p, c, 0, endChr);
       if (ctx.s.charCodeAt(ctx.p += 4) === 58) ctx.p += 3;
       if (ctx.s.charCodeAt(ctx.p) === 46) while (isDigit(ctx.s.charCodeAt(++ctx.p))) ;
-      return readDate(ctx, ctx.s.slice(start, ctx.p), 4, false, start);
+      return readDate(ctx, ctx.s.slice(start2, ctx.p), 4, false, start2);
     }
     function readDate(ctx, str, type, unsafeDelim, errPtr, temporalSuffix) {
       if (ctx.ld) {
@@ -19883,11 +19883,11 @@ var init_plugin_lsp_documents = __esm({
         const ticket = ++group.started;
         group.active++;
         try {
-          let snapshot2 = await this.readFile(file, uri, signal);
-          if (snapshot2.content === void 0 && group.applied <= ticket && this.reads.get(uri) === group && this.docs.get(uri)?.stamp !== snapshot2.stamp) {
-            snapshot2 = await this.readFile(file, uri, signal, false);
+          let snapshot = await this.readFile(file, uri, signal);
+          if (snapshot.content === void 0 && group.applied <= ticket && this.reads.get(uri) === group && this.docs.get(uri)?.stamp !== snapshot.stamp) {
+            snapshot = await this.readFile(file, uri, signal, false);
           }
-          const { content, stamp } = snapshot2;
+          const { content, stamp } = snapshot;
           signal?.throwIfAborted();
           if (this.reads.get(uri) !== group) throw new Error("LSP server closed during file read");
           if (group.applied > ticket || content === void 0) {
@@ -20757,10 +20757,10 @@ var init_shell_output_tail = __esm({
         let first = end;
         while (remaining > this.blocks[first].length) remaining -= this.blocks[first--].length;
         const block = this.blocks[first];
-        let start = block.length - remaining;
-        const unit = block.charCodeAt(start);
-        if (unit >= 56320 && unit <= 57343) start++;
-        const prefix = block.slice(start);
+        let start2 = block.length - remaining;
+        const unit = block.charCodeAt(start2);
+        if (unit >= 56320 && unit <= 57343) start2++;
+        const prefix = block.slice(start2);
         return first === end ? prefix : prefix + this.blocks.slice(first + 1).join("");
       }
       read() {
@@ -20799,9 +20799,9 @@ function disposeBackgroundProcess(child) {
   if (child.exitCode == null && child.signalCode == null && !stopJob(child)) void endProcessTree(child);
 }
 function afterBackgroundDrain(child, finish) {
-  const pending6 = draining.get(child);
-  if (pending6) {
-    pending6.push(finish);
+  const pending7 = draining.get(child);
+  if (pending7) {
+    pending7.push(finish);
     return;
   }
   const pipes = [child.stdout, child.stderr].filter((pipe) => pipe && !pipe.readableEnded && !pipe.destroyed);
@@ -21355,10 +21355,10 @@ function matchesPathOrAncestor(re, rel, wholeDirectory) {
 }
 function ruleParts(specifier, ctx) {
   const rule = specifier.trim().replaceAll("\\", "/");
-  const parts = (base, start) => ({
+  const parts = (base, start2) => ({
     root: base ? normalizePath(base) : void 0,
-    pattern: rule.slice(start).replace(/\/+$/, ""),
-    anchored: start > 0
+    pattern: rule.slice(start2).replace(/\/+$/, ""),
+    anchored: start2 > 0
   });
   if (rule.startsWith("//")) return parts("/", 2);
   if (rule === "~" || rule.startsWith("~/")) return parts(ctx.homeDir, 2);
@@ -22536,8 +22536,8 @@ function locate(content, old, crlf) {
   }
   return null;
 }
-function lineEndingAfter(content, start, end) {
-  if (start && content[start - 1] !== "\n") return "";
+function lineEndingAfter(content, start2, end) {
+  if (start2 && content[start2 - 1] !== "\n") return "";
   if (content.startsWith("\r\n", end)) return "\r\n";
   return content[end] === "\n" ? "\n" : "";
 }
@@ -22570,18 +22570,18 @@ function editText(content, before, after, all2, encoding, spareBytes) {
   }
   const chunks = [];
   const pieces2 = [];
-  let start = 0;
-  for (let i = index; i >= 0; i = content.indexOf(old, start)) {
-    if (i > start) pieces2.push(content.slice(start, i));
-    start = i + old.length;
-    if (deleting) start += lineEndingAfter(content, i, start).length;
+  let start2 = 0;
+  for (let i = index; i >= 0; i = content.indexOf(old, start2)) {
+    if (i > start2) pieces2.push(content.slice(start2, i));
+    start2 = i + old.length;
+    if (deleting) start2 += lineEndingAfter(content, i, start2).length;
     else if (replacement) pieces2.push(replacement);
     if (pieces2.length >= 4096) {
       chunks.push(pieces2.join(""));
       pieces2.length = 0;
     }
   }
-  pieces2.push(content.slice(start));
+  pieces2.push(content.slice(start2));
   chunks.push(pieces2.join(""));
   return { text: chunks.join("") };
 }
@@ -22598,10 +22598,10 @@ var init_edit_text = __esm({
 });
 
 // ../packages/host/main/mcp/tools/file-mutation.ts
-function literalEdit(raw, start, before, after, all2) {
+function literalEdit(raw, start2, before, after, all2) {
   if (!before || !after || before.includes("\n") || after.includes("\n")) return;
   const needle = Buffer.from(before);
-  const index = raw.indexOf(needle, start);
+  const index = raw.indexOf(needle, start2);
   if (index < 0) return;
   const next = raw.indexOf(needle, index + needle.length);
   if (next >= 0) {
@@ -22782,19 +22782,19 @@ var init_read_seek = __esm({
 // ../packages/host/main/mcp/tools/read-range.ts
 function lineWindow(source, offset, limit) {
   const text8 = typeof source === "string" ? source : source.content;
-  const start = seekLine(source, offset);
-  if (start.pos < 0) return { lines: [], more: false, total: () => start.line };
-  let pos = start.pos;
-  const window10 = new ReadLines();
-  const { lines: lines2 } = window10;
+  const start2 = seekLine(source, offset);
+  if (start2.pos < 0) return { lines: [], more: false, total: () => start2.line };
+  let pos = start2.pos;
+  const window9 = new ReadLines();
+  const { lines: lines2 } = window9;
   while (lines2.length < limit) {
     const nl = text8.indexOf("\n", pos);
     if (nl < 0) {
-      window10.add(text8.slice(pos));
+      window9.add(text8.slice(pos));
       const count = offset + lines2.length;
       return { lines: lines2, more: false, total: () => count };
     }
-    window10.add(text8.slice(pos, nl));
+    window9.add(text8.slice(pos, nl));
     pos = nl + 1;
   }
   const rest = pos;
@@ -22817,14 +22817,14 @@ function newline(bytes, pos, width) {
   return i;
 }
 function skipLines(bytes, pos, wanted, width) {
-  const start = pos;
+  const start2 = pos;
   let skipped = 0;
   while (skipped < wanted) {
     const next = width === 1 ? bytes.indexOf(10, pos) : newline(bytes, pos, width);
     if (next < 0) return [bytes.length, skipped];
     skipped++;
     pos = next + width;
-    if (skipped === 64 && pos - start < skipped * 32) {
+    if (skipped === 64 && pos - start2 < skipped * 32) {
       if (width === 1 && bytes.byteOffset % 4 === 0) {
         const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length >>> 2);
         while (pos % 4 && pos < bytes.length && skipped < wanted) skipped += Number(bytes[pos++] === 10);
@@ -22860,13 +22860,13 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     let from = { line: 0, byte: 0 };
     if (page && offset >= page.start.line) from = offset >= page.next.line ? page.next : page.start;
     let encoding = page?.encoding ?? "utf8";
-    let start;
+    let start2;
     let next;
     const needTotal = countAll && page?.total === void 0;
     const small = !needTotal && (offset - from.line + limit <= 128 || page && from.byte > 0 && offset - from.line <= 1024 && limit <= 2e3);
     let buffer = Buffer.allocUnsafe(Math.min(stat2.size - from.byte, small ? 65536 : CHUNK));
-    const window10 = new ReadLines();
-    const { lines: lines2 } = window10;
+    const window9 = new ReadLines();
+    const { lines: lines2 } = window9;
     let carry;
     let used = 0;
     let read = from.byte;
@@ -22897,9 +22897,9 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
       const bytesRead = bytes.length;
       if (!bytesRead) {
         verify2(await file.stat());
-        if (index >= offset && lines2.length < limit) window10.add(used ? carry.toString(codec, 0, used) : "");
+        if (index >= offset && lines2.length < limit) window9.add(used ? carry.toString(codec, 0, used) : "");
         const total2 = index + 1;
-        if (start) rememberStreamPage(filePath, stat2, { start, next: next ?? start, encoding, total: total2 });
+        if (start2) rememberStreamPage(filePath, stat2, { start: start2, next: next ?? start2, encoding, total: total2 });
         return { lines: lines2, more: !!lines2.length && offset + lines2.length < total2, total: () => total2 };
       }
       if (index < offset) {
@@ -22907,7 +22907,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
         index += skipped;
         pos = position3;
       }
-      if (!start && index === offset) start = { line: index, byte: base + pos };
+      if (!start2 && index === offset) start2 = { line: index, byte: base + pos };
       while (pos < bytesRead && lines2.length < limit) {
         const nl = newline(bytes, pos, width);
         const end = Math.min(nl < 0 ? bytesRead : nl, pos + PREFIX_BYTES - used);
@@ -22915,11 +22915,11 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
           carry ??= Buffer.allocUnsafe(PREFIX_BYTES);
           used += bytes.copy(carry, used, pos, end);
           if (nl >= 0) {
-            window10.add(carry.toString(codec, 0, used));
+            window9.add(carry.toString(codec, 0, used));
             used = 0;
           }
         } else {
-          window10.add(bytes.toString(codec, pos, end));
+          window9.add(bytes.toString(codec, pos, end));
         }
         if (nl < 0) break;
         index++;
@@ -22929,7 +22929,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
         next ??= { line: index, byte: base + pos };
         if (!needTotal) {
           verify2(await file.stat());
-          if (start) rememberStreamPage(filePath, stat2, { start, next, encoding, total: page?.total }, bytes.subarray(pos));
+          if (start2) rememberStreamPage(filePath, stat2, { start: start2, next, encoding, total: page?.total }, bytes.subarray(pos));
           const known2 = page?.total ?? index + 1;
           return { lines: lines2, more: true, total: () => known2 };
         }
@@ -23336,11 +23336,11 @@ function compare(a, b) {
 }
 function rankBatch(batch, newest) {
   return new Promise((resolve3) => {
-    let pending6 = batch.length;
+    let pending7 = batch.length;
     for (const file of batch) {
       const finish = (mtime) => {
         newest.add(file, mtime);
-        if (--pending6 === 0) resolve3();
+        if (--pending7 === 0) resolve3();
       };
       try {
         import_node_fs63.default.stat(file, (error, stats) => finish(error ? 0 : stats.mtimeMs));
@@ -23389,7 +23389,7 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
     batch.length = 0;
   };
   let asyncIO = !!denied || process.platform === "win32";
-  let start = performance.now();
+  let start2 = performance.now();
   let i = 0;
   for (const file of rest()) {
     if (asyncIO) {
@@ -23404,13 +23404,13 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
     }
     newest.add(file, mtime);
     if (++i !== 1 && i % 32 !== 0) continue;
-    const elapsed = performance.now() - start;
+    const elapsed = performance.now() - start2;
     if (elapsed < 2) continue;
     onProgress?.();
     await (0, import_promises28.setImmediate)();
     signal?.throwIfAborted();
     if (elapsed >= 8) asyncIO = true;
-    start = performance.now();
+    start2 = performance.now();
   }
   if (batch.length) await flush();
   signal?.throwIfAborted();
@@ -23658,9 +23658,9 @@ function tokenize(glob) {
       altStack.push(branches.length);
       branches.push([]);
     } else if (c === "}") {
-      const start = altStack.pop();
-      if (start === void 0) throw new Refused();
-      const alts = branches.splice(start);
+      const start2 = altStack.pop();
+      if (start2 === void 0) throw new Refused();
+      const alts = branches.splice(start2);
       if (alts.some((b) => b.length === 0)) throw new Refused();
       push({ k: "alt", branches: alts });
     } else if (c === ",") {
@@ -24157,11 +24157,11 @@ function paths(data, end, limit) {
   const batch = text8.split("\0", limit);
   if (!batch.includes("")) return batch;
   const files3 = [];
-  for (let start = 0; start < text8.length && files3.length < limit; ) {
-    const at2 = text8.indexOf("\0", start);
+  for (let start2 = 0; start2 < text8.length && files3.length < limit; ) {
+    const at2 = text8.indexOf("\0", start2);
     const stop = at2 < 0 ? text8.length : at2;
-    if (stop > start) files3.push(text8.slice(start, stop));
-    start = stop + 1;
+    if (stop > start2) files3.push(text8.slice(start2, stop));
+    start2 = stop + 1;
   }
   return files3;
 }
@@ -24742,11 +24742,11 @@ var require_to_regex_range = __commonJS({
       stops.sort(compare2);
       return stops;
     }
-    function rangeToPattern(start, stop, options) {
-      if (start === stop) {
-        return { pattern: start, count: [], digits: 0 };
+    function rangeToPattern(start2, stop, options) {
+      if (start2 === stop) {
+        return { pattern: start2, count: [], digits: 0 };
       }
-      let zipped = zip(start, stop);
+      let zipped = zip(start2, stop);
       let digits = zipped.length;
       let pattern = "";
       let count = 0;
@@ -24768,11 +24768,11 @@ var require_to_regex_range = __commonJS({
     function splitToPatterns(min, max, tok, options) {
       let ranges = splitToRanges(min, max);
       let tokens = [];
-      let start = min;
+      let start2 = min;
       let prev;
       for (let i = 0; i < ranges.length; i++) {
         let max2 = ranges[i];
-        let obj = rangeToPattern(String(start), String(max2), options);
+        let obj = rangeToPattern(String(start2), String(max2), options);
         let zeros = "";
         if (!tok.isPadded && prev && prev.pattern === obj.pattern) {
           if (prev.count.length > 1) {
@@ -24780,7 +24780,7 @@ var require_to_regex_range = __commonJS({
           }
           prev.count.push(obj.count[0]);
           prev.string = prev.pattern + toQuantifier(prev.count);
-          start = max2 + 1;
+          start2 = max2 + 1;
           continue;
         }
         if (tok.isPadded) {
@@ -24788,7 +24788,7 @@ var require_to_regex_range = __commonJS({
         }
         obj.string = zeros + obj.pattern + toQuantifier(obj.count);
         tokens.push(obj);
-        start = max2 + 1;
+        start2 = max2 + 1;
         prev = obj;
       }
       return tokens;
@@ -24824,9 +24824,9 @@ var require_to_regex_range = __commonJS({
       return integer - integer % Math.pow(10, zeros);
     }
     function toQuantifier(digits) {
-      let [start = 0, stop = ""] = digits;
-      if (stop || start > 1) {
-        return `{${start + (stop ? "," + stop : "")}}`;
+      let [start2 = 0, stop = ""] = digits;
+      if (stop || start2 > 1) {
+        return `{${start2 + (stop ? "," + stop : "")}}`;
       }
       return "";
     }
@@ -24882,8 +24882,8 @@ var require_fill_range = __commonJS({
       while (value2[++index] === "0") ;
       return index > 0;
     };
-    var stringify3 = (start, end, options) => {
-      if (typeof start === "string" || typeof end === "string") {
+    var stringify3 = (start2, end, options) => {
+      if (typeof start2 === "string" || typeof end === "string") {
         return true;
       }
       return options.stringify === true;
@@ -24935,24 +24935,24 @@ var require_fill_range = __commonJS({
       if (isNumbers) {
         return toRegexRange(a, b, { wrap: false, ...options });
       }
-      let start = String.fromCharCode(a);
-      if (a === b) return start;
+      let start2 = String.fromCharCode(a);
+      if (a === b) return start2;
       let stop = String.fromCharCode(b);
-      return `[${start}-${stop}]`;
+      return `[${start2}-${stop}]`;
     };
-    var toRegex2 = (start, end, options) => {
-      if (Array.isArray(start)) {
+    var toRegex2 = (start2, end, options) => {
+      if (Array.isArray(start2)) {
         let wrap = options.wrap === true;
         let prefix = options.capture ? "" : "?:";
-        return wrap ? `(${prefix}${start.join("|")})` : start.join("|");
+        return wrap ? `(${prefix}${start2.join("|")})` : start2.join("|");
       }
-      return toRegexRange(start, end, options);
+      return toRegexRange(start2, end, options);
     };
     var rangeError2 = (...args) => {
       return new RangeError("Invalid range arguments: " + util.inspect(...args));
     };
-    var invalidRange = (start, end, options) => {
-      if (options.strictRanges === true) throw rangeError2([start, end]);
+    var invalidRange = (start2, end, options) => {
+      if (options.strictRanges === true) throw rangeError2([start2, end]);
       return [];
     };
     var invalidStep = (step, options) => {
@@ -24961,26 +24961,26 @@ var require_fill_range = __commonJS({
       }
       return [];
     };
-    var fillNumbers = (start, end, step = 1, options = {}) => {
-      let a = Number(start);
+    var fillNumbers = (start2, end, step = 1, options = {}) => {
+      let a = Number(start2);
       let b = Number(end);
       if (!Number.isInteger(a) || !Number.isInteger(b)) {
-        if (options.strictRanges === true) throw rangeError2([start, end]);
+        if (options.strictRanges === true) throw rangeError2([start2, end]);
         return [];
       }
       if (a === 0) a = 0;
       if (b === 0) b = 0;
       let descending = a > b;
-      let startString = String(start);
+      let startString = String(start2);
       let endString = String(end);
       let stepString = String(step);
       step = Math.max(Math.abs(step), 1);
       let padded = zeros(startString) || zeros(endString) || zeros(stepString);
       let maxLen = padded ? Math.max(startString.length, endString.length, stepString.length) : 0;
-      let toNumber = padded === false && stringify3(start, end, options) === false;
+      let toNumber = padded === false && stringify3(start2, end, options) === false;
       let format = options.transform || transform(toNumber);
       if (options.toRegex && step === 1) {
-        return toRange(toMaxLen(start, maxLen), toMaxLen(end, maxLen), true, options);
+        return toRange(toMaxLen(start2, maxLen), toMaxLen(end, maxLen), true, options);
       }
       let parts = { negatives: [], positives: [] };
       let push = (num) => parts[num < 0 ? "negatives" : "positives"].push(Math.abs(num));
@@ -25000,12 +25000,12 @@ var require_fill_range = __commonJS({
       }
       return range;
     };
-    var fillLetters = (start, end, step = 1, options = {}) => {
-      if (!isNumber(start) && start.length > 1 || !isNumber(end) && end.length > 1) {
-        return invalidRange(start, end, options);
+    var fillLetters = (start2, end, step = 1, options = {}) => {
+      if (!isNumber(start2) && start2.length > 1 || !isNumber(end) && end.length > 1) {
+        return invalidRange(start2, end, options);
       }
       let format = options.transform || ((val) => String.fromCharCode(val));
-      let a = `${start}`.charCodeAt(0);
+      let a = `${start2}`.charCodeAt(0);
       let b = `${end}`.charCodeAt(0);
       let descending = a > b;
       let min = Math.min(a, b);
@@ -25025,30 +25025,30 @@ var require_fill_range = __commonJS({
       }
       return range;
     };
-    var fill = (start, end, step, options = {}) => {
-      if (end == null && isValidValue(start)) {
-        return [start];
+    var fill = (start2, end, step, options = {}) => {
+      if (end == null && isValidValue(start2)) {
+        return [start2];
       }
-      if (!isValidValue(start) || !isValidValue(end)) {
-        return invalidRange(start, end, options);
+      if (!isValidValue(start2) || !isValidValue(end)) {
+        return invalidRange(start2, end, options);
       }
       if (typeof step === "function") {
-        return fill(start, end, 1, { transform: step });
+        return fill(start2, end, 1, { transform: step });
       }
       if (isObject5(step)) {
-        return fill(start, end, 0, step);
+        return fill(start2, end, 0, step);
       }
       let opts = { ...options };
       if (opts.capture === true) opts.wrap = true;
       step = step || opts.step || 1;
       if (!isNumber(step)) {
         if (step != null && !isObject5(step)) return invalidStep(step, opts);
-        return fill(start, end, 1, step);
+        return fill(start2, end, 1, step);
       }
-      if (isNumber(start) && isNumber(end)) {
-        return fillNumbers(start, end, step, opts);
+      if (isNumber(start2) && isNumber(end)) {
+        return fillNumbers(start2, end, step, opts);
       }
-      return fillLetters(start, end, Math.max(Math.abs(step), 1), opts);
+      return fillLetters(start2, end, Math.max(Math.abs(step), 1), opts);
     };
     module2.exports = fill;
   }
@@ -25918,7 +25918,7 @@ var require_scan = __commonJS({
       const parts = [];
       let str = input;
       let index = -1;
-      let start = 0;
+      let start2 = 0;
       let lastIndex = 0;
       let isBrace = false;
       let isBracket = false;
@@ -26001,8 +26001,8 @@ var require_scan = __commonJS({
           tokens.push(token);
           token = { value: "", depth: 0, isGlob: false };
           if (finished3 === true) continue;
-          if (prev === CHAR_DOT && index === start + 1) {
-            start += 2;
+          if (prev === CHAR_DOT && index === start2 + 1) {
+            start2 += 2;
             continue;
           }
           lastIndex = index + 1;
@@ -26014,7 +26014,7 @@ var require_scan = __commonJS({
             isGlob = token.isGlob = true;
             isExtglob = token.isExtglob = true;
             finished3 = true;
-            if (code === CHAR_EXCLAMATION_MARK && index === start) {
+            if (code === CHAR_EXCLAMATION_MARK && index === start2) {
               negatedExtglob = true;
             }
             if (scanToEnd === true) {
@@ -26071,9 +26071,9 @@ var require_scan = __commonJS({
           }
           break;
         }
-        if (opts.nonegate !== true && code === CHAR_EXCLAMATION_MARK && index === start) {
+        if (opts.nonegate !== true && code === CHAR_EXCLAMATION_MARK && index === start2) {
           negated = token.negated = true;
-          start++;
+          start2++;
           continue;
         }
         if (opts.noparen !== true && code === CHAR_LEFT_PARENTHESES) {
@@ -26109,10 +26109,10 @@ var require_scan = __commonJS({
       let base = str;
       let prefix = "";
       let glob = "";
-      if (start > 0) {
-        prefix = str.slice(0, start);
-        str = str.slice(start);
-        lastIndex -= start;
+      if (start2 > 0) {
+        prefix = str.slice(0, start2);
+        str = str.slice(start2);
+        lastIndex -= start2;
       }
       if (base && isGlob === true && lastIndex > 0) {
         base = str.slice(0, lastIndex);
@@ -26137,7 +26137,7 @@ var require_scan = __commonJS({
       const state = {
         prefix,
         input,
-        start,
+        start: start2,
         base,
         glob,
         isBrace,
@@ -26158,11 +26158,11 @@ var require_scan = __commonJS({
       if (opts.parts === true || opts.tokens === true) {
         let prevIndex;
         for (let idx = 0; idx < slashes.length; idx++) {
-          const n = prevIndex ? prevIndex + 1 : start;
+          const n = prevIndex ? prevIndex + 1 : start2;
           const i = slashes[idx];
           const value2 = input.slice(n, i);
           if (opts.tokens) {
-            if (idx === 0 && start !== 0) {
+            if (idx === 0 && start2 !== 0) {
               tokens[idx].isPrefix = true;
               tokens[idx].value = prefix;
             } else {
@@ -28112,15 +28112,15 @@ var require_run_parallel = __commonJS({
     module2.exports = runParallel;
     var queueMicrotask2 = require_queue_microtask();
     function runParallel(tasks, cb) {
-      let results, pending6, keys;
+      let results, pending7, keys;
       let isSync = true;
       if (Array.isArray(tasks)) {
         results = [];
-        pending6 = tasks.length;
+        pending7 = tasks.length;
       } else {
         keys = Object.keys(tasks);
         results = {};
-        pending6 = keys.length;
+        pending7 = keys.length;
       }
       function done(err) {
         function end() {
@@ -28132,11 +28132,11 @@ var require_run_parallel = __commonJS({
       }
       function each(i, err, result) {
         results[i] = result;
-        if (--pending6 === 0 || err) {
+        if (--pending7 === 0 || err) {
           done(err);
         }
       }
-      if (!pending6) {
+      if (!pending7) {
         done(null);
       } else if (keys) {
         keys.forEach(function(key2) {
@@ -30155,9 +30155,9 @@ async function rgBinary() {
 function isEagainError(stderr) {
   return stderr.includes("os error 11") || stderr.includes("Resource temporarily unavailable");
 }
-async function runRipgrep(args, timeoutMs, context3, mode, window10) {
-  const newest = mode === "files_with_matches" && window10 ? window10 : void 0;
-  const maxRecords = !newest && window10 ? Math.min(window10, MAX_GREP_BYTES) : void 0;
+async function runRipgrep(args, timeoutMs, context3, mode, window9) {
+  const newest = mode === "files_with_matches" && window9 ? window9 : void 0;
+  const maxRecords = !newest && window9 ? Math.min(window9, MAX_GREP_BYTES) : void 0;
   const run2 = (singleThread) => spawnRipgrep(args, timeoutMs, context3, singleThread, maxRecords, newest);
   const result = await run2(false);
   return result.code !== null && result.code > 1 && isEagainError(result.stderr) ? run2(true) : result;
@@ -30274,13 +30274,13 @@ var init_grep_ripgrep = __esm({
 
 // ../packages/host/main/mcp/tools/grep-records.ts
 function* records(stdout, partial) {
-  for (let start = 0; start < stdout.length; ) {
-    const lf = stdout.indexOf("\n", start);
+  for (let start2 = 0; start2 < stdout.length; ) {
+    const lf = stdout.indexOf("\n", start2);
     if (lf < 0 && partial) return;
     const end = lf < 0 ? stdout.length : lf;
-    const line = stdout.slice(start, stdout.charCodeAt(end - 1) === 13 ? end - 1 : end);
+    const line = stdout.slice(start2, stdout.charCodeAt(end - 1) === 13 ? end - 1 : end);
     yield line;
-    start = end + 1;
+    start2 = end + 1;
   }
 }
 async function grepPage(stdout, partial, options, signal) {
@@ -30389,8 +30389,8 @@ function quantifier(src, i) {
   if (m[3] !== void 0 && Number(m[3]) < Number(m[1])) return 0;
   return m[0].length;
 }
-function translateClass(src, start) {
-  let i = start + 1;
+function translateClass(src, start2) {
+  let i = start2 + 1;
   let out = "[";
   if (src[i] === "^") {
     out += "^";
@@ -30590,7 +30590,7 @@ function requestsDependencies(globs) {
 function splitGlobs(glob) {
   const out = [];
   for (const part of glob.split(/\s+/)) {
-    let start = 0;
+    let start2 = 0;
     let depth = 0;
     let inClass = false;
     for (let i = 0; i < part.length; i++) {
@@ -30601,11 +30601,11 @@ function splitGlobs(glob) {
       else if (c === "{") depth++;
       else if (c === "}" && depth) depth--;
       else if (c === "," && !depth) {
-        if (i > start) out.push(part.slice(start, i));
-        start = i + 1;
+        if (i > start2) out.push(part.slice(start2, i));
+        start2 = i + 1;
       }
     }
-    if (start < part.length) out.push(part.slice(start));
+    if (start2 < part.length) out.push(part.slice(start2));
   }
   return out;
 }
@@ -30664,10 +30664,10 @@ function searchFile(o, re, file, withName, search2) {
   let count = 0;
   let number = 0;
   const prefix = withName ? file + ":" : "";
-  for (let start = 0; start < text8.length; ) {
-    const end = text8.indexOf("\n", start);
-    const line = text8.slice(start, end < 0 ? text8.length : end);
-    start = end < 0 ? text8.length : end + 1;
+  for (let start2 = 0; start2 < text8.length; ) {
+    const end = text8.indexOf("\n", start2);
+    const line = text8.slice(start2, end < 0 ? text8.length : end);
+    start2 = end < 0 ? text8.length : end + 1;
     if ((number++ & 1023) === 0 && performance.now() > search2.deadline) throw new WalkBudgetExceeded("time");
     if (line.length > search2.longestLine) throw new WalkAbort();
     if (!re.test(line)) continue;
@@ -30728,10 +30728,10 @@ function localGrep(o, budget = defaultBudget(), denied, signal) {
       stdout += record7;
     }
   };
-  const pending6 = [];
+  const pending7 = [];
   const read = (file) => searchFile(o, re, file, !stat2.isFile(), search2);
-  const visit = (file) => denied ? pending6.push(file) : read(file);
-  const finish = () => denied ? checkFiles(pending6, denied, signal, budget.deadline, read, result) : result();
+  const visit = (file) => denied ? pending7.push(file) : read(file);
+  const finish = () => denied ? checkFiles(pending7, denied, signal, budget.deadline, read, result) : result();
   try {
     if (stat2.isFile()) {
       const segs = o.searchPath.split(/[\\/]/);
@@ -30826,7 +30826,7 @@ function rankSmallTree(regex, root, limit, globs, expired, denied, signal) {
     if (expired()) throw new WalkAbort();
     if (performance.now() > budget.deadline) throw new WalkBudgetExceeded("time");
   };
-  const pending6 = [];
+  const pending7 = [];
   const read = (file) => {
     check2();
     budget.bytes -= rank(file, budget.bytes);
@@ -30840,13 +30840,13 @@ function rankSmallTree(regex, root, limit, globs, expired, denied, signal) {
     file: (file) => {
       check2();
       if (VCS_DIRECTORIES.includes(import_node_path91.default.basename(file))) return;
-      if (denied) pending6.push(file);
+      if (denied) pending7.push(file);
       else read(file);
     }
   });
   if (!denied) return done || expired() ? newest.paths() : null;
   if (!done) return null;
-  return checkFiles(pending6, denied, signal, budget.deadline, read, () => newest.paths());
+  return checkFiles(pending7, denied, signal, budget.deadline, read, () => newest.paths());
 }
 function literalSlices(regex, newest, expired, probeMs) {
   if (!isLiteral(regex) || probeMs > 4) return null;
@@ -30856,16 +30856,16 @@ function literalSlices(regex, newest, expired, probeMs) {
   let slow = false;
   return async (file) => {
     if (slow) return false;
-    let start = performance.now();
-    if (start >= nextYield) {
+    let start2 = performance.now();
+    if (start2 >= nextYield) {
       await (0, import_promises33.setImmediate)();
-      start = performance.now();
-      nextYield = start + 1;
+      start2 = performance.now();
+      nextYield = start2 + 1;
     }
     if (expired()) return false;
     try {
       rank(file, limit);
-      slow = performance.now() - start > 2;
+      slow = performance.now() - start2 > 2;
       return true;
     } catch (error) {
       if (error instanceof WalkAbort) return false;
@@ -30949,7 +30949,7 @@ async function* scanBatches(file, size, literal, signal, turn) {
   let buffer = Buffer.allocUnsafe(Math.min(chunk, size + 1));
   let carry = 0;
   const decoder2 = new import_node_string_decoder2.StringDecoder("utf8");
-  let pending6 = "";
+  let pending7 = "";
   let total2 = 0;
   let eof = false;
   while (!eof) {
@@ -30984,15 +30984,15 @@ async function* scanBatches(file, size, literal, signal, turn) {
     const text8 = decoder2.write(buffer.subarray(0, length)) + (eof ? decoder2.end() : "");
     if (literal) {
       const literalLength = literal.source.length;
-      const span2 = pending6 + text8;
+      const span2 = pending7 + text8;
       if (text8) yield [span2];
-      pending6 = literalLength > 1 ? span2.slice(1 - literalLength) : "";
+      pending7 = literalLength > 1 ? span2.slice(1 - literalLength) : "";
       continue;
     }
     const lines2 = text8.split("\n");
-    lines2[0] = pending6 + lines2[0];
-    pending6 = lines2.pop();
-    if (eof && pending6) lines2.push(pending6);
+    lines2[0] = pending7 + lines2[0];
+    pending7 = lines2.pop();
+    if (eof && pending7) lines2.push(pending7);
     if (lines2.length) yield lines2;
   }
 }
@@ -31144,10 +31144,10 @@ async function walkFallback(regex, searchPath, outputMode, limit, timeoutMs, glo
         }
         batch.push(file);
         if (batch.length === READ_AHEAD) {
-          const start = batchesToProbe === 1 ? performance.now() : 0;
+          const start2 = batchesToProbe === 1 ? performance.now() : 0;
           await rankBatch2(batch, regex, newest, search2);
           if (batchesToProbe && --batchesToProbe === 0) {
-            slice = literalSlices(regex, newest, expired, performance.now() - start);
+            slice = literalSlices(regex, newest, expired, performance.now() - start2);
             if (!slice) retryLater();
           }
           batch.length = 0;
@@ -31272,8 +31272,8 @@ async function grepSearch(input, context3) {
   if (!await ripgrepPath()) return grepFallback(options, denied, signal);
   const args = ripgrepArgs(options);
   try {
-    const window10 = denied ? 0 : pageWindow(options);
-    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window10);
+    const window9 = denied ? 0 : pageWindow(options);
+    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window9);
     return await ripgrepResult(res, options, signal);
   } catch {
     signal?.throwIfAborted();
@@ -31640,9 +31640,9 @@ function decodeHead(head3) {
   return new import_node_string_decoder3.StringDecoder("utf8").write(head3);
 }
 function decodeTail(tail3) {
-  let start = 0;
-  while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
-  return tail3.subarray(start).toString("utf8");
+  let start2 = 0;
+  while (start2 < tail3.length && start2 < 4 && (tail3[start2] & 192) === 128) start2++;
+  return tail3.subarray(start2).toString("utf8");
 }
 var import_node_crypto35, import_promises37, import_node_path95, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS3, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
@@ -31711,10 +31711,10 @@ var init_shell_output = __esm({
       }
       async flushPending() {
         if (!this.pending) return;
-        const start = this.cursor - this.pending;
+        const start2 = this.cursor - this.pending;
         this.pending = 0;
-        if (start < 0) await this.save(this.tail.subarray(TAIL_BYTES + start));
-        if (this.cursor) await this.save(this.tail.subarray(Math.max(start, 0), this.cursor));
+        if (start2 < 0) await this.save(this.tail.subarray(TAIL_BYTES + start2));
+        if (this.cursor) await this.save(this.tail.subarray(Math.max(start2, 0), this.cursor));
       }
       get bytes() {
         return this.total;
@@ -31929,11 +31929,11 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
           if (text8) onOutput(text8);
         }
         drainTimer?.refresh();
-        const pending6 = output.push(chunk);
-        if (!pending6) return;
+        const pending7 = output.push(chunk);
+        if (!pending7) return;
         writes++;
         pipe.pause();
-        void pending6.then(() => {
+        void pending7.then(() => {
           writes--;
           drainTimer?.refresh();
           if (!settled3) pipe.resume();
@@ -32052,10 +32052,10 @@ async function bashExecute(input, context3) {
   } catch (err) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
-  const snapshot2 = await getOrCreateSnapshot(shell2);
+  const snapshot = await getOrCreateSnapshot(shell2);
   const merge2 = runInBackground ? "" : "exec 2>&1; ";
-  const wrapped = wrapCommandWithSnapshot(WINDOWS_MODAL_SHIM + merge2 + command, snapshot2);
-  const shellFlags = shouldUseLoginShell(snapshot2) ? ["-lc"] : ["-c"];
+  const wrapped = wrapCommandWithSnapshot(WINDOWS_MODAL_SHIM + merge2 + command, snapshot);
+  const shellFlags = shouldUseLoginShell(snapshot) ? ["-lc"] : ["-c"];
   const env4 = await shellEnv();
   if (context3?.signal?.aborted) return { ...errorResult("Command cancelled"), cancelled: true };
   let script;
@@ -33970,12 +33970,12 @@ var require_FilteredElementList = __commonJS({
       } },
       // Return the next element under root that matches filter
       next: { value: function() {
-        var start = this.cache.length === 0 ? this.root : this.cache[this.cache.length - 1];
+        var start2 = this.cache.length === 0 ? this.root : this.cache[this.cache.length - 1];
         var elt;
-        if (start.nodeType === Node.DOCUMENT_NODE)
-          elt = start.documentElement;
+        if (start2.nodeType === Node.DOCUMENT_NODE)
+          elt = start2.documentElement;
         else
-          elt = start.nextElement(this.root);
+          elt = start2.nextElement(this.root);
         while (elt) {
           if (this.filter(elt)) {
             return elt;
@@ -34158,7 +34158,7 @@ var require_DOMTokenList = __commonJS({
 var require_select = __commonJS({
   "node_modules/@mixmark-io/domino/lib/select.js"(exports2, module2) {
     "use strict";
-    var window10 = Object.create(null, {
+    var window9 = Object.create(null, {
       location: { get: function() {
         throw new Error("window.location is not supported.");
       } }
@@ -34250,8 +34250,8 @@ var require_select = __commonJS({
         return -1;
       };
     })();
-    var makeInside = function(start, end) {
-      var regex = rules.inside.source.replace(/</g, start).replace(/>/g, end);
+    var makeInside = function(start2, end) {
+      var regex = rules.inside.source.replace(/</g, start2).replace(/>/g, end);
       return new RegExp(regex);
     };
     var replace = function(regex, name, val) {
@@ -34428,7 +34428,7 @@ var require_select = __commonJS({
         return !!el.disabled;
       },
       ":target": function(el) {
-        return el.id === window10.location.hash.substring(1);
+        return el.id === window9.location.hash.substring(1);
       },
       ":focus": function(el) {
         return el === el.ownerDocument.activeElement;
@@ -34449,7 +34449,7 @@ var require_select = __commonJS({
         return selectors[":nth-match"](param, true);
       },
       ":links-here": function(el) {
-        return el + "" === window10.location + "";
+        return el + "" === window9.location + "";
       },
       ":lang": function(param) {
         return function(el) {
@@ -34479,12 +34479,12 @@ var require_select = __commonJS({
       },
       ":local-link": function(el) {
         if (el.nodeName) {
-          return el.href && el.host === window10.location.host;
+          return el.href && el.host === window9.location.host;
         }
         var param = +el + 1;
         return function(el2) {
           if (!el2.href) return;
-          var url = window10.location + "", href = el2 + "";
+          var url = window9.location + "", href = el2 + "";
           return truncateUrl(url, param) === truncateUrl(href, param);
         };
       },
@@ -48532,8 +48532,8 @@ var require_Location = __commonJS({
     var URL3 = require_URL();
     var URLUtils = require_URLUtils();
     module2.exports = Location;
-    function Location(window10, href) {
-      this._window = window10;
+    function Location(window9, href) {
+      this._window = window9;
       this._href = href;
     }
     Location.prototype = Object.create(URLUtils.prototype, {
@@ -48891,9 +48891,9 @@ var require_turndown_cjs = __commonJS({
         var prefix = options.bulletListMarker + "   ";
         var parent = node.parentNode;
         if (parent.nodeName === "OL") {
-          var start = parent.getAttribute("start");
+          var start2 = parent.getAttribute("start");
           var index = Array.prototype.indexOf.call(parent.children, node);
-          prefix = (start ? Number(start) + index : index + 1) + ".  ";
+          prefix = (start2 ? Number(start2) + index : index + 1) + ".  ";
         }
         var isParagraph = /\n$/.test(content);
         content = trimNewlines(content) + (isParagraph ? "\n" : "");
@@ -49437,30 +49437,30 @@ function article(source) {
   let html = source.replace(/<(script|style|noscript)(?=[\s/>])[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
   const main = /<main(?=[\s>])[^<>]*>/i.exec(html);
   if (main) {
-    const start2 = main.index + main[0].length;
+    const start3 = main.index + main[0].length;
     const close = /<\/main\s*>/ig;
-    close.lastIndex = start2;
+    close.lastIndex = start3;
     const end = close.exec(html)?.index;
-    if (end !== void 0 && end - start2 > 200) {
-      const body2 = html.slice(start2, end);
+    if (end !== void 0 && end - start3 > 200) {
+      const body2 = html.slice(start3, end);
       if (body2.trim().length > 200) html = body2;
     }
   }
   let output = "";
   let cursor = 0;
-  let start = 0;
+  let start2 = 0;
   let depth = 0;
   let region = "";
   for (const tag of html.matchAll(/<(\/?)(nav|footer|aside)(?=[\s>])[^<>]*>/gi)) {
     const name = tag[2].toLowerCase();
     if (!depth && !tag[1]) {
       region = name;
-      start = tag.index;
+      start2 = tag.index;
     }
     if (name !== region) continue;
     if (!tag[1]) depth++;
     else if (depth && --depth === 0) {
-      output += html.slice(cursor, start);
+      output += html.slice(cursor, start2);
       cursor = tag.index + tag[0].length;
     }
   }
@@ -49470,7 +49470,7 @@ function plainText(html) {
   return html.replace(/<[^<>]*>/g, (tag) => /^<\/?(?:p|div|br|hr|h[1-6]|li|tr|blockquote|pre|section|article)\b/i.test(tag) ? "\n" : "").replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => entities[name]).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 function* blocks(html) {
-  let start = 0;
+  let start2 = 0;
   let depth = 0;
   let group = 0;
   let dense = false;
@@ -49482,13 +49482,13 @@ function* blocks(html) {
     depth = Math.max(0, depth + delta);
     if (grouped.has(name)) group = Math.max(0, group + delta);
     if (++tags > 8192 || depth > 128) dense = true;
-    if (!tag[1] || group || !breaks.has(name) || end - start < 24 * 1024) continue;
-    yield { value: html.slice(start, end), dense };
-    start = end;
+    if (!tag[1] || group || !breaks.has(name) || end - start2 < 24 * 1024) continue;
+    yield { value: html.slice(start2, end), dense };
+    start2 = end;
     dense = false;
     tags = 0;
   }
-  if (start < html.length) yield { value: html.slice(start), dense };
+  if (start2 < html.length) yield { value: html.slice(start2), dense };
 }
 async function convertHtml(source, signal, maxBytes = Infinity) {
   signal?.throwIfAborted();
@@ -49553,8 +49553,8 @@ function declared3(head3, contentType) {
   if (head3[0] === 239 && head3[1] === 187 && head3[2] === 191) return "utf-8";
   const header = /charset\s*=\s*["']?([^\s"';,]+)/i.exec(contentType)?.[1];
   if (header) return header;
-  const start = head3.toString("latin1", 0, HEAD_BYTES2);
-  const own = /^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)/i.exec(start)?.[1] ?? (contentType.includes("html") ? /<meta[^>]*\scharset\s*=\s*["']?\s*([^\s"'>;/]+)/i.exec(start)?.[1] ?? /<meta[^>]*content\s*=\s*["'][^"'>]*charset=([^\s"'>;]+)/i.exec(start)?.[1] : void 0);
+  const start2 = head3.toString("latin1", 0, HEAD_BYTES2);
+  const own = /^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)/i.exec(start2)?.[1] ?? (contentType.includes("html") ? /<meta[^>]*\scharset\s*=\s*["']?\s*([^\s"'>;/]+)/i.exec(start2)?.[1] ?? /<meta[^>]*content\s*=\s*["'][^"'>]*charset=([^\s"'>;]+)/i.exec(start2)?.[1] : void 0);
   return own && /^utf-?16/i.test(own) ? "utf-8" : own;
 }
 var HEAD_BYTES2, PageDecoder;
@@ -49739,8 +49739,8 @@ async function readCapped(resp, maxBytes, signal) {
     reader.releaseLock();
   }
 }
-async function fetchGuarded(start, headers, signal) {
-  let current3 = start;
+async function fetchGuarded(start2, headers, signal) {
+  let current3 = start2;
   for (let hop = 0; ; hop++) {
     signal.throwIfAborted();
     const reason2 = await blockReason(current3, signal);
@@ -49756,7 +49756,7 @@ async function fetchGuarded(start, headers, signal) {
     if (!isRedirect) return resp;
     void resp.body?.cancel().catch(() => {
     });
-    if (hop >= MAX_REDIRECTS) return errorResult(`Too many redirects fetching ${start.toString()}`);
+    if (hop >= MAX_REDIRECTS) return errorResult(`Too many redirects fetching ${start2.toString()}`);
     try {
       current3 = new URL(resp.headers.get("location"), current3);
     } catch {
@@ -50090,12 +50090,12 @@ var init_local_metadata = __esm({
         this.until = performance.now() + 1;
       }
       async stat(file, bigint) {
-        const start = performance.now();
-        if (!this.local || start >= this.until) return import_promises41.default.lstat(file, { bigint });
+        const start2 = performance.now();
+        if (!this.local || start2 >= this.until) return import_promises41.default.lstat(file, { bigint });
         try {
           return (0, import_node_fs71.lstatSync)(file, { bigint });
         } finally {
-          if (performance.now() - start >= 1) this.local = false;
+          if (performance.now() - start2 >= 1) this.local = false;
         }
       }
     };
@@ -50128,8 +50128,8 @@ var init_skill_metadata = __esm({
       // Inspect at most two entries. Mixed or noncanonical folders use the
       // normal async walker with the same entry budget and case handling.
       singleSkill(dir) {
-        const start = performance.now();
-        if (!this.local || start >= this.until) return false;
+        const start2 = performance.now();
+        if (!this.local || start2 >= this.until) return false;
         try {
           const handle = (0, import_node_fs72.opendirSync)(dir, { bufferSize: 2 });
           try {
@@ -50141,14 +50141,14 @@ var init_skill_metadata = __esm({
         } catch {
           return false;
         } finally {
-          if (performance.now() - start >= 1) this.local = false;
+          if (performance.now() - start2 >= 1) this.local = false;
         }
       }
       // Always use the normal cache and decoder. A replaced file must not
       // become a blocking FIFO, follow a symlink or exceed the read budget.
       readBytes = async (file, stat2) => {
-        const start = performance.now();
-        if (!this.local || stat2.size > 8192 || start >= this.until) return readSnapshot(file, stat2, true);
+        const start2 = performance.now();
+        if (!this.local || stat2.size > 8192 || start2 >= this.until) return readSnapshot(file, stat2, true);
         let fd;
         try {
           fd = (0, import_node_fs72.openSync)(file, READ_NOFOLLOW);
@@ -50158,7 +50158,7 @@ var init_skill_metadata = __esm({
           return bytes.subarray(0, length);
         } finally {
           if (fd !== void 0) (0, import_node_fs72.closeSync)(fd);
-          if (performance.now() - start >= 1) this.local = false;
+          if (performance.now() - start2 >= 1) this.local = false;
         }
       };
     };
@@ -50734,8 +50734,8 @@ function formatLocation(row2) {
   const uri = link ? row2.targetUri : row2.uri;
   const range = link ? row2.targetSelectionRange : row2.range;
   if ("startLine" in range) return `${uri}:${(range.startLine ?? 0) + 1}:${(range.startChar ?? 0) + 1}`;
-  const start = range.start;
-  return `${uri}:${(start?.line ?? 0) + 1}:${(start?.character ?? 0) + 1}`;
+  const start2 = range.start;
+  return `${uri}:${(start2?.line ?? 0) + 1}:${(start2?.character ?? 0) + 1}`;
 }
 function isLocation(item2) {
   if (!item2 || typeof item2 !== "object") return false;
@@ -53084,7 +53084,7 @@ var require_extension = __commonJS({
       let inQuotes = false;
       let extensionName;
       let paramName;
-      let start = -1;
+      let start2 = -1;
       let code = -1;
       let end = -1;
       let i = 0;
@@ -53092,45 +53092,45 @@ var require_extension = __commonJS({
         code = header.charCodeAt(i);
         if (extensionName === void 0) {
           if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
+            if (start2 === -1) start2 = i;
           } else if (i !== 0 && (code === 32 || code === 9)) {
-            if (end === -1 && start !== -1) end = i;
+            if (end === -1 && start2 !== -1) end = i;
           } else if (code === 59 || code === 44) {
-            if (start === -1) {
+            if (start2 === -1) {
               throw new SyntaxError(`Unexpected character at index ${i}`);
             }
             if (end === -1) end = i;
-            const name = header.slice(start, end);
+            const name = header.slice(start2, end);
             if (code === 44) {
               push(offers, name, params);
               params = /* @__PURE__ */ Object.create(null);
             } else {
               extensionName = name;
             }
-            start = end = -1;
+            start2 = end = -1;
           } else {
             throw new SyntaxError(`Unexpected character at index ${i}`);
           }
         } else if (paramName === void 0) {
           if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
+            if (start2 === -1) start2 = i;
           } else if (code === 32 || code === 9) {
-            if (end === -1 && start !== -1) end = i;
+            if (end === -1 && start2 !== -1) end = i;
           } else if (code === 59 || code === 44) {
-            if (start === -1) {
+            if (start2 === -1) {
               throw new SyntaxError(`Unexpected character at index ${i}`);
             }
             if (end === -1) end = i;
-            push(params, header.slice(start, end), true);
+            push(params, header.slice(start2, end), true);
             if (code === 44) {
               push(offers, extensionName, params);
               params = /* @__PURE__ */ Object.create(null);
               extensionName = void 0;
             }
-            start = end = -1;
-          } else if (code === 61 && start !== -1 && end === -1) {
-            paramName = header.slice(start, i);
-            start = end = -1;
+            start2 = end = -1;
+          } else if (code === 61 && start2 !== -1 && end === -1) {
+            paramName = header.slice(start2, i);
+            start2 = end = -1;
           } else {
             throw new SyntaxError(`Unexpected character at index ${i}`);
           }
@@ -53139,13 +53139,13 @@ var require_extension = __commonJS({
             if (tokenChars[code] !== 1) {
               throw new SyntaxError(`Unexpected character at index ${i}`);
             }
-            if (start === -1) start = i;
+            if (start2 === -1) start2 = i;
             else if (!mustUnescape) mustUnescape = true;
             isEscaping = false;
           } else if (inQuotes) {
             if (tokenChars[code] === 1) {
-              if (start === -1) start = i;
-            } else if (code === 34 && start !== -1) {
+              if (start2 === -1) start2 = i;
+            } else if (code === 34 && start2 !== -1) {
               inQuotes = false;
               end = i;
             } else if (code === 92) {
@@ -53156,15 +53156,15 @@ var require_extension = __commonJS({
           } else if (code === 34 && header.charCodeAt(i - 1) === 61) {
             inQuotes = true;
           } else if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
-          } else if (start !== -1 && (code === 32 || code === 9)) {
+            if (start2 === -1) start2 = i;
+          } else if (start2 !== -1 && (code === 32 || code === 9)) {
             if (end === -1) end = i;
           } else if (code === 59 || code === 44) {
-            if (start === -1) {
+            if (start2 === -1) {
               throw new SyntaxError(`Unexpected character at index ${i}`);
             }
             if (end === -1) end = i;
-            let value2 = header.slice(start, end);
+            let value2 = header.slice(start2, end);
             if (mustUnescape) {
               value2 = value2.replace(/\\/g, "");
               mustUnescape = false;
@@ -53176,17 +53176,17 @@ var require_extension = __commonJS({
               extensionName = void 0;
             }
             paramName = void 0;
-            start = end = -1;
+            start2 = end = -1;
           } else {
             throw new SyntaxError(`Unexpected character at index ${i}`);
           }
         }
       }
-      if (start === -1 || inQuotes || code === 32 || code === 9) {
+      if (start2 === -1 || inQuotes || code === 32 || code === 9) {
         throw new SyntaxError("Unexpected end of input");
       }
       if (end === -1) end = i;
-      const token = header.slice(start, end);
+      const token = header.slice(start2, end);
       if (extensionName === void 0) {
         push(offers, token, params);
       } else {
@@ -53257,7 +53257,7 @@ var require_websocket = __commonJS({
     var protocolVersions = [8, 13];
     var readyStates = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
     var subprotocolRegex = /^[!#$%&'*+\-.0-9A-Z^_`|a-z~]+$/;
-    var WebSocket3 = class _WebSocket extends EventEmitter2 {
+    var WebSocket4 = class _WebSocket extends EventEmitter2 {
       /**
        * Create a new `WebSocket`.
        *
@@ -53650,35 +53650,35 @@ var require_websocket = __commonJS({
         }
       }
     };
-    Object.defineProperty(WebSocket3, "CONNECTING", {
+    Object.defineProperty(WebSocket4, "CONNECTING", {
       enumerable: true,
       value: readyStates.indexOf("CONNECTING")
     });
-    Object.defineProperty(WebSocket3.prototype, "CONNECTING", {
+    Object.defineProperty(WebSocket4.prototype, "CONNECTING", {
       enumerable: true,
       value: readyStates.indexOf("CONNECTING")
     });
-    Object.defineProperty(WebSocket3, "OPEN", {
+    Object.defineProperty(WebSocket4, "OPEN", {
       enumerable: true,
       value: readyStates.indexOf("OPEN")
     });
-    Object.defineProperty(WebSocket3.prototype, "OPEN", {
+    Object.defineProperty(WebSocket4.prototype, "OPEN", {
       enumerable: true,
       value: readyStates.indexOf("OPEN")
     });
-    Object.defineProperty(WebSocket3, "CLOSING", {
+    Object.defineProperty(WebSocket4, "CLOSING", {
       enumerable: true,
       value: readyStates.indexOf("CLOSING")
     });
-    Object.defineProperty(WebSocket3.prototype, "CLOSING", {
+    Object.defineProperty(WebSocket4.prototype, "CLOSING", {
       enumerable: true,
       value: readyStates.indexOf("CLOSING")
     });
-    Object.defineProperty(WebSocket3, "CLOSED", {
+    Object.defineProperty(WebSocket4, "CLOSED", {
       enumerable: true,
       value: readyStates.indexOf("CLOSED")
     });
-    Object.defineProperty(WebSocket3.prototype, "CLOSED", {
+    Object.defineProperty(WebSocket4.prototype, "CLOSED", {
       enumerable: true,
       value: readyStates.indexOf("CLOSED")
     });
@@ -53691,10 +53691,10 @@ var require_websocket = __commonJS({
       "readyState",
       "url"
     ].forEach((property) => {
-      Object.defineProperty(WebSocket3.prototype, property, { enumerable: true });
+      Object.defineProperty(WebSocket4.prototype, property, { enumerable: true });
     });
     ["open", "error", "close", "message"].forEach((method) => {
-      Object.defineProperty(WebSocket3.prototype, `on${method}`, {
+      Object.defineProperty(WebSocket4.prototype, `on${method}`, {
         enumerable: true,
         get() {
           for (const listener of this.listeners(method)) {
@@ -53716,9 +53716,9 @@ var require_websocket = __commonJS({
         }
       });
     });
-    WebSocket3.prototype.addEventListener = addEventListener;
-    WebSocket3.prototype.removeEventListener = removeEventListener;
-    module2.exports = WebSocket3;
+    WebSocket4.prototype.addEventListener = addEventListener;
+    WebSocket4.prototype.removeEventListener = removeEventListener;
+    module2.exports = WebSocket4;
     function initAsClient(websocket, address2, protocols, options) {
       const opts = {
         allowSynchronousEvents: true,
@@ -53914,7 +53914,7 @@ var require_websocket = __commonJS({
       });
       req.on("upgrade", (res, socket, head3) => {
         websocket.emit("upgrade", res);
-        if (websocket.readyState !== WebSocket3.CONNECTING) return;
+        if (websocket.readyState !== WebSocket4.CONNECTING) return;
         req = websocket._req = null;
         const upgrade = res.headers.upgrade;
         if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
@@ -53989,7 +53989,7 @@ var require_websocket = __commonJS({
       return opts;
     }
     function emitErrorAndClose(websocket, err) {
-      websocket._readyState = WebSocket3.CLOSING;
+      websocket._readyState = WebSocket4.CLOSING;
       websocket._errorEmitted = true;
       websocket.emit("error", err);
       websocket.emitClose();
@@ -54006,7 +54006,7 @@ var require_websocket = __commonJS({
       return tls.connect(options);
     }
     function abortHandshake(websocket, stream, message) {
-      websocket._readyState = WebSocket3.CLOSING;
+      websocket._readyState = WebSocket4.CLOSING;
       const err = new Error(message);
       Error.captureStackTrace(err, abortHandshake);
       if (stream.setHeader) {
@@ -54075,7 +54075,7 @@ var require_websocket = __commonJS({
     }
     function receiverOnPing(data) {
       const websocket = this[kWebSocket];
-      if (websocket._autoPong && websocket.readyState === WebSocket3.OPEN) {
+      if (websocket._autoPong && websocket.readyState === WebSocket4.OPEN) {
         if (websocket._maxPendingAutoPongs > 0 && websocket._pendingAutoPongs >= websocket._maxPendingAutoPongs) {
           websocket.terminate();
         } else {
@@ -54096,9 +54096,9 @@ var require_websocket = __commonJS({
     }
     function senderOnError(err) {
       const websocket = this[kWebSocket];
-      if (websocket.readyState === WebSocket3.CLOSED) return;
-      if (websocket.readyState === WebSocket3.OPEN) {
-        websocket._readyState = WebSocket3.CLOSING;
+      if (websocket.readyState === WebSocket4.CLOSED) return;
+      if (websocket.readyState === WebSocket4.OPEN) {
+        websocket._readyState = WebSocket4.CLOSING;
         setCloseTimer(websocket);
       }
       this._socket.end();
@@ -54118,7 +54118,7 @@ var require_websocket = __commonJS({
       this.removeListener("close", socketOnClose);
       this.removeListener("data", socketOnData);
       this.removeListener("end", socketOnEnd);
-      websocket._readyState = WebSocket3.CLOSING;
+      websocket._readyState = WebSocket4.CLOSING;
       if (!this._readableState.endEmitted && !websocket._closeFrameReceived && !websocket._receiver._writableState.errorEmitted && this._readableState.length !== 0) {
         const chunk = this.read(this._readableState.length);
         websocket._receiver.write(chunk);
@@ -54140,7 +54140,7 @@ var require_websocket = __commonJS({
     }
     function socketOnEnd() {
       const websocket = this[kWebSocket];
-      websocket._readyState = WebSocket3.CLOSING;
+      websocket._readyState = WebSocket4.CLOSING;
       websocket._receiver.end();
       this.end();
     }
@@ -54149,7 +54149,7 @@ var require_websocket = __commonJS({
       this.removeListener("error", socketOnError);
       this.on("error", NOOP);
       if (websocket) {
-        websocket._readyState = WebSocket3.CLOSING;
+        websocket._readyState = WebSocket4.CLOSING;
         this.destroy();
       }
     }
@@ -54160,7 +54160,7 @@ var require_websocket = __commonJS({
 var require_stream5 = __commonJS({
   "node_modules/ws/lib/stream.js"(exports2, module2) {
     "use strict";
-    var WebSocket3 = require_websocket();
+    var WebSocket4 = require_websocket();
     var { Duplex } = require("stream");
     function emitClose(stream) {
       stream.emit("close");
@@ -54261,34 +54261,34 @@ var require_subprotocol = __commonJS({
     var { tokenChars } = require_validation();
     function parse2(header) {
       const protocols = /* @__PURE__ */ new Set();
-      let start = -1;
+      let start2 = -1;
       let end = -1;
       let i = 0;
       for (i; i < header.length; i++) {
         const code = header.charCodeAt(i);
         if (end === -1 && tokenChars[code] === 1) {
-          if (start === -1) start = i;
+          if (start2 === -1) start2 = i;
         } else if (i !== 0 && (code === 32 || code === 9)) {
-          if (end === -1 && start !== -1) end = i;
+          if (end === -1 && start2 !== -1) end = i;
         } else if (code === 44) {
-          if (start === -1) {
+          if (start2 === -1) {
             throw new SyntaxError(`Unexpected character at index ${i}`);
           }
           if (end === -1) end = i;
-          const protocol2 = header.slice(start, end);
+          const protocol2 = header.slice(start2, end);
           if (protocols.has(protocol2)) {
             throw new SyntaxError(`The "${protocol2}" subprotocol is duplicated`);
           }
           protocols.add(protocol2);
-          start = end = -1;
+          start2 = end = -1;
         } else {
           throw new SyntaxError(`Unexpected character at index ${i}`);
         }
       }
-      if (start === -1 || end !== -1) {
+      if (start2 === -1 || end !== -1) {
         throw new SyntaxError("Unexpected end of input");
       }
-      const protocol = header.slice(start, i);
+      const protocol = header.slice(start2, i);
       if (protocols.has(protocol)) {
         throw new SyntaxError(`The "${protocol}" subprotocol is duplicated`);
       }
@@ -54310,7 +54310,7 @@ var require_websocket_server = __commonJS({
     var extension = require_extension();
     var PerMessageDeflate = require_permessage_deflate();
     var subprotocol = require_subprotocol();
-    var WebSocket3 = require_websocket();
+    var WebSocket4 = require_websocket();
     var { CLOSE_TIMEOUT, GUID, kWebSocket } = require_constants5();
     var keyRegex = /^[+/0-9A-Za-z]{22}==$/;
     var RUNNING = 0;
@@ -54379,7 +54379,7 @@ var require_websocket_server = __commonJS({
           host: null,
           path: null,
           port: null,
-          WebSocket: WebSocket3,
+          WebSocket: WebSocket4,
           ...options
         };
         if (options.port == null && !options.server && !options.noServer || options.port != null && (options.server || options.noServer) || options.server && options.noServer) {
@@ -54713,18 +54713,18 @@ var require_ws = __commonJS({
     var Receiver = require_receiver();
     var Sender = require_sender();
     var subprotocol = require_subprotocol();
-    var WebSocket3 = require_websocket();
+    var WebSocket4 = require_websocket();
     var WebSocketServer = require_websocket_server();
-    WebSocket3.createWebSocketStream = createWebSocketStream;
-    WebSocket3.extension = extension;
-    WebSocket3.PerMessageDeflate = PerMessageDeflate;
-    WebSocket3.Receiver = Receiver;
-    WebSocket3.Sender = Sender;
-    WebSocket3.Server = WebSocketServer;
-    WebSocket3.subprotocol = subprotocol;
-    WebSocket3.WebSocket = WebSocket3;
-    WebSocket3.WebSocketServer = WebSocketServer;
-    module2.exports = WebSocket3;
+    WebSocket4.createWebSocketStream = createWebSocketStream;
+    WebSocket4.extension = extension;
+    WebSocket4.PerMessageDeflate = PerMessageDeflate;
+    WebSocket4.Receiver = Receiver;
+    WebSocket4.Sender = Sender;
+    WebSocket4.Server = WebSocketServer;
+    WebSocket4.subprotocol = subprotocol;
+    WebSocket4.WebSocket = WebSocket4;
+    WebSocket4.WebSocketServer = WebSocketServer;
+    module2.exports = WebSocket4;
   }
 });
 
@@ -54783,7 +54783,7 @@ __export(index_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(index_exports);
-var vscode10 = __toESM(require("vscode"), 1);
+var vscode9 = __toESM(require("vscode"), 1);
 init_state_writer();
 init_shell_prewarm();
 
@@ -54845,7 +54845,7 @@ var PermissionConsoleFocus = class {
 };
 
 // src/index.ts
-var kaminide12 = __toESM(require("kaminide"), 1);
+var kaminide13 = __toESM(require("kaminide"), 1);
 
 // ../packages/client/transport/endpoint.ts
 function sessionEndpoint(serverUrl) {
@@ -55603,8 +55603,8 @@ var SubmissionDesk = class {
     if (id && journaled) this.originals.set(id, original);
     else if (id) {
       const route = this.host.destination?.();
-      const window10 = this.window?.session === route?.session ? this.window?.generation : void 0;
-      this.handoff.remember(id, text8, original, route && { ...route, window: window10 });
+      const window9 = this.window?.session === route?.session ? this.window?.generation : void 0;
+      this.handoff.remember(id, text8, original, route && { ...route, window: window9 });
     }
     return true;
   }
@@ -56132,8 +56132,8 @@ var SessionProtocol = class extends CoreBase {
    *  chat that sleeps without one, may prove the connection stable: a chat shown
    *  before its engine started may still fail to start. */
   noteEngine(frame) {
-    const pending6 = frame.type === "session:created" && frame.cliPending === true;
-    if (!pending6 && ["session:created", "session:started", "session:restarted"].includes(frame.type)) {
+    const pending7 = frame.type === "session:created" && frame.cliPending === true;
+    if (!pending7 && ["session:created", "session:started", "session:restarted"].includes(frame.type)) {
       this.identity.running();
       this.link.armStability();
     } else if (frame.type === "session:activity" && frame.hibernation === "asleep") this.link.armStability();
@@ -56357,13 +56357,13 @@ var CLIENT_STREAM_PROTOCOL = 1;
 var START_COLUMNS = 120;
 var START_ROWS = 40;
 var PROTOCOL_FIELDS = ["type", "token", "cwd", "cols", "rows", "protocolVersion", "wire", "history", "noSpawnOnNotFound", "conversationId", "previousSessionId"];
-function sessionStartFrame(start) {
-  const fields4 = { ...start.fields };
+function sessionStartFrame(start2) {
+  const fields4 = { ...start2.fields };
   for (const key2 of PROTOCOL_FIELDS) delete fields4[key2];
   const common = {
     ...fields4,
-    token: start.token,
-    ...start.cwd !== void 0 ? { cwd: start.cwd } : {},
+    token: start2.token,
+    ...start2.cwd !== void 0 ? { cwd: start2.cwd } : {},
     cols: START_COLUMNS,
     rows: START_ROWS,
     protocolVersion: CLIENT_STREAM_PROTOCOL,
@@ -56371,17 +56371,17 @@ function sessionStartFrame(start) {
     wire: WIRE.session,
     // Newest submission format this client reads; the server answers with its own.
     submissionWire: SUBMISSION_WIRE,
-    history: start.history ?? historyStart()
+    history: start2.history ?? historyStart()
   };
-  return start.conversationId ? {
+  return start2.conversationId ? {
     ...common,
     type: "session:resume",
     noSpawnOnNotFound: true,
-    conversationId: start.conversationId
+    conversationId: start2.conversationId
   } : {
     ...common,
     type: "session:create",
-    ...start.previousSessionId ? { previousSessionId: start.previousSessionId } : {}
+    ...start2.previousSessionId ? { previousSessionId: start2.previousSessionId } : {}
   };
 }
 
@@ -57154,16 +57154,16 @@ var TabCommands = class {
   published;
   sessionId = "";
   offShells;
-  receive(snapshot2) {
-    this.remote = snapshot2;
-    this.list(snapshot2.sessionId);
+  receive(snapshot) {
+    this.remote = snapshot;
+    this.list(snapshot.sessionId);
   }
   /** `commands:snapshot` and `commands:output`; true when the frame was the view's. */
   receiveFrame(frame, sessionId) {
     const msg = frame;
     if (msg.type === "commands:snapshot") {
-      const snapshot2 = msg.snapshot;
-      if (snapshot2.sessionId === sessionId) this.receive(snapshot2);
+      const snapshot = msg.snapshot;
+      if (snapshot.sessionId === sessionId) this.receive(snapshot);
       return true;
     }
     if (msg.type !== "commands:output") return false;
@@ -57204,10 +57204,10 @@ var TabCommands = class {
     const commands8 = serverAvailable ? this.remote.commands.filter((c) => !localIds?.has(c.id)) : [];
     for (const shell2 of shells) if (!shell2.hiddenFromCommands) commands8.push(this.shells.row(shell2));
     commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
-    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
-    if (!force && sameData(snapshot2, this.published)) return;
-    this.published = snapshot2;
-    this.publish("commands:snapshot", snapshot2);
+    const snapshot = { sessionId, commands: commands8, serverAvailable };
+    if (!force && sameData(snapshot, this.published)) return;
+    this.published = snapshot;
+    this.publish("commands:snapshot", snapshot);
   }
   clear() {
     this.shells.clearCompleted();
@@ -58174,7 +58174,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
     ctx.denyMcp(msg.requestId, permission.allowed ? "Permission request cancelled" : permission.reason);
     return;
   }
-  const start = Date.now();
+  const start2 = Date.now();
   let toolStartedAt = performance.now();
   tools.diagnostic("execution-started", correlation);
   let result;
@@ -58234,7 +58234,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   if (msg.authorizeComponent && msg.toolName === "Read" && !result?.isError)
     result = { content: [] };
   const toolEndedAt = performance.now();
-  tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start });
+  tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start2 });
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
   let ran;
   if (postHooks) {
@@ -58258,7 +58258,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
     const delivered2 = await delivery;
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
     if (!controller.signal.aborted && delivered2.type === "mcp:response" && !delivered2.result?.isError) commitRead?.();
-    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered2), durationMs: Date.now() - start });
+    activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered2), durationMs: Date.now() - start2 });
   } catch (error) {
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
     ctx.reportDeliveryFailure();
@@ -58322,11 +58322,11 @@ var ReceiptIndex = class {
     return record7 && JSON.parse(record7.json);
   }
   pending(owner3) {
-    const pending6 = [];
+    const pending7 = [];
     for (const record7 of this.records.values()) {
-      if (record7.owner === owner3 && record7.state !== "running") pending6.push(JSON.parse(record7.json));
+      if (record7.owner === owner3 && record7.state !== "running") pending7.push(JSON.parse(record7.json));
     }
-    return pending6;
+    return pending7;
   }
 };
 
@@ -58413,8 +58413,8 @@ var McpExecutorJournal = class {
       await this.retryReads([key2]);
       if (this.unreadable.has(key2)) return { state: "indeterminate" };
     }
-    const pending6 = this.unsaved.get(key2);
-    if (pending6) await this.saveOutcome(key2, pending6.taskOwner, pending6.requestId, pending6);
+    const pending7 = this.unsaved.get(key2);
+    if (pending7) await this.saveOutcome(key2, pending7.taskOwner, pending7.requestId, pending7);
     const existing = this.entries.get(key2);
     if (existing?.state === "acknowledged") return { state: "acknowledged" };
     if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
@@ -58561,12 +58561,12 @@ var McpTaskExecutor = class {
   deliver(outcome, transport) {
     const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
     if (!transport.current() || this.delivering.has(key2)) return;
-    const pending6 = transport.deliver(outcome).catch((error) => {
+    const pending7 = transport.deliver(outcome).catch((error) => {
       console.warn("[Bridge] MCP journal outcome delivery failed; announcement will retry", error);
     }).finally(() => {
-      if (this.delivering.get(key2) === pending6) this.delivering.delete(key2);
+      if (this.delivering.get(key2) === pending7) this.delivering.delete(key2);
     });
-    this.delivering.set(key2, pending6);
+    this.delivering.set(key2, pending7);
   }
   async reconcile(transport) {
     if (!transport.owner) return;
@@ -58838,8 +58838,8 @@ function byteLength(text8) {
   return installed ? installed.byteLength(text8) : utf8Length(text8);
 }
 var decoder = new TextDecoder();
-function utf8Text(bytes, start = 0, end = bytes.length) {
-  return decoder.decode(bytes.subarray(start, end));
+function utf8Text(bytes, start2 = 0, end = bytes.length) {
+  return decoder.decode(bytes.subarray(start2, end));
 }
 
 // ../packages/client/host/subagent-cache.ts
@@ -58963,8 +58963,8 @@ init_page_events();
 var BATCH_MS = 50;
 var REPLACEMENT_MS = 1e3;
 var JsonlBatcher = class {
-  constructor(window10, tabId) {
-    this.window = window10;
+  constructor(window9, tabId) {
+    this.window = window9;
     this.tabId = tabId;
   }
   window;
@@ -60754,7 +60754,7 @@ function tabFrameHost(tab, frame) {
   return { port: permissions.host.port, permissions, engine, history, frame, core: coreCtx(tab), events: events(tab) };
 }
 function coreCtx(tab) {
-  const { core, link, start, connection } = tab;
+  const { core, link, start: start2, connection } = tab;
   return {
     setState: (state) => tab.setState(state),
     terminateSessionWithError: (error, awaitClosed) => tab.failSession(error, awaitClosed),
@@ -60763,7 +60763,7 @@ function coreCtx(tab) {
     },
     rejectConfiguration: (error) => {
       link.clearEstablish();
-      if (start.hooks.failed) {
+      if (start2.hooks.failed) {
         link.scheduleReconnect();
         return;
       }
@@ -60776,7 +60776,7 @@ function coreCtx(tab) {
       core.refused(error, retry);
     },
     noteSessionExit: (code) => core.exited(code),
-    pickGoesOn: () => start.goesOn(),
+    pickGoesOn: () => start2.goesOn(),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {
@@ -61317,17 +61317,17 @@ function readMirrorTail(file, limit, writing, keep) {
 }
 async function scan(file, maxRecords, keep) {
   if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return [];
-  let start;
+  let start2;
   let text8;
   try {
     const fh = await transcriptStorage().open(file);
     try {
       const { size } = await fh.stat();
       if (!size) return [];
-      const window10 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
-      start = size - window10;
-      const buf = new Uint8Array(window10);
-      const { bytesRead } = await fh.read(buf, 0, window10, start);
+      const window9 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
+      start2 = size - window9;
+      const buf = new Uint8Array(window9);
+      const { bytesRead } = await fh.read(buf, 0, window9, start2);
       text8 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
@@ -61336,7 +61336,7 @@ async function scan(file, maxRecords, keep) {
     return [];
   }
   const lines2 = text8.split("\n");
-  if (start > 0 && lines2.length) lines2.shift();
+  if (start2 > 0 && lines2.length) lines2.shift();
   const recs = [];
   for (let i = lines2.length - 1; i >= 0 && recs.length < maxRecords; i--) {
     if (!lines2[i]) continue;
@@ -61366,13 +61366,13 @@ async function readMirrorSince(file, since, keep) {
     let { size: end } = await fh.stat();
     let rest = new Uint8Array(0);
     while (end > 0) {
-      const start = Math.max(0, end - BLOCK);
-      const bytes = new Uint8Array(end - start + rest.length);
-      const { bytesRead } = await fh.read(bytes, 0, end - start, start);
-      if (bytesRead < end - start) throw new Error("The transcript copy became shorter while it was read");
-      bytes.set(rest, end - start);
-      end = start;
-      const cut = start > 0 ? bytes.indexOf(10) + 1 || bytes.length : 0;
+      const start2 = Math.max(0, end - BLOCK);
+      const bytes = new Uint8Array(end - start2 + rest.length);
+      const { bytesRead } = await fh.read(bytes, 0, end - start2, start2);
+      if (bytesRead < end - start2) throw new Error("The transcript copy became shorter while it was read");
+      bytes.set(rest, end - start2);
+      end = start2;
+      const cut = start2 > 0 ? bytes.indexOf(10) + 1 || bytes.length : 0;
       rest = bytes.slice(0, cut);
       const lines2 = utf8Text(bytes, cut).split("\n");
       let first;
@@ -61407,27 +61407,27 @@ var MirrorRange = class {
     if (beforePos <= 0 || count <= 0) return [];
     const localEnd = await this.localPosition(beforePos);
     if (localEnd === 0) return [];
-    let window10 = Math.max(256 * 1024, count * 4096);
+    let window9 = Math.max(256 * 1024, count * 4096);
     for (; ; ) {
-      const out = await this.readRangeWindow(beforePos, count, window10, localEnd);
-      if (out.length > 0 || localEnd <= window10) return out;
-      window10 *= 4;
+      const out = await this.readRangeWindow(beforePos, count, window9, localEnd);
+      if (out.length > 0 || localEnd <= window9) return out;
+      window9 *= 4;
     }
   }
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
-    const window10 = Math.min(localEnd, windowSize);
-    const start = localEnd - window10;
+    const window9 = Math.min(localEnd, windowSize);
+    const start2 = localEnd - window9;
     let text8;
     const fh = await transcriptStorage().open(this.file);
     try {
-      const buf = new Uint8Array(window10);
-      const { bytesRead } = await fh.read(buf, 0, window10, start);
+      const buf = new Uint8Array(window9);
+      const { bytesRead } = await fh.read(buf, 0, window9, start2);
       text8 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
     }
     const lines2 = text8.split("\n");
-    if (start > 0 && lines2.length) lines2.shift();
+    if (start2 > 0 && lines2.length) lines2.shift();
     const out = [];
     for (const line of lines2) {
       if (!line) continue;
@@ -62427,7 +62427,7 @@ function tabDeletion(tab) {
   });
 }
 function tabPermissions(tab, permission, selection2, resumed) {
-  const { tabId, tabHooks, window: window10 } = tab;
+  const { tabId, tabHooks, window: window9 } = tab;
   const { calls: calls3, permissions } = tab.tools.mcp;
   return new TabPermissions({
     autoAskStoredWithoutOrigin: (engine) => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
@@ -62435,7 +62435,7 @@ function tabPermissions(tab, permission, selection2, resumed) {
       send: (msg) => tab.send(msg),
       sessionId: () => tab.connection.state.sessionId,
       engine: () => tab.engine.getEngine(),
-      window: () => window10,
+      window: () => window9,
       tabId: () => tabId,
       publishState: () => tab.connection.publishState()
     },
@@ -62592,9 +62592,9 @@ var TabStart = class {
   /** The person opened the menu of models, which is no act in the chat: one that another
    *  window holds, or that they disconnected, stays so, and the menu says it. */
   look(engine) {
-    const { core, window: window10, tabId } = this.tab;
+    const { core, window: window9, tabId } = this.tab;
     const error = core.staysClosed();
-    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], error });
+    if (error) emitPageEvent(window9.webContents, "engine-models", tabId, { engine, models: [], error });
     else this.openAsleep();
     return !error;
   }
@@ -62668,9 +62668,9 @@ init_page_events();
 
 // ../packages/client/host/command-reporter.ts
 var CommandReporter = class {
-  constructor(currentSession, snapshot2, send) {
+  constructor(currentSession, snapshot, send) {
     this.currentSession = currentSession;
-    this.snapshot = snapshot2;
+    this.snapshot = snapshot;
     this.send = send;
   }
   currentSession;
@@ -62703,9 +62703,9 @@ var CommandReporter = class {
 };
 
 // ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending6, owner3, shells, asked3) {
+function commandSnapshot(pending7, owner3, shells, asked3) {
   const calls3 = [];
-  for (const [id, call] of pending6) {
+  for (const [id, call] of pending7) {
     if (call.taskOwner && call.taskOwner !== owner3) continue;
     calls3.push({ id, output: call.output?.last() ?? "", ...asked3.has(id) ? { waiting: true } : {} });
     if (calls3.length === 128) break;
@@ -62855,14 +62855,14 @@ var TabTools = class {
 
 // ../packages/client/host/tab-session.ts
 var TabSession = class {
-  constructor(config, window10, tabId, ports, tabHooks, { conversationId, permission, selection: selection2 }, authenticated) {
+  constructor(config, window9, tabId, ports, tabHooks, { conversationId, permission, selection: selection2 }, authenticated) {
     this.config = config;
-    this.window = window10;
+    this.window = window9;
     this.tabId = tabId;
     this.ports = ports;
     this.tabHooks = tabHooks;
     this.authenticated = authenticated;
-    const views = window10.webContents;
+    const views = window9.webContents;
     this.connection = tabConnection(this);
     this.start = new TabStart(this);
     this.console = tabConsole(this);
@@ -63035,11 +63035,11 @@ var TabSession = class {
 
 // ../packages/client/host/session-tab.ts
 var SessionTab = class {
-  constructor(config, window10, tabId, ports, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+  constructor(config, window9, tabId, ports, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
     this.tabHooks = tabHooks;
     this.session = new TabSession(
       config,
-      window10,
+      window9,
       tabId,
       ports,
       tabHooks,
@@ -63674,9 +63674,9 @@ function segment2(name) {
   return name;
 }
 function folderReceiver(storage, { base = import_node_path15.default.join(storage, "chat-folders"), limits, scripts = false } = {}) {
-  const pending6 = /* @__PURE__ */ new Map();
+  const pending7 = /* @__PURE__ */ new Map();
   async function discard2(id, upload2) {
-    pending6.delete(id);
+    pending7.delete(id);
     clearTimeout(upload2.timer);
     await import_promises6.default.rm(upload2.staging, { recursive: true, force: true });
   }
@@ -63702,12 +63702,12 @@ function folderReceiver(storage, { base = import_node_path15.default.join(storag
         await discard2(id2, upload3);
         throw error;
       }
-      pending6.set(id2, upload3);
+      pending7.set(id2, upload3);
       idle(id2, upload3);
       return id2;
     }
     const { id } = request2;
-    const upload2 = pending6.get(id);
+    const upload2 = pending7.get(id);
     if (!upload2 || upload2.busy) throw new Error("Folder upload expired or in progress");
     clearTimeout(upload2.timer);
     upload2.busy = true;
@@ -63719,7 +63719,7 @@ function folderReceiver(storage, { base = import_node_path15.default.join(storag
       if (request2.op === "finish") {
         const target = import_node_path15.default.join(base, id);
         await moveFolder(upload2.staging, target);
-        pending6.delete(id);
+        pending7.delete(id);
         return import_node_path15.default.join(target, import_node_path15.default.basename(upload2.root));
       }
       if (request2.op !== "write" || !Array.isArray(request2.items) || request2.items.length > FOLDER_BATCH)
@@ -64540,9 +64540,9 @@ var McpExecutorJournal2 = class extends McpExecutorJournal {
 var import_node_http = require("node:http");
 var import_node_https = require("node:https");
 var SESSION_PROBE_MS = 6e3;
-function nodeSocketFactory(WebSocket3) {
+function nodeSocketFactory(WebSocket4) {
   return (url, listener) => {
-    const socket = new WebSocket3(url, { handshakeTimeout: 2e4 });
+    const socket = new WebSocket4(url, { handshakeTimeout: 2e4 });
     socket.on("open", () => listener.open());
     socket.on("message", (raw) => listener.message(raw));
     socket.on("pong", () => listener.alive());
@@ -64559,7 +64559,7 @@ function nodeSocketFactory(WebSocket3) {
     });
     const deadline2 = setTimeout(() => {
       probe2.destroy();
-      if (socket.readyState === WebSocket3.CONNECTING) socket.terminate();
+      if (socket.readyState === WebSocket4.CONNECTING) socket.terminate();
     }, SESSION_PROBE_MS);
     deadline2.unref();
     probe2.on("error", () => {
@@ -64580,9 +64580,9 @@ function head2(raw) {
   const bytes = first instanceof ArrayBuffer ? Buffer.from(first) : first;
   return bytes.subarray(0, 80).toString("latin1");
 }
-function relayQuestions(relays2, WebSocket3, socket, tabId) {
+function relayQuestions(relays2, WebSocket4, socket, tabId) {
   const relay = relays2.attach(
-    { open: () => socket.readyState === WebSocket3.OPEN, closed: () => socket.readyState === WebSocket3.CLOSED, send: (text8) => socket.send(text8) },
+    { open: () => socket.readyState === WebSocket4.OPEN, closed: () => socket.readyState === WebSocket4.CLOSED, send: (text8) => socket.send(text8) },
     tabId
   );
   socket.on("message", (raw) => relay.frame(head2(raw), () => Array.isArray(raw) ? Buffer.concat(raw).toString() : raw.toString()));
@@ -65227,7 +65227,7 @@ function explainHomeSyncOnce(base) {
   saveHomeSyncSettings({ ...settings3, noticeShown: true });
   const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
   const text8 = `When a chat connects, Bridge sends to ${serverHost(base)} from your ~/.kbridge folder and from the project: ${categories}. Keys and sign-ins of Bridge stay on this computer. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
-  void notices().then((window10) => window10.showInformationMessage(text8)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
+  void notices().then((window9) => window9.showInformationMessage(text8)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
   if (!bound) return;
@@ -65235,7 +65235,7 @@ function reportSyncFailure(base, error) {
   for (const [text8, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text8);
   if (reported.has(error)) return;
   reported.set(error, now);
-  void notices().then((window10) => window10.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`)).catch(() => {
+  void notices().then((window9) => window9.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`)).catch(() => {
   });
 }
 
@@ -65320,10 +65320,10 @@ function publishSync(target, request2) {
     }
   };
   if (force) queued.add(key2);
-  const pending6 = previous ? previous.then(upload2, upload2) : force ? Promise.resolve().then(upload2) : upload2();
-  inFlight.set(key2, pending6);
-  return pending6.finally(() => {
-    if (inFlight.get(key2) === pending6) inFlight.delete(key2);
+  const pending7 = previous ? previous.then(upload2, upload2) : force ? Promise.resolve().then(upload2) : upload2();
+  inFlight.set(key2, pending7);
+  return pending7.finally(() => {
+    if (inFlight.get(key2) === pending7) inFlight.delete(key2);
   });
 }
 async function kept(target, user2, key2, now) {
@@ -65618,11 +65618,11 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
   const snapshots = await Promise.all(plugins.map((plugin) => snapshotPlugin(plugin).catch((error) => skippedComponent(`plugin ${plugin.key}`, error))));
   await localSkills;
   const ordered2 = {};
-  for (const snapshot2 of snapshots) {
-    if (!snapshot2?.componentSources || Object.hasOwn(ordered2, snapshot2.id)) continue;
-    await attachSkillResources(snapshot2.skills, snapshot2.componentSources, budget);
-    snapshot2.componentSources = orderedFiles(snapshot2.componentSources);
-    ordered2[snapshot2.id] = snapshot2;
+  for (const snapshot of snapshots) {
+    if (!snapshot?.componentSources || Object.hasOwn(ordered2, snapshot.id)) continue;
+    await attachSkillResources(snapshot.skills, snapshot.componentSources, budget);
+    snapshot.componentSources = orderedFiles(snapshot.componentSources);
+    ordered2[snapshot.id] = snapshot;
   }
   return ordered2;
   async function snapshotPlugin(plugin) {
@@ -66752,11 +66752,11 @@ var ConfigStore = class {
         this.data.config = { ...this.data.config, ...raw.config };
       }
       const src = raw.savedSessionsByToken ?? {};
-      for (const [key2, sessions13] of Object.entries(src)) {
-        if (!Array.isArray(sessions13) || sessions13.length === 0) continue;
+      for (const [key2, sessions14] of Object.entries(src)) {
+        if (!Array.isArray(sessions14) || sessions14.length === 0) continue;
         const byId = /* @__PURE__ */ new Map();
         for (const s of map[key2] ?? []) if (s?.conversationId) byId.set(s.conversationId, s);
-        for (const s of sessions13) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
+        for (const s of sessions14) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s);
         map[key2] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a));
         importedTokens++;
       }
@@ -66776,18 +66776,18 @@ init_host_compat();
 var import_os2 = __toESM(require("os"), 1);
 init_toast_window();
 function orderedRead(read) {
-  let pending6;
+  let pending7;
   return {
     track(save) {
-      pending6 = save;
+      pending7 = save;
       const clear = () => {
-        if (pending6 === save) pending6 = void 0;
+        if (pending7 === save) pending7 = void 0;
       };
       void save?.then(clear, clear);
       return save;
     },
     read: async () => {
-      if (pending6 && await pending6 === false) throw new Error("Could not save settings");
+      if (pending7 && await pending7 === false) throw new Error("Could not save settings");
       return read();
     }
   };
@@ -66991,11 +66991,11 @@ async function trackHookUpload(upload2) {
 }
 async function listPendingHookApprovals(uploaded = false) {
   if (uploaded) await Promise.allSettled(uploads);
-  const pending6 = await Promise.all([
+  const pending7 = await Promise.all([
     ...(await listEnabledInstalledPlugins()).map((plugin) => getPendingHookApproval(plugin.key, plugin.installPath)),
     ...[...openedProjects].map(async (owner3) => waiting3(await currentApproval(owner3)))
   ]);
-  return pending6.filter((entry) => entry !== null);
+  return pending7.filter((entry) => entry !== null);
 }
 async function hookApprovalOf(owner3) {
   const approval = await currentApproval(owner3);
@@ -67011,12 +67011,12 @@ async function requestProjectHookApproval(owner3) {
   pluginStateChanged("changed");
   announceWaiting(approval);
 }
-function announceWaiting(pending6) {
-  for (const page of livePages()) emitPageEvent(page, "plugin-hooks:awaiting-approval", pending6);
+function announceWaiting(pending7) {
+  for (const page of livePages()) emitPageEvent(page, "plugin-hooks:awaiting-approval", pending7);
 }
 async function requestHookApproval(pluginId, pluginRoot, catalog) {
-  const pending6 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
-  if (pending6 && !pending6.later) announceWaiting(pending6);
+  const pending7 = await getPendingHookApproval(pluginId, pluginRoot, catalog);
+  if (pending7 && !pending7.later) announceWaiting(pending7);
 }
 function putOffHookReview(owner3, hashes) {
   putOffReviews.set(owner3, hookReviewMarker(hashes));
@@ -67207,7 +67207,7 @@ function registerHooksIPC(ctx) {
       const isLocalCommand = handler2?.type === "command" && (!handler2.host || handler2.host === "auto" || handler2.host === "local");
       if (isLocalCommand && typeof handler2.command === "string" && handler2.command.length > 0) {
         const { executeHook: executeHook2 } = await Promise.resolve().then(() => (init_executor(), executor_exports));
-        const start = Date.now();
+        const start2 = Date.now();
         const payload = { hook_event_name: draft2.event, session_id: "__test__local__", ...draft2.mockPayload ?? {} };
         const result = await executeHook2({
           type: "hook:execute",
@@ -67224,7 +67224,7 @@ function registerHooksIPC(ctx) {
         return {
           ok: true,
           effectiveHost: "local",
-          result: { ...result, durationMs: result.durationMs ?? Date.now() - start }
+          result: { ...result, durationMs: result.durationMs ?? Date.now() - start2 }
         };
       }
       const r = await bridgeCall(ctx, "hooks.test", {
@@ -67550,7 +67550,7 @@ async function taken(dir) {
   return { folders, files: files3 };
 }
 async function copyTree(source, destination) {
-  const pending6 = [{ source, destination }];
+  const pending7 = [{ source, destination }];
   const batch = [];
   async function flush() {
     const results = await Promise.allSettled(batch.map((file) => import_node_fs33.default.promises.copyFile(file.from, file.to)));
@@ -67558,11 +67558,11 @@ async function copyTree(source, destination) {
     if (failure3) throw failure3.reason;
     batch.length = 0;
   }
-  while (pending6.length) {
-    const dir = pending6.pop();
+  while (pending7.length) {
+    const dir = pending7.pop();
     if (dir.destination !== destination) await import_node_fs33.default.promises.mkdir(dir.destination);
     const { folders, files: files3 } = await taken(dir.source);
-    for (const name of folders) pending6.push({ source: import_node_path43.default.join(dir.source, name), destination: import_node_path43.default.join(dir.destination, name) });
+    for (const name of folders) pending7.push({ source: import_node_path43.default.join(dir.source, name), destination: import_node_path43.default.join(dir.destination, name) });
     for (const name of files3) {
       batch.push({ from: import_node_path43.default.join(dir.source, name), to: import_node_path43.default.join(dir.destination, name) });
       if (batch.length === 16) await flush();
@@ -67579,14 +67579,14 @@ async function sameFile(one, other) {
 }
 async function sameTree(source, copy) {
   try {
-    const pending6 = [""];
-    while (pending6.length) {
-      const dir = pending6.pop();
+    const pending7 = [""];
+    while (pending7.length) {
+      const dir = pending7.pop();
       const [from, to] = await Promise.all([taken(import_node_path43.default.join(source, dir)), taken(import_node_path43.default.join(copy, dir))]);
       if (!dir && !from.files.includes(UNUSED_MARK)) to.files = to.files.filter((name) => name !== UNUSED_MARK);
       if (!sameNames(from.files, to.files) || !sameNames(from.folders, to.folders)) return false;
       for (const name of from.files) if (!await sameFile(import_node_path43.default.join(source, dir, name), import_node_path43.default.join(copy, dir, name))) return false;
-      pending6.push(...from.folders.map((name) => import_node_path43.default.join(dir, name)));
+      pending7.push(...from.folders.map((name) => import_node_path43.default.join(dir, name)));
     }
     return true;
   } catch {
@@ -67595,9 +67595,9 @@ async function sameTree(source, copy) {
 }
 async function cacheName(staging) {
   const tree = (0, import_node_crypto19.createHash)("sha256");
-  const pending6 = [""];
-  while (pending6.length) {
-    const dir = pending6.pop();
+  const pending7 = [""];
+  while (pending7.length) {
+    const dir = pending7.pop();
     const { folders, files: files3 } = await taken(import_node_path43.default.join(staging, dir));
     tree.update(JSON.stringify([dir, folders.sort(), files3.sort()]));
     for (const name of files3) {
@@ -67605,7 +67605,7 @@ async function cacheName(staging) {
       for await (const chunk of import_node_fs33.default.createReadStream(import_node_path43.default.join(staging, dir, name))) file.update(chunk);
       tree.update(file.digest());
     }
-    for (const name of folders) pending6.push(dir ? dir + "/" + name : name);
+    for (const name of folders) pending7.push(dir ? dir + "/" + name : name);
   }
   return "cache-" + tree.digest("hex").slice(0, 36);
 }
@@ -68158,7 +68158,7 @@ function pullFailure(err) {
 ${stderr}`
   ].filter(Boolean).join("\n");
 }
-async function refreshAllMarketplaces(window10, reloadPlugins, review) {
+async function refreshAllMarketplaces(window9, reloadPlugins, review) {
   const names2 = Object.entries(knownMarketplaces()).filter(([, entry]) => entry.autoUpdate !== false).map(([name]) => name);
   const results = [];
   let published2 = false;
@@ -68175,8 +68175,8 @@ async function refreshAllMarketplaces(window10, reloadPlugins, review) {
     }
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
-    if (window10 && !window10.isDestroyed()) {
-      emitPageEvent(window10.webContents, "marketplaces:updated", {
+    if (window9 && !window9.isDestroyed()) {
+      emitPageEvent(window9.webContents, "marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -71262,8 +71262,8 @@ var McpLegacyStore = class {
   async set(key2, value2) {
     this.data[key2] = value2;
     try {
-      const snapshot2 = structuredClone(this.data);
-      await enqueueState(this.file, () => replaceFile(this.file, jsonChunks(snapshot2, true), false), this);
+      const snapshot = structuredClone(this.data);
+      await enqueueState(this.file, () => replaceFile(this.file, jsonChunks(snapshot, true), false), this);
     } catch {
     }
   }
@@ -71299,10 +71299,10 @@ function loadToolSchemaCache() {
 async function saveToolSchemaCache(cache2, migrate2 = false) {
   try {
     const file = schemaFile();
-    const snapshot2 = structuredClone(cache2);
+    const snapshot = structuredClone(cache2);
     await enqueueState(file, async () => {
       try {
-        await replaceFile(file, jsonChunks(snapshot2, true));
+        await replaceFile(file, jsonChunks(snapshot, true));
       } finally {
         if (migrate2) await import_fs29.default.promises.rm(`${file}.tmp`, { force: true });
       }
@@ -72867,9 +72867,9 @@ function deliveryKey({ chatKey, conversation, engine, cwd }) {
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
-async function* ledgerChunks(snapshot2) {
+async function* ledgerChunks(snapshot) {
   let bytes = 0;
-  for await (const chunk of jsonChunks(snapshot2)) {
+  for await (const chunk of jsonChunks(snapshot)) {
     bytes += Buffer.byteLength(chunk);
     if (bytes > MAX_FILE) throw new Error("Workspace submission state limit reached");
     yield chunk;
@@ -72916,9 +72916,9 @@ var WorkspaceSubmissionState = class {
         if (this.resolved) throw new Error("invalid journal owner");
         return void 0;
       }
-      const snapshot2 = this.validate(state);
-      this.records = snapshot2.chats;
-      return snapshot2;
+      const snapshot = this.validate(state);
+      this.records = snapshot.chats;
+      return snapshot;
     } catch (error) {
       if (error instanceof JournalVersionError) throw error;
       if (error.code === "ENOENT") return { submissions: [], consumedRows: [] };
@@ -72927,7 +72927,7 @@ var WorkspaceSubmissionState = class {
   }
   failures = 0;
   save(state) {
-    const snapshot2 = { version: 2, scope: this.scope, ...this.validate(state) };
+    const snapshot = { version: 2, scope: this.scope, ...this.validate(state) };
     const generation3 = this.failures;
     return enqueueState(this.file, async () => {
       if (this.failures !== generation3) throw new Error("Previous submission write failed");
@@ -72936,8 +72936,8 @@ var WorkspaceSubmissionState = class {
           await this.preserve(this.file);
           this.preserve = void 0;
         }
-        const small = !snapshot2.chats?.length && snapshot2.submissions.length <= 64 && !snapshot2.settled?.length && snapshot2.consumedRows.length === 0 && snapshot2.submissions.every((item2) => !item2.source && item2.bytes <= 2048 && !item2.receipt.warning && item2.receipt.id.length <= 128);
-        const data = small ? JSON.stringify(snapshot2) : ledgerChunks(snapshot2);
+        const small = !snapshot.chats?.length && snapshot.submissions.length <= 64 && !snapshot.settled?.length && snapshot.consumedRows.length === 0 && snapshot.submissions.every((item2) => !item2.source && item2.bytes <= 2048 && !item2.receipt.warning && item2.receipt.id.length <= 128);
+        const data = small ? JSON.stringify(snapshot) : ledgerChunks(snapshot);
         await replaceFile(this.file, data, true, false);
       } catch (error) {
         this.failures++;
@@ -73026,12 +73026,12 @@ function proof(receipt) {
   if (receipt.fallbackQueue?.dismissed) return { [proved]: true, outcome: "uncertain" };
 }
 function confirmReturns(journal, deliveries) {
-  const window10 = journal.submissions;
-  for (const row2 of [...window10.parked, ...window10.all()]) {
+  const window9 = journal.submissions;
+  for (const row2 of [...window9.parked, ...window9.all()]) {
     if (!row2.delivery || !deliveries.has(row2.delivery)) continue;
     Object.assign(row2.receipt, endSubmission(row2.receipt, { end: "withdrawn" }));
     if ("open" in row2) journal.changed(row2);
-    else window10.retire(row2);
+    else window9.retire(row2);
   }
 }
 function acceptObserved(journal, item2) {
@@ -73255,7 +73255,7 @@ async function saveTabsState(tabs2, token) {
   if (!token) return;
   const file = bridgeStatePath("tabs-state.json");
   const own = hashToken(token);
-  const snapshot2 = tabs2.map((tab) => ({ ...tab }));
+  const snapshot = tabs2.map((tab) => ({ ...tab }));
   await enqueueState(file, async () => {
     let others = [];
     try {
@@ -73264,7 +73264,7 @@ async function saveTabsState(tabs2, token) {
         others = [saved, ...Array.isArray(saved.others) ? saved.others : []].filter((list2) => list2.tokenHash !== own).slice(0, OTHER_TOKENS).map(({ tokenHash: tokenHash2, tabs: tabs3 }) => ({ tokenHash: tokenHash2, tabs: tabs3 }));
     } catch {
     }
-    const payload = { version: 1, tokenHash: own, tabs: snapshot2, ...others.length && { others } };
+    const payload = { version: 1, tokenHash: own, tabs: snapshot, ...others.length && { others } };
     await replaceFile(file, jsonChunks(payload, true));
   }, own);
 }
@@ -74053,8 +74053,8 @@ var SessionTodos = class _SessionTodos {
   mirror;
   restoreMirror(rows3) {
     if (!this.history) return;
-    const snapshot2 = confirmedTodos(rows3);
-    this.mirror = snapshot2 && serializeTodos(snapshot2);
+    const snapshot = confirmedTodos(rows3);
+    this.mirror = snapshot && serializeTodos(snapshot);
     this.dirty = true;
   }
   /** The list read so far stands until a later write replaces it. */
@@ -74067,8 +74067,8 @@ var SessionTodos = class _SessionTodos {
   }
   get json() {
     if (this.history && this.dirty) {
-      const snapshot2 = confirmedTodos(this.history());
-      this.value = snapshot2 ? serializeTodos(snapshot2) : this.mirror;
+      const snapshot = confirmedTodos(this.history());
+      this.value = snapshot ? serializeTodos(snapshot) : this.mirror;
       this.dirty = false;
     }
     return this.value;
@@ -74353,8 +74353,8 @@ var kaminTabPorts = {
   results: { byteLength: (frame) => Buffer.byteLength(frame), diagnostic: mcpDiagnostic }
 };
 var ConnectionManager = class extends SessionTab {
-  constructor(config, window10, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
-    super(config, window10, tabId, kaminTabPorts, conversationId, restoredPermission, restoredSelection, tabHooks);
+  constructor(config, window9, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+    super(config, window9, tabId, kaminTabPorts, conversationId, restoredPermission, restoredSelection, tabHooks);
   }
 };
 
@@ -74445,8 +74445,8 @@ function newTab(host, config, opts, tabId, resume) {
 // ../packages/host/main/tabs/open-tabs.ts
 init_page_events();
 var OpenTabs = class {
-  constructor(window10) {
-    this.window = window10;
+  constructor(window9) {
+    this.window = window9;
   }
   window;
   byId = /* @__PURE__ */ new Map();
@@ -74536,6 +74536,78 @@ var OpenTabs = class {
   }
 };
 
+// ../packages/host/main/tabs/account-models.ts
+var import_ws2 = __toESM(require_ws(), 1);
+init_page_events();
+var pending6 = /* @__PURE__ */ new WeakMap();
+function requestAccountModels(open, tab, engine, preferences) {
+  const ask2 = pending6.get(tab) ?? start(open, tab);
+  ask2(engine, preferences);
+}
+function start(open, tab) {
+  const { serverUrl, token } = tab.config;
+  const current3 = () => open.byId.get(tab.id) === tab && tab.config.token === token && tab.config.serverUrl === serverUrl;
+  const target = open.window.webContents;
+  const fail = (engine) => {
+    if (current3()) emitPageEvent(target, "engine-models", tab.id, {
+      engine,
+      models: [],
+      error: "Could not load models. Reopen the menu to retry."
+    });
+  };
+  let socket;
+  try {
+    socket = new import_ws2.default(sessionEndpoint(serverUrl), { handshakeTimeout: 8e3 });
+  } catch {
+    return fail;
+  }
+  const waiting5 = /* @__PURE__ */ new Map();
+  let needsAuth = false;
+  const timeout = setTimeout(finish, 14e3);
+  timeout.unref();
+  function finish() {
+    if (pending6.get(tab) !== ask2) return;
+    pending6.delete(tab);
+    clearTimeout(timeout);
+    socket.terminate();
+    for (const id of waiting5.keys()) fail(id);
+  }
+  function send(engine, preferences) {
+    if (!current3()) return finish();
+    writeFrame(socket, { type: "engine:models", token, engine, preferences });
+  }
+  function ask2(engine, preferences) {
+    if (waiting5.has(engine) && (!preferences || needsAuth)) return;
+    preferences &&= !needsAuth;
+    needsAuth ||= preferences;
+    waiting5.set(engine, preferences);
+    if (socket.readyState === import_ws2.default.OPEN) send(engine, preferences);
+  }
+  pending6.set(tab, ask2);
+  socket.once("open", () => {
+    for (const [id, auth] of waiting5) send(id, auth);
+  });
+  socket.once("error", finish);
+  socket.once("close", finish);
+  socket.on("message", (raw) => {
+    if (!current3() || pending6.get(tab) !== ask2) return finish();
+    const result = readFrame(raw, (frame) => {
+      if (frame.type === "engine:models") {
+        const { type, engine, models, ...rest } = frame;
+        if (!engine || !Array.isArray(models)) return finish();
+        if (waiting5.delete(engine)) emitPageEvent(target, "engine-models", tab.id, { ...rest, engine, models });
+      } else if (frame.type === "agent:preferences" && needsAuth) {
+        const { type, ...data } = frame;
+        needsAuth = false;
+        emitPageEvent(target, "agent-preferences", tab.id, data);
+      }
+      if (!waiting5.size && !needsAuth) finish();
+    });
+    if (result.kind === "malformed" || result.kind === "failed") finish();
+  });
+  return ask2;
+}
+
 // ../packages/host/main/tabs/tab-acts.ts
 var TabActs = class {
   constructor(open) {
@@ -74607,15 +74679,25 @@ var TabActs = class {
     chat?.changeModel(model, engine, shownTurn);
     if (before !== chat?.goesTo()?.engine) this.open.tellListChanged();
   }
+  sameAccount(first, second) {
+    const a = this.open.byId.get(first)?.config;
+    const b = this.open.byId.get(second)?.config;
+    return !!a && !!b && a.serverUrl === b.serverUrl && a.token === b.token;
+  }
   /** An engine's model list belongs to the account, not to a chat: a chat
    *  without a socket (dormant) asks over another open chat. With none open,
    *  opening its menu is an act in it: it attaches and asks once it is back. */
   requestEngineModels(tabId, engine, preferences) {
-    const own = this.connection(tabId);
-    if (!own) return;
-    if (own.requestEngineModels(engine, preferences)) return;
-    for (const { connection } of this.open.byId.values())
-      if (connection !== own && connection.requestEngineModels(engine, preferences)) return;
+    const tab = this.open.byId.get(tabId);
+    if (!tab) return;
+    const own = tab.connection;
+    const refused2 = own.getState().status === "error";
+    if (!refused2 && own.requestEngineModels(engine, preferences)) return;
+    for (const [id, { connection }] of this.open.byId) {
+      if (connection === own || !this.sameAccount(tabId, id)) continue;
+      if (connection.getState().status === "connected" && connection.requestEngineModels(engine, preferences)) return;
+    }
+    if (refused2) return requestAccountModels(this.open, tab, engine, preferences);
     wakeTab(this.open, tabId);
     own.requestEngineModels(engine, preferences, true);
   }
@@ -74702,8 +74784,8 @@ var TabManager = class {
    *  per-tab background work — plugin monitors, etc. — that needs to die
    *  when the tab closes. */
   onTabCreated = null;
-  constructor(window10) {
-    this.open = new OpenTabs(window10);
+  constructor(window9) {
+    this.open = new OpenTabs(window9);
     this.acts = new TabActs(this.open);
     this.questions = new TabQuestions(this.open);
     this.hooks.onNotRunning = (tabId) => {
@@ -74801,10 +74883,10 @@ var TabManager = class {
    *  still gets `tab:closed`, so a view that kept a row the host had already
    *  dropped (a child respawn, a lost event) converges instead of keeping it. */
   closeTab(tabId) {
-    const { byId, window: window10 } = this.open;
+    const { byId, window: window9 } = this.open;
     const tab = byId.get(tabId);
     if (!tab) {
-      if (typeof tabId === "string" && tabId) emitPageEvent(window10.webContents, "tab:closed", tabId);
+      if (typeof tabId === "string" && tabId) emitPageEvent(window9.webContents, "tab:closed", tabId);
       return;
     }
     tab.waits = void 0;
@@ -74818,7 +74900,7 @@ var TabManager = class {
       if (this.open.activeId) this.switchTab(this.open.activeId);
       else this.open.tellSwitched(null);
     }
-    emitPageEvent(window10.webContents, "tab:closed", tabId);
+    emitPageEvent(window9.webContents, "tab:closed", tabId);
     this.open.tellListChanged();
     const { cwd } = tab.config;
     if (cwd && !this.getDistinctCwds().includes(cwd)) this.onProjectClosed?.(cwd);
@@ -76199,8 +76281,8 @@ var RestoredSubmissions = class {
     const lost = this.journal.receipts(tabId).filter((receipt) => {
       const route = this.journal.submissions.get(tabId, receipt.id)?.delivery;
       if (route?.attempt && known2.has(receipt.id)) this.journal.delivery?.arrived(this.journal.submissions.get(tabId, receipt.id));
-      const pending6 = route?.attempt?.sent && (route.attempt.answered || this.unsettled.get(tabId)?.has(receipt.id));
-      return (!route || pending6) && lostAfterSnapshot(receipt, known2);
+      const pending7 = route?.attempt?.sent && (route.attempt.answered || this.unsettled.get(tabId)?.has(receipt.id));
+      return (!route || pending7) && lostAfterSnapshot(receipt, known2);
     });
     for (const receipt of lost) {
       Object.assign(receipt, endSubmission(receipt, { end: "unconfirmed", warning: LOST_RECEIPT_WARNING }));
@@ -76309,15 +76391,15 @@ var SubmissionWindow = class {
     return this.matching.get(tabId);
   }
   stopMatching(held2) {
-    const pending6 = this.matching.get(held2.tabId);
-    if (pending6?.delete(held2) && !pending6.size) this.matching.delete(held2.tabId);
+    const pending7 = this.matching.get(held2.tabId);
+    if (pending7?.delete(held2) && !pending7.size) this.matching.delete(held2.tabId);
   }
   update(held2, receipt) {
     held2.receipt = receipt;
     if (!receipt.committed && receipt.uuid || unresolvedReceipt(receipt) || receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed) {
-      let pending6 = this.matching.get(held2.tabId);
-      if (!pending6) this.matching.set(held2.tabId, pending6 = /* @__PURE__ */ new Set());
-      pending6.add(held2);
+      let pending7 = this.matching.get(held2.tabId);
+      if (!pending7) this.matching.set(held2.tabId, pending7 = /* @__PURE__ */ new Set());
+      pending7.add(held2);
     } else this.stopMatching(held2);
     const open = held2.delivery ? !proof(receipt) : !finished2(receipt) || !!(held2.digest && receipt.kept);
     if (open !== held2.open) {
@@ -76452,8 +76534,8 @@ var SubmissionJournal = class {
   prior(tab, id, address2, digest2) {
     const held2 = this.submissions.get(tab, id);
     const key2 = this.delivery?.key(tab, address2);
-    const pending6 = this.reservations.prior(tab, key2, id);
-    if (pending6) return pending6;
+    const pending7 = this.reservations.prior(tab, key2, id);
+    if (pending7) return pending7;
     if (held2?.digest === digest2 && (!held2.delivery || this.delivery?.current(tab, held2.delivery) && key2 === this.delivery.key(tab))) {
       this.announce(tab, held2.receipt);
       return digest2;
@@ -76509,8 +76591,8 @@ var SubmissionJournal = class {
   }
   publishReturn(tabId, update, finish) {
     this.publish("session:submission", tabId, update);
-    const pending6 = this.returning.get(update);
-    if (pending6) void pending6.then(() => {
+    const pending7 = this.returning.get(update);
+    if (pending7) void pending7.then(() => {
       finish();
       this.commit();
     }, () => {
@@ -76874,8 +76956,8 @@ var WorkspacePresentation = class {
    *  items can no longer be matched. Every page drops them from its queue. */
   endQueueOnEngineSwitch(tabId) {
     this.journal.rows.delete(tabId);
-    const pending6 = this.submissions.of(tabId).filter(({ delivery, receipt }) => !delivery && receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
-    for (const held2 of pending6) {
+    const pending7 = this.submissions.of(tabId).filter(({ delivery, receipt }) => !delivery && receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
+    for (const held2 of pending7) {
       held2.receipt.fallbackQueue = { ...held2.receipt.fallbackQueue, dismissed: true };
       this.journal.changed(held2);
     }
@@ -76968,7 +77050,7 @@ function parkClosed(journal, tab) {
   }
 }
 function closingQueue(journal, tab, session) {
-  const pending6 = /* @__PURE__ */ new Map();
+  const pending7 = /* @__PURE__ */ new Map();
   const local = /* @__PURE__ */ new Set();
   for (const { receipt, delivery } of journal.submissions.of(tab)) {
     if (!(delivery?.chatKey || delivery?.conversation) || settled2(receipt)) continue;
@@ -76978,21 +77060,21 @@ function closingQueue(journal, tab, session) {
       delete delivery.attempt;
       local.add(delivery);
     } else if (attempt?.session === session) {
-      pending6.set(receipt.id, attempt);
+      pending7.set(receipt.id, attempt);
       Object.assign(receipt, endSubmission(receipt, {
         end: "unconfirmed",
         warning: "The chat closed before delivery was confirmed. Check the conversation before sending again."
       }));
     }
   }
-  if (!pending6.size) return;
+  if (!pending7.size) return;
   for (const delivery of local) waiting4.add(delivery);
   return (ids) => {
     const safe = new Set(ids);
     const withdraw = ({ receipt, delivery }) => {
       if (!delivery || settled2(receipt)) return false;
       if (local.has(delivery)) return waiting4.delete(delivery);
-      if (!delivery.attempt || pending6.get(receipt.id) !== delivery.attempt || !safe.has(receipt.id)) return false;
+      if (!delivery.attempt || pending7.get(receipt.id) !== delivery.attempt || !safe.has(receipt.id)) return false;
       delivery.returning = true;
       delete delivery.attempt;
       Object.assign(receipt, { state: "queued", warning: void 0, actions: [], cancelable: false });
@@ -77598,8 +77680,8 @@ var NativeSubmissions = class {
   async admission(tab, id, address2) {
     const ready = this.ready(tab), account = this.account;
     const journal = account.presentation.journal;
-    const pending6 = journal.reservations.busy;
-    if (pending6) await pending6;
+    const pending7 = journal.reservations.busy;
+    if (pending7) await pending7;
     if (!ready || !account.active()) throw new Error("Workspace submission journal unavailable");
     const key2 = address2 && journal.delivery?.key(tab, address2);
     const legacy2 = address2?.conversation && deliveryKey({ ...address2, chatKey: void 0 });
@@ -77633,9 +77715,9 @@ function acceptSent(submissions, drafts, channel, args, address2) {
   if (typeof tabId === "string" && (channel === "pty-submit-text" || channel === "session:escape")) {
     address2 ??= submissions.delivery?.capture(tabId, channel === "pty-submit-text" ? args[4] : void 0);
     if (channel === "session:escape" && address2 && !submissions.delivery?.current(tabId, address2)) return false;
-    const pending6 = drafts?.busy?.(tabId);
+    const pending7 = drafts?.busy?.(tabId);
     const resume = () => acceptSent(submissions, drafts, channel, args, address2);
-    if (pending6) return pending6.then(resume, resume);
+    if (pending7) return pending7.then(resume, resume);
   }
   if (channel === "session:escape" && typeof tabId === "string") {
     drafts?.forgetSent?.(tabId);
@@ -77698,27 +77780,27 @@ function fileSend(submissions, drafts, hasChat, channel, args) {
   }
 }
 function bindSentDrafts(submissions, drafts, unavailable2) {
-  const pending6 = /* @__PURE__ */ new Map();
+  const pending7 = /* @__PURE__ */ new Map();
   const restored = (tabId) => {
     for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent);
     return !submissions.blocked;
   };
   const bind = (tabId) => {
-    const old = pending6.get(tabId);
+    const old = pending7.get(tabId);
     if (restored(tabId)) {
       clearTimeout(old);
-      pending6.delete(tabId);
+      pending7.delete(tabId);
       return;
     }
     const route = submissions.delivery?.capture(tabId);
     if (!route || old) return;
     unavailable2?.(tabId, "Cannot read saved messages. Retrying before sending.");
     const retry = () => {
-      if (!submissions.delivery?.current(tabId, route)) return void pending6.delete(tabId);
-      if (restored(tabId)) pending6.delete(tabId);
-      else pending6.set(tabId, setTimeout(retry, 2e3).unref());
+      if (!submissions.delivery?.current(tabId, route)) return void pending7.delete(tabId);
+      if (restored(tabId)) pending7.delete(tabId);
+      else pending7.set(tabId, setTimeout(retry, 2e3).unref());
     };
-    pending6.set(tabId, setTimeout(retry, 1e3).unref());
+    pending7.set(tabId, setTimeout(retry, 1e3).unref());
   };
   submissions.recoverBinding = bind;
   drafts.onBound(bind);
@@ -77982,7 +78064,14 @@ function frameOfChat(frame, page, isChat) {
   const args = frame.args;
   const [first] = args;
   switch (frame.channel) {
+    // Списки и вход принадлежат аккаунту. Ответ приходит с id чата, давшего сокет.
+    case "agent-preferences":
+    case "engine-models":
+    case "codex-models":
+      return chat && typeof first === "string" && (first === chat || page.sameAccount?.(chat, first)) ? frame : void 0;
     // Which chat the window has in front is no matter of this page.
+    case "editor-selection":
+      return first === chat ? frame : void 0;
     case "tab:switched":
       return void 0;
     case "tab:list-changed":
@@ -78000,13 +78089,16 @@ function answerOfChat(page, channel, result) {
   const chat = one.chat();
   switch (channel) {
     case "view:start": {
-      const { activeSwitch: _, ...start } = result;
-      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place2(one) };
+      const { activeSwitch: _, ...start2 } = result;
+      const editor = chat && one.editor ? { tabId: chat, selection: one.editor() } : void 0;
+      return { ...start2, editor, tabs: only(start2.tabs, one), persisted: [], activeTabId: chat ?? null, one: place2(one) };
     }
     case "tab:list":
       return only(result, one);
     case "tab:list-snapshot":
       return { ...result, tabs: only(result.tabs, one) };
+    case "get-editor-selection":
+      return chat && result?.tabId === chat ? result : null;
     case "tab:get-active":
       return chat ?? null;
     // The pins and the order are the window's, as in `view:start`.
@@ -78307,14 +78399,14 @@ var ViewOutbox = class {
     this.ahead = void 0;
   }
   /** `snapshot`: only a snapshot's frame, not a live one behind it. */
-  next(snapshot2 = false) {
+  next(snapshot = false) {
     const ahead = this.ahead;
     this.ahead = void 0;
     if (ahead && (!ahead.current || ahead.current())) return ahead;
     while (this.waiting.length) {
       const head3 = this.waiting[0];
       if ("frame" in head3) {
-        if (snapshot2) return void 0;
+        if (snapshot) return void 0;
         this.waiting.shift();
         this.live--;
         return head3;
@@ -78863,9 +78955,9 @@ var PageInvokes = class {
     await this.deliverPhase(view, ticket);
   }
   async drain(view) {
-    const pending6 = this.held.take(view);
-    for (let i = 0; i < pending6.length; i++) {
-      const { ticket, frame, flushed } = pending6[i];
+    const pending7 = this.held.take(view);
+    for (let i = 0; i < pending7.length; i++) {
+      const { ticket, frame, flushed } = pending7[i];
       if (!this.held.isCurrent(view, ticket)) continue;
       let accepted = false;
       const reveal = this.reveals.get(view);
@@ -78883,7 +78975,7 @@ var PageInvokes = class {
         i--;
         continue;
       }
-      this.held.restore(view, pending6.slice(i));
+      this.held.restore(view, pending7.slice(i));
       return;
     }
   }
@@ -78911,11 +79003,11 @@ var PageInvokes = class {
 };
 
 // ../packages/host/page-start.ts
-function startReply(target, start) {
+function startReply(target, start2) {
   const chat = target.page?.role === "chat";
-  const tabId = chat && start?.activeTabId || void 0;
+  const tabId = chat && start2?.activeTabId || void 0;
   return {
-    result: tabId ? { ...start, replayingTabId: tabId } : start,
+    result: tabId ? { ...start2, replayingTabId: tabId } : start2,
     after: () => afterStart(target, tabId, chat)
   };
 }
@@ -79201,8 +79293,8 @@ var ViewFrames = class {
 var MAX_FAILURES = 6;
 var FIRST_PAUSE_MS = 2e3;
 var ViewResyncs = class {
-  constructor(start, onStalled, timers = { set: setTimeout, clear: clearTimeout }) {
-    this.start = start;
+  constructor(start2, onStalled, timers = { set: setTimeout, clear: clearTimeout }) {
+    this.start = start2;
     this.onStalled = onStalled;
     this.timers = timers;
   }
@@ -79245,22 +79337,22 @@ var ViewResyncs = class {
   begin(view) {
     const state = this.state(view);
     state.running = true;
-    let pending6 = 0;
+    let pending7 = 0;
     let refused2 = false;
     let produced = false;
     let judged = false;
     const judge = () => {
-      if (judged || !produced || pending6 > 0) return;
+      if (judged || !produced || pending7 > 0) return;
       judged = true;
       if (this.states.get(view) === state) this.finish(view, state, !refused2);
     };
     return {
       current: () => this.states.get(view) === state,
       sent: () => {
-        pending6++;
+        pending7++;
       },
       settled: (accepted) => {
-        pending6--;
+        pending7--;
         if (!accepted) refused2 = true;
         judge();
       },
@@ -79872,11 +79964,11 @@ var monitorNotice = (pluginId, monitorName, line) => [
   "</plugin-monitor-notification>"
 ].join("\n");
 var PluginRuntime = class {
-  constructor(window10, tabs2, config, connectors) {
+  constructor(window9, tabs2, config, connectors) {
     this.tabs = tabs2;
     this.config = config;
     this.connectors = connectors;
-    setMonitorsWindow(window10);
+    setMonitorsWindow(window9);
     void removeUnusedCopies().catch((error) => console.warn("[plugins] Unused copies were not removed", String(error)));
     setPluginLspProjectResolver((tabId, file) => this.projectOf(tabId, file));
   }
@@ -80003,7 +80095,7 @@ var CatalogPublication = class {
 };
 
 // ../packages/host/main/mcp/transports/ws.ts
-var import_ws2 = __toESM(require_ws(), 1);
+var import_ws3 = __toESM(require_ws(), 1);
 init_oauth_store();
 init_tool_result();
 
@@ -80061,9 +80153,9 @@ function withProgressToken(method, requestId, params) {
   return { ...params, _meta: { ...meta, progressToken: requestId } };
 }
 function rejectPendingMcpRequests(state, error) {
-  for (const pending6 of state.pendingRequests.values()) {
-    if (pending6.timer) clearTimeout(pending6.timer);
-    pending6.reject(error);
+  for (const pending7 of state.pendingRequests.values()) {
+    if (pending7.timer) clearTimeout(pending7.timer);
+    pending7.reject(error);
   }
   state.pendingRequests.clear();
   state.elicitations?.forEach((cancel) => cancel());
@@ -80118,14 +80210,14 @@ function awaitMcpReply(state, requestId, options) {
   });
 }
 function noteMcpActivity(state) {
-  for (const pending6 of [...state.pendingRequests.values()]) pending6.onProgress?.();
+  for (const pending7 of [...state.pendingRequests.values()]) pending7.onProgress?.();
 }
 function noteMcpProgress(state, progressToken) {
   if (typeof progressToken !== "number") return;
-  const pending6 = state.pendingRequests.get(progressToken);
-  if (pending6?.progressToken !== progressToken) return;
-  pending6.onProgress?.();
-  pending6.reportProgress?.();
+  const pending7 = state.pendingRequests.get(progressToken);
+  if (pending7?.progressToken !== progressToken) return;
+  pending7.onProgress?.();
+  pending7.reportProgress?.();
 }
 function endMcpStream(ctx, id, state, error) {
   rejectPendingMcpRequests(state, error);
@@ -80210,16 +80302,16 @@ function failStart(state, error) {
   state.start = { ...state.start, stage: state.start?.stage ?? "spawn", failed: reason2.slice(0, REASON_CHARS) };
 }
 function startReport(state, cachedTools) {
-  const start = state.start;
+  const start2 = state.start;
   const pluginId = state.config.pluginId;
   return {
     id: state.config.id,
     name: state.config.name,
     ...pluginId ? { pluginId } : {},
-    stage: start?.stage ?? "spawn",
-    ok: !start || !start.failed && (start.stage !== "ready" || state.status === "connected"),
-    ...start?.failed ? { reason: start.failed } : {},
-    tools: start ? state.tools.length : cachedTools ?? 0
+    stage: start2?.stage ?? "spawn",
+    ok: !start2 || !start2.failed && (start2.stage !== "ready" || state.status === "connected"),
+    ...start2?.failed ? { reason: start2.failed } : {},
+    tools: start2 ? state.tools.length : cachedTools ?? 0
   };
 }
 
@@ -80286,7 +80378,7 @@ async function connectWs(ctx, id) {
   }
   ctx.appendLog(id, "info", `[ws] connecting to ${url}`);
   await new Promise((resolve3, reject) => {
-    const ws = new import_ws2.default(url, { headers });
+    const ws = new import_ws3.default(url, { headers });
     state.ws = ws;
     const fail = (err) => {
       clearTimeout(timeout);
@@ -80353,7 +80445,7 @@ async function callWsTool(ctx, id, toolName, input) {
 async function wsJsonRpc(ctx, id, body2) {
   const state = ctx.servers.get(id);
   ctx.shutdownSignal?.throwIfAborted();
-  if (!state.ws || state.ws.readyState !== import_ws2.default.OPEN) {
+  if (!state.ws || state.ws.readyState !== import_ws3.default.OPEN) {
     return Promise.reject(new Error("WebSocket not open"));
   }
   const reqId = body2.id;
@@ -80406,13 +80498,13 @@ async function* sseEvents(response, cursor) {
       const chunk = await reader.read();
       ended = chunk.done;
       const text8 = ended ? decoder2.decode() + "\n\n" : decoder2.decode(chunk.value, { stream: true });
-      let start = 0;
+      let start2 = 0;
       for (const match of text8.matchAll(/[\r\n]/g)) {
         const end = match.index;
-        const skip2 = afterCR && end === start && match[0] === "\n";
+        const skip2 = afterCR && end === start2 && match[0] === "\n";
         afterCR = match[0] === "\r";
-        const part = text8.slice(start, end);
-        start = end + 1;
+        const part = text8.slice(start2, end);
+        start2 = end + 1;
         if (skip2) continue;
         size += Buffer.byteLength(part) + 1;
         if (size > MAX_EVENT_BYTES) throw new Error("MCP SSE event exceeds size limit");
@@ -80437,9 +80529,9 @@ async function* sseEvents(response, cursor) {
           hasData = true;
         }
       }
-      if (start < text8.length) {
+      if (start2 < text8.length) {
         afterCR = false;
-        const tail3 = text8.slice(start);
+        const tail3 = text8.slice(start2);
         size += Buffer.byteLength(tail3);
         if (size > MAX_EVENT_BYTES) throw new Error("MCP SSE event exceeds size limit");
         line += tail3;
@@ -80468,9 +80560,9 @@ function relayQuestion(state, params) {
   };
 }
 function elicit(ctx, serverId, state, msg, signal, tabId) {
-  const pending6 = state.elicitations ??= /* @__PURE__ */ new Map();
+  const pending7 = state.elicitations ??= /* @__PURE__ */ new Map();
   const id = msg.id;
-  if (pending6.has(id) || signal?.aborted) return Promise.resolve(CANCELLED);
+  if (pending7.has(id) || signal?.aborted) return Promise.resolve(CANCELLED);
   return new Promise((resolve3) => {
     const requestId = (0, import_crypto9.randomUUID)();
     const channel = `mcp-elicitation-response:${requestId}`;
@@ -80482,8 +80574,8 @@ function elicit(ctx, serverId, state, msg, signal, tabId) {
     const cancel = () => settle2(CANCELLED);
     const callEnded = () => settle2({ action: "cancel" });
     function settle2(value2) {
-      if (pending6.get(id) !== cancel) return;
-      pending6.delete(id);
+      if (pending7.get(id) !== cancel) return;
+      pending7.delete(id);
       signal?.removeEventListener("abort", cancel);
       caller?.release();
       if (timer) clearTimeout(timer);
@@ -80501,7 +80593,7 @@ function elicit(ctx, serverId, state, msg, signal, tabId) {
       if (value2 !== CANCELLED) noteMcpActivity(state);
       resolve3(value2);
     }
-    pending6.set(id, cancel);
+    pending7.set(id, cancel);
     signal?.addEventListener("abort", cancel, { once: true });
     caller?.ended.addEventListener("abort", callEnded, { once: true });
     noteMcpActivity(state);
@@ -80514,7 +80606,7 @@ function elicit(ctx, serverId, state, msg, signal, tabId) {
     }
     const dismiss = () => settle2({ action: "dismiss" });
     void Promise.resolve().then(() => (init_host_compat(), host_compat_exports)).then(({ ipcMain: ipcMain2 }) => {
-      if (pending6.get(id) !== cancel || ctx.servers.get(serverId) !== state) return cancel();
+      if (pending7.get(id) !== cancel || ctx.servers.get(serverId) !== state) return cancel();
       const listener = (_event, payload) => settle2(payload);
       ipcMain2.on(channel, listener);
       detach = () => ipcMain2.removeListener(channel, listener);
@@ -80622,11 +80714,11 @@ function handleServerMessage2(ctx, serverId, msg, sendResponse, signal, tabId) {
     return;
   }
   if (msg.id !== void 0) {
-    const pending6 = state.pendingRequests.get(msg.id);
-    if (pending6) {
+    const pending7 = state.pendingRequests.get(msg.id);
+    if (pending7) {
       state.pendingRequests.delete(msg.id);
-      if (pending6.timer) clearTimeout(pending6.timer);
-      pending6.resolve(msg);
+      if (pending7.timer) clearTimeout(pending7.timer);
+      pending7.resolve(msg);
     }
   }
 }
@@ -80766,9 +80858,9 @@ async function sseReaderLoop(ctx, id, res, owner3, endpoint) {
         });
         continue;
       }
-      const pending6 = state.pendingRequests.get(msg.id);
-      if (msg.error) pending6?.reject(new McpRpcError(msg.error));
-      else if ("result" in msg) pending6?.resolve(msg.result);
+      const pending7 = state.pendingRequests.get(msg.id);
+      if (msg.error) pending7?.reject(new McpRpcError(msg.error));
+      else if ("result" in msg) pending7?.resolve(msg.result);
     }
   }
   throw new Error("MCP SSE stream closed");
@@ -80959,12 +81051,12 @@ async function answerInputs(ctx, id, state, requests) {
     const message = { jsonrpc: "2.0", id: "input:" + local, method: input.method, params: input.params };
     const signal = ctx.shutdownSignal;
     const answer2 = awaitMcpReply(state, local, { method: "tools/call", signal });
-    const pending6 = state.pendingRequests.get(local);
-    if (pending6) {
+    const pending7 = state.pendingRequests.get(local);
+    if (pending7) {
       try {
-        ctx.handleServerMessage(id, message, pending6.resolve, signal);
+        ctx.handleServerMessage(id, message, pending7.resolve, signal);
       } catch (error) {
-        pending6.reject(error instanceof Error ? error : new Error(String(error)));
+        pending7.reject(error instanceof Error ? error : new Error(String(error)));
       }
     }
     const reply = await answer2;
@@ -81324,8 +81416,8 @@ async function callHttpTool(ctx, id, toolName, input) {
 }
 async function httpJsonRpcAuth(ctx, id, body2, renewed = false) {
   const state = ctx.servers.get(id);
-  const pending6 = currentRenewal(state, ctx);
-  if (pending6) await pending6;
+  const pending7 = currentRenewal(state, ctx);
+  if (pending7) await pending7;
   ctx.shutdownSignal?.throwIfAborted();
   return statelessRounds(ctx, state, body2, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
 }
@@ -82150,9 +82242,9 @@ var Connections = class {
       if (isStdio(state.config)) coldStdio.push(id);
       else network.push(this.connect(id));
     }
-    const pending6 = coldStdio.values();
+    const pending7 = coldStdio.values();
     const startStdio = async () => {
-      for (const id of pending6) {
+      for (const id of pending7) {
         if (this.disposed) break;
         if (this.host.servers.get(id)?.config.enabled) await this.connect(id);
       }
@@ -83037,33 +83129,33 @@ var SwitchedOff = class {
 // ../packages/host/main/mcp/test-log.ts
 init_page_events();
 var TEST_LOG_CAP = 300;
-function appendLog(window10, state, id, level, msg) {
+function appendLog(window9, state, id, level, msg) {
   if (!state) return;
   const entry = { ts: Date.now(), level, msg };
   state.testLog.push(entry);
   if (state.testLog.length > TEST_LOG_CAP) {
     state.testLog.shift();
   }
-  if (!window10.isDestroyed()) {
-    emitPageEvent(window10.webContents, "mcp:test-log", { id, entry });
+  if (!window9.isDestroyed()) {
+    emitPageEvent(window9.webContents, "mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
   return state ? state.testLog.slice() : [];
 }
-function clearTestLog(window10, state, id) {
+function clearTestLog(window9, state, id) {
   if (!state) return;
   state.testLog = [];
-  if (!window10.isDestroyed()) {
-    emitPageEvent(window10.webContents, "mcp:test-log-cleared", { id });
+  if (!window9.isDestroyed()) {
+    emitPageEvent(window9.webContents, "mcp:test-log-cleared", { id });
   }
 }
 
 // ../packages/host/main/mcp/manager.ts
 init_tool_result();
 var McpServerManager = class {
-  constructor(window10) {
-    this.window = window10;
+  constructor(window9) {
+    this.window = window9;
   }
   window;
   disposed = false;
@@ -83342,12 +83434,12 @@ function mcpStartup(initialize) {
     release = resolve3;
   });
   let deadline2;
-  const fallback = setTimeout(start, 3e4);
+  const fallback = setTimeout(start2, 3e4);
   function finish() {
     clearTimeout(deadline2);
     release();
   }
-  function start() {
+  function start2() {
     if (started3 || disposed) return;
     started3 = true;
     clearTimeout(fallback);
@@ -83356,7 +83448,7 @@ function mcpStartup(initialize) {
   }
   return {
     beforeAdmission() {
-      start();
+      start2();
       return admission;
     },
     dispose() {
@@ -83371,8 +83463,8 @@ function mcpStartup(initialize) {
 var SessionConnectors = class {
   manager;
   startup;
-  constructor(window10, tabs2) {
-    this.manager = new McpServerManager(window10);
+  constructor(window9, tabs2) {
+    this.manager = new McpServerManager(window9);
     const folderOf3 = (tabId) => tabs2.getTab(tabId)?.config.cwd;
     setExternalMcpManager(this.manager, folderOf3);
     tabs2.onProjectOpened = (cwd) => this.manager.addProjectRoot(cwd);
@@ -83418,16 +83510,16 @@ var BridgeHost = class extends PageHost {
     const storageDir = context3.globalStorageUri.fsPath;
     initBridgeState(storageDir, { isDefaultProfile: !!opts.defaultProfile });
     super((sink) => new TabManager(sink), { partedPosts: opts.partedPosts });
-    const window10 = this.sink;
+    const window9 = this.sink;
     const tabs2 = this.tabManager;
-    registerShimWindow(window10);
+    registerShimWindow(window9);
     installIncidentDiagnostics(storageDir, (listener) => {
       ipcMain.on("diag:renderer-sample", (_event, sample) => listener(sample));
     });
     const config = this.configStore = new ConfigStore(storageDir, opts.persistConnectionToken);
     opts.prepareConfig?.(config);
     setHookEmitConfigStore(config);
-    const connectors = this.connectors = new SessionConnectors(window10, tabs2);
+    const connectors = this.connectors = new SessionConnectors(window9, tabs2);
     this.mcpManager = connectors.manager;
     const { drafts, submissions, recover } = messageLedgers({
       history: () => config.getSavedSessions().map((s) => s.conversationId),
@@ -83439,8 +83531,8 @@ var BridgeHost = class extends PageHost {
     this.drafts = drafts;
     this.submissions = submissions;
     tabs2.hooks.submitMessage = (tab, text8, id, accepted, mode) => accepted ? submitCard(tabs2, submissions, tab, text8, id, accepted, mode) : submissions.submitMessage(tab, text8, id);
-    this.plugins = new PluginRuntime(window10, tabs2, config, connectors.manager);
-    this.registerPages(window10, context3, { ...opts, recover });
+    this.plugins = new PluginRuntime(window9, tabs2, config, connectors.manager);
+    this.registerPages(window9, context3, { ...opts, recover });
     this.followTabs(drafts);
     this.leftQuestions = keepChatQuestions(tabs2, submissions, drafts);
     this.describeSessions(opts);
@@ -83457,13 +83549,13 @@ var BridgeHost = class extends PageHost {
     const folders = vscode7.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged());
     this.releases.push(() => folders?.dispose());
     setupUiTools(
-      window10,
+      window9,
       () => tabs2.getActiveTabId(),
       (tabId) => planApprovalFor(() => tabs2.getConnection(tabId)),
       (tabId) => tabs2.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false,
       questionChats(tabs2, submissions)
     );
-    this.releases.push(() => disposeUiTools(window10));
+    this.releases.push(() => disposeUiTools(window9));
   }
   getConfigStore() {
     return this.configStore;
@@ -83483,7 +83575,7 @@ var BridgeHost = class extends PageHost {
     this.notices?.update();
   }
   /** The handlers behind the pages' calls. */
-  registerPages(window10, context3, { ownMachine, afterOpening, recover }) {
+  registerPages(window9, context3, { ownMachine, afterOpening, recover }) {
     const { configStore, tabManager: tabs2, mcpManager: connectors } = this;
     const config = () => configStore.get();
     const getTabManager = () => tabs2;
@@ -83496,7 +83588,7 @@ var BridgeHost = class extends PageHost {
       configStore,
       getTabManager,
       getUserCwd,
-      getMainWindow: () => window10,
+      getMainWindow: () => window9,
       forgetDeliverySessions: () => this.forgetDeliverySessions(),
       claimedRestore: (tabId, id) => {
         if (this.submissions?.keptDraft(tabId, id))
@@ -83521,7 +83613,7 @@ var BridgeHost = class extends PageHost {
       compatibility: { config, servers: () => connectors.getServers() }
     });
     registerSourcesIPC(reloadPlugins, configStore.firstUse);
-    this.releases.push(registerMarketplaceIPC(() => window10, reloadPlugins), registerLogsIPC(window10), registerExtensionsIPC({
+    this.releases.push(registerMarketplaceIPC(() => window9, reloadPlugins), registerLogsIPC(window9), registerExtensionsIPC({
       connectors,
       folder: getUserCwd,
       restartPlugins: this.plugins.restart,
@@ -83725,60 +83817,37 @@ var BridgeHost2 = class extends BridgeHost {
 };
 
 // src/editor-context.ts
-var vscode8 = __toESM(require("vscode"), 1);
+var kaminide = __toESM(require("kaminide"), 1);
 init_host_compat();
-var EDITOR_SELECTION_DEBOUNCE_MS = 120;
-var MAX_SELECTION_TEXT = 4e4;
-function snapshot() {
-  const ed = vscode8.window.activeTextEditor;
-  if (!ed || ed.document.uri.scheme !== "file") return null;
-  const s = ed.selection;
-  const last = s.end.character === 0 && s.end.line > s.start.line ? s.end.line - 1 : s.end.line;
-  const raw = ed.document.getText(s);
-  const text8 = raw.length > MAX_SELECTION_TEXT ? `${raw.slice(0, MAX_SELECTION_TEXT)}
-\u2026 [truncated]` : raw;
-  return {
-    path: ed.document.uri.fsPath,
-    // VS Code positions are 0-based; the editor-context payload (per CLAUDE.md)
-    // is 1-based inclusive line numbers.
-    startLine: s.start.line + 1,
-    endLine: last + 1,
-    text: text8
-  };
-}
-function installEditorContext(host) {
-  let timer;
-  const push = () => host.broadcast("editor-selection", snapshot());
-  const schedule = () => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(push, EDITOR_SELECTION_DEBOUNCE_MS);
-  };
-  ipcMain.handle("get-editor-selection", () => snapshot());
-  const subs = [
-    vscode8.window.onDidChangeActiveTextEditor(schedule),
-    vscode8.window.onDidChangeTextEditorSelection(schedule)
-  ];
-  return { dispose: () => {
-    if (timer) clearTimeout(timer);
-    for (const d of subs) d.dispose();
+function installEditorContext(host, chats3) {
+  const sessions14 = kaminide.sessions;
+  const snapshot = (id) => sessions14.getEditorSelection?.(id) ?? null;
+  ipcMain.handle("get-editor-selection", (_event, tabId) => {
+    const id = chats3.sessionOf(tabId);
+    return id && chats3.chatOf(id) === tabId ? { tabId, selection: snapshot(id) } : null;
+  });
+  return sessions14.onDidChangeEditorSelection?.((id) => {
+    const tabId = chats3.chatOf(id);
+    if (tabId && chats3.sessionOf(tabId) === id) host.broadcast("editor-selection", tabId, snapshot(id));
+  }) ?? { dispose() {
   } };
 }
 
 // src/mcp-status-bar.ts
-var vscode9 = __toESM(require("vscode"), 1);
+var vscode8 = __toESM(require("vscode"), 1);
 var OPEN_MCP_COMMAND = "claude-bridge.openMcpSettings";
 var MCP_SETTINGS_VIEW = "claudeBridgeCzMcp";
 var MCP_STATUS_PRIORITY = 50;
 var COLOR_CONNECTED = "#3fb950";
 var COLOR_ERROR = "#f85149";
 function installMcpStatusBar(mgr) {
-  const cmd = vscode9.commands.registerCommand(OPEN_MCP_COMMAND, () => {
-    void vscode9.commands.executeCommand(`${MCP_SETTINGS_VIEW}.focus`);
+  const cmd = vscode8.commands.registerCommand(OPEN_MCP_COMMAND, () => {
+    void vscode8.commands.executeCommand(`${MCP_SETTINGS_VIEW}.focus`);
   });
-  const conn = vscode9.window.createStatusBarItem(vscode9.StatusBarAlignment.Left, MCP_STATUS_PRIORITY);
+  const conn = vscode8.window.createStatusBarItem(vscode8.StatusBarAlignment.Left, MCP_STATUS_PRIORITY);
   conn.command = OPEN_MCP_COMMAND;
   conn.color = COLOR_CONNECTED;
-  const err = vscode9.window.createStatusBarItem(vscode9.StatusBarAlignment.Left, MCP_STATUS_PRIORITY - 1);
+  const err = vscode8.window.createStatusBarItem(vscode8.StatusBarAlignment.Left, MCP_STATUS_PRIORITY - 1);
   err.command = OPEN_MCP_COMMAND;
   err.color = COLOR_ERROR;
   let last = "";
@@ -83822,7 +83891,7 @@ function installMcpStatusBar(mgr) {
 }
 
 // src/sessions-bridge.ts
-var kaminide9 = __toESM(require("kaminide"), 1);
+var kaminide10 = __toESM(require("kaminide"), 1);
 init_host_compat();
 init_session_activation();
 
@@ -83838,9 +83907,9 @@ function readBridgeMeta(metadata) {
     ...typeof meta.model === "string" && meta.model ? { model: meta.model } : {}
   };
 }
-function agentForNewChat(meta, pending6, defaultEngine) {
+function agentForNewChat(meta, pending7, defaultEngine) {
   if (meta?.engine) return { engine: meta.engine, ...meta.model ? { model: meta.model } : {} };
-  if (pending6) return pending6;
+  if (pending7) return pending7;
   return { engine: defaultEngine };
 }
 function bridgeMetaFor(conversationId, cwd, engine) {
@@ -83848,7 +83917,7 @@ function bridgeMetaFor(conversationId, cwd, engine) {
 }
 
 // src/chat-adoption.ts
-var kaminide = __toESM(require("kaminide"), 1);
+var kaminide2 = __toESM(require("kaminide"), 1);
 var ChatAdoption = class {
   constructor(host, pairs, bind, forget) {
     this.host = host;
@@ -83891,26 +83960,26 @@ var ChatAdoption = class {
     const tab = tm.getTab(tabId);
     if (this.disposed || !tab || this.pairs.sessions.has(tabId)) return;
     const conversationId = tab.conversationId ?? null;
-    let owner3 = conversationId ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
+    let owner3 = conversationId ? kaminide2.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
     const previous = owner3 && this.pairs.tabs.get(owner3.id);
     if (previous && previous !== tabId) {
       if (tm.getTab(previous)?.conversationId === conversationId) return;
       this.forget(previous);
     }
     if (!owner3) {
-      const pending6 = {};
-      this.pending = pending6;
+      const pending7 = {};
+      this.pending = pending7;
       try {
         const cwd = tab.config.cwd;
-        const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
-        owner3 = await kaminide.sessions.createSession(project ? { projectId: project.id } : {});
+        const project = cwd ? kaminide2.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
+        owner3 = await kaminide2.sessions.createSession(project ? { projectId: project.id } : {});
         if (!this.disposed && tm.getTab(tabId) && !this.pairs.sessions.has(tabId)) this.bind(owner3.id, tabId);
       } finally {
         this.pending = void 0;
-        if (!this.disposed) pending6.selected?.();
+        if (!this.disposed) pending7.selected?.();
       }
       if (this.disposed || !tm.getTab(tabId)) return;
-      await kaminide.sessions.updateSession(owner3.id, {
+      await kaminide2.sessions.updateSession(owner3.id, {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
         ...tab.sessionTitle ? { name: tab.sessionTitle } : {}
       });
@@ -83918,16 +83987,16 @@ var ChatAdoption = class {
     if (previous && previous !== tabId && tm.getTab(previous)) this.enqueue(previous);
     if (this.disposed || !tm.getTab(tabId)) return;
     if (!this.pairs.sessions.has(tabId)) this.bind(owner3.id, tabId);
-    if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner3.id)
-      kaminide.sessions.setActiveSession(owner3.id);
+    if (tm.getActiveTabId() === tabId && kaminide2.sessions.active?.id !== owner3.id)
+      kaminide2.sessions.setActiveSession(owner3.id);
   }
 };
 
 // src/delete-native-session.ts
-var kaminide2 = __toESM(require("kaminide"), 1);
+var kaminide3 = __toESM(require("kaminide"), 1);
 async function deleteNativeSession(host, kaminSessionId, tabId, forgetTab) {
   const tm = host.getTabManager();
-  const currentSession = () => kaminide2.sessions.all.find((x) => x.id === kaminSessionId);
+  const currentSession = () => kaminide3.sessions.all.find((x) => x.id === kaminSessionId);
   const s = currentSession();
   const tab = tabId ? tm.getTab(tabId) : void 0;
   if (!s && !tab) return { ok: false, error: "This conversation no longer exists." };
@@ -83947,7 +84016,7 @@ async function deleteNativeSession(host, kaminSessionId, tabId, forgetTab) {
     if (currentId && currentId !== conversationId || tabId && tm.getTab(tabId)) return { ok: true };
   } else if (tabId && tab) tm.closeTab(tabId);
   if (tabId && !tm.getTab(tabId)) forgetTab(tabId);
-  kaminide2.sessions.deleteSession(kaminSessionId);
+  kaminide3.sessions.deleteSession(kaminSessionId);
   return { ok: true };
 }
 
@@ -83976,7 +84045,7 @@ var DisplayGap = class {
 
 // src/native-draft-chats.ts
 var import_crypto11 = require("crypto");
-var kaminide3 = __toESM(require("kaminide"), 1);
+var kaminide4 = __toESM(require("kaminide"), 1);
 var sessionDraftKey = (sessionId) => `session-${(0, import_crypto11.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
 function sessionDraftChats(tabToSession, tm) {
   return {
@@ -83986,14 +84055,14 @@ function sessionDraftChats(tabToSession, tm) {
     },
     // A chat lives while its session does, open in a tab or not.
     live: () => [
-      ...kaminide3.sessions.all.map((session) => sessionDraftKey(session.id)),
+      ...kaminide4.sessions.all.map((session) => sessionDraftKey(session.id)),
       ...tm.listTabs().filter((tab) => !tabToSession.has(tab.id)).map((tab) => tab.id)
     ]
   };
 }
 
 // src/new-chats.ts
-var kaminide4 = __toESM(require("kaminide"), 1);
+var kaminide5 = __toESM(require("kaminide"), 1);
 var NewChats = class {
   constructor(host) {
     this.host = host;
@@ -84018,11 +84087,11 @@ var NewChats = class {
     const choice = { engine, ...typeof model === "string" && model ? { model } : {} };
     this.pending = choice;
     try {
-      const projectId = kaminide4.sessions.active?.projectId;
-      const session = await kaminide4.sessions.createSession(projectId ? { projectId } : {});
+      const projectId = kaminide5.sessions.active?.projectId;
+      const session = await kaminide5.sessions.createSession(projectId ? { projectId } : {});
       const meta = { conversationId: null, cwd: null, ...choice };
-      await kaminide4.sessions.updateSession(session.id, { metadata: { bridge: meta } });
-      kaminide4.sessions.setActiveSession(session.id);
+      await kaminide5.sessions.updateSession(session.id, { metadata: { bridge: meta } });
+      kaminide5.sessions.setActiveSession(session.id);
     } finally {
       this.pending = null;
     }
@@ -84069,7 +84138,7 @@ var NativeRespawnState = class {
     }
   }
   /** True when a previous child's journal was consumed (this is a respawn). */
-  restore(sessions13, active4) {
+  restore(sessions14, active4) {
     if (this.generation <= 1 || !this.config().token) return false;
     let saved;
     try {
@@ -84079,7 +84148,7 @@ var NativeRespawnState = class {
     }
     if (!saved || !Array.isArray(saved.tabs) || saved.parent !== process.ppid || saved.generation >= this.generation || saved.scope !== this.scope())
       return false;
-    const nativeSessions = new Map(sessions13.map((s) => [s.id, s]));
+    const nativeSessions = new Map(sessions14.map((s) => [s.id, s]));
     const cfg = this.config();
     for (const tab of saved.tabs) {
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue;
@@ -84109,7 +84178,7 @@ var NativeRespawnState = class {
   }
   async save() {
     if (this.generation === 0) return;
-    const snapshot2 = {
+    const snapshot = {
       parent: process.ppid,
       generation: this.generation,
       scope: this.scope(),
@@ -84152,7 +84221,7 @@ var NativeRespawnState = class {
       await enqueueState(this.file, async () => {
         const hash = (0, import_crypto12.createHash)("sha256");
         const parts = [];
-        for await (const part of jsonChunks(snapshot2)) {
+        for await (const part of jsonChunks(snapshot)) {
           parts.push(part);
           hash.update(part);
         }
@@ -84169,10 +84238,10 @@ var NativeRespawnState = class {
 };
 
 // src/native-session-record.ts
-var kaminide5 = __toESM(require("kaminide"), 1);
+var kaminide6 = __toESM(require("kaminide"), 1);
 function nativeSessionRecord(s) {
   const meta = readBridgeMeta(s.metadata);
-  const projectFolder = kaminide5.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? void 0;
+  const projectFolder = kaminide6.sessions.projects.find((p) => p.id === s.projectId)?.folderPath ?? void 0;
   return {
     // The chat's own folder, as it was opened. The IDE files a chat opened in a
     // folder that is not one of its projects under the open project, and that
@@ -84194,13 +84263,13 @@ function chatKeyOf(tab) {
 function rememberChatKey(sessionId, tab) {
   const metadata = chatKeyOf(tab);
   if (!metadata.bridgeChatKey) return;
-  const session = kaminide5.sessions.all.find((s) => s.id === sessionId);
+  const session = kaminide6.sessions.all.find((s) => s.id === sessionId);
   if (session?.metadata?.bridgeChatKey !== metadata.bridgeChatKey)
-    void kaminide5.sessions.updateSession(sessionId, { metadata });
+    void kaminide6.sessions.updateSession(sessionId, { metadata });
 }
 
 // src/session-indicators.ts
-var kaminide6 = __toESM(require("kaminide"), 1);
+var kaminide7 = __toESM(require("kaminide"), 1);
 var KEYS = ["bridgeStatus", "bridgeWorking", "bridgeAsks"];
 var SessionIndicators = class {
   constructor(owners) {
@@ -84243,7 +84312,7 @@ var SessionIndicators = class {
       for (const key2 of KEYS) if (patch[key2] === row2.last[key2]) delete patch[key2];
       if (!Object.keys(patch).length) return;
       Object.assign(row2.last, patch);
-      void kaminide6.sessions.updateSession(row2.owner, { metadata: { ...patch } }).catch((error) => {
+      void kaminide7.sessions.updateSession(row2.owner, { metadata: { ...patch } }).catch((error) => {
         for (const key2 of KEYS) if (row2.last[key2] === patch[key2]) delete row2.last[key2];
         console.warn("[sessions] Could not update session indicators", error);
       });
@@ -84254,8 +84323,8 @@ var SessionIndicators = class {
     const row2 = this.rows.get(tabId);
     this.rows.delete(tabId);
     if (!closed || !row2 || row2.last.bridgeStatus === "disconnected" && !row2.last.bridgeWorking && !row2.last.bridgeAsks) return;
-    if (!kaminide6.sessions.all.some((session) => session.id === row2.owner)) return;
-    void kaminide6.sessions.updateSession(row2.owner, {
+    if (!kaminide7.sessions.all.some((session) => session.id === row2.owner)) return;
+    void kaminide7.sessions.updateSession(row2.owner, {
       metadata: { bridgeStatus: "disconnected", bridgeWorking: false, ...row2.last.bridgeAsks ? { bridgeAsks: false } : {} }
     }).catch((error) => console.warn("[sessions] Could not reset closed session indicators", error));
   }
@@ -84265,17 +84334,17 @@ var SessionIndicators = class {
 };
 
 // src/session-menu.ts
-var kaminide7 = __toESM(require("kaminide"), 1);
+var kaminide8 = __toESM(require("kaminide"), 1);
 var import_node_child_process14 = require("node:child_process");
 var import_node_path108 = require("node:path");
 async function sessionMenu(id, action) {
-  const session = kaminide7.sessions.all.find((s) => s.id === id);
+  const session = kaminide8.sessions.all.find((s) => s.id === id);
   if (!session) return { ok: false, error: "Session no longer available." };
-  const cwd = kaminide7.sessions.projects.find((p) => p.id === session.projectId)?.folderPath;
+  const cwd = kaminide8.sessions.projects.find((p) => p.id === session.projectId)?.folderPath;
   if (action === "state") return { ok: true, pinned: !!session.pinned, hasFolder: !!cwd };
   if (action === "pin" || action === "unpin") {
     const pinned = action === "pin";
-    const updated = await kaminide7.sessions.updateSession(id, { pinned });
+    const updated = await kaminide8.sessions.updateSession(id, { pinned });
     return updated?.pinned === pinned ? { ok: true, pinned } : { ok: false, error: "Could not update pinned state." };
   }
   if (action !== "terminal" && action !== "explorer") return { ok: false, error: "Unknown session action." };
@@ -84354,7 +84423,7 @@ var ViewResync = class {
 };
 
 // src/warm-pool.ts
-var kaminide8 = __toESM(require("kaminide"), 1);
+var kaminide9 = __toESM(require("kaminide"), 1);
 var RESTORE_DELAY_MS = 4e3;
 var POOL_MAX = 4;
 var JOURNAL_RETRY_MS = 2e3;
@@ -84396,7 +84465,7 @@ var WarmPool = class {
     const tm = this.host.getTabManager();
     const asleep = { background: true, dormant: true };
     for (const { chatKey, conversation, engine, model, effort, cwd, queued: queued2, closed } of waiting5 ?? []) {
-      const owner3 = kaminide8.sessions.all.find((s) => s.metadata?.bridgeChatKey === chatKey || conversation && readBridgeMeta(s.metadata)?.conversationId === conversation);
+      const owner3 = kaminide9.sessions.all.find((s) => s.metadata?.bridgeChatKey === chatKey || conversation && readBridgeMeta(s.metadata)?.conversationId === conversation);
       if (owner3) {
         const current3 = this.pairs.tabs.get(owner3.id);
         if (!queued2 || !owner3.open || this.closed.has(owner3.id) || current3 && tm.getTab(current3)) continue;
@@ -84416,8 +84485,8 @@ var WarmPool = class {
     const cfg = this.host.getConfigStore().get();
     if (!cfg.token) return;
     const tm = this.host.getTabManager();
-    const activeId = kaminide8.sessions.active?.id;
-    const candidates = kaminide8.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closed.has(s.id)).sort((a, b) => b.lastOpened - a.lastOpened);
+    const activeId = kaminide9.sessions.active?.id;
+    const candidates = kaminide9.sessions.all.filter((s) => s.open && s.id !== activeId && !this.closed.has(s.id)).sort((a, b) => b.lastOpened - a.lastOpened);
     const seen = /* @__PURE__ */ new Set();
     let warmed = 0;
     for (const s of candidates) {
@@ -84512,12 +84581,12 @@ var SessionsBridge = class {
     });
     this.subs.push({ dispose: this.host.getConfigStore().onDidChange(({ token }) => {
       if (!token) return;
-      this.onActive(kaminide9.sessions.active);
+      this.onActive(kaminide10.sessions.active);
       this.warm.schedule();
     }) });
     this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()));
     const respawned = this.storageDir ? this.recover(this.storageDir) : false;
-    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide9.sessions.active, respawned);
+    if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide10.sessions.active, respawned);
     this.recovery?.save();
     this.warm.schedule(respawned);
   }
@@ -84526,7 +84595,7 @@ var SessionsBridge = class {
     const tm = this.host.getTabManager();
     const update = (tabId, patch) => {
       const kid = this.pairs.sessions.get(tabId);
-      if (kid) void kaminide9.sessions.updateSession(kid, patch);
+      if (kid) void kaminide10.sessions.updateSession(kid, patch);
     };
     this.follow(tm.hooks, "onConversationId", (tabId, conversationId) => {
       const cwd = tm.getTab(tabId)?.config.cwd ?? null;
@@ -84552,29 +84621,29 @@ var SessionsBridge = class {
   followSessions() {
     this.subs.push(setSessionActivateHandler((tabId) => {
       const kid = this.pairs.sessions.get(tabId);
-      if (kid) kaminide9.sessions.setActiveSession(kid);
+      if (kid) kaminide10.sessions.setActiveSession(kid);
     }));
     this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) });
     this.subs.push(
-      kaminide9.sessions.onDidChangeActiveSession((s) => {
+      kaminide10.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true);
         if (s) this.displayGap.activated(s.id);
         this.publishDisplayGap();
       })
     );
-    this.subs.push(kaminide9.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
+    this.subs.push(kaminide10.sessions.onDidChangeSessions((e) => this.onSessionsChanged(e)));
   }
   /** The tabs of a replaced extension host, and what its frames name. True when there were any. */
   recover(storageDir) {
     const tm = this.host.getTabManager();
-    const { sessions: sessions13, tabs: tabs2 } = this.pairs;
+    const { sessions: sessions14, tabs: tabs2 } = this.pairs;
     const recovery = new NativeRespawnState(
       storageDir,
       tm,
       () => this.host.getConfigStore().get(),
-      sessions13,
+      sessions14,
       tabs2,
-      () => kaminide9.sessions.active
+      () => kaminide10.sessions.active
     );
     this.recovery = recovery;
     const previous = recovery.previousTabs();
@@ -84583,7 +84652,7 @@ var SessionsBridge = class {
       if (tm.getTab(tabId) || !native2) return void 0;
       return tabs2.get(native2) ?? null;
     });
-    const respawned = recovery.restore(kaminide9.sessions.all, kaminide9.sessions.active);
+    const respawned = recovery.restore(kaminide10.sessions.all, kaminide10.sessions.active);
     this.subs.push({ dispose: tm.onDidChangeTabs(() => recovery.save()) });
     return respawned;
   }
@@ -84594,7 +84663,7 @@ var SessionsBridge = class {
   regen(tabId, kaminId) {
     const tab = this.host.getTabManager().getTab(tabId);
     if (!tab || tab.connection.isIdentityHeld()) return;
-    if (kaminId) void kaminide9.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
+    if (kaminId) void kaminide10.sessions.updateSession(kaminId, { metadata: { nameSetByUser: false } });
     this.host.regenerateTitle(tabId);
   }
   /** From the native session context menu (host renderer → command). */
@@ -84604,7 +84673,7 @@ var SessionsBridge = class {
   }
   async runSessionMenu(tabId, action) {
     const id = typeof tabId === "string" && this.pairs.sessions.get(tabId);
-    if (!id || this.pairs.tabs.get(id) !== tabId || kaminide9.sessions.active?.id !== id) {
+    if (!id || this.pairs.tabs.get(id) !== tabId || kaminide10.sessions.active?.id !== id) {
       return { ok: false, error: "This session is no longer active." };
     }
     if (action === "delete") {
@@ -84662,14 +84731,14 @@ var SessionsBridge = class {
   /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
    *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
-    const unset = !this.host.getConfigStore().get().token && kaminide9.sessions.active;
+    const unset = !this.host.getConfigStore().get().token && kaminide10.sessions.active;
     if (unset) return this.displayGap.changed(unset.id, true);
     const activeTab2 = this.host.getTabManager().getActiveTabId();
     const kid = activeTab2 && this.pairs.sessions.get(activeTab2);
     if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
   displayGap = new DisplayGap((kid, showing) => {
-    void kaminide9.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
+    void kaminide10.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
   });
   /** A tab closed (by anyone): drop its mapping and keep its session closed. */
   noteTabClosed(tabId) {
@@ -84693,7 +84762,7 @@ var SessionsBridge = class {
     const choice = choiceUpdate(kid, this.host.getTabManager().getTab(tabId), this.lastChoice.get(tabId));
     if (!kid || !choice) return;
     this.lastChoice.set(tabId, choice.key);
-    void kaminide9.sessions.updateSession(kid, {
+    void kaminide10.sessions.updateSession(kid, {
       metadata: { bridgeEngine: choice.engine ?? null, bridgeModel: choice.model ?? null, bridgeEffort: choice.effort ?? null }
     });
   }
@@ -84701,13 +84770,15 @@ var SessionsBridge = class {
   drafts() {
     return this.host.getDrafts?.();
   }
-  /** The tab a page of this session shows. */
   chatOf(sessionId) {
     return this.pairs.tabs.get(sessionId);
   }
+  sessionOf(tabId) {
+    return this.pairs.sessions.get(tabId);
+  }
   /** The session is on screen beside the active one: it needs its chat. */
   showBeside(sessionId) {
-    const session = kaminide9.sessions.all.find(({ id }) => id === sessionId);
+    const session = kaminide10.sessions.all.find(({ id }) => id === sessionId);
     if (!session?.open || this.closedSessions.has(sessionId)) return;
     const tabId = this.pairs.tabs.get(sessionId);
     if (tabId && this.host.getTabManager().getTab(tabId)) this.host.getTabManager().attachDormant(tabId, true);
@@ -84755,7 +84826,7 @@ var SessionsBridge = class {
 };
 
 // src/native-session-titles.ts
-var kaminide10 = __toESM(require("kaminide"), 1);
+var kaminide11 = __toESM(require("kaminide"), 1);
 
 // src/native-title-sync.ts
 var NativeTitleSync = class {
@@ -84828,14 +84899,14 @@ var NativeTitleSync = class {
 function installNativeSessionTitles(host) {
   const sync = new NativeTitleSync();
   const update = () => {
-    const names2 = kaminide10.sessions.all.flatMap((session) => {
+    const names2 = kaminide11.sessions.all.flatMap((session) => {
       const id = readBridgeMeta(session.metadata)?.conversationId;
       if (!id || session.metadata?.nameSetByUser !== true || !session.name.trim()) return [];
       return [{ id, title: session.name.slice(0, 256), source: "custom" }];
     });
     sync.update(host.getConfigStore().get(), names2);
   };
-  const changed2 = kaminide10.sessions.onDidChangeSessions(update);
+  const changed2 = kaminide11.sessions.onDidChangeSessions(update);
   const hooks = host.getTabManager().hooks;
   const previous = hooks.onStatus;
   const status = (...args) => {
@@ -84907,20 +84978,20 @@ var CUSTOMIZE_VIEW_IDS = [
 ];
 
 // src/chat-views.ts
-var kaminide11 = __toESM(require("kaminide"), 1);
+var kaminide12 = __toESM(require("kaminide"), 1);
 var chatViewId = (sessionId) => `claudeBridgeChat.${sessionId}`;
-var nameOf = (sessionId) => kaminide11.sessions.all.find(({ id }) => id === sessionId)?.name;
+var nameOf = (sessionId) => kaminide12.sessions.all.find(({ id }) => id === sessionId)?.name;
 var ChatViews = class {
-  constructor(host, sessions13, register) {
+  constructor(host, sessions14, register) {
     this.host = host;
-    this.sessions = sessions13;
+    this.sessions = sessions14;
     this.register = register;
     this.follow();
     const changes = [
-      kaminide11.sessions.onDidChangeSessions(() => {
+      kaminide12.sessions.onDidChangeSessions(() => {
         this.follow();
       }),
-      kaminide11.sessions.onDidChangeActiveSession(() => {
+      kaminide12.sessions.onDidChangeActiveSession(() => {
         this.places();
       })
     ];
@@ -84933,7 +85004,7 @@ var ChatViews = class {
     this.subscriptions = [...changes.map((change) => () => {
       change.dispose();
     }), token];
-    sessions13.onBound = (sessionId) => {
+    sessions14.onBound = (sessionId) => {
       const page = this.shown.get(sessionId);
       if (!page) return;
       this.draw(sessionId, page);
@@ -84951,7 +85022,9 @@ var ChatViews = class {
     return {
       chat: () => this.sessions.chatOf(sessionId),
       name: () => nameOf(sessionId),
-      front: () => (kaminide11.sessions.active?.id ?? sessionId) === sessionId
+      editor: () => kaminide12.sessions.getEditorSelection?.(sessionId) ?? null,
+      sameAccount: (a, b) => this.host.getTabManager().acts.sameAccount(a, b),
+      front: () => (kaminide12.sessions.active?.id ?? sessionId) === sessionId
     };
   }
   places() {
@@ -84987,7 +85060,7 @@ var ChatViews = class {
   }
   /** Every open session has a view, and only those. */
   follow() {
-    const open = new Set(kaminide11.sessions.all.filter((session) => session.open).map(({ id }) => id));
+    const open = new Set(kaminide12.sessions.all.filter((session) => session.open).map(({ id }) => id));
     for (const [id, view] of this.named) if (!open.has(id)) {
       this.named.delete(id);
       view.dispose();
@@ -85018,7 +85091,7 @@ var TOOLS_VIEWS = /* @__PURE__ */ new Map([
 ]);
 function activate(context3) {
   setTimeout(() => sweepOutputDirectory(), 0).unref?.();
-  const kWindow = kaminide12.window;
+  const kWindow = kaminide13.window;
   if (typeof kWindow?.showTransientMessage === "function") {
     configureTransientNotice((message, options, ...items2) => kWindow.showTransientMessage(message, options, ...items2));
   } else {
@@ -85032,10 +85105,10 @@ function activate(context3) {
     configureOwnedNotices(null);
   }
   const openChat = () => {
-    void vscode10.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode10.commands.executeCommand("workbench.view.extension.claudeBridge"));
+    void vscode9.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode9.commands.executeCommand("workbench.view.extension.claudeBridge"));
   };
   const openTools = () => {
-    void vscode10.commands.executeCommand("claudeBridgePlanView.focus");
+    void vscode9.commands.executeCommand("claudeBridgePlanView.focus");
   };
   const host = new BridgeHost2(context3, {
     // A KaminIDE page takes at most 1 MiB in one post.
@@ -85051,10 +85124,10 @@ function activate(context3) {
       return tabs2.getActiveTabId() === id && connection?.hasConsole() ? connection.getSessionId() : void 0;
     },
     () => {
-      void vscode10.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
+      void vscode9.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
     },
     () => {
-      void vscode10.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
+      void vscode9.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
     },
     // A failed transport drops the request; the next reveal offers it again.
     (view, frame) => host.sendTo(view, frame).catch(() => false)
@@ -85075,7 +85148,7 @@ function activate(context3) {
   };
   stopHost = dispose;
   context3.subscriptions.push({ dispose: () => dispose() });
-  context3.subscriptions.push(installEditorContext(host));
+  context3.subscriptions.push(installEditorContext(host, sessionsBridge));
   context3.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
   context3.subscriptions.push(viewLifetimes);
@@ -85085,7 +85158,7 @@ function activate(context3) {
     if (!panel || panel.warned) return;
     panel.warned = true;
     try {
-      const choice = await vscode10.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
+      const choice = await vscode9.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
       if (choice === "Reload" && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
     } catch (error) {
       console.warn("[bridge] panel recovery failed", error);
@@ -85097,7 +85170,7 @@ function activate(context3) {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
-        const pages2 = vscode10.Uri.joinPath(context3.extensionUri, PAGES_DIR);
+        const pages2 = vscode9.Uri.joinPath(context3.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages2] };
         let loads = 0;
         const load = () => {
@@ -85122,7 +85195,7 @@ function activate(context3) {
         viewLifetimes.bind(view, ...owned);
       }
     };
-    return vscode10.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
+    return vscode9.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
   };
   const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId));
   host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
@@ -85130,42 +85203,42 @@ function activate(context3) {
   for (const id of TOOLS_VIEWS.keys()) context3.subscriptions.push(registerView(id, "tools.html", "tools"));
   for (const id of CUSTOMIZE_VIEW_IDS) context3.subscriptions.push(registerView(id, "customize.html", "customize"));
   context3.subscriptions.push(
-    vscode10.commands.registerCommand("claude-bridge.openChat", openChat),
-    vscode10.commands.registerCommand("claude-bridge.openTools", openTools),
-    vscode10.commands.registerCommand("claude-bridge.reconnect", openChat),
+    vscode9.commands.registerCommand("claude-bridge.openChat", openChat),
+    vscode9.commands.registerCommand("claude-bridge.openTools", openTools),
+    vscode9.commands.registerCommand("claude-bridge.reconnect", openChat),
     // Native session context menu → regenerate the AI title from chat (/rename).
-    vscode10.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
+    vscode9.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
       if (typeof kaminId === "string") sessionsBridge.regenerateTitleByKamin(kaminId);
     }),
     // Everything the extension does itself is also a command: end-to-end
     // tests call these and do not imitate clicks.
     // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
-    vscode10.commands.registerCommand("claude-bridge.sendMessage", (text8, expectedTabId) => typeof text8 === "string" && host.cmdSendMessage(text8, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
+    vscode9.commands.registerCommand("claude-bridge.sendMessage", (text8, expectedTabId) => typeof text8 === "string" && host.cmdSendMessage(text8, expectedTabId)),
+    vscode9.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
+    vscode9.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
+    vscode9.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
+    vscode9.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
     // Tools panel and end-to-end tests: show the uses of a tool in the chat.
-    vscode10.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
+    vscode9.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // The life of a session. The host's own sessions API creates and activates
     // it, and sessionsBridge then opens the tab.
-    vscode10.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide12.sessions.createSession({
+    vscode9.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide13.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode10.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide12.sessions.setActiveSession(kaminId) : false),
-    vscode10.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
-    vscode10.commands.registerCommand(
+    vscode9.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide13.sessions.setActiveSession(kaminId) : false),
+    vscode9.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
+    vscode9.commands.registerCommand(
       "claude-bridge.deleteSession",
       (kaminId) => typeof kaminId === "string" && kaminId ? sessionsBridge.deleteSession(kaminId) : Promise.resolve({ ok: false, error: "Invalid session id." })
     ),
-    vscode10.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
+    vscode9.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
   );
 }
 var stopHost;
 var END_MS = 2e3;
 async function deactivate() {
-  stopHost?.(kaminide12.exitReason?.());
+  stopHost?.(kaminide13.exitReason?.());
   stopHost = void 0;
   disposeShellTools();
   const deadline2 = Date.now() + 5e3;
@@ -85177,6 +85250,10 @@ async function deactivate() {
   activate,
   deactivate
 });
+//! Один короткий запрос списков аккаунта, когда чату отказано и занять сокет не у кого.
+//! Сервер принимает engine:models с токеном до session:create. Чат остаётся на месте.
+//! Отдаём снимок редактора только вкладке этой сессии. На старом хосте
+//! нет сведений о владельце файла, поэтому общий activeTextEditor не используем.
 /*! Bundled license information:
 
 smol-toml/dist/index.cjs:
