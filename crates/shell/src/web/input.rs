@@ -8,7 +8,7 @@ use cef::{ImplBrowser, ImplBrowserHost, MouseButtonType, MouseEvent};
 
 /// Модификаторы CEF (`cef_event_flags_t`), нужные для кликов и колеса.
 pub(super) const FLAG_SHIFT: u32 = 1 << 1;
-const FLAG_CTRL: u32 = 1 << 2;
+pub(super) const FLAG_CTRL: u32 = 1 << 2;
 const FLAG_ALT: u32 = 1 << 3;
 const FLAG_LEFT_DOWN: u32 = 1 << 4;
 const FLAG_MIDDLE_DOWN: u32 = 1 << 5;

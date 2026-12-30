@@ -164,11 +164,11 @@ impl RootView {
             self.zen.reveal = None;
             self.zen.arrival = Arrival::Began(Instant::now());
             self.chat_stays_away();
-        } else if active.is_some() && !self.usual_page_follows() {
+        } else if let Some(chat) = active.filter(|_| !self.usual_page_follows()) {
             // It is told already, and shows another chat until it has this one.
-            self.chat_comes();
+            self.chat_comes(&chat);
             self.reset_cover_retry();
-            self.cover_target = active;
+            self.cover_target = Some(chat);
             self.schedule_loader_tick(cx);
         }
         crate::layout_store::save_patch(serde_json::json!({ "zen": on }));

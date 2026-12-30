@@ -11,7 +11,7 @@ use std::sync::{LazyLock, Mutex};
 use cef::ImplBrowserHost;
 use gpui::{App, Bounds, InputHandler, Pixels, Point, UTF16Selection, Window};
 
-use super::held::send;
+use super::held::text as send;
 
 #[derive(Clone, Default)]
 struct Field {

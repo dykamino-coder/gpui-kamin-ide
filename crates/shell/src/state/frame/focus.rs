@@ -22,6 +22,8 @@ impl RootView {
             if !taken && matches!(self.chat_cover, Some((_, None))) {
                 self.pending_keyboard_view = Some(view);
                 window.request_animation_frame();
+            } else if taken && let Some(chat) = crate::host::webview_documents::chat_of(&view) {
+                crate::web::held::arrived(&view, chat);
             }
         }
         // Апдейт готов к установке: закрываем окно ШТАТНО — main() после

@@ -2,39 +2,113 @@
 //!
 //! The usual view has one page for all chats. Until it shows the chosen one,
 //! what is typed would go into the chat before. So the keys stay here in their
-//! order and go in together as soon as the page says that it shows the chat. A
-//! click is not kept: it was meant for what stood there, and that is gone.
+//! order and go in together as soon as the page says that it shows the chat. If
+//! another chat is chosen before that, they wait for the next time theirs is
+//! there: what was typed is found where it belongs. A click is not kept: it was
+//! meant for what stood there, and that is gone.
 
+use super::super::input::{FLAG_ALT_GR, FLAG_CTRL, FLAG_SHIFT};
+use cef::ImplBrowserHost;
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-type Key = Box<dyn FnOnce(&cef::BrowserHost) + Send>;
+enum Key {
+    Event(cef::KeyEvent),
+    /// A composition: text that no key event carries.
+    Text(Box<dyn FnOnce(&cef::BrowserHost) + Send>),
+}
+
+impl Key {
+    fn press(self, host: &cef::BrowserHost) {
+        match self {
+            Self::Event(event) => host.send_key_event(Some(&event)),
+            Self::Text(put) => put(host),
+        }
+    }
+}
+
+/// What is left of a key when the person goes to another chat.
+trait Left: Sized {
+    fn left(self) -> Option<Self>;
+}
+
+impl Left for Key {
+    fn left(self) -> Option<Self> {
+        match self {
+            Self::Event(mut event) => {
+                event.modifiers = left(event.windows_key_code, event.modifiers)?;
+                Some(Self::Event(event))
+            }
+            text => Some(text),
+        }
+    }
+}
+
+/// The modifiers a key keeps. Nothing is sent or stopped in a chat that was
+/// left: Enter only ends the line there, Escape and Tab do nothing.
+fn left(code: i32, modifiers: u32) -> Option<u32> {
+    const TAB: i32 = 0x09;
+    const ENTER: i32 = 0x0D;
+    const ESCAPE: i32 = 0x1B;
+    match code {
+        TAB | ESCAPE => None,
+        ENTER => Some((modifiers | FLAG_SHIFT) & !(FLAG_CTRL | FLAG_ALT_GR)),
+        _ => Some(modifiers),
+    }
+}
 
 struct Held<K> {
     view: String,
+    chat: String,
     keys: Vec<K>,
 }
 
-/// `pressed`: a button went down while the keys were held; its release is not
-/// for the page either.
 struct State<K> {
     held: Option<Held<K>>,
+    /// Chats that were left before they came, and what was typed for them.
+    waiting: Option<HashMap<String, Vec<K>>>,
+    /// A button went down while the keys were held; its release is not for the
+    /// page either.
     pressed: bool,
 }
 
-impl<K> State<K> {
+impl<K: Left> State<K> {
     const fn new() -> Self {
         Self {
             held: None,
+            waiting: None,
             pressed: false,
         }
     }
 
-    /// Keys of a choice before this one belong to a chat that never came.
-    fn begin(&mut self, view: &str) {
+    /// The page `view` is to show `chat`. Chosen again, it keeps its keys.
+    fn begin(&mut self, view: &str, chat: &str) {
+        if self.held.as_ref().is_some_and(|held| held.chat == chat) {
+            return;
+        }
+        self.leave();
         self.held = Some(Held {
             view: view.to_owned(),
-            keys: Vec::new(),
+            chat: chat.to_owned(),
+            keys: self.take(chat),
         });
+    }
+
+    /// The chat is not coming now; its keys wait for it.
+    fn leave(&mut self) {
+        let Some(held) = self.held.take() else {
+            return;
+        };
+        let keys: Vec<K> = held.keys.into_iter().filter_map(K::left).collect();
+        if !keys.is_empty() {
+            let waiting = self.waiting.get_or_insert_default();
+            waiting.entry(held.chat).or_default().extend(keys);
+        }
+    }
+
+    fn take(&mut self, chat: &str) -> Vec<K> {
+        let waiting = self.waiting.as_mut();
+        waiting.and_then(|w| w.remove(chat)).unwrap_or_default()
     }
 
     /// The key comes back when it can go to its page now.
@@ -63,34 +137,53 @@ fn state() -> MutexGuard<'static, State<Key>> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Another chat was chosen for the page `view`.
-pub(crate) fn begin(view: &str) {
-    state().begin(view);
+fn press_all(view: &str, keys: Vec<Key>) {
+    for key in keys {
+        crate::web::input::on_browser(view, move |host| key.press(host));
+    }
+}
+
+/// The chat `chat` was chosen for the page `view`.
+pub(crate) fn begin(view: &str, chat: &str) {
+    state().begin(view, chat);
 }
 
 /// The page shows the chosen chat: what was typed since goes in, in its order.
 pub(crate) fn release() {
     let mut state = state();
-    let Some(Held { view, keys }) = state.held.take() else {
-        return;
-    };
-    // Under the lock: a key pressed now comes after these.
-    for key in keys {
-        crate::web::input::on_browser(&view, key);
+    if let Some(held) = state.held.take() {
+        // Under the lock: a key pressed now comes after these.
+        press_all(&held.view, held.keys);
     }
 }
 
-/// The chosen chat does not come: nothing of it may go into another.
-pub(crate) fn forget() {
-    state().held = None;
-}
-
-/// A key or typed text for the page `view`.
-pub(in crate::web) fn send(view: &str, key: impl FnOnce(&cef::BrowserHost) + Send + 'static) {
+/// The page `view`, which shows only `chat`, has the keyboard now.
+pub(crate) fn arrived(view: &str, chat: &str) {
     let mut state = state();
-    if let Some(key) = state.keep(view, Box::new(key)) {
-        crate::web::input::on_browser(view, key);
+    let keys = state.take(chat);
+    press_all(view, keys);
+}
+
+/// The chosen chat does not come, or it is shown elsewhere.
+pub(crate) fn leave() {
+    state().leave();
+}
+
+fn send(view: &str, key: Key) {
+    let mut state = state();
+    if let Some(key) = state.keep(view, key) {
+        press_all(view, vec![key]);
     }
+}
+
+/// A key for the page `view`.
+pub(in crate::web) fn key(view: &str, event: cef::KeyEvent) {
+    send(view, Key::Event(event));
+}
+
+/// Composed text for the page `view`.
+pub(in crate::web) fn text(view: &str, put: impl FnOnce(&cef::BrowserHost) + Send + 'static) {
+    send(view, Key::Text(Box::new(put)));
 }
 
 pub(in crate::web) fn drops_click(view: &str, up: bool) -> bool {
@@ -98,45 +191,5 @@ pub(in crate::web) fn drops_click(view: &str, up: bool) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::State;
-
-    #[test]
-    fn keys_wait_for_the_chosen_chat_and_only_for_it() {
-        let mut state = State::new();
-        assert_eq!(state.keep("chat", 'a'), Some('a'), "no chat was chosen");
-        state.begin("chat");
-        assert_eq!(state.keep("console", 'b'), Some('b'), "another page");
-        assert_eq!(
-            [state.keep("chat", 'c'), state.keep("chat", 'd')],
-            [None; 2]
-        );
-        assert_eq!(state.held.take().unwrap().keys, ['c', 'd']);
-        assert_eq!(state.keep("chat", 'e'), Some('e'));
-    }
-
-    #[test]
-    fn keys_of_a_chat_that_never_came_do_not_go_into_the_next() {
-        let mut state = State::new();
-        state.begin("chat");
-        state.keep("chat", 'a');
-        state.begin("chat");
-        state.keep("chat", 'b');
-        assert_eq!(state.held.take().unwrap().keys, ['b']);
-    }
-
-    #[test]
-    fn a_click_on_the_chat_before_is_dropped_whole() {
-        let mut state = State::<char>::new();
-        assert!(!state.drops_click("chat", false));
-        state.begin("chat");
-        assert!(
-            !state.drops_click("chat", true),
-            "pressed before the choice"
-        );
-        assert!(state.drops_click("chat", false));
-        state.held = None;
-        assert!(state.drops_click("chat", true), "its release as well");
-        assert!(!state.drops_click("chat", false));
-    }
-}
+#[path = "held_tests.rs"]
+mod tests;
