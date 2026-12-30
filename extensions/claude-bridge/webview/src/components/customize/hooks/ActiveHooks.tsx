@@ -3,6 +3,7 @@
 // list-row rendering are in sibling modules to keep this thin.
 
 import { Strip } from '../../ui/Strip'
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { activeTabId, tabs } from '../../../signals/tabs'
@@ -43,8 +44,8 @@ type HooksByEvent = Record<string, HookMatcher[]>
 
 export function ActiveHooks(): JSX.Element {
   const tab = tabs.value.find(row => row.id === activeTabId.value)
-  const sessionId = tab?.status === 'connected' ? tab.sessionId : undefined
-  return <SessionHooks key={sessionId ?? ''} sessionId={sessionId} folder={tab?.cwd} />
+  const sessionId = tab?.status === 'connected' && !tab.dormant ? tab.sessionId : undefined
+  return <SessionHooks key={JSON.stringify([sessionId, tab?.cwd])} sessionId={sessionId} folder={tab?.cwd} />
 }
 
 function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: string }): JSX.Element {
@@ -54,6 +55,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   const [userHooks, setUserHooks] = useState<HooksByEvent>({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [configured, setConfigured] = useState(!sessionId)
   const [editor, setEditor] = useState<EditedHook | null>(null)
   const [showTest, setShowTest] = useState(false)
   const [filter, setFilter] = useState('')
@@ -66,17 +68,22 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
     if (showSpinner) setLoading(true)
     setLoadError(null)
     try {
-      const [settingsList, active] = await Promise.all([
-        ownErrors(bridge).hooksList(),
-        sessionId ? ownErrors(bridge).hooksActive(sessionId) : { hooks: [] },
-      ])
+      const api = ownErrors(bridge)
+      // A restored chat can keep its old session id after the server has
+      // retired it. Its settings are still here, even without a live registry.
+      const live = sessionId ? api.hooksActive(sessionId).catch(() => null) : null
+      const [settingsList, active] = await Promise.all([api.hooksList(), live])
       if (request !== generation.current) return
-      if (!Array.isArray(active?.hooks)) throw new Error("The host sent no hooks.")
-      const flat = (active?.hooks ?? []) as unknown as FlatHook[]
+      const local = !Array.isArray(active?.hooks)
+      const rows = local ? await api.hooksListAll(folder) : active
+      if (request !== generation.current) return
+      if (!Array.isArray(rows?.hooks)) throw new Error('Could not read your hook settings.')
+      const flat = rows.hooks as unknown as FlatHook[]
       const user = (settingsList?.hooks ?? {}) as unknown as HooksByEvent
+      setConfigured(local)
       setFlatHooks(flat)
       setUserHooks(user)
-      if (sessionId) writePanelCache('hooks.active.v2', { sessionId, flat, user })
+      if (sessionId && !local) writePanelCache('hooks.active.v2', { sessionId, flat, user })
     } catch (error) {
       // Surface the failure so a broken load reads as "couldn't load" (PanelError
       // + Retry) instead of silently falling through to the "No hooks" empty state.
@@ -120,7 +127,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   return (
     <ThreeColumnPanel>
       <ThreeColumnList
-        title="Active hooks"
+        title={configured ? 'Configured hooks' : 'Active hooks'}
         searchValue={filter}
         onSearchChange={setFilter}
         searchPlaceholder="Search hooks, plugins or scripts…"
@@ -132,13 +139,20 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
         }
       >
         {folder && <ProjectHooksReview folder={folder} />}
+        {!loading && !loadError && configured && (
+          <div role="status" style="padding:var(--space-3);color:var(--text-secondary);font-size:var(--fs-sm)">
+            {sessionId ? <>Showing saved settings. We couldn’t check which hooks are active in this chat.{' '}
+              <Button size="compact" onClick={() => void refresh()}>Retry</Button></>
+              : 'No connected chat. Showing saved settings. Connect a chat to see which hooks are active.'}
+          </div>
+        )}
         {loading && <div style="padding:var(--space-3);color:var(--text-muted);font-size:var(--fs-sm)">Loading…</div>}
         {!loading && loadError && (
           <PanelError message={loadError} kept={flatHooks.length > 0} onRetry={() => { setLoading(true); void refresh() }} />
         )}
         {!loading && !loadError && filtered.length === 0 && (
           <EmptyState
-            title={!sessionId ? 'No connected chat.' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
+            title={flatHooks.length ? 'No hooks match the filter.' : configured ? 'No hooks configured.' : 'No active hooks.'}
           />
         )}
         <div data-vertical="" style="position:relative;isolation:isolate">

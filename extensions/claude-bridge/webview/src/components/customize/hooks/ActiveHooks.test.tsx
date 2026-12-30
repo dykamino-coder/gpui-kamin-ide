@@ -23,7 +23,7 @@ it('loads hooks when the selected chat connects and discards a superseded sessio
   const active = vi.fn((session: string) => session === 'first'
     ? new Promise<{ hooks: never[] }>(resolve => { complete = resolve })
     : Promise.resolve({ hooks: [] }))
-  window.kaminBridge = { hooksList: async () => ({ hooks: {} }), hooksActive: active } as unknown as typeof window.kaminBridge
+  window.kaminBridge = { hooksList: async () => ({ hooks: {} }), hooksListAll: async () => ({ hooks: [] }), hooksActive: active } as unknown as typeof window.kaminBridge
   const setTab = async (sessionId?: string) => {
     await act(async () => {
       tabs.value = [{ id: 'tab', status: sessionId ? 'connected' : 'connecting', sessionId } as TabInfo]
@@ -43,6 +43,33 @@ it('loads hooks when the selected chat connects and discards a superseded sessio
   expect(cache.write.mock.calls).toHaveLength(1)
   expect(cache.write).toHaveBeenCalledWith('hooks.active.v2', expect.objectContaining({ sessionId: 'second' }))
   expect(container.textContent).toContain('No active hooks.')
+})
+
+it('shows settings for the sleeping chat’s folder and never caches them as live', async () => {
+  const hooksActive = vi.fn().mockRejectedValueOnce(new Error('Gone')).mockResolvedValue({ hooks: [] })
+  const hooksListAll = vi.fn(async (folder: string) => ({ hooks: [{
+    event: 'Stop', matcherIdx: 0, handler: { type: 'command', command: 'check ' + folder }, source: { kind: 'project' },
+  }] }))
+  window.kaminBridge = {
+    hooksList: async () => ({ hooks: {} }), hooksActive, hooksListAll,
+    hooksListPendingPluginApprovals: async () => [], onPluginHooksReviewed: () => () => {},
+  } as unknown as typeof window.kaminBridge
+  const chat = { id: 't', status: 'connected', sessionId: 'old', dormant: true, cwd: '/a' } as TabInfo
+  activeTabId.value = chat.id
+  tabs.value = [chat]
+  await act(async () => { render(<ActiveHooks />, container) })
+  await vi.waitFor(() => expect(container.textContent).toContain('check /a'))
+  expect(hooksActive).not.toHaveBeenCalled()
+  await act(async () => { tabs.value = [{ ...chat, cwd: '/b' }] })
+  await vi.waitFor(() => expect(container.textContent).toContain('check /b'))
+  expect(container.textContent).not.toContain('check /a')
+  await act(async () => { tabs.value = [{ ...chat, dormant: false }] })
+  await vi.waitFor(() => expect(container.textContent).toContain('Retry'))
+  expect(container.textContent).toContain('check /a')
+  expect(cache.write).not.toHaveBeenCalled()
+  await act(async () => { container.querySelector<HTMLButtonElement>('[role=status] button')!.click() })
+  await vi.waitFor(() => expect(container.textContent).toContain('No active hooks.'))
+  expect(container.textContent).not.toContain('check /a')
 })
 
 it('says on the hook itself why it cannot be changed', async () => {
