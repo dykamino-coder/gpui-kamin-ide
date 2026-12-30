@@ -16,17 +16,23 @@ impl RootView {
         cx: &gpui::Context<Self>,
     ) -> AnyElement {
         let zen = self.zen_shown();
-        let sidebar_shown = !zen && (self.layout.sidebar_visible || self.cz.customize_open);
-        let room = crate::ui::titlebar::Room::new(
-            viewport_w,
-            sidebar_shown.then(|| self.panel_widths().0),
-        );
+        let sidebar = self.layout.sidebar_visible || self.cz.customize_open;
+        let sidebar_shown = !zen && sidebar;
+        // Only the tabs and the view switch may use the space Zen releases.
+        let panels =
+            crate::ui::titlebar::Room::new(viewport_w, sidebar.then(|| self.panel_widths().0));
+        let room = if zen {
+            crate::ui::titlebar::Room::new(viewport_w, None)
+        } else {
+            panels
+        };
         titlebar(
             p,
             TitlebarState {
                 sidebar_visible: self.layout.sidebar_visible,
                 sidebar_shown,
                 room,
+                named_tools: panels.full(),
                 zen,
                 zen_console: self.zen.console,
                 switch_width: self.zen.switch.show(zen, window, cx),
