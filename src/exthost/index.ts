@@ -197,15 +197,18 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     listExtensions: () => loader.list(),
     setExtensionEnabled: async (id, enabled) => {
       await loader.setExtensionEnabled(id, enabled)
+      await opts.webviewStore.confirmChanges?.()
       opts.broadcast("kamin:extensions:changed", { id, enabled })
     },
     installExtension: async (extDir) => {
       const descriptor = await loader.installFromDir(extDir)
+      await opts.webviewStore.confirmChanges?.()
       opts.broadcast("kamin:extensions:changed", { id: descriptor.id, enabled: true })
       return descriptor
     },
     uninstallExtension: async (id) => {
       const dir = await loader.uninstall(id)
+      await opts.webviewStore.confirmChanges?.()
       opts.broadcast("kamin:extensions:changed", { id, enabled: false })
       return dir
     },
@@ -242,13 +245,18 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     provideCodeActions: (uri, range) => languageFeatures.provideCodeActions(uri, langOf(uri), range),
     provideDocumentSemanticTokens: (uri) => languageFeatures.provideDocumentSemanticTokens(uri, langOf(uri)),
     provideWorkspaceSymbols: (query) => languageFeatures.provideWorkspaceSymbols(query),
-    webviewMessage: (id, msg, owner) => webviews.deliverMessage(id, msg, owner),
+    webviewMessage: (id, msg, owner) => webviews.deliverFromShell(id, msg, owner),
     webviewMessages: (id, msgs, owner) => webviews.deliverMessages(id, msgs, owner),
     webviewViewState: (id, active, visible, column) => { webviews.updateViewState(id, active, visible, column) },
     webviewDisposed: (id) => { webviews.disposeFromRenderer(id) },
     resolveWebviewView: (viewId, snapshot, hidden) => { webviews.resolveView(viewId, snapshot, hidden) },
     restoreWebviews: () => { webviews.restore(type => loader.activateByWebviewPanel(type)) },
-    webviewPersistState: (id, state, provider, hasState, project, owner) => webviews.persistPanelState(id, state, provider, hasState, project, owner),
+    webviewPersistState: (id, state, provider, hasState, project, owner) => {
+      const editor = webviews.isPanel(id)
+      if (!webviews.persistPanelState(id, state, provider, hasState, project, owner)) return false
+      // Only a published snapshot may retire the shell's replayable copy.
+      return opts.webviewStore.confirmState?.(editor) ?? true
+    },
     flushWebviewState: () => webviews.flushState(),
     treeGetChildren: (viewId, handle) => treeViews.getChildren(viewId, handle),
     treeReportSelection: (viewId, handles) => { treeViews.reportSelection(viewId, handles) },

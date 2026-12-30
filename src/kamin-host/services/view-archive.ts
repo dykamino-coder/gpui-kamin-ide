@@ -2,8 +2,9 @@
 // retained. A forget is a fence: no pre-disable draft may cross it, including
 // an unsuccessful write being retried. Never put reads behind unrelated saves.
 import { ViewOwnerKey } from "../../exthost/api/webview-key.js"
+import { beginWrite } from "../confirm-writes.js"
 import { dismissNotice, notice } from "../store-recovery.js"
-import { forgetViewStates, loadViewState, saveViewState } from "./webview-state-store.js"
+import { forgetViewStates, loadViewState, rescueArchive, saveViewState } from "./webview-state-store.js"
 
 const RETRY_MS = 5000
 const WARN_MS = 30_000
@@ -29,6 +30,22 @@ export class ViewArchive {
   private active?: Pending
 
   constructor(private readonly root: string) {}
+
+  private publishing?: string
+  private readonly rescue = () => {
+    try { rescueArchive(this.root, this.publishing, this.forgetting.values(), this.pending) }
+    catch (error) { console.warn("[webview] emergency archive failed", error) }
+  }
+
+  private admit(): void {
+    beginWrite()
+    if (!this.pending.size && !this.forgetting.size) {
+      process.off("exit", this.rescue)
+      process.once("exit", this.rescue)
+    }
+  }
+
+  end(): void { process.off("exit", this.rescue) }
 
   load(key: string): unknown {
     const draft = this.pending.get(key)
@@ -70,6 +87,7 @@ export class ViewArchive {
   }
 
   save(key: string, state: unknown, bytes = Buffer.byteLength(serialize(state) ?? "")): void {
+    this.admit()
     const prior = this.pending.get(key)
     // Coalescing edits must not restart the clock. A replacement arriving
     // during publication is the first edit outside the active generation.
@@ -82,6 +100,7 @@ export class ViewArchive {
   }
 
   forget(...owner: Owner): void {
+    this.admit()
     const id = JSON.stringify(owner)
     for (const [key, draft] of this.pending) if (ownerOf(key) === id) this.remove(key, draft)
     this.forgetting.set(id, owner)
@@ -129,16 +148,17 @@ export class ViewArchive {
         await this.reads.get(key)?.catch(() => undefined)
         if (this.pending.get(key) !== draft) continue
         this.active = draft
-        await saveViewState(this.root, key, draft.state)
+        await saveViewState(this.root, key, draft.state, tmp => { this.publishing = tmp })
         if (this.pending.get(key) === draft) this.remove(key, draft)
       } catch (error) { failed = true; report(error) }
-      finally { delete this.active }
+      finally { delete this.active; delete this.publishing }
     }
     if (failed) {
       this.retry = setTimeout(() => { void this.flush() }, RETRY_MS).unref()
       return false
     }
     if (!this.pending.size && !this.forgetting.size) {
+      this.end()
       clearTimeout(this.alarm)
       delete this.alarm
       if (this.warned) dismissNotice(STORE)

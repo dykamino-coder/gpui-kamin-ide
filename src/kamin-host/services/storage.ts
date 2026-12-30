@@ -61,6 +61,7 @@ const secretListeners = new Map<string, Set<(key: string) => void>>()
 
 export function initStorage(dataDir: string): void {
   dataRoot = dataDir
+  archive?.end()
   archive = new ViewArchive(dataDir)
   activated.clear()
   stopPreparing?.()
@@ -92,6 +93,13 @@ export function saveWebviewPanels(panels: PersistedWebviewPanel[], root = getWor
 export const loadWebviewState = (key: string): unknown => archive?.load(key)
 export const saveWebviewState = (key: string, state: unknown, bytes?: number): void => { archive?.save(key, state, bytes) }
 export const forgetWebviewStates = (extensionId: string, provider: string, viewId: string): void => { archive?.forget(extensionId, provider, viewId) }
+export const confirmWebviewState = (editor: boolean) => editor ? JsonStore.flushAll() : flushWebviewStates()
+
+/** Extension lifecycle completion includes invalidation of persisted views. */
+export async function confirmWebviewChanges(): Promise<void> {
+  if (!await flushWebviewStates() || !await JsonStore.flushAll()) throw new Error("Extension changes could not be saved")
+}
+export const endWebviewStates = () => archive?.end()
 export const flushWebviewStates = (closing = false) => archive?.flush(closing) ?? Promise.resolve(true)
 
 /** Stable short hash of the open folder, or null when no folder is open. */

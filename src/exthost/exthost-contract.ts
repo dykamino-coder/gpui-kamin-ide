@@ -113,11 +113,11 @@ export interface ExtHost extends Disposable {
   /** Workspace symbols (Go to Symbol in Workspace, Ctrl+T) — query, not per-doc. */
   provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[]>
   /** B7a: inbound webview events relayed from the renderer's iframes. */
-  webviewMessage(id: string, msg: unknown, owner?: string): boolean
+  webviewMessage(id: string, msg: unknown, owner?: string): boolean | Promise<boolean>
   /** A page's queued frames in one round trip, delivered in order: one answer
    *  per frame. A frame whose delivery threw ends the list; it and the ones
    *  after it are unanswered (the shell sends them again on the next link). */
-  webviewMessages(id: string, msgs: unknown[], owner?: string): boolean[]
+  webviewMessages(id: string, msgs: unknown[], owner?: string): boolean[] | Promise<boolean[]>
   webviewViewState(id: string, active: boolean, visible: boolean, column?: number): void
   webviewDisposed(id: string): void
   /** B7b: renderer asks to resolve a webview view (its sidebar body mounted). */
@@ -126,7 +126,7 @@ export interface ExtHost extends Disposable {
    *  first renderer connect so the create broadcasts reach a live renderer). */
   restoreWebviews(): void
   /** Renderer reports a panel's latest webview state → persist for restore. */
-  webviewPersistState(id: string, state: unknown, provider?: string, hasState?: boolean, project?: string | null, owner?: string): boolean
+  webviewPersistState(id: string, state: unknown, provider?: string, hasState?: boolean, project?: string | null, owner?: string): boolean | Promise<boolean>
   flushWebviewState(): boolean
   /** Tree views: renderer pulls a node's children (root when handle omitted),
    *  and reports user interaction back for createTreeView events. */

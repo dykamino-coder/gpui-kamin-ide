@@ -49,7 +49,8 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     noteExit(why)
     lifetime.stopping = true
     if (lifetime.shutdown && !await settleWithin(lifetime.shutdown(), CHILD_STOP_MS)) console.warn("Extension shutdown timed out")
-    return await flushChildStorage(true)
+    storage.endWebviewStates()
+    return await flushChildStorage(true, true)
   })
   keepCompiledCode(process.env.KAMIN_CACHE_DIR)
   const call = <T,>(method: string, ...params: unknown[]): Promise<T> => endpoint.call<T>(method, ...params)
@@ -168,6 +169,8 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
       loadViewState: storage.loadWebviewState,
       queueViewState: storage.saveWebviewState,
       forgetViewStates: storage.forgetWebviewStates,
+      confirmState: storage.confirmWebviewState,
+      confirmChanges: storage.confirmWebviewChanges,
     },
     sessionsHost: buildSessionsHost(deps),
   })
@@ -176,7 +179,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const rejectPosts = (payload: unknown): void => {
     const frame = payload as { batch?: { targets?: Record<string, { owner: string; document: string; sequence: number }> }[] }
     for (const group of frame.batch ?? []) for (const [id, target] of Object.entries(group.targets ?? {})) {
-      host.webviewMessage(id, { __kaminAck: true, ...target, accepted: false }, target.owner)
+      void host.webviewMessage(id, { __kaminAck: true, ...target, accepted: false }, target.owner)
     }
   }
   rejections.handle = rejectPosts

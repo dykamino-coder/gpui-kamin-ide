@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
 import { type ClosedPage, deliverControlFrame, ownMessage } from "./webview-control-frames.js"
-import { EarlyViewMessages } from "./webview-early.js"
+import { deliverBatch, EarlyViewMessages, type Receipt, whenListening } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
 import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
 import { createEditorPanel } from "./webview-panel.js"
@@ -81,7 +81,7 @@ export class Webviews {
       const folderOwned = (key: string): boolean => !this.workspace.isWindow(ViewOwnerKey.parse(key)?.viewId ?? key)
       for (const id of [...this.resolvedViews]) if (folderOwned(id)) this.disposeFromRenderer(id)
       for (const id of [...this.mountedViews.keys()]) if (folderOwned(id)) this.mountedViews.delete(id)
-      this.early.clear()
+      this.early.clear(folderOwned)
     }, saved => { this.restoration.replace(saved) }, () => { this.persist() })
   }
 
@@ -89,6 +89,7 @@ export class Webviews {
     this.persist()
     this.viewStates.flush()
     this.workspace.dispose()
+    this.early.clear()
     this.restoration.replace([])
     for (const owner of this.activeViews.values()) this.posts.purge(owner)
     for (const id of this.panelMeta.keys()) {
@@ -109,6 +110,8 @@ export class Webviews {
   registerSerializer(viewType: string, serializer: WebviewPanelSerializerLike, extensionRoot?: string, extensionId?: string): { dispose: () => void } {
     return this.restoration.register(viewType, serializer, extensionRoot, extensionId)
   }
+
+  isPanel(id: string): boolean { return this.panelMeta.has(id) }
 
   /** Renderer reports a panel's latest getState/setState value → persist it. */
   persistPanelState(id: string, state: unknown, provider?: string, hasState = true, project?: string | null, key?: string): boolean {
@@ -162,6 +165,12 @@ export class Webviews {
     const enqueuePost = this.posts.enqueue.bind(this.posts)
     let roots = resolveRoots(undefined, registration.extensionRoot, this.workspace.roots(viewId))
     const recv = new EventEmitter<unknown>()
+    const ready = () => {
+      if (!resolving || !isCurrent()) return
+      resolving = false
+      this.early.deliver(viewId, isCurrent, msg => { recv.fire(msg) })
+      this.early.deliver(stateKey, isCurrent, msg => { recv.fire(msg) })
+    }
     const onDispose = new EventEmitter<void>()
     const onVisibility = new EventEmitter<void>()
     const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0, refused: 0 }
@@ -196,7 +205,7 @@ export class Webviews {
         }
         return Promise.resolve(false)
       },
-      onDidReceiveMessage: recv.event,
+      onDidReceiveMessage: whenListening(recv.event, ready),
       asWebviewUri: asWebviewUriFor(viewId),
       cspSource: WEBVIEW_CSP_SOURCE,
     }
@@ -212,8 +221,8 @@ export class Webviews {
     }
     this.panels.set(stateKey, {
       document: () => `${identity.generation}:${state.revision}`,
-      receiveMessage: msg => {
-        if (resolving) return this.early.keep(stateKey, msg)
+      receiveMessage: (msg, receipt) => {
+        if (resolving) return this.early.keep(stateKey, msg, receipt)
         recv.fire(msg)
         return true
       },
@@ -229,7 +238,7 @@ export class Webviews {
       fireDispose: () => {
         disposed = true
         cancelResolve()
-        if (resolving) this.early.take(stateKey)
+        if (resolving) { this.early.discard(stateKey); this.early.discard(viewId) }
         this.closedPages.delete(stateKey)
         this.posts.purge(stateKey) // renderer already dropped this owner's iframe
         this.panels.delete(stateKey)
@@ -240,9 +249,9 @@ export class Webviews {
       },
     })
     this.viewStates.restore(stateKey, isCurrent, saved => {
-      resolving = false
-      cancelResolve = resolveMountedProvider(registration.provider, view, saved, () => { if (isCurrent()) this.panels.get(stateKey)?.fireDispose() })
-      for (const msg of [...this.early.take(viewId), ...this.early.take(stateKey)]) recv.fire(msg)
+      cancelResolve = resolveMountedProvider(registration.provider, view, saved, () => {
+        if (isCurrent()) this.panels.get(stateKey)?.fireDispose()
+      }, ready)
     })
   }
 
@@ -263,24 +272,23 @@ export class Webviews {
   }
 
   /** A message the renderer relayed from the iframe → the panel's emitter. */
-  deliverMessage(id: string, msg: unknown, owner?: string): boolean {
+  deliverMessage(id: string, msg: unknown, owner?: string, receipt?: Receipt): boolean {
     const ctx = { panels: this.panels, activeViews: this.activeViews, posts: this.posts,
       replayExtensions: this.replayExtensions, closed: this.closedPages }
     const control = deliverControlFrame(ctx, id, msg, owner)
     if (control !== undefined) return control
-    return deliverOwnedMessage(this.messageOwner(), id, ownMessage(ctx, id, msg, owner), owner)
+    return deliverOwnedMessage(this.messageOwner(), id, ownMessage(ctx, id, msg, owner), owner, receipt)
+  }
+  /** Admission is synchronous. A shell reply also retires the replay journal. */
+  deliverFromShell(id: string, msg: unknown, owner?: string): boolean | Promise<boolean> {
+    const receipt: Receipt = {}
+    const admitted = this.deliverMessage(id, msg, owner, receipt)
+    return receipt.delivered ?? admitted
   }
   /** A page's queued frames, in order, in one call. A frame whose delivery
    *  threw ends the answer: it and the rest stay unanswered (sent again). */
-  deliverMessages(id: string, msgs: readonly unknown[], owner?: string): boolean[] {
-    const answers: boolean[] = []
-    for (const msg of msgs) {
-      try { answers.push(this.deliverMessage(id, msg, owner)) } catch (error) {
-        console.error("[webview] delivery of a queued frame failed", error)
-        break
-      }
-    }
-    return answers
+  deliverMessages(id: string, msgs: readonly unknown[], owner?: string): boolean[] | Promise<boolean[]> {
+    return deliverBatch(msgs, msg => this.deliverFromShell(id, msg, owner))
   }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */

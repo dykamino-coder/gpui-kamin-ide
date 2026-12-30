@@ -8,7 +8,7 @@ import type { MessagePortLike } from "../port.js"
 import type { RpcFrame } from "../protocol.js"
 import { RpcEndpoint } from "../rpc.js"
 import { initConfig } from "../services/config.js"
-import { initStorage, loadWebviewState, saveWebviewState } from "../services/storage.js"
+import { confirmWebviewChanges, confirmWebviewState, forgetWebviewStates, initStorage, loadWebviewState, saveWebviewState } from "../services/storage.js"
 import { loadViewState, saveViewState } from "../services/webview-state-store.js"
 import { testDirectories } from "../test-directories.js"
 import { buildInvokeTable } from "./child-invoke.js"
@@ -76,7 +76,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused),
     sessionsHost: buildSessionsHost(deps),
     webviewStore: { load: () => [{ ...(activation === "legacy" ? {} : { extensionId: "audit.restoration" }), viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
-      loadViewState: loadWebviewState, queueViewState: saveWebviewState },
+      loadViewState: loadWebviewState, queueViewState: saveWebviewState, forgetViewStates: forgetWebviewStates, confirmState: confirmWebviewState, confirmChanges: confirmWebviewChanges },
   })
   try {
     const [parent, child] = endpoints()
@@ -126,7 +126,12 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     expect(await call("kamin:webview:persistState", "audit.form", undefined, extensionRoot, false)).toBe(true)
     expect(await call("kamin:webview:flushState")).toBe(true)
     expect(await loadViewState(root, key)).toBeUndefined()
-    await host.setExtensionEnabled("audit.restoration", false)
+    // Check disk before any explicit flush: a crash here must leave exactly
+    // what was acknowledged to the shell, both on save and disable.
+    expect(await call("kamin:webview:persistState", "audit.form", "newest", extensionRoot, true, null, key)).toBe(true)
+    expect(await loadViewState(root, key)).toBe("newest")
+    await call("kamin:extensions:setEnabled", "audit.restoration", false)
+    expect(await loadViewState(root, key)).toBeUndefined()
     expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toEqual([{ id: "audit.cold", provider: extensionRoot, extensionId: "audit.restoration" }])
     await host.uninstallExtension("audit.restoration")
     expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toHaveLength(2)

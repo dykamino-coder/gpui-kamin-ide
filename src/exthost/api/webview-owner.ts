@@ -1,7 +1,7 @@
 // Invalidate every project snapshot and cached page owned by an extension,
 // including contributed views whose provider has never been registered.
 import { randomUUID } from "node:crypto"
-import type { EarlyViewMessages } from "./webview-early.js"
+import type { EarlyViewMessages, Receipt } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
 import type { WebviewStateCache } from "./webview-state-cache.js"
 import type { PanelControls, PersistedPanel, ViewRegistration, WebviewViewProvider } from "./webview-types.js"
@@ -39,11 +39,12 @@ function cancellation() {
 
 /** A failed resolve releases only this attempt, leaving registration retryable.
  *  Returns the cancel of the attempt's token, for the view's end. */
-export function resolveMountedProvider(provider: WebviewViewProvider, view: unknown, state: unknown, rollback: () => void): () => void {
+export function resolveMountedProvider(provider: WebviewViewProvider, view: unknown, state: unknown, rollback: () => void, ready: () => void): () => void {
   const { token, cancel } = cancellation()
   try {
-    void Promise.resolve(provider.resolveWebviewView(view, { state }, token))
-      .catch((error: unknown) => { rollback(); console.warn("[webview] provider resolve failed", error) })
+    const resolving = provider.resolveWebviewView(view, { state }, token)
+    if (!resolving) ready()
+    else void Promise.resolve(resolving).then(ready).catch((error: unknown) => { rollback(); console.warn("[webview] provider resolve failed", error) })
   } catch (error) {
     rollback()
     throw error
@@ -68,12 +69,11 @@ export function registerMountedProvider(route: MessageOwner, owners: Map<string,
   } }
 }
 
-export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknown, owner?: string): boolean {
+export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknown, owner?: string, receipt?: Receipt): boolean {
   const editor = route.panels.get(id)
   if (editor?.owner !== undefined) {
     if (owner !== editor.owner) return false
-    editor.receiveMessage(msg)
-    return true
+    return editor.receiveMessage(msg)
   }
   const registration = route.views.get(id)
   let key = route.active.get(id) ?? (registration ? route.workspace.key(registration.extensionRoot, id, registration.extensionId) : id)
@@ -84,13 +84,13 @@ export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknow
   }
   if (owner !== undefined && owner !== key) return false
   const target = route.panels.get(key)
-  if (target) return target.receiveMessage(msg)
-  return route.early.keep(key, msg)
+  if (target) return target.receiveMessage(msg, receipt)
+  return route.early.keep(key, msg, receipt)
 }
 
 export function disposeOwnedMessage(route: MessageOwner, id: string): void {
   const key = ViewOwnerKey.parse(id) ? id : (route.active.get(id) ?? id)
-  route.early.take(key)
+  route.early.discard(key)
   route.panels.get(key)?.fireDispose()
 }
 

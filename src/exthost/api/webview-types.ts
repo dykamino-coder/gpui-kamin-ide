@@ -1,5 +1,6 @@
 // Shared contracts for the webview registry and its lifecycle owners.
 import type { URI } from "vscode-uri"
+import type { Receipt } from "./webview-early.js"
 
 export type Broadcast = (channel: string, payload: unknown) => unknown
 
@@ -27,7 +28,7 @@ export interface PanelControls {
   owner?: string
   /** Logical document currently published by this mounted provider/panel. */
   document?: () => string
-  receiveMessage: (msg: unknown) => boolean
+  receiveMessage: (msg: unknown, receipt?: Receipt) => boolean
   setViewState: (active: boolean, visible: boolean, column?: number) => void
   /** The state the shell last gave the page, kept across its closing notice. */
   viewState?: () => { active: boolean; visible: boolean }
@@ -82,5 +83,7 @@ export interface WebviewStore {
   loadViewState?: (key: string) => unknown
   queueViewState?: (key: string, state: unknown, bytes: number) => void
   saveViewState?: (key: string, state: unknown) => void
+  confirmState?: (editor: boolean) => Promise<boolean>
+  confirmChanges?: () => Promise<void>
   forgetViewStates?: (extensionId: string, provider: string, viewId: string) => void
 }

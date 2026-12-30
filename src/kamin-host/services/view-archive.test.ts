@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process"
 import type * as Promises from "node:fs/promises"
 import { readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { expect, it, vi } from "vitest"
 import { ViewOwnerKey } from "../../exthost/api/webview-key.js"
 import { setStoreReporter } from "../store-recovery.js"
@@ -144,4 +146,37 @@ it.each(["short", "age", "bytes", "error"])("one draft notice and automatic dism
     setStoreReporter(undefined)
     vi.useRealTimers()
   }
+})
+
+it("does not let a damaged neighbor block a fresh draft after disable", async () => {
+  const root = tmp()
+  await saveViewState(root, key, "old")
+  const bad = join(root, "webview-view-states", `${"b".repeat(64)}.json`)
+  await writeFile(bad, "{")
+  const archive = new ViewArchive(root)
+  archive.forget("demo", "/demo", "draft")
+  archive.save(key, "after")
+  expect(await archive.flush()).toBe(true)
+  expect(await loadViewState(root, key)).toBe("after")
+  expect(await readFile(bad, "utf8")).toBe("{")
+})
+
+it.each(["forget", "evict"])("retains the latest intent when Node exits immediately after %s", async mode => {
+  const root = tmp()
+  await saveViewState(root, key, "old")
+  execFileSync(process.execPath, ["--import", "tsx", "-e", `
+    const { WebviewStateCache } = require("./src/exthost/api/webview-state-cache.ts")
+    const storage = require("./src/kamin-host/services/storage.ts")
+    storage.initStorage(process.argv[1])
+    const cache = new WebviewStateCache({
+      queueViewState: storage.saveWebviewState, forgetViewStates: storage.forgetWebviewStates,
+    })
+    if (process.argv[3] === "forget") cache.forgetOwner("demo", "/demo", "draft")
+    else {
+      cache.set(process.argv[2], "newest")
+      for (let i = 0; i < 8; i++) cache.set(JSON.stringify(["demo", "/demo", "other" + i, null]), "another")
+    }
+    process.exit(0)
+  `, root, key, mode], { timeout: 8000 })
+  expect(await loadViewState(root, key)).toBe(mode === "forget" ? undefined : "newest")
 })
