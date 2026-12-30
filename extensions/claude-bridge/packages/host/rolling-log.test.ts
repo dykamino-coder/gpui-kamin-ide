@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -146,6 +146,19 @@ describe("RollingLogWriter.writeRecord", () => {
 
     expect(readFileSync(path, "utf8")).toBe(before)
     expect(existsSync(`${path}.1`)).toBe(false)
+  })
+
+  it("opens again on a later line after the log directory becomes available", async () => {
+    const obstacle = tempPath()
+    writeFileSync(obstacle, "not a directory")
+    const path = join(obstacle, "nested.log")
+    const log = new RollingLogWriter(path, { maxBytes: 200, backups: 1 })
+    log.write("during failure")
+    await log.drain()
+    unlinkSync(obstacle)
+    expect(log.writeRecord("later\n")).toBe(true)
+    await log.close()
+    expect(readFileSync(path, "utf8")).toBe("later\n")
   })
 
   it("leaves the raw byte-filling write() unchanged", async () => {

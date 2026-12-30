@@ -36,6 +36,7 @@ export class RollingLogWriter {
   private queue: Entry[] = []
   private running: Promise<void> | undefined
   private failed = false
+  private initialized = false
 
   constructor(readonly path: string, private readonly options: RollingLogOptions) {
     if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
@@ -44,7 +45,7 @@ export class RollingLogWriter {
     if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
       throw new Error("rolling log backups must be a non-negative safe integer")
     }
-    this.start(this.initialize())
+    this.start()
   }
 
   private async initialize(): Promise<void> {
@@ -52,6 +53,7 @@ export class RollingLogWriter {
     try { this.bytes = (await stat(this.path)).size }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error }
     if (this.bytes && this.options.rotateOnOpen) await this.rotate()
+    this.initialized = true
   }
 
   private async rotate(): Promise<void> {
@@ -71,11 +73,12 @@ export class RollingLogWriter {
     if (!size) return true
     this.queue.push({ data: Buffer.from(data), record })
     this.queued += size
-    if (!this.running) this.start(Promise.resolve())
+    if (!this.running) this.start()
     return true
   }
 
-  private start(ready: Promise<void>): void {
+  private start(): void {
+    const ready = this.initialized ? Promise.resolve() : this.initialize()
     this.running = ready.then(async () => {
       while (this.queue.length) {
         const batch = this.queue
@@ -85,11 +88,13 @@ export class RollingLogWriter {
     }).catch(() => {
       // After a partial append the file may end mid-record. Do not join
       // another JSON line to it, or exceed the cap on a failed rotation.
-      this.failed = true
+      // A failed first open wrote nothing. Let a later line try again.
+      this.failed = this.initialized
+      this.queued = 0
       this.queue = []
     }).finally(() => {
       this.running = undefined
-      if (this.queue.length) this.start(Promise.resolve())
+      if (this.queue.length) this.start()
     })
   }
 

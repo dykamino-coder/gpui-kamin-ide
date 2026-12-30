@@ -230,14 +230,15 @@ it("does not spin or confirm when even the newest edit fails at close", async ()
   vi.mocked(writeFile).mockImplementationOnce(async () => {
     await gate.wait
     throw new Error("old write failed")
-  }).mockRejectedValueOnce(new Error("last write failed"))
+  }).mockRejectedValueOnce(new Error("last write failed")).mockRejectedValueOnce(new Error("retry failed"))
   store.set({ revision: 1 })
   vi.advanceTimersByTime(200)
   store.set({ revision: 2 })
   const close = JsonStore.flushAll(true)
   gate.release()
   expect(await close).toBe(false)
-  expect(writeFile).toHaveBeenCalledTimes(2)
+  expect(await JsonStore.flushAll(true)).toBe(false)
+  expect(writeFile).toHaveBeenCalledTimes(3)
   expect(existsSync(path)).toBe(false)
 })
 

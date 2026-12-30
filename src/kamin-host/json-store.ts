@@ -34,6 +34,7 @@ export class JsonStore<T extends object> {
   private warned = false
   private dirty = false
   private unattempted = false
+  private closeRetryUsed = false
   private retryMs = FLUSH_DEBOUNCE_MS
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private active: { tmp: string; renaming: boolean; superseded: boolean } | null = null
@@ -93,6 +94,7 @@ export class JsonStore<T extends object> {
     if (this.memoryOnly) { JsonStore.pending.add(this); return }
     this.dirty = true
     this.unattempted = true
+    this.closeRetryUsed = false
     this.scheduleFlush()
   }
 
@@ -125,13 +127,15 @@ export class JsonStore<T extends object> {
     while (JsonStore.pending.size) {
       const saved = await confirmWrites([...JsonStore.pending].map(async store => {
         if (store.memoryOnly) return false
-        const joined = closing && store.writing !== undefined
+        // Parent and child can each drain more than once during shutdown.
+        // Allow one retry per final snapshot across those passes, whether
+        // the timer or the drain started its first attempt.
+        if (closing && store.closeRetryUsed && !store.writing) return !store.dirty
         await store.flush()
-        // A failed background write would normally retry on a timer. At
-        // shutdown take that chance now, even when it had the latest edit.
-        if (joined && store.dirty && store.warned) await store.flush()
-        // A newer edit arriving during that attempt still needs its own turn.
-        while (closing && store.unattempted) await store.flush()
+        while (closing && store.dirty && !store.closeRetryUsed) {
+          store.closeRetryUsed = !store.unattempted
+          await store.flush()
+        }
         return !store.dirty || !store.warned
       }), closing)
       if (!saved) return false

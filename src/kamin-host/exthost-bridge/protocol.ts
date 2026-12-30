@@ -38,7 +38,8 @@ export const CHILD_RESTART = "exthost:restart"
 /** Whether any extension listens to file events (boolean). */
 export const CHILD_WATCHES = "exthost:watches"
 export const CHILD_STOP_MS = 6_000
-export const HOST_STOP_MS = 7_000
+// Leave the process half a second to exit before the shell closes its job.
+export const HOST_STOP_MS = 7_500
 
 // Mirror pushes (fire-and-forget) keep the child's small shared-state copies
 // fresh so the synchronous vscode getters read without a round-trip.
