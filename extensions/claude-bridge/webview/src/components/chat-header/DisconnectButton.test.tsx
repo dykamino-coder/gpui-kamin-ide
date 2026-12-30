@@ -16,7 +16,7 @@ describe('DisconnectButton', () => {
     act(() => render(<DisconnectButton onClick={onClick} />, root))
 
     const btn = root.querySelector('button')!
-    expect(btn.className).toBe('header-btn')
+    expect(btn.classList.contains('header-btn')).toBe(true)
     expect(btn.getAttribute('data-tooltip')).toBe('Disconnect session')
     expect(btn.getAttribute('aria-label')).toBe('Disconnect session')
     expect(btn.querySelector('i.fa-link-slash')).toBeNull()

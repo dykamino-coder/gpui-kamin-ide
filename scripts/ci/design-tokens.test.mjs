@@ -78,3 +78,18 @@ test('system light computes the gate border locally before the renderer starts',
   assert.ok(rule('light-theme', '--text-primary').includes(gate))
   assert.deepEqual(rule('variables', '--control-border'), [':root', gate])
 })
+
+test('pressing a page action does not resize its text or replace its theme colours', () => {
+  const css = file => readFileSync(new URL('../../extensions/claude-bridge/' + file, import.meta.url), 'utf8')
+  const buttons = css('packages/ui/Button.module.css')
+  const common = css('packages/ui/controls.css')
+  assert.doesNotMatch(buttons, /\b(?:transform|scale)\s*:/)
+  assert.match(common, /--pill-hover: color-mix\(in srgb, var\(--pill\) 86%, var\(--bg-primary\)\)/)
+  assert.match(common, /--press-release: var\(--motion-fade\)/)
+  assert.match(buttons, /\.secondary\s*\{[^}]*var\(--bg-raised, var\(--bg-tertiary\)\)/)
+  for (const dir of ['webview/src/theme', 'server/src/ui/src/assets/styles']) {
+    const palette = css(dir + '/variables.css')
+    assert.match(palette, /@import ['"]@kamin\/bridge-ui\/controls.css['"]/)
+    assert.doesNotMatch(palette, /--pill-hover\s*:/)
+  }
+})

@@ -1,14 +1,23 @@
 /* Interactive states shared by the browser, embedded pages and dashboard.
    The thumb is generated so a labelled row and an icon-sized button agree. */
+:root, [data-theme], :root:not([data-theme]) [data-system-light] {
+  --pill-hover: color-mix(in srgb, var(--pill) 86%, var(--bg-primary));
+}
+:where(button, [role="button"]) { --press-release: var(--motion-fade); }
 :where(button, input, select, textarea, [role="button"], [role="tab"]) {
   transition: color var(--transition-fast), background-color var(--transition-fast),
-    border-color var(--transition-fast), opacity var(--transition-fast);
+    border-color var(--transition-fast), opacity var(--press-release, var(--motion-fast)) var(--ease-enter);
 }
 :where(button, [role="button"], [role="tab"]):focus-visible {
   outline: 2px solid var(--accent-primary, var(--accent-blue));
   outline-offset: 2px;
 }
-:where(button:not(:disabled), [role="button"]):active { opacity: 0.82; }
+/* Match native press feedback immediately. Only the release fades back.
+   Scaling the label throughout a click also forces grayscale text. */
+:where(button, [role="button"]):where(:not(:disabled, [aria-disabled=true])):active {
+  opacity: 0.82;
+  transition-property: color, background-color, border-color;
+}
 .ade-switch {
   display: inline-flex;
   padding: 0;

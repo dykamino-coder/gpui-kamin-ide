@@ -25,13 +25,14 @@ interface Props extends Omit<JSX.IntrinsicElements['button'], 'ref' | 'class' | 
  *  hand-rolled button chrome that drifted across the app. */
 export function Button({ children, variant = 'secondary', type = 'button', disabled, onClick, icon, title, buttonRef, class: extra, headerLabel, size, ...attributes }: Props): JSX.Element {
   const shape = size === 'icon' ? styles.iconButton : size === 'compact' ? styles.compact : undefined
-  const classes = headerLabel ? ['header-btn'] : size === 'bare' ? [styles.bare] : [styles.btn, styles[variant], shape]
+  const iconLabel = size === 'icon' && !attributes['aria-labelledby'] ? title : undefined
+  const classes = headerLabel ? [styles.bare, 'header-btn'] : size === 'bare' ? [styles.bare] : [styles.btn, styles[variant], shape]
   return (
     <button
       {...attributes}
       ref={buttonRef}
       data-tooltip={attributes['data-tooltip'] ?? headerLabel}
-      aria-label={attributes['aria-label'] ?? headerLabel}
+      aria-label={attributes['aria-label'] ?? headerLabel ?? iconLabel}
       type={type}
       disabled={disabled}
       onClick={onClick}
