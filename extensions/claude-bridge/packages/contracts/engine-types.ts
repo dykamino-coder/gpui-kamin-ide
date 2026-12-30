@@ -105,6 +105,7 @@ export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: true,
+    consoleLogOnly: true,
     saysNoPlanLimits: true,
     pricing: 'openai',
   },

@@ -33,6 +33,7 @@ export interface AgentEngineInfo {
   reportsEffort: boolean
   /** Whether a conversation exposes a terminal console. */
   hasConsole?: boolean
+  consoleLogOnly?: boolean
   supportsUserCommands?: boolean
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
