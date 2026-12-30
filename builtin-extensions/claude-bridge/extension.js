@@ -3061,14 +3061,14 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   if (!items2.length) return [];
   const oldest = items2.reduce((min, item2) => Math.min(min, item2.afterOrd), Infinity);
   const rows3 = /* @__PURE__ */ new Map();
-  const commands8 = /* @__PURE__ */ new Map();
+  const commands9 = /* @__PURE__ */ new Map();
   const pictured = /* @__PURE__ */ new Map();
   const pending6 = items2.map((item2) => {
     const text8 = item2.uuid ? "" : normalizePrompt(item2.content);
     const command = item2.uuid ? void 0 : typedCommand(item2.content);
     rows3.set(text8, []);
     const pictures = item2.uuid ? void 0 : picturedPrompt(item2.content);
-    if (command !== void 0) commands8.set(command, []);
+    if (command !== void 0) commands9.set(command, []);
     if (pictures !== void 0) pictured.set(pictures, []);
     return { item: item2, text: text8, command, pictures };
   });
@@ -3118,7 +3118,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
       }
     } else continue;
     const exact = textLengths.has(text8.length) ? rows3.get(text8) : void 0;
-    const echo = command && commands8.get(command);
+    const echo = command && commands9.get(command);
     const duplicate = repeated && textLengths.has(repeated.length) && rows3.get(repeated);
     const pictures = pictured.size && !command && sent !== void 0 ? picturedPrompt(sent) : void 0;
     const shown2 = pictures === void 0 ? void 0 : pictured.get(pictures);
@@ -3147,7 +3147,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     if (!match && item2.requireSubmissionId) continue;
     if (!match && !item2.uuid) match = firstEligible(rows3.get(text8), cursor, item2, used);
     if (!match && !item2.uuid && command !== void 0) {
-      const echo = firstEligible(commands8.get(command), cursor, item2, used);
+      const echo = firstEligible(commands9.get(command), cursor, item2, used);
       if (echo) match = echo;
     }
     if (!match && pictures !== void 0) match = firstEligible(pictured.get(pictures), cursor, item2, used, true);
@@ -14543,8 +14543,8 @@ var init_failure = __esm({
     };
     REASONS = {
       ENOENT: (file) => `${file} is no longer there.`,
-      EACCES: (file) => `Bridge has no access to ${file}.`,
-      EPERM: (file) => `Bridge has no access to ${file}.`,
+      EACCES: (file) => `KBridge has no access to ${file}.`,
+      EPERM: (file) => `KBridge has no access to ${file}.`,
       EROFS: (file) => `${file} is on a disk that takes no changes.`,
       EBUSY: (file) => `${file} is in use by another program.`,
       EISDIR: (file) => `${file} is a folder, a file is needed.`
@@ -14658,7 +14658,7 @@ function userSettingsText() {
   const { hooks, settings: { disableAllHooks, statusLine }, broken } = userHooks();
   const missing3 = [
     ...broken ? [`Unreadable hook settings: ${bridgeHome().settings}`] : [],
-    ...allFailed().filter(([key2]) => key2.startsWith("hook/")).map(([, { name, error }]) => `The hook ${name} you chose is not in Bridge: ${error.replace(/\.$/, "")}. Bring it again or give it up in Customize \u2192 Sources.`)
+    ...allFailed().filter(([key2]) => key2.startsWith("hook/")).map(([, { name, error }]) => `The hook ${name} you chose is not in KBridge: ${error.replace(/\.$/, "")}. Bring it again or give it up in Customize \u2192 Sources.`)
   ];
   const sent = { ...hooks };
   if (missing3.length) {
@@ -22785,16 +22785,16 @@ function lineWindow(source, offset, limit) {
   const start = seekLine(source, offset);
   if (start.pos < 0) return { lines: [], more: false, total: () => start.line };
   let pos = start.pos;
-  const window10 = new ReadLines();
-  const { lines: lines2 } = window10;
+  const window11 = new ReadLines();
+  const { lines: lines2 } = window11;
   while (lines2.length < limit) {
     const nl = text8.indexOf("\n", pos);
     if (nl < 0) {
-      window10.add(text8.slice(pos));
+      window11.add(text8.slice(pos));
       const count = offset + lines2.length;
       return { lines: lines2, more: false, total: () => count };
     }
-    window10.add(text8.slice(pos, nl));
+    window11.add(text8.slice(pos, nl));
     pos = nl + 1;
   }
   const rest = pos;
@@ -22865,8 +22865,8 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     const needTotal = countAll && page?.total === void 0;
     const small = !needTotal && (offset - from.line + limit <= 128 || page && from.byte > 0 && offset - from.line <= 1024 && limit <= 2e3);
     let buffer = Buffer.allocUnsafe(Math.min(stat2.size - from.byte, small ? 65536 : CHUNK));
-    const window10 = new ReadLines();
-    const { lines: lines2 } = window10;
+    const window11 = new ReadLines();
+    const { lines: lines2 } = window11;
     let carry;
     let used = 0;
     let read = from.byte;
@@ -22897,7 +22897,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
       const bytesRead = bytes.length;
       if (!bytesRead) {
         verify2(await file.stat());
-        if (index >= offset && lines2.length < limit) window10.add(used ? carry.toString(codec, 0, used) : "");
+        if (index >= offset && lines2.length < limit) window11.add(used ? carry.toString(codec, 0, used) : "");
         const total2 = index + 1;
         if (start) rememberStreamPage(filePath, stat2, { start, next: next ?? start, encoding, total: total2 });
         return { lines: lines2, more: !!lines2.length && offset + lines2.length < total2, total: () => total2 };
@@ -22915,11 +22915,11 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
           carry ??= Buffer.allocUnsafe(PREFIX_BYTES);
           used += bytes.copy(carry, used, pos, end);
           if (nl >= 0) {
-            window10.add(carry.toString(codec, 0, used));
+            window11.add(carry.toString(codec, 0, used));
             used = 0;
           }
         } else {
-          window10.add(bytes.toString(codec, pos, end));
+          window11.add(bytes.toString(codec, pos, end));
         }
         if (nl < 0) break;
         index++;
@@ -30155,9 +30155,9 @@ async function rgBinary() {
 function isEagainError(stderr) {
   return stderr.includes("os error 11") || stderr.includes("Resource temporarily unavailable");
 }
-async function runRipgrep(args, timeoutMs, context3, mode, window10) {
-  const newest = mode === "files_with_matches" && window10 ? window10 : void 0;
-  const maxRecords = !newest && window10 ? Math.min(window10, MAX_GREP_BYTES) : void 0;
+async function runRipgrep(args, timeoutMs, context3, mode, window11) {
+  const newest = mode === "files_with_matches" && window11 ? window11 : void 0;
+  const maxRecords = !newest && window11 ? Math.min(window11, MAX_GREP_BYTES) : void 0;
   const run2 = (singleThread) => spawnRipgrep(args, timeoutMs, context3, singleThread, maxRecords, newest);
   const result = await run2(false);
   return result.code !== null && result.code > 1 && isEagainError(result.stderr) ? run2(true) : result;
@@ -31272,8 +31272,8 @@ async function grepSearch(input, context3) {
   if (!await ripgrepPath()) return grepFallback(options, denied, signal);
   const args = ripgrepArgs(options);
   try {
-    const window10 = denied ? 0 : pageWindow(options);
-    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window10);
+    const window11 = denied ? 0 : pageWindow(options);
+    const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window11);
     return await ripgrepResult(res, options, signal);
   } catch {
     signal?.throwIfAborted();
@@ -34158,7 +34158,7 @@ var require_DOMTokenList = __commonJS({
 var require_select = __commonJS({
   "node_modules/@mixmark-io/domino/lib/select.js"(exports2, module2) {
     "use strict";
-    var window10 = Object.create(null, {
+    var window11 = Object.create(null, {
       location: { get: function() {
         throw new Error("window.location is not supported.");
       } }
@@ -34428,7 +34428,7 @@ var require_select = __commonJS({
         return !!el.disabled;
       },
       ":target": function(el) {
-        return el.id === window10.location.hash.substring(1);
+        return el.id === window11.location.hash.substring(1);
       },
       ":focus": function(el) {
         return el === el.ownerDocument.activeElement;
@@ -34449,7 +34449,7 @@ var require_select = __commonJS({
         return selectors[":nth-match"](param, true);
       },
       ":links-here": function(el) {
-        return el + "" === window10.location + "";
+        return el + "" === window11.location + "";
       },
       ":lang": function(param) {
         return function(el) {
@@ -34479,12 +34479,12 @@ var require_select = __commonJS({
       },
       ":local-link": function(el) {
         if (el.nodeName) {
-          return el.href && el.host === window10.location.host;
+          return el.href && el.host === window11.location.host;
         }
         var param = +el + 1;
         return function(el2) {
           if (!el2.href) return;
-          var url = window10.location + "", href = el2 + "";
+          var url = window11.location + "", href = el2 + "";
           return truncateUrl(url, param) === truncateUrl(href, param);
         };
       },
@@ -48532,8 +48532,8 @@ var require_Location = __commonJS({
     var URL3 = require_URL();
     var URLUtils = require_URLUtils();
     module2.exports = Location;
-    function Location(window10, href) {
-      this._window = window10;
+    function Location(window11, href) {
+      this._window = window11;
       this._href = href;
     }
     Location.prototype = Object.create(URLUtils.prototype, {
@@ -54783,7 +54783,7 @@ __export(index_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(index_exports);
-var vscode10 = __toESM(require("vscode"), 1);
+var vscode11 = __toESM(require("vscode"), 1);
 init_state_writer();
 init_shell_prewarm();
 
@@ -55603,8 +55603,8 @@ var SubmissionDesk = class {
     if (id && journaled) this.originals.set(id, original);
     else if (id) {
       const route = this.host.destination?.();
-      const window10 = this.window?.session === route?.session ? this.window?.generation : void 0;
-      this.handoff.remember(id, text8, original, route && { ...route, window: window10 });
+      const window11 = this.window?.session === route?.session ? this.window?.generation : void 0;
+      this.handoff.remember(id, text8, original, route && { ...route, window: window11 });
     }
     return true;
   }
@@ -57201,10 +57201,10 @@ var TabCommands = class {
     const shells = this.shells.snapshot(false);
     const serverAvailable = this.remote?.sessionId === sessionId;
     const localIds = serverAvailable && shells.length ? new Set(shells.map((s) => s.id)) : void 0;
-    const commands8 = serverAvailable ? this.remote.commands.filter((c) => !localIds?.has(c.id)) : [];
-    for (const shell2 of shells) if (!shell2.hiddenFromCommands) commands8.push(this.shells.row(shell2));
-    commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
-    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
+    const commands9 = serverAvailable ? this.remote.commands.filter((c) => !localIds?.has(c.id)) : [];
+    for (const shell2 of shells) if (!shell2.hiddenFromCommands) commands9.push(this.shells.row(shell2));
+    commands9.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
+    const snapshot2 = { sessionId, commands: commands9, serverAvailable };
     if (!force && sameData(snapshot2, this.published)) return;
     this.published = snapshot2;
     this.publish("commands:snapshot", snapshot2);
@@ -58963,8 +58963,8 @@ init_page_events();
 var BATCH_MS = 50;
 var REPLACEMENT_MS = 1e3;
 var JsonlBatcher = class {
-  constructor(window10, tabId) {
-    this.window = window10;
+  constructor(window11, tabId) {
+    this.window = window11;
     this.tabId = tabId;
   }
   window;
@@ -61324,10 +61324,10 @@ async function scan(file, maxRecords, keep) {
     try {
       const { size } = await fh.stat();
       if (!size) return [];
-      const window10 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
-      start = size - window10;
-      const buf = new Uint8Array(window10);
-      const { bytesRead } = await fh.read(buf, 0, window10, start);
+      const window11 = Math.min(size, Math.max(256 * 1024, maxRecords * 4096));
+      start = size - window11;
+      const buf = new Uint8Array(window11);
+      const { bytesRead } = await fh.read(buf, 0, window11, start);
       text8 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
@@ -61407,21 +61407,21 @@ var MirrorRange = class {
     if (beforePos <= 0 || count <= 0) return [];
     const localEnd = await this.localPosition(beforePos);
     if (localEnd === 0) return [];
-    let window10 = Math.max(256 * 1024, count * 4096);
+    let window11 = Math.max(256 * 1024, count * 4096);
     for (; ; ) {
-      const out = await this.readRangeWindow(beforePos, count, window10, localEnd);
-      if (out.length > 0 || localEnd <= window10) return out;
-      window10 *= 4;
+      const out = await this.readRangeWindow(beforePos, count, window11, localEnd);
+      if (out.length > 0 || localEnd <= window11) return out;
+      window11 *= 4;
     }
   }
   async readRangeWindow(beforePos, count, windowSize, localEnd) {
-    const window10 = Math.min(localEnd, windowSize);
-    const start = localEnd - window10;
+    const window11 = Math.min(localEnd, windowSize);
+    const start = localEnd - window11;
     let text8;
     const fh = await transcriptStorage().open(this.file);
     try {
-      const buf = new Uint8Array(window10);
-      const { bytesRead } = await fh.read(buf, 0, window10, start);
+      const buf = new Uint8Array(window11);
+      const { bytesRead } = await fh.read(buf, 0, window11, start);
       text8 = utf8Text(buf, 0, bytesRead);
     } finally {
       await fh.close();
@@ -62427,7 +62427,7 @@ function tabDeletion(tab) {
   });
 }
 function tabPermissions(tab, permission, selection2, resumed) {
-  const { tabId, tabHooks, window: window10 } = tab;
+  const { tabId, tabHooks, window: window11 } = tab;
   const { calls: calls3, permissions } = tab.tools.mcp;
   return new TabPermissions({
     autoAskStoredWithoutOrigin: (engine) => capabilitiesOf(engine)?.autoAskStoredWithoutOrigin === true,
@@ -62435,7 +62435,7 @@ function tabPermissions(tab, permission, selection2, resumed) {
       send: (msg) => tab.send(msg),
       sessionId: () => tab.connection.state.sessionId,
       engine: () => tab.engine.getEngine(),
-      window: () => window10,
+      window: () => window11,
       tabId: () => tabId,
       publishState: () => tab.connection.publishState()
     },
@@ -62592,9 +62592,9 @@ var TabStart = class {
   /** The person opened the menu of models, which is no act in the chat: one that another
    *  window holds, or that they disconnected, stays so, and the menu says it. */
   look(engine) {
-    const { core, window: window10, tabId } = this.tab;
+    const { core, window: window11, tabId } = this.tab;
     const error = core.staysClosed();
-    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], error });
+    if (error) emitPageEvent(window11.webContents, "engine-models", tabId, { engine, models: [], error });
     else this.openAsleep();
     return !error;
   }
@@ -62855,14 +62855,14 @@ var TabTools = class {
 
 // ../packages/client/host/tab-session.ts
 var TabSession = class {
-  constructor(config, window10, tabId, ports, tabHooks, { conversationId, permission, selection: selection2 }, authenticated) {
+  constructor(config, window11, tabId, ports, tabHooks, { conversationId, permission, selection: selection2 }, authenticated) {
     this.config = config;
-    this.window = window10;
+    this.window = window11;
     this.tabId = tabId;
     this.ports = ports;
     this.tabHooks = tabHooks;
     this.authenticated = authenticated;
-    const views = window10.webContents;
+    const views = window11.webContents;
     this.connection = tabConnection(this);
     this.start = new TabStart(this);
     this.console = tabConsole(this);
@@ -63035,11 +63035,11 @@ var TabSession = class {
 
 // ../packages/client/host/session-tab.ts
 var SessionTab = class {
-  constructor(config, window10, tabId, ports, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+  constructor(config, window11, tabId, ports, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
     this.tabHooks = tabHooks;
     this.session = new TabSession(
       config,
-      window10,
+      window11,
       tabId,
       ports,
       tabHooks,
@@ -65053,11 +65053,11 @@ var readCommands = (files3, source) => rowsOf(files3, async ({ name, path: file 
   return content === null ? null : parseSkill({ path: file, fileName: import_node_path27.default.basename(file), source, content, command: name });
 });
 async function ownSkills(folder, source) {
-  const [skills2, commands8] = await Promise.all([
+  const [skills2, commands9] = await Promise.all([
     skillFolders(import_node_path27.default.join(folder, "skills")).then((files3) => readSkills(files3, source)),
     commandFiles(import_node_path27.default.join(folder, "commands")).then((files3) => readCommands(files3, source))
   ]);
-  return [...skills2, ...commands8];
+  return [...skills2, ...commands9];
 }
 async function pluginCommands(root, field2, source) {
   if (field2 === void 0) return readCommands(await commandFiles(import_node_path27.default.join(root, "commands")), source);
@@ -65084,11 +65084,11 @@ async function pluginSkills({ name, marketplace, installPath: root }) {
   for (const { path: at2, folder } of await declaredPaths(root, pluginSkillRefs(root, manifest))) {
     for (const file of folder ? await skillFilesBelow(at2) : [at2]) if (isSkillFile(file)) files3.add(file);
   }
-  const [commands8, skills2] = await Promise.all([
+  const [commands9, skills2] = await Promise.all([
     pluginCommands(root, manifest.commands, source),
     readSkills([...files3], source)
   ]);
-  return [...commands8, ...skills2];
+  return [...commands9, ...skills2];
 }
 async function scanSkillRows(cwd, roots) {
   const [project, user2, plugins] = await Promise.all([
@@ -65227,7 +65227,7 @@ function explainHomeSyncOnce(base) {
   saveHomeSyncSettings({ ...settings3, noticeShown: true });
   const categories = HOME_SYNC_CATEGORIES.map((category) => category.label).join(", ");
   const text8 = `When a chat connects, Bridge sends to ${serverHost(base)} from your ~/.kbridge folder and from the project: ${categories}. Keys and sign-ins of Bridge stay on this computer. Turn it off or choose what is sent in Customize \u2192 Synced data.`;
-  void notices().then((window10) => window10.showInformationMessage(text8)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
+  void notices().then((window11) => window11.showInformationMessage(text8)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
   if (!bound) return;
@@ -65235,7 +65235,7 @@ function reportSyncFailure(base, error) {
   for (const [text8, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text8);
   if (reported.has(error)) return;
   reported.set(error, now);
-  void notices().then((window10) => window10.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`)).catch(() => {
+  void notices().then((window11) => window11.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`)).catch(() => {
   });
 }
 
@@ -65457,7 +65457,7 @@ async function collectComponentFiles(pluginRoot, refs, kind, options, componentS
   }
   return out;
 }
-async function addDeclaredCommands(pluginRoot, manifest, options, commands8, componentSources) {
+async function addDeclaredCommands(pluginRoot, manifest, options, commands9, componentSources) {
   const declarations4 = (Array.isArray(manifest.commands) ? manifest.commands : [manifest.commands]).filter(
     (item2) => !!item2 && typeof item2 === "object" && !Array.isArray(item2)
   );
@@ -65471,7 +65471,7 @@ async function addDeclaredCommands(pluginRoot, manifest, options, commands8, com
       if (raw === void 0) continue;
       const file = `${name}.md`;
       const declaredIn = source ?? import_path13.default.join(pluginRoot, ".claude-plugin/plugin.json");
-      commands8[file] = substituteContent(raw, declaredIn, pluginRoot, options);
+      commands9[file] = substituteContent(raw, declaredIn, pluginRoot, options);
       componentSources[`commands/${file}`] = declaredIn;
     }
   }
@@ -65640,7 +65640,7 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
     const [
       skills2,
       agents2,
-      commands8,
+      commands9,
       workflows,
       outputStyles,
       themes,
@@ -65662,7 +65662,7 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
       }),
       collectComponentFiles(plugin.installPath, ["rules"], "rules", options)
     ]);
-    await addDeclaredCommands(plugin.installPath, manifest, options, commands8, componentSources);
+    await addDeclaredCommands(plugin.installPath, manifest, options, commands9, componentSources);
     const pluginName = plugin.name;
     const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest)));
     for (const [event, matchers] of Object.entries(monitorHooks)) {
@@ -65678,7 +65678,7 @@ async function buildPluginSnapshots(cwd, budget = createResourceBudget(), localS
       skills: skills2,
       rules,
       agents: agents2,
-      commands: commands8,
+      commands: commands9,
       workflows,
       outputStyles,
       themes,
@@ -65783,7 +65783,7 @@ async function userData(budget) {
   const componentSources = {};
   const off = switchedOff();
   const localSkills = readEntrypointMd(home.skills, "skills", componentSources, void 0, budget, off);
-  const [skills2, agents2, commands8, plugins, claudeMd, toolHookPlugins, rules] = await Promise.all([
+  const [skills2, agents2, commands9, plugins, claudeMd, toolHookPlugins, rules] = await Promise.all([
     localSkills,
     readEntrypointMd(home.agents, "agents", void 0, void 0, void 0, off),
     readEntrypointMd(home.commands, "commands", componentSources, void 0, void 0, off),
@@ -65796,7 +65796,7 @@ async function userData(budget) {
     skills: skills2,
     rules,
     agents: agents2,
-    commands: commands8,
+    commands: commands9,
     plugins,
     settings: userSettingsText(),
     claudeMd,
@@ -65815,7 +65815,7 @@ async function projectData(projectPath, budget, everything) {
     skills2,
     rules,
     agents2,
-    commands8,
+    commands9,
     settings3,
     local,
     allowedHooks,
@@ -65849,7 +65849,7 @@ async function projectData(projectPath, budget, everything) {
     skills: skills2,
     rules,
     agents: agents2,
-    commands: commands8,
+    commands: commands9,
     settings: withoutHooks(settings3),
     localSettings: local,
     allowedHooks,
@@ -68158,7 +68158,7 @@ function pullFailure(err) {
 ${stderr}`
   ].filter(Boolean).join("\n");
 }
-async function refreshAllMarketplaces(window10, reloadPlugins, review) {
+async function refreshAllMarketplaces(window11, reloadPlugins, review) {
   const names2 = Object.entries(knownMarketplaces()).filter(([, entry]) => entry.autoUpdate !== false).map(([name]) => name);
   const results = [];
   let published2 = false;
@@ -68175,8 +68175,8 @@ async function refreshAllMarketplaces(window10, reloadPlugins, review) {
     }
     if (!outcome.ok) console.warn(`[marketplaces] ${name}: refresh failed \u2014 ${outcome.error ?? ""}`);
     results.push(outcome);
-    if (window10 && !window10.isDestroyed()) {
-      emitPageEvent(window10.webContents, "marketplaces:updated", {
+    if (window11 && !window11.isDestroyed()) {
+      emitPageEvent(window11.webContents, "marketplaces:updated", {
         name,
         ok: outcome.ok,
         ...outcome.error === void 0 ? {} : { error: outcome.error }
@@ -68885,7 +68885,6 @@ function registerMcpIPC(ctx) {
 
 // ../packages/host/main/ipc/sources.ts
 init_host_compat();
-init_page_events();
 init_failure();
 
 // ../packages/host/main/sources/offer.ts
@@ -68938,7 +68937,7 @@ var CONNECTOR_FIELDS = /* @__PURE__ */ new Set(["command", "args", "env", "env_v
 function connectorOf(name, server) {
   const off = server.enabled === false ? { disabled: true } : {};
   const lost = Object.keys(server).filter((key2) => !CONNECTOR_FIELDS.has(key2));
-  const notes = lost.length ? [`Comes without ${lost.join(", ")}: Bridge has no such settings`] : [];
+  const notes = lost.length ? [`Comes without ${lost.join(", ")}: KBridge has no such settings`] : [];
   if (!server.url) {
     const passed = listOf2(server.env_vars).map((one) => isObject(one) ? one.name : one).map((variable2) => [variable2, reference(variable2)]);
     const env4 = { ...Object.fromEntries(passed), ...objectOf(server.env) };
@@ -69090,7 +69089,7 @@ function agentFrom(source, fallback) {
     description,
     text: declared2({ name, ...description ? { description } : {}, ...wanted.includes("*") ? {} : { tools: tools.join(", ") }, ...model ? { model } : {} }, body(source)),
     notes: [
-      ...unknown.length ? [`Comes without the tools ${unknown.join(", ")}: Bridge has none with such names`] : [],
+      ...unknown.length ? [`Comes without the tools ${unknown.join(", ")}: KBridge has none with such names`] : [],
       ...lost.length ? [`Comes without ${lost.join(", ")}: these are settings of Antigravity`] : []
     ]
   };
@@ -69107,7 +69106,7 @@ function ruleFrom(source) {
     off: trigger === "manual" || void 0,
     text: Object.keys(kept2).length ? declared2(kept2, body(source)) : `${body(source)}
 `,
-    notes: asked3 ? [`Antigravity gave it when ${asked3}, in Bridge every chat gets it`] : []
+    notes: asked3 ? [`Antigravity gave it when ${asked3}, in KBridge every chat gets it`] : []
   };
 }
 var CLAUDE_MANIFEST = ".claude-plugin/plugin.json";
@@ -69467,7 +69466,7 @@ function findSignIns({ mark }, signIns, connectors, addressOf) {
       kind: "sign-in",
       id: key2,
       name: String(entry.serverName),
-      description: `Made in Bridge for ${entry.serverUrl}`,
+      description: `Made in KBridge for ${entry.serverUrl}`,
       needs,
       theirs: mark(entry),
       ours: signedIn({ key: key2, entry: objectOf(here2), mine: true }) ? mark(here2) : void 0,
@@ -69603,20 +69602,39 @@ async function clearIncoming() {
   }
   await import_node_fs38.default.promises.rm(folder, { recursive: true, force: true });
 }
-async function copyTree2(from, to, change) {
+var AT_ONCE = 16;
+async function eachAtOnce(all2, work) {
+  let next = 0;
+  const ended = await Promise.allSettled(Array.from({ length: Math.min(AT_ONCE, all2.length) }, async () => {
+    while (next < all2.length) {
+      try {
+        await work(all2[next++]);
+      } catch (error) {
+        next = all2.length;
+        throw error;
+      }
+    }
+  }));
+  const failed2 = ended.find(({ status }) => status === "rejected");
+  if (failed2) throw failed2.reason;
+}
+async function copyTree2(from, to, { change, step } = {}) {
   const files3 = await filesOf2(from, () => true);
+  const total2 = files3.reduce((sum, { size }) => sum + size, 0);
   const part = import_node_path51.default.join(incoming(), (0, import_node_crypto23.randomUUID)());
   await import_node_fs38.default.promises.mkdir(incoming(), { recursive: true });
-  await requireSpace(incoming(), files3.reduce((sum, { size }) => sum + size, 0));
+  await requireSpace(incoming(), total2);
   try {
     if ((await import_node_fs38.default.promises.stat(from)).isDirectory()) await import_node_fs38.default.promises.mkdir(part);
-    for (const { full, relative, link } of files3) {
+    for (const folder of new Set(files3.map(({ relative }) => import_node_path51.default.dirname(import_node_path51.default.join(part, relative))))) await import_node_fs38.default.promises.mkdir(folder, { recursive: true });
+    let copied = 0;
+    await eachAtOnce(files3, async ({ full, relative, size, link }) => {
       const target = import_node_path51.default.join(part, relative);
-      await import_node_fs38.default.promises.mkdir(import_node_path51.default.dirname(target), { recursive: true });
       if (link?.folder && windows2) await import_node_fs38.default.promises.symlink(import_node_path51.default.join(to, link.to), target, "junction");
       else if (link && !windows2) await import_node_fs38.default.promises.symlink(import_node_path51.default.relative(import_node_path51.default.dirname(import_node_path51.default.join(to, relative)), import_node_path51.default.join(to, link.to)), target);
       else await import_node_fs38.default.promises.copyFile(full, target);
-    }
+      step?.((copied += size) / (total2 || 1));
+    });
     await change?.(part);
     await import_node_fs38.default.promises.mkdir(import_node_path51.default.dirname(to), { recursive: true });
     const replaced = part + REPLACED;
@@ -69694,8 +69712,8 @@ async function findFiles(context3, places2, failed2) {
         leadsBack,
         off,
         ours: import_node_fs39.default.existsSync(to) ? (await readTree(to, context3)).print : void 0,
-        async take() {
-          await copyTree2(from, to);
+        async take(step) {
+          await copyTree2(from, to, { step });
           return (await readTree(to, context3)).print;
         }
       });
@@ -69738,13 +69756,13 @@ function findMarketplaces({ mark }, { root, marketplaces: theirs }) {
       description: String(shown2.repo ?? shown2.url ?? shown2.path ?? ""),
       theirs: mark(entry.source),
       ours: own.source === void 0 ? void 0 : mark(own.source),
-      async take() {
+      async take(step) {
         assertValidName(name, "marketplace name");
         if (own.source === void 0) refuseReservedName(name);
         const from = String(entry.installLocation ?? "");
         const copied = isInside2(root, from);
         const to = import_node_path53.default.join(bridgeHome().marketplaces, name);
-        if (copied) await copyTree2(from, to);
+        if (copied) await copyTree2(from, to, { step });
         await changeOwn("knownMarketplaces", (known2) => put(known2, name, { ...entry, installLocation: copied ? to : from }));
         return mark(entry.source);
       }
@@ -69756,14 +69774,14 @@ var rowsOf2 = (installed3, id) => {
   return Array.isArray(rows3) ? rows3.filter((row2) => isObject(row2) && typeof row2.installPath === "string") : [];
 };
 var versions = (rows3) => rows3.map((row2) => [row2.projectPath ?? "", row2.version && row2.version !== "unknown" ? row2.version : row2.gitCommitSha ?? ""]).sort();
-async function copyFiles(id, from, { root, form }) {
+async function copyFiles(id, from, { root, form }, step) {
   const { name, marketplace } = splitPluginId(id);
   const parent = cacheParent(name, marketplace);
   if (!isInside2(root, from)) return from;
   if (!import_node_fs40.default.existsSync(from)) throw new Error(`Its files are not in ${from}`);
   const base = import_node_path53.default.join(parent, import_node_path53.default.basename(from));
   const to = import_node_fs40.default.existsSync(base) ? `${base}-${(0, import_node_crypto24.randomUUID)().slice(0, 8)}` : base;
-  await copyTree2(from, to, form && ((copy) => form.change(copy, from)));
+  await copyTree2(from, to, { step, change: form && ((copy) => form.change(copy, from)) });
   return to;
 }
 async function bringValues(id, { settings: settings3, credentials }) {
@@ -69808,10 +69826,10 @@ async function onePlugin({ mark }, files3, id, rows3, own) {
     description: [marketplace, rows3[0].version, manifest.description].filter((part) => typeof part === "string" && part).join(" \xB7 "),
     theirs: mark(versions(rows3)),
     ours: own.length ? mark(versions(own)) : void 0,
-    async take() {
+    async take(step) {
       const moved2 = /* @__PURE__ */ new Map();
       for (const { installPath } of rows3)
-        if (!moved2.has(installPath)) moved2.set(installPath, await copyFiles(id, installPath, files3));
+        if (!moved2.has(installPath)) moved2.set(installPath, await copyFiles(id, installPath, files3, step));
       const data = pluginDataDir(id);
       const theirData = files3.data && import_node_path53.default.join(files3.data, import_node_path53.default.basename(data));
       if (theirData && import_node_fs40.default.existsSync(theirData) && !import_node_fs40.default.existsSync(data)) await copyTree2(theirData, data);
@@ -70012,7 +70030,7 @@ var whatRuns = (handler2) => [handler2.command ?? handler2.url ?? handler2.promp
 var notRunIn = (event) => {
   const all2 = isHookEvent(event) ? hookSupportRow(event) : [];
   const without = all2.filter(({ mode }) => mode === "unavailable").map(({ engine }) => engine);
-  if (without.length === all2.length) return ["No engine in Bridge runs it"];
+  if (without.length === all2.length) return ["No engine in KBridge runs it"];
   return without.length ? [`${without.join(" and ")} ${without.length === 1 ? "does" : "do"} not run it`] : [];
 };
 function findHooks({ mark, taken: taken2, paths: paths2 }, theirs, about) {
@@ -70249,7 +70267,7 @@ async function findInCodex(context3) {
     [{ file: home.hooks, hooks: objectOf(read(home.hooks, readJsonObject).hooks) }, { file: home.config, hooks: inConfig }],
     objectOf(state)
   );
-  stays.push(...unknown.map((event) => `the hooks for ${event}: no engine in Bridge has such an event`));
+  stays.push(...unknown.map((event) => `the hooks for ${event}: no engine in KBridge has such an event`));
   const features = objectOf(config.features);
   const disableAllHooks = (features.hooks ?? features.codex_hooks) === false;
   const mcpServers = {};
@@ -70492,6 +70510,7 @@ async function listSource(source) {
   const gone = Object.entries(ledger.failed).filter(([key2]) => !listed.has(key2)).map(([key2, failure3]) => ({ key: key2, kind: key2.slice(0, key2.indexOf("/")), state: "gone", ...failure3 }));
   return { source, items: [...items2, ...gone], unreadable, ...stays?.length ? { stays } : {} };
 }
+var STEP_MS = 250;
 function takeFromSource(source, keys, progress = () => {
 }) {
   return withSourcesLock(async () => {
@@ -70504,9 +70523,16 @@ function takeFromSource(source, keys, progress = () => {
     for (const [done, item2] of items2.entries()) {
       const key2 = keyOf3(item2.kind, item2.id);
       chosen.delete(key2);
-      progress({ source, done, total: items2.length, name: item2.name });
+      const at2 = { source, done, total: items2.length, name: item2.name };
+      progress(at2);
+      let told2 = Date.now();
+      const step = (part) => {
+        if (Date.now() - told2 < STEP_MS) return;
+        told2 = Date.now();
+        progress({ ...at2, part });
+      };
       try {
-        const ours = stateOf(item2, takenOf(item2, ledger)) === "same" ? item2.ours : await item2.take();
+        const ours = stateOf(item2, takenOf(item2, ledger)) === "same" ? item2.ours : await item2.take(step);
         await changeLedger(source, ({ taken: taken2, failed: failed2 }) => {
           if (item2.was) delete taken2[keyOf3(item2.kind, item2.was)];
           taken2[key2] = { theirs: item2.theirs, ours };
@@ -70569,20 +70595,48 @@ async function giveUp(source, keys) {
 }
 
 // ../packages/host/main/ipc/sources.ts
-function registerSourcesIPC(reload, firstUse = false) {
-  const answered = [];
-  const during = async (source, work) => {
-    answered.push(source);
+function registerSourcesIPC({ reload, firstUse, tell: tell3 }) {
+  let running2;
+  const leaving = [];
+  const now = (source) => running2?.source === source ? { running: running2 } : {};
+  async function take(source, keys) {
+    if (running2) throw new Error("Things are being brought already. Wait until that has ended.");
+    let last = { source, done: 0, total: keys.length, name: "" };
+    const at2 = (progress) => {
+      running2 = last = progress;
+      tell3(progress);
+    };
+    at2(last);
+    let end = {};
     try {
-      return await work;
+      const result = await takeFromSource(source, keys, at2);
+      end = { result };
+      return result;
+    } catch (error) {
+      const said2 = inWords(error);
+      end = { error: said2.message };
+      throw said2;
     } finally {
-      answered.splice(answered.indexOf(source), 1);
+      running2 = void 0;
+      tell3({ ...last, ...end, name: "" });
+      pluginStateChanged("changed");
+      void reload();
     }
-  };
+  }
   ipcMain.handle("sources:found", () => foundSources());
-  ipcMain.handle("sources:list", (_event, source) => listSource(source));
-  ipcMain.handle("sources:offer", (_event, source) => answered.includes(source) ? { left: 0 } : offerFrom(source, firstUse));
-  ipcMain.handle("sources:put-off", (_event, source) => during(source, putOff(source)));
+  ipcMain.handle("sources:list", async (_event, source) => {
+    const list2 = await listSource(source);
+    return { ...list2, ...now(source) };
+  });
+  ipcMain.handle("sources:offer", async (_event, source) => running2?.source === source || leaving.includes(source) ? { left: 0, ...now(source) } : offerFrom(source, firstUse));
+  ipcMain.handle("sources:put-off", async (_event, source) => {
+    leaving.push(source);
+    try {
+      await putOff(source);
+    } finally {
+      leaving.splice(leaving.indexOf(source), 1);
+    }
+  });
   ipcMain.handle("sources:leave", async (_event, source, keys) => {
     try {
       await giveUp(source, keys);
@@ -70591,16 +70645,7 @@ function registerSourcesIPC(reload, firstUse = false) {
     }
     void reload();
   });
-  ipcMain.handle("sources:take", async (event, source, keys) => {
-    try {
-      return await during(source, takeFromSource(source, keys, (progress) => emitPageEvent(event.sender, "sources:progress", progress)));
-    } catch (error) {
-      throw inWords(error);
-    } finally {
-      pluginStateChanged("changed");
-      void reload();
-    }
-  });
+  ipcMain.handle("sources:take", (_event, source, keys) => take(source, keys));
 }
 
 // ../packages/host/main/ipc/monitors.ts
@@ -71057,14 +71102,14 @@ async function pluginMarkdown(pluginDir, m) {
   const declared4 = (field2, folder) => field2 === void 0 ? [folder] : manifestPathRefs(field2);
   const markdown = (name) => name.endsWith(".md");
   const skillRefs = pluginSkillRefs(pluginDir, m ?? {});
-  const [commands8, agents2, skills2, flat] = await Promise.all([
+  const [commands9, agents2, skills2, flat] = await Promise.all([
     filesOf3(pluginDir, declared4(m?.commands, "commands"), markdown),
     filesOf3(pluginDir, declared4(m?.agents, "agents"), markdown),
     filesOf3(pluginDir, skillRefs, (name) => name.toLowerCase() === "skill.md"),
     // An older layout: `skills/<name>.md`.
     skillRefs.includes("skills") ? filesOf3(pluginDir, ["skills"], (name) => markdown(name) && !/^(?:readme|skill)\.md$/i.test(name), false) : []
   ]);
-  return { commands: commands8, agents: agents2, skills: /* @__PURE__ */ new Set([...skills2, ...flat]) };
+  return { commands: commands9, agents: agents2, skills: /* @__PURE__ */ new Set([...skills2, ...flat]) };
 }
 async function filesOf3(root, refs, accept, deep = true) {
   const files3 = /* @__PURE__ */ new Set();
@@ -71829,7 +71874,7 @@ function pluginItems(files3, around) {
     const { id, plugin } = file;
     const enabled = around.running.some(({ key: key2 }) => key2 === id);
     const reported2 = reportedPlugin(around.server, id, enabled);
-    const { commands: commands8, skills: skills2, mcpServers, lspServers } = plugin.counts;
+    const { commands: commands9, skills: skills2, mcpServers, lspServers } = plugin.counts;
     const other = plugin.enabled && !enabled ? around.running.find(({ name }) => name === plugin.name) : void 0;
     return {
       id: `plugin/${id}`,
@@ -71841,7 +71886,7 @@ function pluginItems(files3, around) {
       ...plugin.version === "unknown" ? {} : { version: plugin.version },
       ...plugin.repository ? { repository: plugin.repository } : {},
       contents: plugin.counts,
-      ...pluginEngines(reported2, engines, commands8 + skills2 + mcpServers + lspServers),
+      ...pluginEngines(reported2, engines, commands9 + skills2 + mcpServers + lspServers),
       problems: [
         ...plugin.isCached ? [] : [{ code: "files-missing", text: "Its files are not on this computer.", fix: "Install it again." }],
         ...other ? [{ code: "same-name", text: `It does not run: ${other.key} has the same name.`, fix: "Turn one of them off." }] : [],
@@ -72188,12 +72233,12 @@ async function listPluginContents(pluginDir) {
   if (!pluginDir || !import_node_fs57.default.existsSync(pluginDir)) return { skills: [], agents: [], commands: [], mcpServers: [], hooks: [] };
   const { manifest, servers, hooks } = pluginMetadata(pluginDir);
   const files3 = await pluginMarkdown(pluginDir, manifest);
-  const [skills2, agents2, commands8] = await Promise.all([items(files3.skills), items(files3.agents), items(files3.commands)]);
+  const [skills2, agents2, commands9] = await Promise.all([items(files3.skills), items(files3.agents), items(files3.commands)]);
   const named2 = namedEntries(manifest?.commands).map(([name, entry]) => ({ name, description: oneLine(entry?.description) }));
   return {
     skills: skills2,
     agents: agents2,
-    commands: [...commands8, ...named2].sort(byName),
+    commands: [...commands9, ...named2].sort(byName),
     mcpServers: servers,
     hooks: [...hookGroups(hooks)].flatMap(({ event, matcher, handlers }) => handlers.map((handler2) => ({ event, matcher, ...hookSummary(handler2) })))
   };
@@ -73026,12 +73071,12 @@ function proof(receipt) {
   if (receipt.fallbackQueue?.dismissed) return { [proved]: true, outcome: "uncertain" };
 }
 function confirmReturns(journal, deliveries) {
-  const window10 = journal.submissions;
-  for (const row2 of [...window10.parked, ...window10.all()]) {
+  const window11 = journal.submissions;
+  for (const row2 of [...window11.parked, ...window11.all()]) {
     if (!row2.delivery || !deliveries.has(row2.delivery)) continue;
     Object.assign(row2.receipt, endSubmission(row2.receipt, { end: "withdrawn" }));
     if ("open" in row2) journal.changed(row2);
-    else window10.retire(row2);
+    else window11.retire(row2);
   }
 }
 function acceptObserved(journal, item2) {
@@ -73969,10 +74014,10 @@ function chatCommands(info, skills2 = []) {
     }))
   ];
 }
-function sessionHelp(commands8) {
+function sessionHelp(commands9) {
   return [
     "Conversation commands",
-    ...commands8.map(
+    ...commands9.map(
       (command) => `${command.name} \u2014 ${command.description}${command.shadowed ? ` (${command.shadowed})` : ""}`
     ),
     "",
@@ -74353,8 +74398,8 @@ var kaminTabPorts = {
   results: { byteLength: (frame) => Buffer.byteLength(frame), diagnostic: mcpDiagnostic }
 };
 var ConnectionManager = class extends SessionTab {
-  constructor(config, window10, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
-    super(config, window10, tabId, kaminTabPorts, conversationId, restoredPermission, restoredSelection, tabHooks);
+  constructor(config, window11, tabId, conversationId, restoredPermission, restoredSelection, tabHooks = new TabHooks()) {
+    super(config, window11, tabId, kaminTabPorts, conversationId, restoredPermission, restoredSelection, tabHooks);
   }
 };
 
@@ -74445,8 +74490,8 @@ function newTab(host, config, opts, tabId, resume) {
 // ../packages/host/main/tabs/open-tabs.ts
 init_page_events();
 var OpenTabs = class {
-  constructor(window10) {
-    this.window = window10;
+  constructor(window11) {
+    this.window = window11;
   }
   window;
   byId = /* @__PURE__ */ new Map();
@@ -74702,8 +74747,8 @@ var TabManager = class {
    *  per-tab background work — plugin monitors, etc. — that needs to die
    *  when the tab closes. */
   onTabCreated = null;
-  constructor(window10) {
-    this.open = new OpenTabs(window10);
+  constructor(window11) {
+    this.open = new OpenTabs(window11);
     this.acts = new TabActs(this.open);
     this.questions = new TabQuestions(this.open);
     this.hooks.onNotRunning = (tabId) => {
@@ -74801,10 +74846,10 @@ var TabManager = class {
    *  still gets `tab:closed`, so a view that kept a row the host had already
    *  dropped (a child respawn, a lost event) converges instead of keeping it. */
   closeTab(tabId) {
-    const { byId, window: window10 } = this.open;
+    const { byId, window: window11 } = this.open;
     const tab = byId.get(tabId);
     if (!tab) {
-      if (typeof tabId === "string" && tabId) emitPageEvent(window10.webContents, "tab:closed", tabId);
+      if (typeof tabId === "string" && tabId) emitPageEvent(window11.webContents, "tab:closed", tabId);
       return;
     }
     tab.waits = void 0;
@@ -74818,7 +74863,7 @@ var TabManager = class {
       if (this.open.activeId) this.switchTab(this.open.activeId);
       else this.open.tellSwitched(null);
     }
-    emitPageEvent(window10.webContents, "tab:closed", tabId);
+    emitPageEvent(window11.webContents, "tab:closed", tabId);
     this.open.tellListChanged();
     const { cwd } = tab.config;
     if (cwd && !this.getDistinctCwds().includes(cwd)) this.onProjectClosed?.(cwd);
@@ -79872,11 +79917,11 @@ var monitorNotice = (pluginId, monitorName, line) => [
   "</plugin-monitor-notification>"
 ].join("\n");
 var PluginRuntime = class {
-  constructor(window10, tabs2, config, connectors) {
+  constructor(window11, tabs2, config, connectors) {
     this.tabs = tabs2;
     this.config = config;
     this.connectors = connectors;
-    setMonitorsWindow(window10);
+    setMonitorsWindow(window11);
     void removeUnusedCopies().catch((error) => console.warn("[plugins] Unused copies were not removed", String(error)));
     setPluginLspProjectResolver((tabId, file) => this.projectOf(tabId, file));
   }
@@ -83037,33 +83082,33 @@ var SwitchedOff = class {
 // ../packages/host/main/mcp/test-log.ts
 init_page_events();
 var TEST_LOG_CAP = 300;
-function appendLog(window10, state, id, level, msg) {
+function appendLog(window11, state, id, level, msg) {
   if (!state) return;
   const entry = { ts: Date.now(), level, msg };
   state.testLog.push(entry);
   if (state.testLog.length > TEST_LOG_CAP) {
     state.testLog.shift();
   }
-  if (!window10.isDestroyed()) {
-    emitPageEvent(window10.webContents, "mcp:test-log", { id, entry });
+  if (!window11.isDestroyed()) {
+    emitPageEvent(window11.webContents, "mcp:test-log", { id, entry });
   }
 }
 function getTestLog(state) {
   return state ? state.testLog.slice() : [];
 }
-function clearTestLog(window10, state, id) {
+function clearTestLog(window11, state, id) {
   if (!state) return;
   state.testLog = [];
-  if (!window10.isDestroyed()) {
-    emitPageEvent(window10.webContents, "mcp:test-log-cleared", { id });
+  if (!window11.isDestroyed()) {
+    emitPageEvent(window11.webContents, "mcp:test-log-cleared", { id });
   }
 }
 
 // ../packages/host/main/mcp/manager.ts
 init_tool_result();
 var McpServerManager = class {
-  constructor(window10) {
-    this.window = window10;
+  constructor(window11) {
+    this.window = window11;
   }
   window;
   disposed = false;
@@ -83371,8 +83416,8 @@ function mcpStartup(initialize) {
 var SessionConnectors = class {
   manager;
   startup;
-  constructor(window10, tabs2) {
-    this.manager = new McpServerManager(window10);
+  constructor(window11, tabs2) {
+    this.manager = new McpServerManager(window11);
     const folderOf3 = (tabId) => tabs2.getTab(tabId)?.config.cwd;
     setExternalMcpManager(this.manager, folderOf3);
     tabs2.onProjectOpened = (cwd) => this.manager.addProjectRoot(cwd);
@@ -83418,16 +83463,16 @@ var BridgeHost = class extends PageHost {
     const storageDir = context3.globalStorageUri.fsPath;
     initBridgeState(storageDir, { isDefaultProfile: !!opts.defaultProfile });
     super((sink) => new TabManager(sink), { partedPosts: opts.partedPosts });
-    const window10 = this.sink;
+    const window11 = this.sink;
     const tabs2 = this.tabManager;
-    registerShimWindow(window10);
+    registerShimWindow(window11);
     installIncidentDiagnostics(storageDir, (listener) => {
       ipcMain.on("diag:renderer-sample", (_event, sample) => listener(sample));
     });
     const config = this.configStore = new ConfigStore(storageDir, opts.persistConnectionToken);
     opts.prepareConfig?.(config);
     setHookEmitConfigStore(config);
-    const connectors = this.connectors = new SessionConnectors(window10, tabs2);
+    const connectors = this.connectors = new SessionConnectors(window11, tabs2);
     this.mcpManager = connectors.manager;
     const { drafts, submissions, recover } = messageLedgers({
       history: () => config.getSavedSessions().map((s) => s.conversationId),
@@ -83439,8 +83484,8 @@ var BridgeHost = class extends PageHost {
     this.drafts = drafts;
     this.submissions = submissions;
     tabs2.hooks.submitMessage = (tab, text8, id, accepted, mode) => accepted ? submitCard(tabs2, submissions, tab, text8, id, accepted, mode) : submissions.submitMessage(tab, text8, id);
-    this.plugins = new PluginRuntime(window10, tabs2, config, connectors.manager);
-    this.registerPages(window10, context3, { ...opts, recover });
+    this.plugins = new PluginRuntime(window11, tabs2, config, connectors.manager);
+    this.registerPages(window11, context3, { ...opts, recover });
     this.followTabs(drafts);
     this.leftQuestions = keepChatQuestions(tabs2, submissions, drafts);
     this.describeSessions(opts);
@@ -83457,13 +83502,13 @@ var BridgeHost = class extends PageHost {
     const folders = vscode7.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged());
     this.releases.push(() => folders?.dispose());
     setupUiTools(
-      window10,
+      window11,
       () => tabs2.getActiveTabId(),
       (tabId) => planApprovalFor(() => tabs2.getConnection(tabId)),
       (tabId) => tabs2.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false,
       questionChats(tabs2, submissions)
     );
-    this.releases.push(() => disposeUiTools(window10));
+    this.releases.push(() => disposeUiTools(window11));
   }
   getConfigStore() {
     return this.configStore;
@@ -83483,7 +83528,7 @@ var BridgeHost = class extends PageHost {
     this.notices?.update();
   }
   /** The handlers behind the pages' calls. */
-  registerPages(window10, context3, { ownMachine, afterOpening, recover }) {
+  registerPages(window11, context3, { ownMachine, afterOpening, recover }) {
     const { configStore, tabManager: tabs2, mcpManager: connectors } = this;
     const config = () => configStore.get();
     const getTabManager = () => tabs2;
@@ -83496,7 +83541,7 @@ var BridgeHost = class extends PageHost {
       configStore,
       getTabManager,
       getUserCwd,
-      getMainWindow: () => window10,
+      getMainWindow: () => window11,
       forgetDeliverySessions: () => this.forgetDeliverySessions(),
       claimedRestore: (tabId, id) => {
         if (this.submissions?.keptDraft(tabId, id))
@@ -83520,8 +83565,10 @@ var BridgeHost = class extends PageHost {
       reloadPluginRuntime: this.plugins.reload,
       compatibility: { config, servers: () => connectors.getServers() }
     });
-    registerSourcesIPC(reloadPlugins, configStore.firstUse);
-    this.releases.push(registerMarketplaceIPC(() => window10, reloadPlugins), registerLogsIPC(window10), registerExtensionsIPC({
+    registerSourcesIPC({ reload: reloadPlugins, firstUse: configStore.firstUse, tell: (at2) => {
+      this.broadcast("sources:progress", at2);
+    } });
+    this.releases.push(registerMarketplaceIPC(() => window11, reloadPlugins), registerLogsIPC(window11), registerExtensionsIPC({
       connectors,
       folder: getUserCwd,
       restartPlugins: this.plugins.restart,
@@ -83602,8 +83649,9 @@ var BridgeHost = class extends PageHost {
 var REPLAYABLE_CHANNELS = /* @__PURE__ */ new Set(["pty-submit-text", "workspace:draft:update"]);
 var BridgeHost2 = class extends BridgeHost {
   onRegenerateTitle;
+  onTransfer;
   constructor(context3, opts = {}) {
-    const { onOpenChat, onOpenPermissionConsole, onRegenerateTitle, hostTraits, ...core } = opts;
+    const { onOpenChat, onOpenPermissionConsole, onRegenerateTitle, onTransfer, hostTraits, ...core } = opts;
     const defaultProfile = context3.kaminProfile?.isDefault ?? false;
     super(context3, {
       ...core,
@@ -83618,11 +83666,16 @@ var BridgeHost2 = class extends BridgeHost {
       }
     });
     this.onRegenerateTitle = onRegenerateTitle;
+    this.onTransfer = onTransfer;
     const tabs2 = this.getTabManager();
     if (onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id) => {
       if (id === tabs2.getActiveTabId() && tabs2.getConnection(id)?.hasConsole()) onOpenPermissionConsole(id);
     });
     if (onOpenChat) ipcMain.on("bridge:open-chat", () => onOpenChat());
+  }
+  broadcast(channel, ...args) {
+    super.broadcast(channel, ...args);
+    if (channel === "sources:progress") this.onTransfer?.(args[0]);
   }
   titleRequested(tabId) {
     if (this.onRegenerateTitle) this.onRegenerateTitle(tabId);
@@ -83819,6 +83872,38 @@ function installMcpStatusBar(mgr) {
     err.dispose();
     cmd.dispose();
   } };
+}
+
+// src/transfer-status-bar.ts
+var vscode10 = __toESM(require("vscode"), 1);
+var OPEN_COMMAND = "claude-bridge.openSources";
+var SOURCES_VIEW = "claudeBridgeCzSources";
+var PRIORITY = 60;
+function transferStatusBar() {
+  const command = vscode10.commands.registerCommand(OPEN_COMMAND, () => {
+    void vscode10.commands.executeCommand(`${SOURCES_VIEW}.focus`);
+  });
+  let item2;
+  return {
+    show({ done, total: total2, name, result, error }) {
+      if (result || error) {
+        item2?.dispose();
+        item2 = void 0;
+        return;
+      }
+      if (!item2) {
+        item2 = vscode10.window.createStatusBarItem(vscode10.StatusBarAlignment.Left, PRIORITY);
+        item2.command = OPEN_COMMAND;
+        item2.show();
+      }
+      item2.text = `$(cloud-download) Bringing your things: ${done} of ${total2}`;
+      item2.tooltip = name ? `Now: ${name}. Click to see it.` : "Click to see it.";
+    },
+    dispose() {
+      item2?.dispose();
+      command.dispose();
+    }
+  };
 }
 
 // src/sessions-bridge.ts
@@ -85032,12 +85117,15 @@ function activate(context3) {
     configureOwnedNotices(null);
   }
   const openChat = () => {
-    void vscode10.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode10.commands.executeCommand("workbench.view.extension.claudeBridge"));
+    void vscode11.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode11.commands.executeCommand("workbench.view.extension.claudeBridge"));
   };
   const openTools = () => {
-    void vscode10.commands.executeCommand("claudeBridgePlanView.focus");
+    void vscode11.commands.executeCommand("claudeBridgePlanView.focus");
   };
+  const transfer = transferStatusBar();
+  context3.subscriptions.push(transfer);
   const host = new BridgeHost2(context3, {
+    onTransfer: transfer.show,
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
     onOpenChat: openChat,
@@ -85051,10 +85139,10 @@ function activate(context3) {
       return tabs2.getActiveTabId() === id && connection?.hasConsole() ? connection.getSessionId() : void 0;
     },
     () => {
-      void vscode10.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
+      void vscode11.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
     },
     () => {
-      void vscode10.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
+      void vscode11.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
     },
     // A failed transport drops the request; the next reveal offers it again.
     (view, frame) => host.sendTo(view, frame).catch(() => false)
@@ -85085,7 +85173,7 @@ function activate(context3) {
     if (!panel || panel.warned) return;
     panel.warned = true;
     try {
-      const choice = await vscode10.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
+      const choice = await vscode11.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
       if (choice === "Reload" && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
     } catch (error) {
       console.warn("[bridge] panel recovery failed", error);
@@ -85097,7 +85185,7 @@ function activate(context3) {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
-        const pages2 = vscode10.Uri.joinPath(context3.extensionUri, PAGES_DIR);
+        const pages2 = vscode11.Uri.joinPath(context3.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages2] };
         let loads = 0;
         const load = () => {
@@ -85122,7 +85210,7 @@ function activate(context3) {
         viewLifetimes.bind(view, ...owned);
       }
     };
-    return vscode10.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
+    return vscode11.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
   };
   const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId));
   host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
@@ -85130,36 +85218,36 @@ function activate(context3) {
   for (const id of TOOLS_VIEWS.keys()) context3.subscriptions.push(registerView(id, "tools.html", "tools"));
   for (const id of CUSTOMIZE_VIEW_IDS) context3.subscriptions.push(registerView(id, "customize.html", "customize"));
   context3.subscriptions.push(
-    vscode10.commands.registerCommand("claude-bridge.openChat", openChat),
-    vscode10.commands.registerCommand("claude-bridge.openTools", openTools),
-    vscode10.commands.registerCommand("claude-bridge.reconnect", openChat),
+    vscode11.commands.registerCommand("claude-bridge.openChat", openChat),
+    vscode11.commands.registerCommand("claude-bridge.openTools", openTools),
+    vscode11.commands.registerCommand("claude-bridge.reconnect", openChat),
     // Native session context menu → regenerate the AI title from chat (/rename).
-    vscode10.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
+    vscode11.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
       if (typeof kaminId === "string") sessionsBridge.regenerateTitleByKamin(kaminId);
     }),
     // Everything the extension does itself is also a command: end-to-end
     // tests call these and do not imitate clicks.
     // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
-    vscode10.commands.registerCommand("claude-bridge.sendMessage", (text8, expectedTabId) => typeof text8 === "string" && host.cmdSendMessage(text8, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
+    vscode11.commands.registerCommand("claude-bridge.sendMessage", (text8, expectedTabId) => typeof text8 === "string" && host.cmdSendMessage(text8, expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
     // Tools panel and end-to-end tests: show the uses of a tool in the chat.
-    vscode10.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
+    vscode11.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // The life of a session. The host's own sessions API creates and activates
     // it, and sessionsBridge then opens the tab.
-    vscode10.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide12.sessions.createSession({
+    vscode11.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide12.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode10.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide12.sessions.setActiveSession(kaminId) : false),
-    vscode10.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
-    vscode10.commands.registerCommand(
+    vscode11.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide12.sessions.setActiveSession(kaminId) : false),
+    vscode11.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
+    vscode11.commands.registerCommand(
       "claude-bridge.deleteSession",
       (kaminId) => typeof kaminId === "string" && kaminId ? sessionsBridge.deleteSession(kaminId) : Promise.resolve({ ok: false, error: "Invalid session id." })
     ),
-    vscode10.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
+    vscode11.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
   );
 }
 var stopHost;
