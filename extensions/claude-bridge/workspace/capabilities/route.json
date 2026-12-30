@@ -8,7 +8,7 @@
   {"id":"route:bridge:reconnected","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"webview/src/browser/workspace-terminal.ts":1}},
   {"id":"route:bridge:server-version","status":"supported-in-browser-host","provider":"server","sources":{"workspace/src/browser-server.ts":1}},
   {"id":"route:disconnect","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
-  {"id":"route:jsonl:request-replay","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/page-host.ts":1}},
+  {"id":"route:jsonl:request-replay","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/page-host.ts":2}},
   {"id":"route:pty-drawn","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/page-host.ts":1}},
   {"id":"route:pty-output","status":"explicitly-not-applicable-with-reason","reason":"Only native Zen pages filter the console to the chat bound to that page. Browser workspaces route console events by tab.","evidence":"workspace/src/runtime.ts","sources":{"packages/host/one-chat.ts":1}},
   {"id":"route:pty-submit-text","status":"supported-in-browser-host","provider":"presentation","sources":{"workspace/src/runtime.ts":1}},
