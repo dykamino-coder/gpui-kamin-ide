@@ -4751,11 +4751,26 @@ var init_http_routes = __esm({
 });
 
 // ../packages/client/transport/http-wire.ts
-function runtimeFetch() {
-  return (url, init) => {
+async function* uploadBlocks(bytes, progress) {
+  const size = 64 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += size) {
+    progress?.();
+    yield bytes.subarray(offset, offset + size);
+  }
+  progress?.();
+}
+function runtimeFetch(encodeUpload) {
+  return (url, init, progress) => {
     const fetch2 = globalThis.fetch;
     if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
-    return fetch2(url, init);
+    if (!encodeUpload || typeof init.body !== "string") return fetch2(url, init);
+    const bytes = encodeUpload(init.body);
+    return fetch2(url, {
+      ...init,
+      duplex: "half",
+      body: uploadBlocks(bytes, progress),
+      headers: { ...init.headers, "Content-Length": String(bytes.length) }
+    });
   };
 }
 function bridgeHttpBase(serverUrl) {
@@ -4886,7 +4901,7 @@ var init_http_client = __esm({
         this.options = options;
         this.base = new URL(origin);
         if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
-        this.fetch = options.fetch ?? runtimeFetch();
+        this.fetch = options.fetch ?? runtimeFetch(options.encodeUpload);
       }
       token;
       options;
@@ -22919,7 +22934,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     let next;
     const needTotal = countAll && page?.total === void 0;
     const small = !needTotal && (offset - from.line + limit <= 128 || page && from.byte > 0 && offset - from.line <= 1024 && limit <= 2e3);
-    let buffer = Buffer.allocUnsafe(Math.min(stat2.size - from.byte, small ? 65536 : CHUNK2));
+    let buffer = Buffer.allocUnsafe(Math.min(stat2.size - from.byte, small ? 65536 : CHUNK));
     const window10 = new ReadLines();
     const { lines: lines2 } = window10;
     let carry;
@@ -22931,7 +22946,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
       if (read === MAX_READ_BYTES && stat2.size > read) {
         throw new RangeError("Range exceeds the Read scan limit. Use Bash with tail or sed for later lines.");
       }
-      if (read !== from.byte && read < stat2.size && buffer.length < CHUNK2) buffer = Buffer.allocUnsafe(CHUNK2);
+      if (read !== from.byte && read < stat2.size && buffer.length < CHUNK) buffer = Buffer.allocUnsafe(CHUNK);
       const size = Math.min(buffer.length, stat2.size - read, MAX_READ_BYTES - read);
       let bytes = await readInto(file, buffer, size, read, signal);
       if (bytes.length !== size) throw new Error("File changed during Read. Read it again.");
@@ -22995,7 +23010,7 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     await file.close();
   }
 }
-var import_promises26, ReadLines, CHUNK2, PREFIX_BYTES;
+var import_promises26, ReadLines, CHUNK, PREFIX_BYTES;
 var init_read_range = __esm({
   "../packages/host/main/mcp/tools/read-range.ts"() {
     "use strict";
@@ -23018,7 +23033,7 @@ var init_read_range = __esm({
         this.lines.push(line.slice(0, READ_LINE_LENGTH + 2));
       }
     };
-    CHUNK2 = 1024 * 1024;
+    CHUNK = 1024 * 1024;
     PREFIX_BYTES = 3 * (READ_LINE_LENGTH + 2);
   }
 });
@@ -62675,6 +62690,8 @@ var TabStart = class {
   opensAsleep = false;
   /** The socket that has said how the chat starts. */
   said = null;
+  /** Until the first turn, opening this same chat is still a create on the wire. */
+  requested;
   /** Send the initial session:create/resume once external MCP tools are ready,
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
@@ -62706,6 +62723,7 @@ var TabStart = class {
     this.said = sock;
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() };
     const resumeId = tab.identity.resumeTarget();
+    this.requested = resumeId ? void 0 : policyFields.engine;
     if (resumeId) {
       const taskOwner = tools.mcp.owner;
       const attach = this.mayStayAsleep();
@@ -62727,12 +62745,31 @@ var TabStart = class {
     }
     tab.link.armEstablish();
   }
+  /** Older servers substitute a signed-in engine at create. Reject it before
+   *  adoption, queue replay or recording a new engine on the tab. A resume
+   *  instead follows the engine of its stored transcript. */
+  accepts(engine, notice) {
+    const requested = this.requested;
+    this.requested = void 0;
+    if (!requested || !engine || requested === engine) return true;
+    const { tab } = this;
+    const reason2 = notice?.split(" This chat runs ")[0]?.trim();
+    const error = reason2 || "The server did not open the selected engine.";
+    tab.core.sendRaw({ type: "session:end" });
+    tab.core.refused(error, false);
+    tab.failSession(error, false, reason2 ? void 0 : "unavailable");
+    return false;
+  }
   /** The person acts in a stored chat that has no session, without a word to its
    *  engine: they pick another one. The chat opens with no engine, now, whatever
    *  its last start ended with; a start of the engine they leave is not waited for. */
   openAsleep() {
     const { tab } = this;
-    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return;
+    if (tab.connection.authenticated || tab.identity.hold) return;
+    if (!tab.identity.resumeTarget()) {
+      if (tab.engine.leaves() && tab.core.heldRefusal && !tab.core.staysClosed()) tab.core.openNow();
+      return;
+    }
     this.asleep = true;
     if (tab.ws && tab.ws !== this.said) return;
     tab.core.openNow();
@@ -62742,7 +62779,7 @@ var TabStart = class {
   look(engine) {
     const { core, window: window10, tabId } = this.tab;
     const error = core.staysClosed();
-    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], error });
+    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], noReply: true, error });
     else this.openAsleep();
     return !error;
   }
@@ -62773,6 +62810,7 @@ var TabStart = class {
     const basePrompt = this.basePrompt();
     const host = tab.tools.catalog ??= tab.tabHooks.hostTools?.current;
     const { token, cwd, engine } = tab.config;
+    this.requested = void 0;
     const pending7 = this.upload && tab.ws;
     if (pending7) this.hooks.await(pending7);
     tab.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
@@ -63160,6 +63198,7 @@ var TabSession = class {
     const skills2 = () => this.ports.skills(this.window, this.tabId);
     if (this.help.intercept(msg, helpInfo, skills2, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
     if (msg.type === "session:not-running") return this.start.notRunning();
+    if (msg.type === "session:created" && !this.start.accepts(msg.engine, msg.engineNotice)) return;
     const own = this.core.receive(msg);
     if (!own) return;
     msg = own;
@@ -63224,8 +63263,8 @@ var SessionTab = class {
   get prepareHookSnapshot() {
     return this.session.start.upload;
   }
-  set prepareHookSnapshot(upload3) {
-    this.session.start.upload = upload3;
+  set prepareHookSnapshot(upload2) {
+    this.session.start.upload = upload2;
   }
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   get openToRead() {
@@ -63825,18 +63864,18 @@ function segment2(name) {
 }
 function folderReceiver(storage, { base = import_node_path15.default.join(storage, "chat-folders"), limits, scripts = false } = {}) {
   const pending7 = /* @__PURE__ */ new Map();
-  async function discard2(id, upload3) {
+  async function discard2(id, upload2) {
     pending7.delete(id);
-    clearTimeout(upload3.timer);
-    await import_promises6.default.rm(upload3.staging, { recursive: true, force: true });
+    clearTimeout(upload2.timer);
+    await import_promises6.default.rm(upload2.staging, { recursive: true, force: true });
   }
-  function idle(id, upload3) {
-    upload3.busy = false;
-    upload3.timer = setTimeout(() => {
-      void discard2(id, upload3).catch(() => {
+  function idle(id, upload2) {
+    upload2.busy = false;
+    upload2.timer = setTimeout(() => {
+      void discard2(id, upload2).catch(() => {
       });
     }, 12e4);
-    upload3.timer.unref();
+    upload2.timer.unref();
   }
   return async (request2) => {
     if (request2.op === "begin") {
@@ -63845,70 +63884,70 @@ function folderReceiver(storage, { base = import_node_path15.default.join(storag
       await import_promises6.default.mkdir(base, { recursive: true, mode: 448 });
       const staging = await import_promises6.default.mkdtemp(import_node_path15.default.join(base, ".pending-"));
       const root = import_node_path15.default.join(staging, name);
-      const upload4 = { staging, root, directory: root, busy: true, files: 0, bytes: 0 };
+      const upload3 = { staging, root, directory: root, busy: true, files: 0, bytes: 0 };
       try {
-        await import_promises6.default.mkdir(upload4.root);
+        await import_promises6.default.mkdir(upload3.root);
       } catch (error) {
-        await discard2(id2, upload4);
+        await discard2(id2, upload3);
         throw error;
       }
-      pending7.set(id2, upload4);
-      idle(id2, upload4);
+      pending7.set(id2, upload3);
+      idle(id2, upload3);
       return id2;
     }
     const { id } = request2;
-    const upload3 = pending7.get(id);
-    if (!upload3 || upload3.busy) throw new Error("Folder upload expired or in progress");
-    clearTimeout(upload3.timer);
-    upload3.busy = true;
+    const upload2 = pending7.get(id);
+    if (!upload2 || upload2.busy) throw new Error("Folder upload expired or in progress");
+    clearTimeout(upload2.timer);
+    upload2.busy = true;
     try {
       if (request2.op === "abort") {
-        await discard2(id, upload3);
+        await discard2(id, upload2);
         return "";
       }
       if (request2.op === "finish") {
         const target = import_node_path15.default.join(base, id);
-        await moveFolder(upload3.staging, target);
+        await moveFolder(upload2.staging, target);
         pending7.delete(id);
-        return import_node_path15.default.join(target, import_node_path15.default.basename(upload3.root));
+        return import_node_path15.default.join(target, import_node_path15.default.basename(upload2.root));
       }
       if (request2.op !== "write" || !Array.isArray(request2.items) || request2.items.length > FOLDER_BATCH)
         throw new Error("Invalid folder batch");
       const ensureDirectory = async (directory) => {
         await import_promises6.default.mkdir(directory, { recursive: true });
-        upload3.directory = directory;
+        upload2.directory = directory;
       };
       let remaining = FOLDER_CHUNK_BYTES;
       for (const item2 of request2.items) {
         if (!Array.isArray(item2.path) || !item2.path.length || item2.path.length > 512)
           throw new Error("Invalid folder path");
-        const file = import_node_path15.default.join(upload3.root, ...item2.path.map(segment2));
-        if (!item2.offset && ++upload3.files > (limits?.maxFiles ?? Infinity)) throw new Error(`The folder has more than ${limits.maxFiles} files.`);
+        const file = import_node_path15.default.join(upload2.root, ...item2.path.map(segment2));
+        if (!item2.offset && ++upload2.files > (limits?.maxFiles ?? Infinity)) throw new Error(`The folder has more than ${limits.maxFiles} files.`);
         if (item2.data === void 0) {
-          if (file !== upload3.directory) await ensureDirectory(file);
+          if (file !== upload2.directory) await ensureDirectory(file);
           continue;
         }
         if (!isBase64(item2.data, Math.ceil(remaining / 3) * 4)) throw new Error("Invalid folder data");
         const bytes = Buffer.from(item2.data, "base64");
         remaining -= bytes.length;
         if (remaining < 0) throw new Error("Folder batch is too large");
-        upload3.bytes += bytes.length;
-        if (upload3.bytes > (limits?.maxBytes ?? Infinity)) throw new Error(`The folder is larger than ${Math.round(limits.maxBytes / 1024 / 1024)} MB.`);
+        upload2.bytes += bytes.length;
+        if (upload2.bytes > (limits?.maxBytes ?? Infinity)) throw new Error(`The folder is larger than ${Math.round(limits.maxBytes / 1024 / 1024)} MB.`);
         const offset = item2.offset ?? 0;
         if (offset !== 0) {
-          if (upload3.last?.file !== file || upload3.last.size !== offset) throw new Error("Unexpected folder chunk");
+          if (upload2.last?.file !== file || upload2.last.size !== offset) throw new Error("Unexpected folder chunk");
           await import_promises6.default.appendFile(file, bytes);
         } else {
           const directory = import_node_path15.default.dirname(file);
-          if (directory !== upload3.directory) await ensureDirectory(directory);
+          if (directory !== upload2.directory) await ensureDirectory(directory);
           await import_promises6.default.writeFile(file, bytes, { flag: "wx", mode: scripts && bytes[0] === 35 && bytes[1] === 33 ? 448 : 384 });
         }
-        upload3.last = { file, size: offset + bytes.length };
+        upload2.last = { file, size: offset + bytes.length };
       }
-      idle(id, upload3);
+      idle(id, upload2);
       return id;
     } catch (error) {
-      await discard2(id, upload3);
+      await discard2(id, upload2);
       throw error;
     }
   };
@@ -65398,29 +65437,11 @@ function syncTarget(serverUrl, token) {
   const tokenId = tokenHash(token);
   return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId };
 }
-var CHUNK = 64 * 1024;
-var upload = (url, init, progress) => {
-  const bytes = Buffer.from(init.body);
-  async function* chunks() {
-    for (let offset = 0; offset < bytes.length; offset += CHUNK) {
-      progress?.();
-      yield bytes.subarray(offset, offset + CHUNK);
-    }
-    progress?.();
-  }
-  const request2 = {
-    ...init,
-    duplex: "half",
-    body: chunks(),
-    headers: { ...init.headers, "Content-Length": String(bytes.length) }
-  };
-  return fetch(url, request2);
-};
 function syncCall(target, route, body2) {
   const snapshot = route === "sync.user" || route === "sync.project";
   const http2 = new BridgeHttp(bridgeHttpBase(target.origin), void 0, {
     timeoutMs: snapshot ? 3e4 : 1e4,
-    ...snapshot && body2 && body2.length >= CHUNK ? { fetch: upload } : {},
+    ...snapshot && body2 && body2.length >= ASK_FROM_CHARS ? { encodeUpload: (text8) => Buffer.from(text8) } : {},
     pinned: true
   });
   return http2.call(route, {
@@ -65456,7 +65477,7 @@ function publishSync(target, request2) {
   const key2 = user2 ? url : `${url}\0${projectPath}`;
   const previous = inFlight.get(key2);
   if (previous && (!force || queued.has(key2))) return previous;
-  const upload3 = async () => {
+  const upload2 = async () => {
     queued.delete(key2);
     const now = performance.now();
     if (now >= sweepAt) {
@@ -65504,7 +65525,7 @@ function publishSync(target, request2) {
     }
   };
   if (force) queued.add(key2);
-  const pending7 = previous ? previous.then(upload3, upload3) : force ? Promise.resolve().then(upload3) : upload3();
+  const pending7 = previous ? previous.then(upload2, upload2) : force ? Promise.resolve().then(upload2) : upload2();
   inFlight.set(key2, pending7);
   return pending7.finally(() => {
     if (inFlight.get(key2) === pending7) inFlight.delete(key2);
@@ -66609,8 +66630,8 @@ function publishChangedComponents(tabs2) {
       else if (cwd && same(cwd) === key2)
         uploads3.set(JSON.stringify([serverUrl, token, cwd]), () => syncProjectData(serverUrl, token, cwd, { force: true }));
     }
-    for (const upload3 of uploads3.values())
-      void upload3().catch((error) => console.warn("[components] Changed components were not published:", String(error)));
+    for (const upload2 of uploads3.values())
+      void upload2().catch((error) => console.warn("[components] Changed components were not published:", String(error)));
   };
   const follow2 = () => {
     const wanted = /* @__PURE__ */ new Map();
@@ -67174,12 +67195,12 @@ function reviewedHashes(pluginId, stored, hashes, seen) {
   return [...new Set(hashes)];
 }
 var uploads = /* @__PURE__ */ new Set();
-async function trackHookUpload(upload3) {
-  uploads.add(upload3);
+async function trackHookUpload(upload2) {
+  uploads.add(upload2);
   try {
-    return await upload3;
+    return await upload2;
   } finally {
-    uploads.delete(upload3);
+    uploads.delete(upload2);
   }
 }
 async function listPendingHookApprovals(uploaded = false) {
@@ -67246,10 +67267,10 @@ async function forceSync(ctx) {
 // ../packages/host/main/sync/review-upload.ts
 var uploads2 = /* @__PURE__ */ new Map();
 function uploadReview(ctx, owner3) {
-  uploads2.set(owner3, upload2(ctx, owner3));
+  uploads2.set(owner3, upload(ctx, owner3));
 }
 var reviewUploaded = async (owner3) => await uploads2.get(owner3) ?? { ok: true };
-async function upload2(ctx, owner3) {
+async function upload(ctx, owner3) {
   const config = ctx.configStore.get();
   if (!config?.serverUrl || !config.token) return { ok: true };
   try {
@@ -74828,6 +74849,7 @@ function start(open, tab) {
     if (current3()) emitPageEvent(target, "engine-models", tab.id, {
       engine,
       models: [],
+      noReply: true,
       error: "Could not load models. Reopen the menu to retry."
     });
   };
