@@ -45,10 +45,17 @@
   overflow-anchor: none;
 }
 
+/* A streaming tool can remount inside the live status, outside entryWrapper.
+   Keep layout containment (including margins) while bypassing the 80px guess. */
+.container > [data-live-turn] :global(.jsonl-entry) {
+  contain: layout style;
+}
+
 /* The gap always reserves its full height, even before the near-row observer runs. */
 .entryWrapper:has(> .gap),
 .entryWrapper[data-near],
 .entryWrapper[data-near] :global(.jsonl-entry),
+.container > [data-live-turn] :global(.jsonl-entry),
 .liveEntry,
 .liveEntry :global(.jsonl-entry) {
   content-visibility: visible;

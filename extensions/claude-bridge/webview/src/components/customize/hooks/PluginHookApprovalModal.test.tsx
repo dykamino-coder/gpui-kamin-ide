@@ -133,8 +133,8 @@ it('lays a hook out for narrow panels: name and Details share a line, the rest s
   const row = dialog().querySelector<HTMLElement>('[data-hook-row]')!
   // Inline styles come back normalised (: b;); compare without the spaces.
   const style = (el: Element) => (el.getAttribute('style') ?? '').replace(/\s*([:;])\s*/g, '$1')
-  // The name column can shrink to zero and wraps inside it; Details keeps its own column.
-  expect(style(row)).toContain('grid-template-columns:15px minmax(0,1fr) auto')
+  // The mark and Details keep their natural widths. Only the name shrinks.
+  expect(style(row)).toContain('grid-template-columns:max-content minmax(0,1fr) auto')
   const name = row.querySelector('[data-hook-name]')!
   const details = Array.from(row.querySelectorAll('button')).find(b => b.textContent === 'Details')!
   const body = row.querySelector('[data-hook-body]')!

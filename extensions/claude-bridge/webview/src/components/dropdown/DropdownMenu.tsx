@@ -29,10 +29,16 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left', placem
     const trigger = anchorRef.current
     const menu = menuRef.current
     const header = composerHeader(trigger)
+    const field = trigger.closest<HTMLElement>('[data-field]')
 
     function place(): void {
-      const rect = trigger.getBoundingClientRect()
+      const button = trigger.getBoundingClientRect()
       const start = Math.max(0, header?.getBoundingClientRect().bottom ?? 0)
+      // Keep the label and help readable unless that would crowd out the list.
+      const box = field?.getBoundingClientRect()
+      const roomOutside = box && Math.max(box.top - start, window.innerHeight - box.bottom)
+      const rect = box && roomOutside && roomOutside >= 2 * (button.height + EDGE) ? box : button
+      if (field) menu.style.setProperty('--menu-anchor', button.width + 'px')
       const above = Math.max(0, rect.top - start - 2 * EDGE)
       const below = Math.max(0, window.innerHeight - rect.bottom - 2 * EDGE)
       const down = placement === 'auto' && below > above
@@ -55,10 +61,16 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left', placem
 
     place()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
+    const scroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(trigger)) place()
+    }
+    window.addEventListener('scroll', scroll, true)
     ro?.observe(menu)
+    if (field) ro?.observe(field)
     if (header) ro?.observe(header)
     window.addEventListener('resize', place)
     return () => {
+      window.removeEventListener('scroll', scroll, true)
       ro?.disconnect()
       window.removeEventListener('resize', place)
     }

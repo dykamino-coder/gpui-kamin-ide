@@ -1,0 +1,23 @@
+/* Keep the visible grip independent of the drag target. No easing of pointer movement. */
+.ws-divider {
+  touch-action: none;
+  user-select: none;
+}
+.ws-divider::after {
+  position: absolute;
+  inset: calc(50% - 22px) calc(50% - 2px);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-primary) 45%, transparent);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast);
+}
+.ws-divider[aria-orientation="horizontal"]::after {
+  inset: calc(50% - 2px) calc(50% - 22px);
+}
+.ws-divider:is(:hover, :focus-visible, [data-dragging])::after { opacity: 1; }
+.ws-divider:focus-visible::after { background: var(--accent-primary); }
+@media (prefers-reduced-motion: reduce) {
+  .ws-divider::after { transition: none; }
+}

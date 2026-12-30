@@ -7,7 +7,7 @@ import { engineEnabled } from './engine-enablement'
 afterEach(() => vi.mocked(engineEnabled).mockReturnValue(true))
 import type { CodexRuntime } from '../codex/codex-runtime'
 import {
-  chooseEngineForNewChat,
+  newChatRefusal,
   ClaudeAuthMonitor,
   codexEngineAuth,
   engineAuthState,
@@ -152,19 +152,11 @@ describe.each([
   })
 
   it.each(['claude', 'codex'] as const)(
-    'opens a new %s chat on a signed-in engine when there is one',
+    'refuses an unavailable %s without choosing the other account',
     async (requested) => {
-      const choice = await chooseEngineForNewChat(requested, deps())
-      const signedIn = { claude: claudeIn, codex: codexIn }
-      const other = requested === 'claude' ? 'codex' : 'claude'
-      if (signedIn[requested] || !signedIn[other]) {
-        expect(choice).toEqual({ engine: requested, notice: null })
-      } else {
-        expect(choice.engine).toBe(other)
-        expect(choice.notice).toMatch(
-          /is not signed in on this Bridge server\. This chat runs (Claude|ChatGPT) instead/,
-        )
-      }
+      const refusal = await newChatRefusal(requested, deps())
+      if (requested === 'claude' ? claudeIn : codexIn) expect(refusal).toBeNull()
+      else expect(refusal).toMatchObject({ kind: 'sign-in', reason: expect.stringContaining('not signed in') })
     },
   )
 
@@ -201,15 +193,15 @@ describe('ChatGPT unreachable (proxy 407, untrusted CA)', () => {
   })
 
   it('keeps a new GPT chat on ChatGPT instead of moving it to Claude', async () => {
-    expect(await chooseEngineForNewChat('codex', unreachable())).toEqual({ engine: 'codex', notice: null })
+    expect(await newChatRefusal('codex', unreachable())).toBeNull()
   })
 })
 
-it('excludes a disabled signed-in engine from fallback and main-agent selection', async () => {
+it('refuses a disabled signed-in engine for create and main-agent selection', async () => {
   const { monitor } = claude(false)
   const deps = { claude: monitor, runtime: codex({ loggedIn: true }) }
   vi.mocked(engineEnabled).mockImplementation((id) => id !== 'codex')
-  expect(await chooseEngineForNewChat('claude', deps)).toEqual({ engine: 'claude', notice: null })
+  expect(await newChatRefusal('codex', deps)).toMatchObject({ kind: 'disabled' })
   expect(await mainAgentRefusal('codex', deps)).toBe('ChatGPT is disabled by the administrator.')
   expect((await engineAuthState(deps, true)).codex).toEqual({
     loggedIn: false,

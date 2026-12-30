@@ -4751,11 +4751,26 @@ var init_http_routes = __esm({
 });
 
 // ../packages/client/transport/http-wire.ts
-function runtimeFetch() {
-  return (url, init) => {
+async function* uploadBlocks(bytes, progress) {
+  const size = 64 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += size) {
+    progress?.();
+    yield bytes.subarray(offset, offset + size);
+  }
+  progress?.();
+}
+function runtimeFetch(encodeUpload) {
+  return (url, init, progress) => {
     const fetch2 = globalThis.fetch;
     if (!fetch2) return Promise.reject(new Error("This runtime has no fetch; pass one"));
-    return fetch2(url, init);
+    if (!encodeUpload || typeof init.body !== "string") return fetch2(url, init);
+    const bytes = encodeUpload(init.body);
+    return fetch2(url, {
+      ...init,
+      duplex: "half",
+      body: uploadBlocks(bytes, progress),
+      headers: { ...init.headers, "Content-Length": String(bytes.length) }
+    });
   };
 }
 function bridgeHttpBase(serverUrl) {
@@ -4765,7 +4780,10 @@ function deadline(ms, ...signals) {
   const controller = new AbortController();
   const sources = signals.filter((signal) => signal !== void 0);
   let expired = false;
+  let closed = false;
+  let timer;
   const clear = () => {
+    closed = true;
     clearTimeout(timer);
     for (const signal of sources) signal.removeEventListener("abort", abort);
   };
@@ -4773,14 +4791,19 @@ function deadline(ms, ...signals) {
     clear();
     controller.abort();
   };
-  const timer = setTimeout(() => {
-    expired = true;
-    abort();
-  }, ms);
-  timer.unref?.();
+  const progress = () => {
+    if (closed) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      expired = true;
+      abort();
+    }, ms);
+    timer.unref?.();
+  };
+  progress();
   if (sources.some((signal) => signal.aborted)) abort();
   else for (const signal of sources) signal.addEventListener("abort", abort, { once: true });
-  return { signal: controller.signal, timedOut: () => expired, clear };
+  return { signal: controller.signal, timedOut: () => expired, clear, progress };
 }
 function boundedBy(response, limit) {
   const body2 = response.body;
@@ -4878,7 +4901,7 @@ var init_http_client = __esm({
         this.options = options;
         this.base = new URL(origin);
         if (!["http:", "https:"].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error("Invalid Bridge HTTP origin");
-        this.fetch = options.fetch ?? runtimeFetch();
+        this.fetch = options.fetch ?? runtimeFetch(options.encodeUpload);
       }
       token;
       options;
@@ -4916,7 +4939,7 @@ var init_http_client = __esm({
             signal: limit.signal,
             ...redirect ? { redirect } : {},
             ...this.options.session ? { credentials: "same-origin", cache: "no-store" } : {}
-          });
+          }, limit.progress);
           const echoed = response.headers?.get?.(WIRE_HEADER) ?? null;
           const wire = echoed === null ? null : readWireAnswer("http", echoed);
           if (wire && !wire.ok) {
@@ -13617,12 +13640,50 @@ function nodes(value2) {
 function propertyBytes(key2, value2) {
   return Buffer.byteLength(JSON.stringify(key2)) + Buffer.byteLength(JSON.stringify(value2)) + 2;
 }
+function reduceSkills(data, bytes, count) {
+  const groups = [];
+  for (const { skills: skills2, componentSources } of [data, ...Object.values(data.plugins ?? {})]) {
+    const roots = /* @__PURE__ */ new Map();
+    for (const key2 of Object.keys(skills2)) {
+      const root = key2.split("/", 1)[0];
+      if (!roots.has(root)) roots.set(root, []);
+      roots.get(root).push(key2);
+    }
+    for (const [root, keys] of roots) {
+      let size = 0;
+      let entries3 = 0;
+      for (const key2 of keys) {
+        size += propertyBytes(key2, skills2[key2]);
+        entries3++;
+        const path137 = "skills/" + key2;
+        if (componentSources?.[path137] !== void 0) {
+          size += propertyBytes(path137, componentSources[path137]);
+          entries3++;
+        }
+      }
+      groups.push({ root, keys, skills: skills2, componentSources, size, entries: entries3 });
+    }
+  }
+  const omitted = [];
+  for (const group of groups.sort((a, b) => b.size - a.size)) {
+    if (bytes <= SYNC_MAX_BODY_BYTES && count <= SYNC_MAX_NODES) break;
+    for (const key2 of group.keys) {
+      delete group.skills[key2];
+      delete group.componentSources?.["skills/" + key2];
+    }
+    bytes -= group.size;
+    count -= group.entries;
+    omitted.push(group.root);
+  }
+  return omitted;
+}
 var PublicationBudget;
 var init_publication_budget = __esm({
   "../packages/host/main/sync/publication-budget.ts"() {
     "use strict";
     init_component_limits();
     PublicationBudget = class {
+      omitted = [];
       limits = createResourceBudget();
       reserve = this.limits.reserve;
       canFit = this.limits.canFit;
@@ -13653,7 +13714,16 @@ var init_publication_budget = __esm({
           }
         }
         if (bytes > SYNC_MAX_BODY_BYTES || count > SYNC_MAX_NODES) {
-          throw new Error("Sync snapshot exceeds server limits even without optional skill resources");
+          for (const { skills: skills2, componentSources, keys } of pending7) {
+            for (const key2 of keys) {
+              delete skills2[key2];
+              delete componentSources["skills/" + key2];
+            }
+          }
+          this.omitted = reduceSkills(data, bytes, count);
+          const reduced = JSON.stringify(data);
+          if (Buffer.byteLength(reduced) <= SYNC_MAX_BODY_BYTES && nodes(data) <= SYNC_MAX_NODES) return reduced;
+          throw new Error("Sync snapshot exceeds server limits even without optional skills");
         }
         for (const { skills: skills2, componentSources, keys, size } of pending7) {
           if (bytes + size <= SYNC_MAX_BODY_BYTES && count + keys.length * 2 <= SYNC_MAX_NODES) {
@@ -56606,50 +56676,109 @@ var ConfigHandshake = class {
     this.host = host;
   }
   host;
-  /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
   failed = false;
+  notice;
   wait = null;
-  /** The fields a session start carries about the upload. */
+  get pending() {
+    return !!this.wait && !this.wait.ready;
+  }
   fields() {
     return { codexHookProtocol: 1, hookSyncFailed: this.failed };
   }
-  /** Upload now and answer the server when both the upload and its request are in. */
-  await(sock) {
-    const wait2 = { sock };
-    this.wait = wait2;
-    void this.host.prepare().catch(() => false).then((ready) => {
-      if (this.wait !== wait2) return;
-      this.synced(ready);
-      wait2.result = { hookSyncFailed: !ready, codexHookProtocol: 1 };
-      this.answer();
-    });
-  }
-  /** An upload finished; sending never waits for it. */
+  /** A host that uploads before starting its own transport can record the result. */
   synced(ready) {
     if (this.failed === !ready) return;
     this.failed = !ready;
     this.host.changed();
   }
-  /** `session:config-request` or `session:created`: true when the frame was the handshake's alone. */
+  cancel() {
+    this.wait?.cancel?.();
+    this.wait = null;
+    this.notice = void 0;
+    this.failed = false;
+  }
+  /** A create starts its CLI immediately. A resume asks for history in parallel. */
+  async prepare(sock, resume = false) {
+    this.cancel();
+    const wait2 = { sock };
+    this.wait = wait2;
+    const current3 = () => this.wait === wait2 && this.host.current(sock);
+    let visible = false;
+    let advice = "";
+    const show = () => {
+      if (!current3()) return;
+      visible = true;
+      const next = advice || "Syncing workspace hooks.";
+      if (this.notice === next) return;
+      this.notice = next;
+      this.host.changed();
+    };
+    const reveal = setTimeout(show, 400);
+    wait2.cancel = () => clearTimeout(reveal);
+    let retry = 1e3;
+    try {
+      while (current3()) {
+        let hint = "";
+        let ok = false;
+        try {
+          ok = await this.host.prepare((message) => {
+            hint = message;
+          });
+        } catch {
+        }
+        if (!current3()) return false;
+        if (ok) {
+          wait2.ready = true;
+          this.failed = false;
+          this.notice = void 0;
+          if (resume) this.answer();
+          else this.wait = null;
+          if (visible || wait2.shown || wait2.held) this.host.changed();
+          return true;
+        }
+        this.failed = true;
+        advice = (hint || "Workspace sync failed.") + " Retrying automatically.";
+        if (visible) show();
+        await new Promise((resolve3) => {
+          const timer = setTimeout(resolve3, retry);
+          timer.unref?.();
+          wait2.cancel = () => {
+            clearTimeout(reveal);
+            clearTimeout(timer);
+            resolve3();
+          };
+        });
+        retry = Math.min(retry * 2, 5e3);
+      }
+      return false;
+    } finally {
+      clearTimeout(reveal);
+    }
+  }
+  await(sock) {
+    void this.prepare(sock, true);
+  }
+  /** Only the current attach ticket may release a turn. */
   receive(msg) {
     if (msg.type !== "session:config-request" && msg.type !== "session:created") return false;
     const socket = this.host.socket();
     const request2 = msg.type === "session:config-request";
     if (request2 && socket && (!this.wait || this.wait.attachId && this.wait.attachId !== msg.attachId)) this.await(socket);
     const wait2 = this.wait;
+    if (wait2 && wait2.sock === socket && !request2) wait2.shown = true;
     if (wait2 && wait2.sock === socket && (request2 || msg.cliPending)) {
       wait2.held = true;
       if (request2) wait2.attachId = msg.attachId;
       this.answer();
-    } else if (!request2 && !msg.reattached) this.wait = null;
+    } else if (!request2 && !msg.reattached && wait2?.ready) this.wait = null;
     return request2;
   }
   answer() {
     const wait2 = this.wait;
-    if (!wait2?.held || !wait2.result) return;
+    if (!wait2?.held || !wait2.ready) return;
     this.wait = null;
     if (!this.host.current(wait2.sock)) return;
-    this.host.send({ type: "session:config-ready", ...wait2.attachId ? { attachId: wait2.attachId } : {}, ...wait2.result });
+    this.host.send({ type: "session:config-ready", ...wait2.attachId ? { attachId: wait2.attachId } : {}, ...this.fields() });
   }
 };
 
@@ -57632,7 +57761,7 @@ function retryingState({ delay: delay3, attempt, at: at2 }, prev) {
     closeCode: prev.closeCode
   };
 }
-function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision3, workspaceSyncFailed = false) {
+function toRendererConnectionState(state, authority, authorityGeneration, authoritySequence, revision3, workspaceSyncFailed = false, workspaceSyncWait) {
   return {
     status: state.status === "authenticated" ? "connected" : state.status === "connected" ? "connecting" : state.status,
     authority,
@@ -57652,7 +57781,8 @@ function toRendererConnectionState(state, authority, authorityGeneration, author
     // unknown cause downstream (INC-2026-0027).
     closeCode: state.closeCode,
     inputBytes: state.inputBytes,
-    ...workspaceSyncFailed ? { workspaceSyncFailed } : {}
+    ...workspaceSyncFailed ? { workspaceSyncFailed } : {},
+    ...workspaceSyncWait ? { workspaceSyncWait } : {}
   };
 }
 var TOKEN_REFUSED = "The Bridge server refused this token. Set a valid token in the Bridge connection settings.";
@@ -60585,7 +60715,7 @@ function tabCoreHost(tab) {
     opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
     start: (sock) => void tab.start.begin(sock),
     dispatch: (msg) => tab.dispatchMessage(msg),
-    socketClosed: () => (tab.turn.dropped(), history.download.dispose()),
+    socketClosed: () => (tab.start.hooks.cancel(), tab.turn.dropped(), history.download.dispose()),
     disconnected: () => tab.setState({ status: "disconnected" }),
     peerClosed: (code, reason2) => {
       if (code === SESSION_TAKEN_CLOSE_CODE) {
@@ -60644,7 +60774,7 @@ function tabCoreHost(tab) {
       ),
       resubmit: (text8, id, original) => void tab.submitText(text8, id, original),
       closed: () => tab.disposed,
-      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN
+      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN && !tab.start.hooks.pending
     }
   };
 }
@@ -60658,6 +60788,7 @@ function disconnectTab(tab, asked3) {
   const terminal = opts.endSession || tab.disposed;
   let waitingForClose = false;
   link.halt();
+  tab.start.hooks.cancel();
   tab.hibernating = false;
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
     const session = core.handoffWait?.sessionId ?? tab.connection.state.sessionId;
@@ -60704,6 +60835,7 @@ function disconnectTab(tab, asked3) {
 }
 function failTabSession(tab, error, awaitClosed, engineRefusal) {
   const { link, ws } = tab;
+  tab.start.hooks.cancel();
   tab.setState({ ...tab.connection.state, status: "error", error, engineRefusal });
   if (awaitClosed && tab.endsWithReceipt && ws?.readyState === SOCKET_OPEN) {
     waitForSessionClosed(
@@ -62378,7 +62510,8 @@ var TabConnection = class {
       this.generation,
       this.sequence,
       this.revision,
-      this.tab.uploadFailed()
+      this.tab.uploadFailed(),
+      this.tab.uploadNotice?.()
     );
   }
   publishState() {
@@ -62393,7 +62526,8 @@ function tabConnection(tab) {
   return new TabConnection(tab.ports.generation, {
     id: tab.tabId,
     view: tab.window,
-    uploadFailed: () => tab.start.hooks.failed,
+    uploadFailed: () => !!tab.start.hooks.notice && tab.start.hooks.failed,
+    uploadNotice: () => tab.start.hooks.notice,
     status: (status) => tab.tabHooks.onStatus?.(tab.tabId, status)
   });
 }
@@ -62532,8 +62666,12 @@ var TabStart = class {
   constructor(tab) {
     this.tab = tab;
     this.hooks = new ConfigHandshake({
-      prepare: () => this.upload(),
-      changed: () => tab.connection.changed(),
+      prepare: (explain2) => this.upload?.(explain2) ?? Promise.resolve(false),
+      changed: () => {
+        tab.connection.changed();
+        if (!this.hooks.pending && tab.connection.authenticated && !tab.identity.hold)
+          tab.core.desk.flush(tab.identity.conversationId);
+      },
       socket: () => tab.ws,
       current: (sock) => this.live(sock),
       send: (frame) => tab.core.sendRaw(frame)
@@ -62552,6 +62690,8 @@ var TabStart = class {
   opensAsleep = false;
   /** The socket that has said how the chat starts. */
   said = null;
+  /** Until the first turn, opening this same chat is still a create on the wire. */
+  requested;
   /** Send the initial session:create/resume once external MCP tools are ready,
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
@@ -62569,11 +62709,7 @@ var TabStart = class {
     const stored = tab.identity.conversationId && !tab.identity.pendingNewConversation;
     const configPending = !!this.upload && !!stored;
     if (configPending) hooks.await(sock);
-    else if (this.upload) {
-      const ready = await this.upload().catch(() => false);
-      if (!this.live(sock)) return;
-      hooks.synced(ready);
-    }
+    else if (this.upload && !await hooks.prepare(sock)) return;
     const host = catalog?.current;
     const cold = history.cachedJsonlEntries.length === 0;
     const resume = stored && !(cold && tab.ports.respawned);
@@ -62587,6 +62723,7 @@ var TabStart = class {
     this.said = sock;
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() };
     const resumeId = tab.identity.resumeTarget();
+    this.requested = resumeId ? void 0 : policyFields.engine;
     if (resumeId) {
       const taskOwner = tools.mcp.owner;
       const attach = this.mayStayAsleep();
@@ -62608,12 +62745,31 @@ var TabStart = class {
     }
     tab.link.armEstablish();
   }
+  /** Older servers substitute a signed-in engine at create. Reject it before
+   *  adoption, queue replay or recording a new engine on the tab. A resume
+   *  instead follows the engine of its stored transcript. */
+  accepts(engine, notice) {
+    const requested = this.requested;
+    this.requested = void 0;
+    if (!requested || !engine || requested === engine) return true;
+    const { tab } = this;
+    const reason2 = notice?.split(" This chat runs ")[0]?.trim();
+    const error = reason2 || "The server did not open the selected engine.";
+    tab.core.sendRaw({ type: "session:end" });
+    tab.core.refused(error, false);
+    tab.failSession(error, false, reason2 ? void 0 : "unavailable");
+    return false;
+  }
   /** The person acts in a stored chat that has no session, without a word to its
    *  engine: they pick another one. The chat opens with no engine, now, whatever
    *  its last start ended with; a start of the engine they leave is not waited for. */
   openAsleep() {
     const { tab } = this;
-    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return;
+    if (tab.connection.authenticated || tab.identity.hold) return;
+    if (!tab.identity.resumeTarget()) {
+      if (tab.engine.leaves() && tab.core.heldRefusal && !tab.core.staysClosed()) tab.core.openNow();
+      return;
+    }
     this.asleep = true;
     if (tab.ws && tab.ws !== this.said) return;
     tab.core.openNow();
@@ -62623,7 +62779,7 @@ var TabStart = class {
   look(engine) {
     const { core, window: window10, tabId } = this.tab;
     const error = core.staysClosed();
-    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], error });
+    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], noReply: true, error });
     else this.openAsleep();
     return !error;
   }
@@ -62654,9 +62810,12 @@ var TabStart = class {
     const basePrompt = this.basePrompt();
     const host = tab.tools.catalog ??= tab.tabHooks.hostTools?.current;
     const { token, cwd, engine } = tab.config;
+    this.requested = void 0;
+    const pending7 = this.upload && tab.ws;
+    if (pending7) this.hooks.await(pending7);
     tab.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...engine ? { engine } : {},
-      ...this.hookFields(),
+      ...pending7 ? { configPending: true, configOnAttach: true } : this.hookFields(),
       ...basePrompt ? { basePrompt } : {},
       ...host ? { host } : {}
     } }));
@@ -62682,7 +62841,7 @@ var TabStart = class {
     return !tab.turn.open && tab.core.desk.idle && !tab.tools.mcp.calls.size && !tab.engine.unsent && !tab.tabHooks.messageWaits?.(tab.tabId) && !tab.permissions.permissionPending() && !tab.tools.shells().some((shell2) => shell2.running);
   }
   live(sock) {
-    return this.tab.ws === sock && sock.readyState === SOCKET_OPEN;
+    return !this.tab.disposed && this.tab.ws === sock && sock.readyState === SOCKET_OPEN;
   }
   basePrompt() {
     return this.tab.tabHooks.getBasePrompt?.(this.tab.config.cwd) ?? "";
@@ -63039,6 +63198,7 @@ var TabSession = class {
     const skills2 = () => this.ports.skills(this.window, this.tabId);
     if (this.help.intercept(msg, helpInfo, skills2, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
     if (msg.type === "session:not-running") return this.start.notRunning();
+    if (msg.type === "session:created" && !this.start.accepts(msg.engine, msg.engineNotice)) return;
     const own = this.core.receive(msg);
     if (!own) return;
     msg = own;
@@ -63085,7 +63245,7 @@ var SessionTab = class {
     return this.session.connection.state.sessionId;
   }
   canSubmit() {
-    return this.session.connection.authenticated && this.session.core.link.open;
+    return this.session.connection.authenticated && this.session.core.link.open && !this.session.start.hooks.pending;
   }
   getSettingsDir() {
     return this.session.settingsDir;
@@ -63474,6 +63634,7 @@ function chatNotices(tabs2, pageVisible, open) {
     return tab?.sessionTitle || tab?.label || otherwise;
   };
   const known2 = /* @__PURE__ */ new Map();
+  const waiting5 = /* @__PURE__ */ new Set();
   let marked = /* @__PURE__ */ new Set();
   const asked3 = ({ channel, args }) => {
     const words = WORDS[channel];
@@ -63489,6 +63650,20 @@ function chatNotices(tabs2, pageVisible, open) {
     spawnToast({ kind: "finished", tabId, title: "Session finished", message: `\xAB${nameOf2(tabId, rawTitle)}\xBB has answered.` });
   };
   return {
+    observe(channel, args) {
+      const [id, frame] = args;
+      if (typeof id !== "string") return;
+      let waits2 = false;
+      if (channel === "session:activity") {
+        const activity = frame;
+        if (!activity?.hibernation && (!activity?.hookDriven || typeof activity.waiting !== "boolean")) return;
+        waits2 = !activity.hibernation && activity.waiting === true;
+      } else if (channel !== "tab:closed") return;
+      if (waiting5.has(id) === waits2) return;
+      if (waits2) waiting5.add(id);
+      else waiting5.delete(id);
+      this.update();
+    },
     /** A card came or went, or the person may see another chat now. A card is
      *  announced once: when it comes and nobody sees it. */
     update() {
@@ -63498,7 +63673,6 @@ function chatNotices(tabs2, pageVisible, open) {
         known2.delete(key2);
         closeNotice(tabId, requestId);
       }
-      const unseen = cards2.filter(({ tabId }) => !onScreen(tabId));
       for (const { key: key2, tabId, card: { requestId }, words } of cards2) {
         const before = known2.get(key2);
         if (onScreen(tabId)) closeNotice(before?.tabId ?? tabId, requestId);
@@ -63508,7 +63682,7 @@ function chatNotices(tabs2, pageVisible, open) {
         const [title, text8] = words(`Tab \xAB${nameOf2(tabId)}\xBB`);
         spawnToast({ kind: "question", tabId, requestId, title, message: text8.slice(0, 240), sticky: true });
       }
-      const asking2 = new Set(unseen.map(({ tabId }) => tabId));
+      const asking2 = /* @__PURE__ */ new Set([...waiting5, ...cards2.map(({ tabId }) => tabId)]);
       const changed2 = [...marked, ...asking2].filter((tabId) => marked.has(tabId) !== asking2.has(tabId));
       marked = asking2;
       for (const tabId of changed2) {
@@ -65259,12 +65433,15 @@ function explainHomeSyncOnce(base) {
   void notices().then((window10) => window10.showInformationMessage(text8)).catch((error) => console.warn("[sync] The upload notice could not be shown", String(error)));
 }
 function reportSyncFailure(base, error) {
+  reportSyncWarning(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`);
+}
+function reportSyncWarning(error) {
   if (!bound) return;
   const now = Date.now();
   for (const [text8, at2] of reported) if (now - at2 >= REPEAT_MS) reported.delete(text8);
   if (reported.has(error)) return;
   reported.set(error, now);
-  void notices().then((window10) => window10.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`)).catch(() => {
+  void notices().then((window10) => window10.showWarningMessage(error)).catch(() => {
   });
 }
 
@@ -65275,7 +65452,12 @@ function syncTarget(serverUrl, token) {
   return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId };
 }
 function syncCall(target, route, body2) {
-  const http2 = new BridgeHttp(bridgeHttpBase(target.origin), void 0, { timeoutMs: 1e4 });
+  const snapshot = route === "sync.user" || route === "sync.project";
+  const http2 = new BridgeHttp(bridgeHttpBase(target.origin), void 0, {
+    timeoutMs: snapshot ? 3e4 : 1e4,
+    ...snapshot && body2 && body2.length >= ASK_FROM_CHARS ? { encodeUpload: (text8) => Buffer.from(text8) } : {},
+    pinned: true
+  });
   return http2.call(route, {
     params: { tokenId: target.tokenId },
     headers: { Authorization: `Bearer ${target.token}` },
@@ -65340,8 +65522,16 @@ function publishSync(target, request2) {
         body2 = ready.budget.serialize(ready.data);
       }
       const resp = there ? void 0 : await syncCall(target, user2 ? "sync.user" : "sync.project", body2);
-      if (resp && !resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === "string" ? resp.data : JSON.stringify(resp.data)}`);
-      published.set(key2, now);
+      if (resp && !resp.ok) {
+        const detail = typeof resp.data === "string" ? resp.data : JSON.stringify(resp.data);
+        return failure(target, `${scope} sync failed: ${resp.status} ${detail}`, resp.status);
+      }
+      const { omitted } = ready.budget;
+      if (omitted.length) {
+        const names2 = omitted.slice(0, 3).join(", ") + (omitted.length > 3 ? "\u2026" : "");
+        reportSyncWarning(`Workspace synced without ${names2}. Reduce these skills to fit the upload limit.`);
+      }
+      published.set(key2, performance.now());
       pluginStateChanged("uploaded");
       return { ok: true };
     } catch (err) {
@@ -65374,9 +65564,18 @@ async function removeSnapshots(target) {
 async function uploadsSettled() {
   await Promise.allSettled([...inFlight.values()]);
 }
-function failure(target, error) {
+function failure(target, error, status) {
   console.log(`[sync] ${error}`);
   reportSyncFailure(target.base, error);
+  if (status === 413 || error.includes("exceeds server limits")) {
+    return { ok: false, error, advice: "Workspace upload is too large. Reduce the files in Customize \u2192 Synced data." };
+  }
+  if (status === 401 || status === 403) {
+    return { ok: false, error, advice: "Bridge refused the upload. Check the connection token and its permissions." };
+  }
+  if (status && status >= 400 && status < 500) {
+    return { ok: false, error, advice: `Bridge refused the workspace (HTTP ${status}). Check synced files and server settings.` };
+  }
   return { ok: false, error };
 }
 
@@ -73934,29 +74133,27 @@ function sessionSettings(current3, report2) {
 init_owned_notices();
 
 // ../packages/host/main/tabs/attach.ts
-async function syncConfiguration(config, fresh = true) {
+async function syncConfiguration(config, fresh = true, explain2) {
   if (!config.serverUrl || !config.token) return false;
   try {
     const options = { force: fresh };
     const uploads3 = [syncUserData(config.serverUrl, config.token, options)];
     if (config.cwd) uploads3.push(syncProjectData(config.serverUrl, config.token, config.cwd, options));
     const results = await Promise.allSettled(uploads3);
-    return results.every((result) => result.status === "fulfilled" && result.value.ok);
+    const failed2 = results.find((result) => result.status === "rejected" || !result.value.ok);
+    if (!failed2) return true;
+    explain2?.(failed2.status === "rejected" ? "Cannot read workspace settings. Check file access and permissions." : failed2.value.advice ?? "Workspace sync failed. Check the Bridge connection.");
+    return false;
   } catch {
     console.warn("[Bridge] Tab configuration sync failed");
     return false;
   }
 }
 function connectAfterSync(open, tab) {
-  if (tab.waits !== "syncing") return;
-  const connectIfAlive = () => {
-    if (open.byId.get(tab.id) !== tab || tab.waits !== "syncing") return;
-    tab.waits = void 0;
-    tab.connection.connect();
-  };
-  const sync = syncConfiguration(tab.config);
-  if (tab.conversationId) connectIfAlive();
-  else sync.then(connectIfAlive, connectIfAlive);
+  if (open.byId.get(tab.id) !== tab || tab.waits !== "syncing") return;
+  void syncConfiguration(tab.config);
+  tab.waits = void 0;
+  tab.connection.connect();
 }
 function wakeTab(open, tabId, toRead = false) {
   const tab = open.byId.get(tabId);
@@ -74504,6 +74701,7 @@ function tabInfo(tab) {
     engineRefusal: connection.engineRefusal,
     transportFailure: connection.transportFailure,
     workspaceSyncFailed: connection.workspaceSyncFailed,
+    workspaceSyncWait: connection.workspaceSyncWait,
     effort: tab.effort,
     model: tab.model,
     manuallyDisconnected: tab.waits === "manual" || void 0,
@@ -74535,7 +74733,7 @@ function newTab(host, config, opts, tabId, resume) {
     opts.permissionSelection,
     host.hooks
   );
-  connection.prepareHookSnapshot = () => syncConfiguration(config, false);
+  connection.prepareHookSnapshot = (explain2) => syncConfiguration(config, false, explain2);
   const tab = {
     id: tabId,
     restoredKey: opts.chatKey,
@@ -74668,6 +74866,7 @@ function start(open, tab) {
     if (current3()) emitPageEvent(target, "engine-models", tab.id, {
       engine,
       models: [],
+      noReply: true,
       error: "Could not load models. Reopen the menu to retry."
     });
   };
@@ -74750,7 +74949,7 @@ var TabActs = class {
   isDrawn(tabId) {
     return this.open.isDrawn(tabId);
   }
-  /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
+  /** The chat needs a response even while it is on screen (chat-notices.ts). */
   markAsking(tabId, asks) {
     const tab = this.open.byId.get(tabId);
     if (!tab) return;
@@ -83701,6 +83900,7 @@ var BridgeHost = class extends PageHost {
   broadcast(channel, ...args) {
     this.leftQuestions?.observe(channel, args);
     super.broadcast(channel, ...args);
+    if (channel === "session:activity" || channel === "tab:closed") this.notices?.observe(channel, args);
     if (channel === "tab:switched") this.notices?.update();
   }
   setWebviewVisible(webview, visible) {
@@ -84448,6 +84648,7 @@ var SessionIndicators = class {
     const row2 = this.row(tabId);
     if (!row2) return;
     if ((row2.pending?.bridgeStatus ?? row2.last.bridgeStatus) !== status) this.patch(tabId, row2).bridgeStatus = status;
+    this.showActivity(tabId, row2);
     const problem = status === "error" ? (error ?? "").slice(0, LONGEST_PROBLEM) : "";
     if ((row2.pending?.bridgeProblem ?? row2.last.bridgeProblem ?? "") !== problem) this.patch(tabId, row2).bridgeProblem = problem;
   }
@@ -84455,12 +84656,26 @@ var SessionIndicators = class {
     const row2 = this.row(tabId);
     if (!row2 || row2.hookDriven && !hookDriven) return;
     if (hookDriven) row2.hookDriven = true;
-    if ((row2.pending?.bridgeWorking ?? row2.last.bridgeWorking) !== working)
-      this.patch(tabId, row2).bridgeWorking = working;
+    row2.working = working;
+    this.showActivity(tabId, row2);
   }
   asking(tabId, asks) {
     const row2 = this.row(tabId);
-    if (row2 && (row2.pending?.bridgeAsks ?? row2.last.bridgeAsks ?? false) !== asks) this.patch(tabId, row2).bridgeAsks = asks;
+    if (!row2) return;
+    row2.asks = asks;
+    this.showActivity(tabId, row2);
+  }
+  // The shell times the working flag. Keep the two inputs independent so
+  // resolving a card can resume the clock without a new lifecycle frame.
+  showActivity(tabId, row2) {
+    const status = row2.pending?.bridgeStatus ?? row2.last.bridgeStatus;
+    const live = !status || status === "connected";
+    const asks = live && !!row2.asks;
+    const working = live && !asks && !!row2.working;
+    if ((row2.pending?.bridgeAsks ?? row2.last.bridgeAsks ?? false) !== asks)
+      this.patch(tabId, row2).bridgeAsks = asks;
+    if (row2.working !== void 0 && (row2.pending?.bridgeWorking ?? row2.last.bridgeWorking) !== working)
+      this.patch(tabId, row2).bridgeWorking = working;
   }
   patch(tabId, row2) {
     if (row2.pending) return row2.pending;

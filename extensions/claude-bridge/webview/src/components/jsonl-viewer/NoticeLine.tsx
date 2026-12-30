@@ -21,3 +21,22 @@ export function NoticeLine({ entry }: { entry: JsonlEntryData }) {
     </div>
   )
 }
+
+// A blocked prompt can contain the person's unsent text. Never expose the
+// command that blocked it. For service warnings one click opens the original.
+export function warningLine(label: string, original?: string) {
+  const warning = <>
+    <i class="fas fa-triangle-exclamation" role="img" aria-label="Warning" />
+    <span>{label}</span>
+  </>
+  return (
+    <div class="service-data service-warning">
+      {original && original !== label ? (
+        <details>
+          <summary class="service-line service-data-toggle">{warning}<i class="fas fa-chevron-right" aria-hidden="true" /></summary>
+          <pre>{original}</pre>
+        </details>
+      ) : <div class="service-line">{warning}</div>}
+    </div>
+  )
+}

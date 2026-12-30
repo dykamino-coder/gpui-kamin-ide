@@ -1,7 +1,9 @@
 //! Search the component index without constructing inactive pages or timers.
 //! Listings describe roles. Only the live examples instantiate application controls.
 
+use super::readout as view;
 use crate::colors::rgba;
+
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
@@ -57,7 +59,7 @@ fn interaction(kind: &str) -> &'static str {
 fn item(
     entry: Entry,
     index: usize,
-    open: bool,
+    design: &DesignState,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -75,65 +77,63 @@ fn item(
         color_source,
     ] = entry;
     let behavior = super::behavior::Behavior::lookup(key).expect("checked index policy");
-    let tx = tx.clone();
+    let send = tx.clone();
+    let open = design.index_detail == Some(index);
     let action = if open { "Close" } else { "Details" };
     let button = ds_btn(DsBtn::Ghost, DETAIL_IDS[index % PAGE], action, p).on_press(move |_, _| {
-        let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(
+        let _ = send.try_send(ShellEvent::Cz(CzEvent::DesignSample(
             DesignAction::IndexDetail(index),
         )));
     });
     let grades = super::rating::Grades::parse(scores);
     let small = || div().text_size(px(m::FS_XS)).text_color(rgba(p.text_muted));
-    div()
-        .flex()
-        .flex_col()
-        .flex_grow(1.0)
-        .flex_basis(px(350.0))
-        .min_w(px(0.0))
-        .gap(px(m::SPACE_2))
-        .border_t_1()
-        .border_color(rgba(p.line))
-        .pt(px(m::SPACE_3))
-        .child(small().child(format!("{surface}  ·  {}", interaction(kind))))
+    let proof = design.proof == Some("component-proof");
+    let card = view::panel(p)
+        .flex_grow(1.)
+        .flex_basis(px(if open {
+            m::SPACE_7 * 24.
+        } else {
+            m::SPACE_7 * 12.
+        }))
         .child(
-            div()
-                .text_size(px(m::FS_MD))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgba(p.text_primary))
-                .child(title),
-        )
-        .child(
-            div()
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_secondary))
-                .child(description),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .flex_wrap()
+            view::line()
                 .justify_between()
-                .gap(px(m::SPACE_1))
-                .child(grades.summary(sample, behavior, p))
+                .child(
+                    view::stack()
+                        .gap(px(m::SPACE_1))
+                        .child(small().child(format!("{surface}  ·  {}", interaction(kind))))
+                        .child(view::label(p).child(title)),
+                )
                 .child(button),
         )
-        .when(open, |card| {
+        .child(view::note(p).child(description));
+    if !open {
+        return card
+            .child(grades.summary(sample, behavior, p))
+            .into_any_element();
+    }
+    card.child(grades.details(behavior, color_source, p))
+        .child(grades.summary(sample, behavior, p))
+        .when_some(behavior.scope(sample), |card, scope| {
+            card.child(view::note(p).child(scope))
+        })
+        .child(view::note(p).child(grades.next_step(behavior)))
+        .child(view::line().child(view::proof(
+            "component-proof",
+            "How we checked",
+            proof,
+            tx,
+            p,
+        )))
+        .when(proof, |card| {
             let sites = if count == "1" { "site" } else { "sites" };
-            card.child(
-                small()
-                    .text_color(rgba(p.text_secondary))
-                    .child(behavior.policy),
-            )
-            .child(grades.details(behavior, color_source, p))
-            .child(small().child(format!("In source · {states}")))
-            .child(small().child(format!("{count} matching {sites} · {path}")))
-            .when_some(
-                super::results::example(surface, title, sample),
-                |row, measured| {
-                    row.child(small().text_color(rgba(p.text_secondary)).child(measured))
-                },
-            )
+            card.child(view::note(p).child(behavior.policy))
+                .child(small().child(format!("In source · {states}")))
+                .child(small().child(format!("{count} matching {sites} · {path}")))
+                .when_some(
+                    super::results::example(surface, title, sample),
+                    |row, measured| row.child(view::note(p).child(measured)),
+                )
         })
         .into_any_element()
 }
@@ -181,9 +181,12 @@ pub(super) fn directory(
         )
         .when(page > 0, |el| el.child(link("Previous", page - 1)))
         .when(page < last, |el| el.child(link("Next", page + 1)));
-    let grid = div().flex().flex_wrap().gap(px(m::SPACE_5)).children(
-        (offset..end).map(|i| item(entries[i], i, design.index_detail == Some(i), tx, p)),
-    );
+    let grid = div()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap(px(m::SPACE_4))
+        .children((offset..end).map(|i| item(entries[i], i, design, tx, p)));
     Some(
         div()
             .flex()
@@ -209,6 +212,9 @@ mod tests {
         for row in sources() {
             let parts = row.split('|').collect::<Vec<_>>();
             assert_eq!(parts.len(), 11);
+            if super::super::rating::Grades::parse(parts[6]).needs_sample() {
+                assert!(!parts[7].is_empty(), "Missing measurement for {}", parts[1]);
+            }
             assert_eq!(parts[6].contains("T –"), !parts[10].is_empty(), "{row}");
             assert!(
                 super::super::behavior::Behavior::lookup(parts[9]).is_some_and(|b| b.valid()),

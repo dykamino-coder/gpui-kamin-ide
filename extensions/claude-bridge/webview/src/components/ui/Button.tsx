@@ -1,15 +1,14 @@
 import type { JSX, Ref, ComponentChildren } from 'preact'
 import styles from '@kamin/bridge-ui/Button.module.css'
-
-type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
+import { buttonClass, type ButtonSize, type ButtonTone } from '@kamin/bridge-ui/button'
 
 interface Props extends Omit<JSX.IntrinsicElements['button'], 'ref' | 'class' | 'type'> {
   children?: ComponentChildren
-  variant?: Variant
+  variant?: ButtonTone
   type?: 'button' | 'submit'
   disabled?: boolean
   /** Bare keeps native semantics and focus handling for custom geometry. */
-  size?: 'compact' | 'icon' | 'bare'
+  size?: ButtonSize
   'data-tooltip'?: string
   /** FontAwesome class WITHOUT the `fa-` prefix, e.g. 'fa-plus'. */
   icon?: string
@@ -24,14 +23,14 @@ interface Props extends Omit<JSX.IntrinsicElements['button'], 'ref' | 'class' | 
  *  danger (subtle destructive) / ghost (tertiary). Replaces the per-form
  *  hand-rolled button chrome that drifted across the app. */
 export function Button({ children, variant = 'secondary', type = 'button', disabled, onClick, icon, title, buttonRef, class: extra, headerLabel, size, ...attributes }: Props): JSX.Element {
-  const shape = size === 'icon' ? styles.iconButton : size === 'compact' ? styles.compact : undefined
-  const classes = headerLabel ? ['header-btn'] : size === 'bare' ? [styles.bare] : [styles.btn, styles[variant], shape]
+  const iconLabel = size === 'icon' && !attributes['aria-labelledby'] ? title : undefined
+  const classes = headerLabel ? [styles.bare, 'header-btn'] : [buttonClass(variant, size)]
   return (
     <button
       {...attributes}
       ref={buttonRef}
       data-tooltip={attributes['data-tooltip'] ?? headerLabel}
-      aria-label={attributes['aria-label'] ?? headerLabel}
+      aria-label={attributes['aria-label'] ?? headerLabel ?? iconLabel}
       type={type}
       disabled={disabled}
       onClick={onClick}

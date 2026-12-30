@@ -39,7 +39,7 @@ impl Strip {
         let state = self.state();
         let held = state.borrow();
         if held.hover.of.as_deref() == Some(key) && held.hover.is_shown() {
-            held.hover.offset()
+            held.hover.offset(held.scale)
         } else {
             0.0
         }
@@ -210,7 +210,7 @@ impl gpui::Element for Passenger {
             left: at.origin.x.into(),
             footprint: Default::default(),
             area: at
-                .dilate(px(crate::ui::shadows::MENU_BLEED))
+                .dilate(px(crate::ui::shadows::MINI_BLEED))
                 .scale(window.scale_factor()),
         };
         window.paint_live_group(Rc::new(effect), |window| self.child.paint(window, cx));

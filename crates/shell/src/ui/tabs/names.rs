@@ -11,55 +11,50 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 pub(crate) struct TabNames<'a> {
-    folders: HashMap<&'a str, String>,
+    duplicates: HashMap<&'a str, (String, String)>,
 }
 
 impl<'a> TabNames<'a> {
     pub(crate) fn new(snapshot: &'a SessionsSnapshot) -> Self {
-        let mut counts = HashMap::new();
-        let open = snapshot.sessions.iter().filter(|s| s.open || s.pinned);
-        for chat in open.clone() {
-            *counts.entry(chat.name.as_str()).or_insert(0usize) += 1;
-        }
         let mut groups = HashMap::new();
-        for chat in open.filter(|s| counts[s.name.as_str()] > 1) {
-            let path = snapshot
-                .projects
-                .iter()
-                .find(|p| p.id == chat.project_id)
-                .and_then(|p| p.folder_path.as_deref())
-                .map(|path| path.trim_end_matches(['/', '\\']))
-                .filter(|path| !path.is_empty());
+        for chat in snapshot.sessions.iter().filter(|s| s.open || s.pinned) {
             groups
-                .entry((&chat.name, project_name(path)))
+                .entry(chat.name.as_str())
                 .or_insert_with(Vec::new)
                 .push(chat);
         }
-
-        let mut folders = HashMap::new();
-        for ((_, folder), mut group) in groups {
-            if let [chat] = &group[..] {
-                folders.insert(chat.id.as_str(), folder);
+        let mut duplicates = HashMap::new();
+        for (name, mut group) in groups {
+            if group.len() < 2 {
                 continue;
             }
-            // Same name and same folder label. Reordering or choosing a tab
-            // must not change its number. Put it first so it survives clipping.
+            // A folder can be clipped entirely. Put the distinguishing number
+            // in the measured name and keep it independent of focus and order.
             group.sort_unstable_by(|a, b| {
                 a.created_at
                     .total_cmp(&b.created_at)
                     .then_with(|| a.id.cmp(&b.id))
             });
             for (index, chat) in group.into_iter().enumerate() {
-                folders.insert(chat.id.as_str(), format!("{} {folder}", index + 1));
+                let path = snapshot
+                    .projects
+                    .iter()
+                    .find(|p| p.id == chat.project_id)
+                    .and_then(|p| p.folder_path.as_deref())
+                    .map(|path| path.trim_end_matches(['/', '\\']))
+                    .filter(|path| !path.is_empty());
+                let label = format!("{} · {name}", index + 1);
+                duplicates.insert(chat.id.as_str(), (label, project_name(path)));
             }
         }
-        Self { folders }
+        Self { duplicates }
     }
 
     pub(crate) fn title<'s>(&'s self, chat: &'s Session) -> Title<'s> {
+        let duplicate = self.duplicates.get(chat.id.as_str());
         Title {
-            name: &chat.name,
-            folder: self.folders.get(chat.id.as_str()).map(String::as_str),
+            name: duplicate.map_or(chat.name.as_str(), |(name, _)| name.as_str()),
+            folder: duplicate.map(|(_, folder)| folder.as_str()),
         }
     }
 }
@@ -140,7 +135,7 @@ mod tests {
             ("Notes", "a", true, false),
             ("Notes", "b", false, false),
         ]);
-        assert_eq!(names, ["Plan · A", "Plan · B", "Notes", "Notes"]);
+        assert_eq!(names, ["2 · Plan · A", "1 · Plan · B", "Notes", "Notes"]);
     }
 
     #[test]
@@ -150,7 +145,10 @@ mod tests {
             ("Chat", "a", true, true),
             ("Chat", "", true, false),
         ]);
-        assert_eq!(names, ["Chat · 2 A", "Chat · 1 A", "Chat · No folder"]);
+        assert_eq!(
+            names,
+            ["3 · Chat · A", "2 · Chat · A", "1 · Chat · No folder"]
+        );
     }
 
     // Compare the real child boxes. A fixed half-width for the suffix used

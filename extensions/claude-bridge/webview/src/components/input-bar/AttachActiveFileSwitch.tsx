@@ -1,5 +1,6 @@
 // Optional active-file context for the next message.
 import { Switch } from '../ui/Switch'
+import { describeSelection } from './file-selection'
 import type { JSX } from 'preact'
 import { useBridge } from '../../hooks/useBridge'
 import { activeSelection, attachActiveFile, setAttachActiveFile } from '../../signals/file-viewer'
@@ -17,9 +18,7 @@ export function AttachActiveFileSwitch(): JSX.Element {
   const tooltip = !hasFile
     ? 'Open a file to enable file context attach'
     : on
-      ? `Auto-attach: ${sel.path}${
-          sel.startLine === sel.endLine ? ` L${sel.startLine}` : ` L${sel.startLine}-L${sel.endLine}`
-        }`
+      ? `Auto-attach: ${sel.path} ${describeSelection(sel).label}`
       : `Click to auto-attach the active file + selection on every send`
 
   return (

@@ -45,17 +45,20 @@ pub fn term_toolbar(
         .relative()
         .flex_shrink_0()
         .child(crate::probe::registry::probe_area("term-add-btn"))
-        .child(
-            pane::face("term-add-btn", "plus", BUTTON, look, p)
-                .tooltip(crate::ui::tooltip::tooltip("New terminal"))
-                .on_mouse_down(gpui::MouseButton::Left, {
-                    let tx = tx.clone();
-                    move |_, _, cx| {
-                        cx.stop_propagation();
-                        let _ = tx.try_send(ShellEvent::Term(TermEvent::ToggleTermMenu));
-                    }
-                }),
-        );
+        .child(pane::button(
+            "term-add-btn",
+            "plus",
+            "New terminal",
+            BUTTON,
+            look,
+            p,
+            {
+                let tx = tx.clone();
+                move |_| {
+                    let _ = tx.try_send(ShellEvent::Term(TermEvent::ToggleTermMenu));
+                }
+            },
+        ));
     if menu_open {
         let menu = crate::ui::term_shell_menu::shell_menu(default_shell, tx);
         add = add.child(crate::ui::overlay_cover::window_overlay(menu, 60));

@@ -47,12 +47,7 @@ pub(crate) fn section(
         .into_any_element()
 }
 
-/// A sample under its name.
-pub(crate) fn block(label: &'static str, body: AnyElement, p: &Palette) -> AnyElement {
-    block_hint(label, None, body, p)
-}
-
-/// The same with a few words about it.
+/// A sample under its name and optional description.
 pub(crate) fn block_hint(
     label: &'static str,
     hint: Option<&'static str>,

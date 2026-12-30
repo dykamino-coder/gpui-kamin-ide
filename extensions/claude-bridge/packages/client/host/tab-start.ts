@@ -3,7 +3,7 @@
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { AgentEngine } from '@kamin/bridge-contracts/types'
 import { isChatStoredEntry } from '../session/chat-stored-entries.js'
-import { ConfigHandshake } from '../session/config-handshake.js'
+import { ConfigHandshake, type PrepareSnapshot } from '../session/config-handshake.js'
 import { historyStart } from '../session/history.js'
 import { sessionStartFrame } from '../session/start.js'
 import { needsReplayPage } from '../session/tools-projection.js'
@@ -15,7 +15,7 @@ import type { TabSession } from './tab-session.js'
 
 export class TabStart<S extends TabSocket> {
   /** Uploads this machine's hooks for the session; false: the upload failed. */
-  upload: (() => Promise<boolean>) | undefined
+  upload: PrepareSnapshot | undefined
   /** The hook upload of a session start (@kamin/bridge-client). */
   readonly hooks: ConfigHandshake<S>
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
@@ -26,11 +26,17 @@ export class TabStart<S extends TabSocket> {
   private opensAsleep = false
   /** The socket that has said how the chat starts. */
   private said: S | null = null
+  /** Until the first turn, opening this same chat is still a create on the wire. */
+  private requested: AgentEngine | undefined
 
   constructor(private readonly tab: TabSession<S>) {
     this.hooks = new ConfigHandshake<S>({
-      prepare: () => this.upload!(),
-      changed: () => tab.connection.changed(),
+      prepare: (explain) => this.upload?.(explain) ?? Promise.resolve(false),
+      changed: () => {
+        tab.connection.changed()
+        if (!this.hooks.pending && tab.connection.authenticated && !tab.identity.hold)
+          tab.core.desk.flush(tab.identity.conversationId)
+      },
       socket: () => tab.ws,
       current: (sock) => this.live(sock),
       send: (frame) => tab.core.sendRaw(frame),
@@ -55,11 +61,7 @@ export class TabStart<S extends TabSocket> {
     if (configPending) hooks.await(sock)
     // Warm tabs and reconnects can enter here without TabManager's initial
     // upload. Its successful sync is debounced; a failed upload gets a retry.
-    else if (this.upload) {
-      const ready = await this.upload().catch(() => false)
-      if (!this.live(sock)) return
-      hooks.synced(ready)
-    }
+    else if (this.upload && !(await hooks.prepare(sock))) return
     const host = catalog?.current
     const cold = history.cachedJsonlEntries.length === 0
     const resume = stored && !(cold && tab.ports.respawned)
@@ -74,6 +76,7 @@ export class TabStart<S extends TabSocket> {
     this.said = sock
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() }
     const resumeId = tab.identity.resumeTarget()
+    this.requested = resumeId ? undefined : policyFields.engine
     if (resumeId) {
       const taskOwner = tools.mcp.owner
       const attach = this.mayStayAsleep()
@@ -95,12 +98,33 @@ export class TabStart<S extends TabSocket> {
     tab.link.armEstablish()
   }
 
+  /** Older servers substitute a signed-in engine at create. Reject it before
+   *  adoption, queue replay or recording a new engine on the tab. A resume
+   *  instead follows the engine of its stored transcript. */
+  accepts(engine?: AgentEngine, notice?: string): boolean {
+    const requested = this.requested
+    this.requested = undefined
+    if (!requested || !engine || requested === engine) return true
+    const { tab } = this
+    const reason = notice?.split(' This chat runs ')[0]?.trim()
+    const error = reason || 'The server did not open the selected engine.'
+    tab.core.sendRaw({ type: 'session:end' })
+    tab.core.refused(error, false)
+    tab.failSession(error, false, reason ? undefined : 'unavailable')
+    return false
+  }
+
   /** The person acts in a stored chat that has no session, without a word to its
    *  engine: they pick another one. The chat opens with no engine, now, whatever
    *  its last start ended with; a start of the engine they leave is not waited for. */
   openAsleep(): void {
     const { tab } = this
-    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return
+    if (tab.connection.authenticated || tab.identity.hold) return
+    if (!tab.identity.resumeTarget()) {
+      // An empty refused chat can still be moved by an explicit pick.
+      if (tab.engine.leaves() && tab.core.heldRefusal && !tab.core.staysClosed()) tab.core.openNow()
+      return
+    }
     this.asleep = true
     // A socket on its way says so in its start.
     if (tab.ws && tab.ws !== this.said) return
@@ -112,7 +136,7 @@ export class TabStart<S extends TabSocket> {
   look(engine: AgentEngine): boolean {
     const { core, window, tabId } = this.tab
     const error = core.staysClosed()
-    if (error) emitPageEvent(window.webContents, 'engine-models', tabId, { engine, models: [], error })
+    if (error) emitPageEvent(window.webContents, 'engine-models', tabId, { engine, models: [], noReply: true, error })
     else this.openAsleep()
     return !error
   }
@@ -147,9 +171,12 @@ export class TabStart<S extends TabSocket> {
     const basePrompt = this.basePrompt()
     const host = tab.tools.catalog ??= tab.tabHooks.hostTools?.current
     const { token, cwd, engine } = tab.config
+    this.requested = undefined
+    const pending = this.upload && tab.ws
+    if (pending) this.hooks.await(pending)
     tab.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...(engine ? { engine } : {}),
-      ...this.hookFields(),
+      ...(pending ? { configPending: true as const, configOnAttach: true as const } : this.hookFields()),
       ...(basePrompt ? { basePrompt } : {}),
       ...(host ? { host } : {}),
     } }))
@@ -176,7 +203,7 @@ export class TabStart<S extends TabSocket> {
   }
 
   private live(sock: S): boolean {
-    return this.tab.ws === sock && sock.readyState === SOCKET_OPEN
+    return !this.tab.disposed && this.tab.ws === sock && sock.readyState === SOCKET_OPEN
   }
 
   private basePrompt(): string {

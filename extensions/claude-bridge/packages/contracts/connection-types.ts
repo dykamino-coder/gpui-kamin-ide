@@ -24,6 +24,8 @@ export interface EngineModelsPayload {
   engine: AgentEngine | null
   models: readonly CodexModelInfo[]
   error?: string
+  /** A local transport failure, not a negative answer from this engine. */
+  noReply?: true
   /** This server cannot run the engine (not installed, does not start). */
   unavailable?: string | null
   /** The engine's account is not signed in: the reason. */
@@ -81,9 +83,10 @@ export interface ConnectionState {
   closeCode?: number
   /** The server's input budget for this chat: the largest message it takes. */
   inputBytes?: number
-  /** This tab's last workspace upload (hooks, skills, commands) failed; the
-   *  next successful one clears it. Sending is not blocked by it. */
+  /** The workspace snapshot is being retried. A running turn continues. */
   workspaceSyncFailed?: boolean
+  /** Shown after 400 ms. The host keeps new messages until hooks are confirmed. */
+  workspaceSyncWait?: string
 }
 
 /** A refusal the client can name without trusting server text. `session-limit`:

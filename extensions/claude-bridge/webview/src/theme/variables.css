@@ -47,7 +47,6 @@
   --accent-rosewater: var(--accent-maroon);
 
   /* The main action of a view is the one filled thing in it. */
-  --pill-hover: color-mix(in srgb, var(--pill) 86%, var(--bg-primary));
 
   --overlay-modal: rgba(6, 6, 8, 0.42);
   --overlay-soft: rgba(6, 6, 8, 0.28);

@@ -26,6 +26,14 @@ it('shows a failed workspace upload on the connected dot and clears it with the 
   expect(dot().getAttribute('aria-label')).toBe('Disconnected')
 })
 
+it('says when new messages wait, including before a create', () => {
+  for (const status of ['connecting', 'connected'] as const) {
+    act(() => render(<ConnectionStatusBadge status={status} syncWait="Check file access. Retrying automatically." />, root))
+    expect(dot().dataset.tooltip).toBe('Check file access. Retrying automatically. New messages wait for workspace hooks.')
+    expect(dot().getAttribute('style')).toContain('var(--accent-yellow)')
+  }
+})
+
 it('carries the sync state from a connection event onto the tab and back', () => {
   const tab = { id: 't', status: 'connected', connectionAuthority: 'a', connectionAuthorityGeneration: 1,
     connectionAuthoritySequence: 1, connectionRevision: 1 } as TabInfo

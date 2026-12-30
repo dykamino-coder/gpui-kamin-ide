@@ -68,6 +68,15 @@ function isOutputOf(head: ChatRow, next: ChatRow, nextText: string): boolean {
 
 /** The server types this one itself when skills change (claude-launch.ts). */
 const MAINTENANCE = /<command-name>\s*\/reload-skills\s*</i
+
+/** The echo alone confirms a request, not its outcome. Keep unexpected
+ *  output and errors available in the ordinary command renderer. */
+export function reloadNotice(text: string): string | undefined {
+  if (!MAINTENANCE.test(text) || /<local-command-stderr>\s*[^<\s]/i.test(text)) return
+  const output = text.match(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/i)?.[1]?.trim()
+  if (!output) return 'Skill reload requested'
+  if (/^Reloaded skills\b/i.test(output)) return 'Skills reloaded'
+}
 /** The compaction card says the same with its numbers. */
 const COMPACTED = /<local-command-stdout>\s*Compacted\b/i
 

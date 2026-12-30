@@ -1,3 +1,4 @@
+import { Choice } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import type { SkillItem as SkillItemType } from '../../../signals/customize'
 import styles from './SkillItem.module.css'
@@ -19,15 +20,12 @@ export function SkillItem({ skill, isActive, onClick }: Props): JSX.Element {
       : 'fa-wand-magic-sparkles'
 
   return (
-    <div
-      class={`${styles.item} ${isActive ? styles.active : ''}`}
-      onClick={onClick}
-    >
-      <div class={styles.icon}><i class={`fas ${icon}`} /></div>
-      <div class={styles.info}>
-        <div class={styles.name}>/{skill.name}</div>
-        <div class={styles.desc}>{skill.description}</div>
-      </div>
-    </div>
+    <Choice class={styles.item} chosen={isActive} onClick={onClick}>
+      <span class={styles.icon}><i class={`fas ${icon}`} /></span>
+      <span class={styles.info}>
+        <span class={styles.name}>/{skill.name}</span>
+        <span class={styles.desc}>{skill.description}</span>
+      </span>
+    </Choice>
   )
 }

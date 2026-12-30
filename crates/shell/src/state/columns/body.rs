@@ -115,17 +115,12 @@ impl RootView {
                     crate::layout_visibility::right_column_visible(&self.layout_on_screen())
                         && !no_sessions,
                 );
-                // Without the strip the last panel stands beside the window's edge.
-                let rail = if no_sessions {
-                    div().w(px(m::gap() / 2.0)).into_any_element()
-                } else {
-                    self.right_rail(p)
-                };
+                let rail = (!no_sessions).then(|| self.right_rail(p));
                 move |body| {
                     body.when(mv, |b| b.child(main_wrap))
                         .when(fv, |b| b.child(file_wrap))
                         .when(rv, |b| b.child(right_wrap))
-                        .child(rail)
+                        .children(rail)
                 }
             })
             .into_any_element()

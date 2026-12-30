@@ -121,6 +121,7 @@ export class BridgeHost extends PageHost {
   override broadcast(channel: string, ...args: unknown[]): void {
     this.leftQuestions?.observe(channel, args)
     super.broadcast(channel, ...args)
+    if (channel === 'session:activity' || channel === 'tab:closed') this.notices?.observe(channel, args)
     if (channel === 'tab:switched') this.notices?.update()
   }
 

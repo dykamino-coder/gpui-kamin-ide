@@ -1,3 +1,8 @@
+// Native dialogs own the top layer and queue. Controls and colours come from the page.
+import { domButton } from '@kamin/bridge-ui/button'
+import { domInput } from '@kamin/bridge-ui/field'
+import modal from '@kamin/bridge-ui/Modal.module.css'
+import effects from './Effects.module.css'
 import { noticeStack } from './notice-stack'
 import { copyText } from '@kamin/bridge-ui/copy-text'
 import { keyboardPasteHint } from '../lib/clipboard'
@@ -7,34 +12,6 @@ import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 interface Effect { id: string; operation: string; payload: Record<string, unknown> }
 /** How long a notice without actions stays on screen. */
 export const NOTICE_MS = 8000
-
-/** Use chat theme tokens for workspace dialogs and notices. */
-const EFFECT_STYLE = `
-dialog.browser-effect{background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--ring-soft);
-border-radius:var(--radius-sm);box-shadow:var(--shadow-toast,var(--shadow-dropdown));
-padding:10px 12px;font:inherit;font-size:var(--fs-sm,12px);max-width:min(420px,calc(100vw - 32px));box-sizing:border-box}
-dialog.browser-effect[open]{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-dialog.browser-effect::backdrop{background:rgba(0,0,0,.45)}
-dialog.browser-effect p{flex:1 1 100%;margin:0;line-height:1.45;overflow-wrap:anywhere}
-dialog.browser-effect.browser-notice p{flex:1 1 0;min-width:0}
-dialog.browser-effect input{flex:1 1 100%;min-width:0;font:inherit;color:var(--text-primary);background:var(--bg-mantle);
-border:1px solid var(--ring-soft);border-radius:var(--radius-xs,4px);padding:4px 8px}
-dialog.browser-effect a{color:var(--accent-blue);overflow-wrap:anywhere}
-dialog.browser-effect button{font:inherit;color:var(--text-primary);background:var(--bg-surface);border:1px solid transparent;
-border-radius:var(--radius-xs,4px);padding:3px 10px;cursor:pointer}
-dialog.browser-effect button:hover{background:var(--bg-surface-hover)}
-dialog.browser-effect button:focus-visible{outline:2px solid var(--accent-primary);outline-offset:1px}
-dialog.browser-effect button:disabled{opacity:.6;cursor:default}
-dialog.browser-effect.browser-notice button.effect-dismiss{background:none;color:var(--text-muted);padding:2px 6px;pointer-events:auto}
-dialog.browser-effect.browser-notice button.effect-dismiss:hover{color:var(--text-primary);background:var(--bg-overlay-hover,var(--bg-surface))}
-`
-function effectStyles(): void {
-  if (document.getElementById('browser-effect-style')) return
-  const style = document.createElement('style')
-  style.id = 'browser-effect-style'
-  style.textContent = EFFECT_STYLE
-  document.head.append(style)
-}
 
 /** Browser primitives only. Host paths, exports and attachment policy stay in Node. */
 export function installBrowserEffects(api: WebviewApi): void {
@@ -89,10 +66,9 @@ export function installBrowserEffects(api: WebviewApi): void {
       return null
     }
     return new Promise((resolve, reject) => {
-      effectStyles()
       const dialog = document.createElement('dialog')
       dialog.setAttribute('aria-label', 'KBridge action')
-      dialog.classList.add('browser-effect')
+      dialog.classList.add('browser-effect', modal.modal, effects.action)
       if (payload.level === 'error' || payload.level === 'warning') dialog.classList.add(`level-${payload.level}`)
       const title = document.createElement('p')
       title.textContent = operation === 'message' ? String(payload.text ?? '') : ({
@@ -120,15 +96,17 @@ export function installBrowserEffects(api: WebviewApi): void {
         shortcuts.delete(id)
         if (notice && notices.get(noticeKey)?.dialog === dialog) notices.delete(noticeKey)
         dismiss.delete(close)
+        // Native modal close gives focus back to the opener before removal.
+        if (dialog.open && !notice && !shortcut) dialog.close()
         dialog.remove()
         if (error) reject(error)
         else resolve(value)
       }
-      function button(label: string, action: () => unknown | Promise<unknown>) {
-        const control = document.createElement('button')
-        control.type = 'button'
+      function button(label: string, action: () => unknown | Promise<unknown>, cancel = false) {
+        const tone = cancel ? 'ghost' : operation === 'message' ? 'secondary' : 'primary'
+        const control = domButton(document, tone, notice || shortcut ? 'compact' : undefined)
         control.textContent = label
-        if (label === 'Dismiss') control.classList.add('effect-dismiss')
+        if (cancel && label === 'Dismiss') control.classList.add('effect-dismiss')
         control.addEventListener('click', () => {
           control.disabled = true
           human(false)
@@ -145,16 +123,19 @@ export function installBrowserEffects(api: WebviewApi): void {
       } else if (operation === 'clipboard-write') {
         button('Copy', () => copyText(document, String(payload.text ?? '')))
       } else if (operation === 'container-folder') {
-        const input = document.createElement('input')
-        input.setAttribute('aria-label', 'Absolute container directory')
+        const input = domInput(document, 'Absolute container directory', 'text')
         input.value = String(payload.defaultPath ?? '/workspace')
         dialog.append(input)
-        button('Select', () => input.value)
+        const select = button('Select', () => input.value)
+        input.addEventListener('keydown', event => {
+          if (event.key === 'Enter' && !event.isComposing && !event.repeat) {
+            event.preventDefault()
+            select.click()
+          }
+        })
       } else if (operation === 'upload') {
-        const input = document.createElement('input')
-        input.type = 'file'
+        const input = domInput(document, 'Attachments', 'file')
         input.multiple = payload.multiple === true
-        input.setAttribute('aria-label', 'Attachments')
         if (payload.filters && typeof payload.filters === 'object') {
           input.accept = Object.values(payload.filters).flat().filter((ext): ext is string => typeof ext === 'string').map(ext => `.${ext}`).join(',')
         }
@@ -192,13 +173,13 @@ export function installBrowserEffects(api: WebviewApi): void {
       const cancel = button(operation === 'message' ? 'Dismiss' : 'Cancel', () => {
         if (['upload', 'container-folder', 'message', 'open-external'].includes(operation)) return null
         throw new Error('Browser action cancelled')
-      })
+      }, true)
       dialog.addEventListener('cancel', event => { event.preventDefault(); cancel.click() })
       dialog.addEventListener('close', () => finish(undefined, new Error('Browser connection closed')))
       dismiss.add(close)
       // Only actions requiring a decision are modal.
       if (notice || shortcut) {
-        dialog.classList.add('browser-notice')
+        dialog.classList.add('browser-notice', effects.notice)
         Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'auto', flexShrink: '0' })
         const stack = noticeStack()
         stack.append(dialog)

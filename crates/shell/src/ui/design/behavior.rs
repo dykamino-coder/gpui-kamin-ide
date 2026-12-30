@@ -8,6 +8,34 @@ pub(super) struct Behavior {
 }
 
 impl Behavior {
+    /// A shared score describes one action, sometimes on a different screen.
+    pub(super) fn scope(self, sample: &str) -> Option<&'static str> {
+        let action = sample.split(';').next()?;
+        Some(match action {
+            "Glide with row actions · GPU" if matches!(self.key, "tools" | "palette") => {
+                "Speed measures moving between rows. Load measures opening the whole window."
+            }
+            "Glide with row actions · GPU" => {
+                "The reference is a chat row with its action buttons."
+            }
+            "Header · Refresh" => "Speed measures the Refresh button. Load includes its hint.",
+            "Hint · Refresh" => "Speed starts after the reading delay. Load includes the button.",
+            "Tab to overflow · GPU" => {
+                "The test moved between the last chat tab and the overflow button."
+            }
+            "Quiet hover · GPU" => "The score uses the slowest verified button hover.",
+            "Toggle switch" => "The switch was tested in Design after the pointer stopped moving.",
+            "Join panels" => "The test changed the layout of the whole window.",
+            "Bridge button colour · Design" => {
+                "Speed refers to a colour change on an earlier button in Design."
+            }
+            "Bridge tab selection · Design" | "Bridge switch · Design" => {
+                "Speed comes from an earlier test in Design, including a delay before the click."
+            }
+            _ => return None,
+        })
+    }
+
     pub(super) fn lookup(key: &str) -> Option<Self> {
         include_str!("behavior.txt").lines().find_map(|line| {
             let mut fields = line.split('|');
@@ -33,10 +61,10 @@ impl Behavior {
             (3, "static" | "direct") => "No timed transition",
             (3, "shared") => "No separate duration",
             (3, "cycle") => "Depends on the task",
-            (3, _) => "Timing not verified",
+            (3, _) => "Not measured yet",
             (_, "static") => "No animation work",
             (_, "shared") => "Included in the parent",
-            _ => "No release pair",
+            _ => "Not compared with an older version",
         }
     }
 

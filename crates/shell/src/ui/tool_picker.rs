@@ -14,12 +14,12 @@ use gpui::prelude::*;
 use smol::channel::Sender;
 
 /// Makes `button` open the menu of `slot`, beside itself when a key opens it.
-pub(crate) fn opener(
-    button: gpui::Stateful<gpui::Div>,
+pub(crate) fn opener<E: StatefulInteractiveElement + ParentElement + Styled>(
+    button: E,
     slot: PanelSlot,
     up: bool,
     tx: &Sender<ShellEvent>,
-) -> gpui::Stateful<gpui::Div> {
+) -> E {
     let anchor = picker_anchor_id(slot);
     let (by_key, by_mouse) = (tx.clone(), tx.clone());
     button

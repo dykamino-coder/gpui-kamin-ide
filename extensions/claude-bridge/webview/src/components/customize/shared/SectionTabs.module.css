@@ -6,9 +6,11 @@
   flex-wrap: wrap;
   gap: 2px;
   min-width: 0;
-  padding: 3px;
+  --strip-inset: 3px;
+  --strip-radius: calc(var(--radius-item) - var(--strip-inset));
+  padding: var(--strip-inset);
   background: var(--bg-raised);
-  border-radius: 11px;
+  border-radius: var(--radius-item);
 }
 
 .tab {
@@ -19,7 +21,7 @@
   height: var(--button-height);
   padding: 0 12px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--strip-radius);
   color: var(--text-secondary);
   background: transparent;
   cursor: pointer;

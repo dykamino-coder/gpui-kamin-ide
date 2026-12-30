@@ -1,3 +1,4 @@
+import { FormField } from '../shared/FormField'
 import { action, field } from '../shared/controls'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, type CaCertificateInfo, type ProxySettings } from '../../services/api-client'
@@ -16,6 +17,7 @@ export function CaCertificateField({
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [pasting, setPasting] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [certificates, setCertificates] = useState<CaCertificateInfo[]>([])
@@ -32,6 +34,8 @@ export function CaCertificateField({
   }, [caCert])
 
   async function store(input: File | string) {
+    if (saving) return
+    setSaving(true)
     setError(null)
     try {
       const result = await api.uploadCaCert(input)
@@ -41,29 +45,48 @@ export function CaCertificateField({
       onStored(result)
     } catch (failure) {
       setError(messageOf(failure))
+    } finally {
+      setSaving(false)
     }
   }
 
   return (
-    <div class={field.field}>
-      <span class={field.label}>CA Certificate</span>
+    <div class={field.field} role="group" aria-labelledby="ca-label" aria-busy={saving}>
+      <span id="ca-label" class={field.label}>
+        CA Certificate
+      </span>
       <div class={styles.certRow}>
         <code class={styles.certPath} title={caCert || ''}>
           {caCert || 'Not set'}
         </code>
-        <button class={action.compact} onClick={() => fileRef.current?.click()}>
+        <button type="button" disabled={saving} class={action.compact} onClick={() => fileRef.current?.click()}>
           <i class="fa-solid fa-upload" aria-hidden="true" /> Upload
         </button>
-        <button class={action.compact} aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
+        <button
+          type="button"
+          disabled={saving}
+          class={action.compact}
+          aria-expanded={pasting}
+          onClick={() => setPasting(!pasting)}
+        >
           <i class="fa-solid fa-paste" aria-hidden="true" /> Paste
         </button>
         {caCert && (
-          <button class={action.deleteIcon} aria-label="Clear CA certificate" onClick={onClear}>
+          <button
+            type="button"
+            disabled={saving}
+            class={action.deleteIcon}
+            aria-label="Clear CA certificate"
+            onClick={onClear}
+          >
             <i class="fa-solid fa-xmark" aria-hidden="true" />
           </button>
         )}
         <input
           ref={fileRef}
+          id="ca-upload"
+          aria-labelledby="ca-label"
+          disabled={saving}
           type="file"
           accept=".crt,.pem,.cer,.cert,.der"
           style={{ display: 'none' }}
@@ -77,21 +100,30 @@ export function CaCertificateField({
       </div>
       {pasting && (
         <div class={styles.certPaste}>
-          <textarea
-            class={field.input}
+          <FormField
+            id="ca-paste"
+            label="CA certificate text"
+            type="textarea"
             rows={6}
-            aria-label="CA certificate text"
-            placeholder="-----BEGIN CERTIFICATE-----"
             value={text}
-            onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+            onEdit={setText}
+            autoFocus
+            disabled={saving}
+            placeholder="-----BEGIN CERTIFICATE-----"
+            describe={error ? 'ca-error' : undefined}
           />
-          <button class={action.compact} disabled={!text.trim()} onClick={() => void store(text)}>
-            Save certificate
+          <button
+            class={action.compact}
+            type="button"
+            disabled={saving || !text.trim()}
+            onClick={() => void store(text)}
+          >
+            {saving ? 'Saving...' : 'Save certificate'}
           </button>
         </div>
       )}
       {error && (
-        <p class={field.error} role="alert">
+        <p class={field.error} id="ca-error" role="alert">
           {error}
         </p>
       )}

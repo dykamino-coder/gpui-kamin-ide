@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct View {
     frame: Option<Instant>,
     post: Option<Instant>,
@@ -72,8 +72,9 @@ pub(super) fn report(now: Instant) {
     let live = super::browsers::ids();
     let Ok(mut state) = STATE.lock() else { return };
     state.views.retain(|id, _| live.contains(id));
-    let status = state
-        .views
+    let views = state.views.clone();
+    drop(state);
+    let status = views
         .iter()
         .map(|(id, v)| {
             format!(
@@ -86,6 +87,7 @@ pub(super) fn report(now: Instant) {
         })
         .collect::<Vec<_>>()
         .join("; ");
+    let Ok(mut state) = STATE.lock() else { return };
     if status == state.last
         && state
             .emitted
@@ -95,8 +97,8 @@ pub(super) fn report(now: Instant) {
     }
     state.last = status.clone();
     state.emitted = Some(now);
-    let ages = state
-        .views
+    drop(state);
+    let ages = views
         .iter()
         .map(|(id, v)| {
             format!(
@@ -111,6 +113,5 @@ pub(super) fn report(now: Instant) {
         })
         .collect::<Vec<_>>()
         .join("; ");
-    drop(state);
     super::diag_sink::emit_line(format!("[views] {status}; ages: {ages}"));
 }

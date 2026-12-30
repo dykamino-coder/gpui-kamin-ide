@@ -1,10 +1,23 @@
 //! Tell extensions which file is in front of the person and what is selected in it.
 use super::{RootView, outbox::Work};
 use crate::host_link;
-use gpui_component::input::{Rope, RopeExt};
+use gpui_component::input::{EditorState, Rope, RopeExt};
 use kamin_ws::WsClient;
 use serde_json::{Value, json};
-use std::{ops::Range, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
+
+/// Byte offsets are cheap to compare each frame. Leave UTF-16 conversion and
+/// JSON to the outbox worker, after intermediate drag events have coalesced.
+pub(super) type Marks = Arc<[(usize, usize)]>;
+
+pub(super) fn marks(state: &EditorState, previous: Option<&Marks>) -> Marks {
+    if let Some(old) = previous
+        && state.selection_offsets().eq(old.iter().copied())
+    {
+        return old.clone();
+    }
+    state.selection_offsets().collect()
+}
 
 /// What was published last. Compared on every frame, so nothing is measured here.
 #[derive(Clone, PartialEq)]
@@ -12,14 +25,14 @@ pub(crate) struct Focus {
     owner: String,
     uri: String,
     revision: u64,
-    range: Range<usize>,
-    backwards: bool,
+    marks: Marks,
 }
 
 /// A file and its selection as the extension host takes them.
 pub(super) struct Front {
     uri: String,
-    selections: Value,
+    text: Rope,
+    marks: Marks,
 }
 
 #[cfg(test)]
@@ -27,7 +40,8 @@ impl Front {
     pub(super) fn fixture(uri: &str) -> Self {
         Self {
             uri: uri.into(),
-            selections: json!([]),
+            text: Rope::from(""),
+            marks: Arc::from([]),
         }
     }
 }
@@ -79,30 +93,21 @@ impl RootView {
             .filter(|tab| Path::new(&tab.path).is_absolute());
         let now = tab.map(|tab| {
             let state = tab.input.read(cx);
-            let range = state.selected_range();
+            let previous = self.ed.owners.focus.as_ref().and_then(Option::as_ref);
             Focus {
                 owner: tab.document_owner.clone(),
                 uri: tab.path.clone(),
                 revision: tab.edit_revision,
-                backwards: range.start != range.end && state.cursor() == range.start,
-                range,
+                marks: marks(state, previous.map(|f| &f.marks)),
             }
         });
         if self.ed.owners.focus.as_ref() == Some(&now) {
             return;
         }
-        let front = tab.zip(now.as_ref()).map(|(tab, at)| {
-            let text = tab.input.read(cx).text();
-            let (start, end) = (place(text, at.range.start), place(text, at.range.end));
-            let (anchor, active) = if at.backwards {
-                (end, start)
-            } else {
-                (start, end)
-            };
-            Front {
-                uri: at.uri.clone(),
-                selections: json!([{ "anchor": anchor, "active": active }]),
-            }
+        let front = tab.zip(now.as_ref()).map(|(tab, at)| Front {
+            uri: at.uri.clone(),
+            text: tab.input.read(cx).text().clone(),
+            marks: at.marks.clone(),
         });
         self.ed.owners.focus = Some(now);
         self.ed
@@ -114,7 +119,10 @@ impl RootView {
 
 /// The selection goes first: whoever hears of the new editor reads it at once.
 pub(super) fn deliver(client: &WsClient, front: Option<Front>, last: &mut Option<String>) {
-    let uri = front.map(|Front { uri, selections }| {
+    let uri = front.map(|Front { uri, text, marks }| {
+        let selections = Value::Array(marks.iter().map(|&(anchor, active)| {
+            json!({"anchor": place(&text, anchor), "active": place(&text, active)})
+        }).collect());
         let _ = client.request("kamin:editor:selections", vec![json!(uri), selections]);
         uri
     });

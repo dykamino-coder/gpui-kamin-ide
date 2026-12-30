@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
-import { NoticeLine } from './NoticeLine'
-import { plainNotice, serviceLabel, endedPromptLine, systemEntryDraws } from '@kamin/bridge-client/chat-view'
+import { NoticeLine, warningLine } from './NoticeLine'
+import { plainNotice, serviceLabel, singleLineNotice, endedPromptLine, systemEntryDraws } from '@kamin/bridge-client/chat-view'
 import { hasCliXmlTags } from './cli-xml'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { CliXmlContent } from './CliXmlContent'
@@ -135,10 +135,11 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   if (entry.subtype === 'permissions_reset') return <PermissionsResetLine entry={entry} />
   // turn_duration / other meta subtypes are CLI timing bookkeeping — hide.
   if (entry.subtype === 'turn_duration') return null
-  if (entry.subtype === 'api_error' || entry.subtype === 'task_notification') return <NoticeLine entry={entry} />
   const ended = endedPromptLine(entry)
+  if (entry.level === 'warning') return warningLine(ended ?? serviceLabel(entry), ended ? undefined : entry.content)
+  if (entry.subtype === 'api_error' || entry.subtype === 'task_notification' || singleLineNotice(entry)) return <NoticeLine entry={entry} />
   const command = typeof entry.content === 'string' && hasCliXmlTags(entry.content) && /<(?:command-name|bash-input|(?:local-command|bash)-std)/.test(entry.content)
-  if (!ended && !command && entry.level !== 'warning' && entry.level !== 'error') return <NoticeLine entry={entry} />
+  if (!ended && !command && entry.level !== 'error') return <NoticeLine entry={entry} />
   const content = ended ?? (command ? entry.content! : serviceLabel(entry))
   if (entry.level === 'error') return <TurnErrorNotice entry={entry} text={content.trim()} />
 
@@ -146,15 +147,13 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        {entry.level === 'warning'
-          ? <i class="fas fa-triangle-exclamation" style="font-size:13px;color:var(--accent-yellow)" role="img" aria-label="Warning" />
-          : <i class="fas fa-gear" style="font-size:13px;color:var(--text-disabled)" aria-hidden="true" />}
+        <i class="fas fa-gear" style="font-size:13px;color:var(--text-disabled)" aria-hidden="true" />
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
       {ended === undefined && command
         ? <CliXmlContent text={content} />
-        : <div class="entry-text" style={{ color: entry.level === 'warning' ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{content}</div>
+        : <div class="entry-text" style="color:var(--text-muted)">{content}</div>
       }
     </div>
   )

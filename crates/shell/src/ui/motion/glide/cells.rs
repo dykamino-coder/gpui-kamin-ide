@@ -93,6 +93,7 @@ pub(super) struct State {
     pub(super) over: Option<SharedString>,
     pub(super) companion: Option<SharedString>,
     pub(super) view: Option<EntityId>,
+    pub(super) scale: f32,
     pub(super) hover: Track,
     pub(super) chosen: Track,
     waits: f32,
@@ -189,7 +190,7 @@ impl State {
         let mut color = None;
         for cell in self.cells.values() {
             let span = cell.span(axis);
-            let share = span.end.min(now.end) - span.start.max(now.start);
+            let share = now.overlap(span);
             if share > 0.0 {
                 let Some(own) = cell.hover() else {
                     masked += share;
@@ -222,9 +223,7 @@ impl State {
             let Some((now, _)) = track.now() else {
                 return 0.0;
             };
-            ((now.end.min(at.end) - now.start.max(at.start)) / (at.end - at.start).max(1.0))
-                .clamp(0.0, 1.0)
-                * track.opacity()
+            (now.overlap(at) / (at.end - at.start).max(1.0)).clamp(0.0, 1.0) * track.opacity()
         };
         share(&self.hover).max(share(&self.chosen))
     }

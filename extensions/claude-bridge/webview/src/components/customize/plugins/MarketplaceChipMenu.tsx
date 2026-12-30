@@ -19,7 +19,7 @@ export function MarketplaceChipMenu({ name, autoUpdate, onUpdate, onToggleAutoUp
   const pick = (act: () => void) => () => { setOpen(false); act() }
   const label = `Actions for ${name}`
   const trigger = (
-    <Button size="bare" class={styles.dotsMenu} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
+    <Button data-choice="" size="bare" class={styles.dotsMenu} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
       <i class="fas fa-ellipsis-h" aria-hidden="true" />
     </Button>
   )
