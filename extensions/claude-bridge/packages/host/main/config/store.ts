@@ -65,7 +65,7 @@ export class ConfigStore {
       "Enter the server address and the token again in Customize → Settings.")
     this.data = this.load()
     const { config, savedSessions, savedSessionsByToken } = this.data
-    this.firstUse = !config.token && !savedSessions.length && !Object.values(savedSessionsByToken).some(({ length }) => length > 0)
+    this.firstUse = !this.file.blocked && !config.token && !savedSessions.length && !Object.values(savedSessionsByToken).some(({ length }) => length > 0)
     // Container credentials come from process configuration, never this file.
     if (!persistToken) this.data.config = { ...this.data.config, token: "" }
   }

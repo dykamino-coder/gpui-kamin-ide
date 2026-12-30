@@ -44,7 +44,7 @@ export function fileHomeSyncStore(storageDir: string): HomeSyncStore {
     const stored = file.read()
     if (stored !== 'unreadable') return stored ?? {}
     const off = { [KEY]: { enabled: false } }
-    file.write(off)
+    if (!file.blocked) void file.write(off)
     return off
   }
   return {

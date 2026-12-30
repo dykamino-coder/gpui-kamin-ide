@@ -185,3 +185,33 @@ it('does not overwrite a repair made while automatic recovery waits for the file
   expect(own.read()).toEqual({ repaired: true })
   expect(asideOf('recover.json')).toEqual([])
 })
+
+it('does not save startup defaults over a temporarily locked configuration', async () => {
+  const name = 'open-claude-bridge-config.json'
+  const file = path.join(dir, name)
+  const raw = '{"layout":{"sidebarWidth":439}}'
+  fs.writeFileSync(file, raw)
+  vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }) })
+  const store = new ConfigStore(dir)
+  expect(store.firstUse).toBe(false)
+  store.setLayout({ sidebarWidth: 310 })
+  await flushStateWrites()
+  expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+  expect(asideOf(name)).toEqual([])
+  expect(new ConfigStore(dir).getLayout().sidebarWidth).toBe(439)
+  await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledOnce())
+})
+
+it('blocks upload during a read error without persisting defaults over the upload choices', async () => {
+  const name = 'home-sync.json'
+  const file = path.join(dir, name)
+  const raw = '{"homeSync":{"enabled":true,"off":["plugins"]}}'
+  fs.writeFileSync(file, raw)
+  bindHomeSyncStore(fileHomeSyncStore(dir))
+  vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw Object.assign(new Error('denied'), { code: 'EACCES' }) })
+  expect(homeSyncSettings().enabled).toBe(false)
+  await flushStateWrites()
+  expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+  expect(asideOf(name)).toEqual([])
+  expect(homeSyncSettings()).toMatchObject({ enabled: true, off: ['plugins'] })
+})
