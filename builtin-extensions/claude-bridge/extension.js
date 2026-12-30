@@ -61459,6 +61459,14 @@ function contiguous(sorted, from) {
   }
   return out;
 }
+function newestRun(sorted) {
+  for (let i = sorted.length - 1; i > 0; i--) {
+    const previous = sorted[i - 1];
+    const end = previous._posEnd ?? previous._pos + byteLength(JSON.stringify(previous)) + 1;
+    if (sorted[i]._pos - end > MAX_APPEND_GAP_BYTES) return sorted.slice(i);
+  }
+  return sorted;
+}
 var MAX_PENDING_BYTES = 32 * 1024 * 1024;
 
 // ../packages/client/host/mirror-tail.ts
@@ -61827,8 +61835,11 @@ var TranscriptMirrorIO = class {
 // ../packages/client/host/transcript-mirror.ts
 var TranscriptMirror = class extends TranscriptMirrorIO {
   /** Append records as they arrive. Never rewrites the file: an append-only
-   *  mirror can be resumed after a crash, a rewritten one cannot. */
-  append(records2, head3) {
+   *  mirror can be resumed after a crash, a rewritten one cannot. The exception
+   *  is a hole before them: then `held`, what the host has in memory, takes the
+   *  place of the copy. Without it the copy ended there for good, and a chat
+   *  without a connection showed that end after a restart. */
+  append(records2, head3, held2) {
     if (records2.length === 0 || this.closed || this.state !== "ok") return this.queue;
     const lines2 = records2.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
     const bytes = lines2.reduce((sum, { line }) => sum + byteLength(line) + 1, 0);
@@ -61840,12 +61851,14 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
     return this.enqueue(async () => {
       try {
         if (this.state === "failed") return;
-        await this.appendNow(lines2, head3);
+        if (await this.appendNow(lines2, head3) || !held2) return;
+        await this.takeOver(held2(), head3);
       } finally {
         this.pendingBytes -= bytes;
       }
     });
   }
+  /** False when a hole kept some of them out. */
   async appendNow(lines2, head3) {
     const cur = this.cursor?.pos ?? 0;
     const sorted = lines2.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
@@ -61856,7 +61869,8 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
       fresh.push(item2);
       end = item2.r._posEnd ?? item2.r._pos + byteLength(item2.line) + 1;
     }
-    if (fresh.length === 0) return;
+    const whole = fresh.length === sorted.length;
+    if (fresh.length === 0) return whole;
     this.stream ??= this.openStream();
     const stream = this.stream;
     const payload = fresh.map(({ line }) => line).join("\n") + "\n";
@@ -61873,6 +61887,7 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
       ...uuidProof(written2, this.cursor)
     };
     this.scheduleSidecar();
+    return whole;
   }
   /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
    *
@@ -61889,6 +61904,12 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
    *  windowed store never asks for more than SCROLL_UP_MAX (< the ~20k cache this
    *  is fed), so capping the mirror to the cache costs the reader nothing. */
   async rewriteInOrder(records2, head3) {
+    if (!records2.some((r) => typeof r._pos === "number") || this.closed || this.state === "failed") return this.queue;
+    return this.enqueue(async () => {
+      if (this.state !== "failed") await this.takeOver(records2, head3);
+    });
+  }
+  async takeOver(records2, head3) {
     const byUuid = /* @__PURE__ */ new Map();
     const noUuid = [];
     for (const r of records2) {
@@ -61896,30 +61917,28 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
       if (r.uuid) byUuid.set(r.uuid, r);
       else noUuid.push(r);
     }
-    const ordered2 = [...byUuid.values(), ...noUuid].sort(
+    const ordered2 = newestRun([...byUuid.values(), ...noUuid].sort(
       (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
-    );
-    if (ordered2.length === 0 || this.closed || this.state === "failed") return this.queue;
-    return this.enqueue(async () => {
-      if (this.state === "failed") return;
-      const existing = await this.readCursor();
-      if (existing?.head === head3) {
-        const fresh = contiguous(ordered2.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
-        if (fresh.length === 0) return;
+    ));
+    const last = ordered2.at(-1);
+    if (!last) return;
+    const existing = await this.readCursor();
+    if (existing?.head === head3) {
+      const fresh = contiguous(ordered2.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
+      if (fresh.length > 0) {
         await this.closeStream();
         await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n");
-        const last2 = fresh.at(-1);
-        this.cursor = { head: head3, pos: last2._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
+        this.cursor = { head: head3, pos: fresh.at(-1)._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
         await this.writeSidecar();
         return;
       }
-      await this.closeStream();
-      const payload = ordered2.map((r) => JSON.stringify(r)).join("\n") + "\n";
-      await transcriptStorage().writeText(this.file, payload);
-      const last = ordered2[ordered2.length - 1];
-      this.cursor = { head: head3, pos: last._posEnd ?? 0, ...uuidProof(ordered2) };
-      await this.writeSidecar();
-    });
+      if (ordered2[0]._pos - existing.pos <= MAX_APPEND_GAP_BYTES) return;
+    }
+    await this.closeStream();
+    const payload = ordered2.map((r) => JSON.stringify(r)).join("\n") + "\n";
+    await transcriptStorage().writeText(this.file, payload);
+    this.cursor = { head: head3, pos: last._posEnd ?? 0, ...uuidProof(ordered2) };
+    await this.writeSidecar();
   }
 };
 
@@ -62443,8 +62462,10 @@ var ChatHistoryStore = class {
       this.toolOrder = void 0;
       this.todos.historyChanged();
     }
-    if (!replay && this.mirrorHead)
-      void this.mirror?.append(entries3, this.mirrorHead);
+    if (!replay && this.mirrorHead) {
+      const held2 = this.cachedJsonlEntries;
+      void this.mirror?.append(entries3, this.mirrorHead, () => held2);
+    }
     if (added.length) recordsAdded(this, added);
   }
   setStatus(status) {
@@ -75118,10 +75139,7 @@ var TabManager = class {
         throw new Error(`tab ${tabId} already belongs to another chat`);
       return tabId;
     }
-    const tab = this.openTab(config, opts, tabId);
-    if (config.cwd) this.onProjectOpened?.(config.cwd);
-    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab);
-    return tabId;
+    return this.openTab(config, opts, tabId);
   }
   /** Open a tab on an existing conversation. */
   resumeSession(config, opts = {}) {
@@ -75132,9 +75150,7 @@ var TabManager = class {
       return tabId;
     }
     for (const open of this.open.byId.values()) if (matchesResume(open, config)) return open.id;
-    const tab = this.openTab(config, opts, tabId, config);
-    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab);
-    return tabId;
+    return this.openTab(config, opts, tabId, config);
   }
   openTab(config, opts, tabId, resume) {
     const label2 = this.open.labelFor(opts.restored?.label);
@@ -75151,7 +75167,9 @@ var TabManager = class {
     } catch {
       console.warn("[Bridge] Tab creation listener failed");
     }
-    return tab;
+    if (config.cwd) this.onProjectOpened?.(config.cwd);
+    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab);
+    return tabId;
   }
   /** Show a tab; one that was only warmed attaches to its session now. */
   switchTab(tabId) {
@@ -75225,7 +75243,9 @@ var TabManager = class {
   }
   /** Explicit Disconnect publishes an empty list to all attached views. */
   disconnectAll() {
+    const folders = this.getDistinctCwds();
     this.dispose();
+    for (const cwd of folders) this.onProjectClosed?.(cwd);
     this.open.tellListChanged();
   }
   /** Terminal client disposal. The server's CLI sessions end only when the person closed the app (`sessionEnds`). */
@@ -82490,9 +82510,10 @@ var ProjectConsent = class {
     for (const folder of [...this.asked.keys()]) if (!byFolder.has(folder)) this.forget(folder);
     for (const [folder, configs] of byFolder) {
       const question = configs.map((config) => config.consent?.key).sort().join();
-      if (this.asked.get(folder) === question) continue;
+      if (this.asked.get(folder)?.key === question) continue;
       if (this.asked.has(folder)) this.forget(folder);
-      this.asked.set(folder, question);
+      const pending7 = { key: question };
+      this.asked.set(folder, pending7);
       const list2 = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
       const project = `The project ${import_node_path106.default.basename(folder) || folder}`;
       const text8 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list2}`;
@@ -82504,6 +82525,7 @@ var ProjectConsent = class {
         whole ? [ALLOW, REFUSE] : []
       );
       void shown2.then((choice) => {
+        if (this.asked.get(folder) !== pending7) return;
         if (choice !== ALLOW && choice !== REFUSE) return;
         for (const config of configs) decide(config.id, choice === ALLOW);
       }, () => {
@@ -85553,11 +85575,11 @@ function activate(context3) {
   const reloads = /* @__PURE__ */ new WeakMap();
   host.setResyncStalledHandler(async (webview) => {
     const panel = reloads.get(webview);
-    if (!panel || panel.warned) return;
+    if (!panel?.visible() || panel.warned) return;
     panel.warned = true;
     try {
       const choice = await vscode10.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
-      if (choice === "Reload" && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
+      if (choice === "Reload" && panel.visible() && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
     } catch (error) {
       console.warn("[bridge] panel recovery failed", error);
     } finally {
@@ -85577,7 +85599,7 @@ function activate(context3) {
         };
         load();
         const webview = view.webview;
-        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load });
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, visible: () => view.visible, reload: load });
         const attached = host.attach(view.webview, role, {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
