@@ -48,6 +48,19 @@ afterEach(() => {
 
 const state = (rows: any[]) => rows.map(row => [row.name, row.isInstalled, row.isCached])
 
+it('offers installation from a description even when the imported folder is offline', async () => {
+  const snapshot = path.join(home, '.kbridge/plugins/marketplaces/shop')
+  put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
+    shop: { installLocation: snapshot, catalogOrigin: market + '-gone', source: { source: 'github', repo: 'demo/shop' } },
+  })
+  put(path.join(snapshot, '.claude-plugin/marketplace.json'), {
+    plugins: [{ name: 'other', description: 'An example', source: './plugins/other' }],
+  })
+  const [row] = await call('plugins:browse-marketplace', 'shop')
+  expect(row).toMatchObject({ name: 'other', description: 'An example', isDownloaded: false, pluginPath: '' })
+  expect(row.cloneFailed).toBeFalsy()
+})
+
 it('lists references only and resolves the declared icon and skill art through the shared host', async () => {
   registry({ version: 2, plugins: { [ID]: [{ installPath: cache, version: '1' }] } })
   put(path.join(cache, '.claude-plugin/plugin.json'), { name: 'lint', icon: './art/brand.svg' })

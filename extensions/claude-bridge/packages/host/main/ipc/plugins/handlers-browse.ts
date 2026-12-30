@@ -7,6 +7,7 @@ import { setImmediate as nextTurn } from 'timers/promises'
 import { catalogRows } from '../catalog-read'
 import { trustedFolder } from '../../catalog-icons/local'
 import { pluginIcon, previewKeys } from '../../catalog-icons/registry'
+import { fromCatalog } from '../../plugins/imported-folder'
 import { artworkBase, pluginSource, presentPluginDir, shownText } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
@@ -25,7 +26,8 @@ async function declaredPluginRow(p: any, marketplace: string, baseDir: string, o
   const key = `${p.name}@${marketplace}`
   const state = await cards.state(key)
   const source = pluginSource(p, baseDir)
-  const present = presentPluginDir(p, marketplace, baseDir)
+  const deferred = fromCatalog(p, cards.known[marketplace])
+  const present = deferred ? null : presentPluginDir(p, marketplace, baseDir)
   const boundary = present && artworkBase(source, baseDir, present)
   const local = present && boundary && await trustedFolder(boundary, present)
   const pluginDir = local ? present : state.installPath ?? ''
@@ -36,9 +38,9 @@ async function declaredPluginRow(p: any, marketplace: string, baseDir: string, o
     description: shownText(p.description),
     pluginPath: pluginDir,
     ...state,
-    isRemoteSource: source.kind === 'git',
+    isRemoteSource: deferred || source.kind === 'git',
   }
-  if (source.kind === 'unavailable') {
+  if (!deferred && source.kind === 'unavailable') {
     return {
       ...row, author: named(p.author) || owner, keywords: [], hasCommands: false,
       counts: { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 },

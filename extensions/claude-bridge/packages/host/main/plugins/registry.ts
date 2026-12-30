@@ -6,6 +6,7 @@ import { changeOwn, readOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
 import { pluginSwitches, type InstalledRow } from './installed'
+import { stageFolders } from './imported-folder'
 import { cacheName, copyTree, sameTree } from './plugin-files'
 import { pluginStateChanged } from './plugin-state'
 
@@ -54,7 +55,7 @@ export class PluginRegistry {
     return (this.initial.plugins as Record<string, InstalledRow[]> | undefined)?.[id]?.[0]
   }
 
-  async stage(name: string, marketplace: string, version: string, source: string, { revision: sourceRevision, repository }: Pick<InstalledRow, 'repository'> & { revision?: string } = {}): Promise<string> {
+  async stage(name: string, marketplace: string, version: string, source: string, { revision: sourceRevision, repository, folders }: Pick<InstalledRow, 'repository'> & { revision?: string; folders?: string[] } = {}): Promise<string> {
     const parent = cacheParent(name, marketplace)
     const from = await fs.promises.realpath(source)
     if (!(await fs.promises.stat(from)).isDirectory()) throw new Error('Expected a plugin directory')
@@ -65,7 +66,8 @@ export class PluginRegistry {
     }
     const staging = await fs.promises.mkdtemp(path.join(parent, '.staging-'))
     const slot = this.pending.push(staging) - 1
-    await copyTree(from, staging)
+    if (folders) await stageFolders(from, staging, folders)
+    else await copyTree(from, staging)
     const base = path.join(parent, await cacheName(staging))
     let dir = base
     for (let suffix = 1; ; suffix++) {

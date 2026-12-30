@@ -49,10 +49,24 @@ it('brings a plugin with its marketplace, switch, options, secrets and data', as
   expect(json('.kbridge/credentials.json')).toEqual({ sourcesSalt: expect.any(String), pluginSecrets: { 'lint@shop': { key: 'hush' } } })
   expect(text('.kbridge/plugins/data/lint-shop/state.json')).toBe('{"seen":1}')
   expect(json('.kbridge/plugins/known_marketplaces.json').shop.installLocation).toBe(at('.kbridge/plugins/marketplaces/shop'))
-  expect(text('.kbridge/plugins/marketplaces/shop/.git/HEAD')).toBe('ref: refs/heads/main')
+  expect(fs.existsSync(at('.kbridge/plugins/marketplaces/shop/.git'))).toBe(false)
+  expect(json('.kbridge/plugins/marketplaces/shop/.claude-plugin/marketplace.json').plugins).toHaveLength(2)
+  fs.renameSync(at('.claude/plugins/marketplaces/shop'), at('offline'))
   expect(loadPluginOptions('lint@shop')).toEqual({ level: 'high', key: 'hush' })
   expect((await listEnabledInstalledPlugins()).map(({ key, installPath }) => [key, installPath])).toEqual([['lint@shop', own]])
   expect(await states()).toEqual({ 'marketplace shop': 'same', 'plugin lint': 'same', 'plugin base': 'new' })
+})
+
+it('includes dependencies and hooks declared only by the original marketplace', async () => {
+  market()
+  installed({ 'lint@shop': '1.0.0', 'base@shop': '1.0.0' })
+  put('.claude/plugins/marketplaces/shop/.claude-plugin/marketplace.json', { plugins: [
+    { name: 'lint', dependencies: ['base'], hooks: { Stop: [{ hooks: [] }] } },
+  ] })
+  const { items } = await listSource('claude')
+  expect(items.find(item => item.key === 'plugin/lint@shop')).toMatchObject({
+    needs: ['marketplace/shop', 'plugin/base@shop'], hooks: ['Stop'],
+  })
 })
 
 it('brings a new version beside the used one and keeps the options and the switch of Bridge', async () => {

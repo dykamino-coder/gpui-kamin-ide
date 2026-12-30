@@ -7,6 +7,9 @@ import { publishCheckout } from '../marketplace/checkout'
 import { bridgeHome } from '../bridge-home'
 import { knownMarketplaces } from '../marketplace/known-store'
 import { redactUrl, redactUrlsInText, sourceUrl } from '../marketplace/url-auth'
+import { assertValidGitUrl } from '../validators'
+import { trustedFolder } from '../catalog-icons/local'
+import { fromCatalog, importedFolder } from './imported-folder'
 import { runGit } from '../lib/git-async'
 
 /** Result of `resolvePluginSource` — either a directory we can read from or
@@ -14,6 +17,7 @@ import { runGit } from '../lib/git-async'
  *  plugin card without leaking credentials. */
 export interface ResolveResult {
   dir: string | null
+  folders?: string[]
   /** The commit the files are from (Git sources). */
   revision?: string
   error?: string
@@ -141,7 +145,8 @@ export const head = async (dir: string): Promise<string> =>
 
 /** Brings `dir` to the declared commit, or to the newest one of the declared
  *  branch. Only the plugin's own folder of a shared repository is downloaded. */
-export async function checkOut(dir: string, source: GitSource, url: string, { config = [], onStderr }: { config?: readonly string[]; onStderr?: (text: string) => void } = {}): Promise<void> {
+type CheckoutOptions = { config?: readonly string[]; onStderr?: (text: string) => void; files?: readonly string[] }
+export async function checkOut(dir: string, source: GitSource, url: string, { config = [], onStderr, files }: CheckoutOptions = {}): Promise<void> {
   const git = (...args: string[]) => runGit([...config, ...args], { cwd: dir, timeoutMs: FETCH_TIMEOUT_MS, onStderr })
   if (fs.existsSync(path.join(dir, '.git'))) await git('remote', 'set-url', 'origin', url)
   else {
@@ -149,8 +154,9 @@ export async function checkOut(dir: string, source: GitSource, url: string, { co
     await git('config', 'core.longpaths', 'true') // Windows: the cache folder already takes half of 260 characters
     await git('remote', 'add', 'origin', url)
   }
-  const partial = [...(source.subdir ? ['--filter=blob:none'] : []), ...(onStderr ? ['--progress'] : [])]
-  if (source.subdir) await git('sparse-checkout', 'set', '--cone', source.subdir)
+  const partial = [...(source.subdir || files ? ['--filter=blob:none'] : []), ...(onStderr ? ['--progress'] : [])]
+  if (files) await git('sparse-checkout', 'set', '--no-cone', ...files.map(file => '/' + file))
+  else if (source.subdir) await git('sparse-checkout', 'set', '--cone', source.subdir)
   const branch = source.ref ?? 'HEAD'
   try {
     await git('fetch', '--depth=1', ...partial, 'origin', source.sha ?? branch)
@@ -165,12 +171,12 @@ export async function checkOut(dir: string, source: GitSource, url: string, { co
 const running = new Map<string, Promise<string>>()
 
 /** One download per folder at a time; a second caller gets the first's result. */
-function checkedOut(dir: string, source: GitSource, url: string): Promise<string> {
+function checkedOut(dir: string, source: GitSource, url: string, files?: string[]): Promise<string> {
   const active = running.get(dir)
   if (active) return active
   const work = (async () => {
-    if (!fs.existsSync(dir)) await publishCheckout(dir, temporary => checkOut(temporary, source, url))
-    else if (!source.sha || await head(dir) !== source.sha) await checkOut(dir, source, url)
+    if (!fs.existsSync(dir)) await publishCheckout(dir, temporary => checkOut(temporary, source, url, { files }))
+    else if (!source.sha || await head(dir) !== source.sha) await checkOut(dir, source, url, { files })
     const revision = await head(dir)
     if (source.sha && revision !== source.sha) throw new Error('The downloaded commit is not the one the marketplace pins')
     return revision
@@ -181,23 +187,39 @@ function checkedOut(dir: string, source: GitSource, url: string): Promise<string
 
 /** The plugin's files, downloaded or brought up to date when they come from Git. */
 export async function resolvePluginSource(entry: any, marketplaceName: string, baseDir: string): Promise<ResolveResult> {
-  const source = pluginSource(entry, baseDir)
+  const market = knownMarketplaces()[marketplaceName]
+  const imported = fromCatalog(entry, market)
+  const missing = { dir: null, error: 'Reconnect to the original folder or repository to install this plugin.' }
+  let source: PluginSource
+  let folders: string[] | undefined
+  if (imported) {
+    const folder = await importedFolder(entry, market.catalogOrigin)
+    if (!folder) return missing
+    folders = folder.folders
+    if (folder.local) return { dir: folder.local, folders }
+    source = gitSource({ ...market.source, path: folder.relative })
+    if (source.kind !== 'git') return missing
+    try { assertValidGitUrl(source.url) } catch { return missing }
+  } else source = pluginSource(entry, baseDir)
   if (source.kind === 'local') return { dir: source.dir }
   if (source.kind === 'unavailable') return { dir: null, error: source.error }
   if (!validName(entry.name) || !validName(marketplaceName)) return { dir: null, error: 'Invalid plugin name' }
-  const shipped = shippedDir(baseDir, entry.name)
-  if (shipped) return { dir: shipped }
+  const checkout = market?.catalogOrigin || baseDir
+  const shipped = !imported && shippedDir(checkout, entry.name)
+  if (shipped && await trustedFolder(checkout, shipped)) return { dir: shipped }
   const root = checkoutDir(marketplaceName, entry.name)
   try {
-    const revision = await checkedOut(root, source, propagateMarketplaceAuth(source.url, marketplaceName))
+    const revision = await checkedOut(root, source, propagateMarketplaceAuth(source.url, marketplaceName), folders)
     const dir = path.join(root, source.subdir ?? '')
+    if (imported && !await trustedFolder(root, dir)) return missing
     if (!fs.existsSync(dir)) throw new Error(`The repository has no folder ${source.subdir}`)
-    return { dir, revision }
+    return { dir, revision, folders }
   } catch (err: any) {
     const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
     const error = redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 500)
     const url = redactUrl(source.url)
     console.error(`[plugins] download failed for ${entry.name} <${url}> ref=${source.sha ?? source.ref ?? 'HEAD'}:`, error)
+    if (market?.catalogOrigin) return missing
     return { dir: null, error, url, ref: source.sha ?? source.ref }
   }
 }

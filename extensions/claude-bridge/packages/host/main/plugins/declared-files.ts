@@ -1,10 +1,11 @@
 // The files of a listed plugin, as its marketplace declares them.
 import path from 'path'
 import fs from 'fs'
+import { knownMarketplaces } from '../marketplace/known-store'
 import { PluginCatalog } from './catalog'
 import { pluginSource, presentPluginDir, resolvePluginSource } from './source'
 
-export interface PluginFiles { source: string; revision?: string }
+export interface PluginFiles { source: string; revision?: string; folders?: string[] }
 
 export async function declaredFiles(
   name: string, marketplace: string, { download = true, catalog = new PluginCatalog() }: { download?: boolean; catalog?: PluginCatalog } = {},
@@ -14,12 +15,14 @@ export async function declaredFiles(
   const entry = catalog.listed(name, marketplace)
   // A failed declared source must never fall back to copying a different
   // folder over the last working plugin.
-  if (entry?.source) {
-    const present = download ? null : presentPluginDir(entry, marketplace, root)
+  const imported = knownMarketplaces()[marketplace]?.catalogOrigin
+  if (imported && !entry) throw new Error('This plugin is no longer listed in the marketplace.')
+  if (entry?.source || imported) {
+    const present = download || imported ? null : presentPluginDir(entry, marketplace, root)
     if (present) return { source: present }
     const result = await resolvePluginSource(entry, marketplace, root)
     if (!result.dir) throw new Error(result.error ?? 'Plugin source unavailable')
-    return { source: result.dir, revision: result.revision }
+    return { source: result.dir, revision: result.revision, folders: result.folders }
   }
   const child = path.join(root, name)
   return { source: fs.existsSync(child) ? child : root }
@@ -31,7 +34,9 @@ export async function filesToInstall(name: string, marketplace: string, shownPat
   const catalog = new PluginCatalog()
   const root = catalog.root(marketplace)
   const entry = root ? catalog.listed(name, marketplace) : undefined
-  if (root && entry && pluginSource(entry, root).kind !== 'local') return declaredFiles(name, marketplace)
+  if (knownMarketplaces()[marketplace]?.catalogOrigin || (root && entry && pluginSource(entry, root).kind !== 'local')) {
+    return declaredFiles(name, marketplace, { catalog })
+  }
   if (!shownPath) throw new Error('Plugin files not found')
   return { source: shownPath }
 }
