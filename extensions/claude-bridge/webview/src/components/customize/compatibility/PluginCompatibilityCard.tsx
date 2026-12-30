@@ -93,9 +93,8 @@ export function PluginCompatibilityCard(props: {
         mcp.map(server => (
           <div key={server.id} class={styles.row}>
             <div class={styles.subject}>
-              <CatalogIcon small name={server.pluginServerName || server.name} iconKey={server.iconKey}
-                pluginIconKey={server.pluginIconKey} pluginName={plugin.name} />
               {server.pluginServerName || server.name}
+              {server.iconKey && <CatalogIcon small ownOnly name={server.pluginServerName || server.name} iconKey={server.iconKey} />}
             </div>
             <div class={styles.mcp}><McpCell server={server} /></div>
           </div>

@@ -38,3 +38,16 @@ it('keeps a monogram when there is no picture, and rejects remote page URLs and 
   expect(root.querySelector('span')?.dataset.letters).toBe('Fl')
   expect(root.querySelector('img')).toBeNull()
 })
+
+it('only shows actual child artwork inside the plugin, without repeating its logo or a monogram', async () => {
+  bridge.getCatalogIcon.mockImplementation(async key => key === 'self' ? logo : null)
+  await act(async () => render(<>
+    <CatalogIcon small ownOnly name="Child" iconKey="blank" pluginIconKey="parent" />
+    <CatalogIcon small ownOnly name="Other" iconKey="self" pluginIconKey="parent" />
+  </>, root))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  expect(bridge.getCatalogIcon).not.toHaveBeenCalledWith('parent')
+  expect(root.querySelector('[data-letters]')).toBeNull()
+  expect(root.querySelectorAll('img')).toHaveLength(1)
+  expect(root.querySelector('[title="Other"] img')).toBeTruthy()
+})

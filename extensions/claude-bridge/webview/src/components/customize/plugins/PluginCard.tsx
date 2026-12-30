@@ -87,6 +87,7 @@ export function PluginCard({
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [installError, setInstallError] = useState<string | null>(null)
 
+  const [downloadedIcon, setDownloadedIcon] = useState<string>()
   const previewDir = pluginPath || installPath
   const hasPreview = counts?.skills || counts?.agents || counts?.commands || counts?.mcpServers || counts?.hooks
   const displayName = prettifyPluginName(name)
@@ -130,7 +131,7 @@ export function PluginCard({
 
   return (
     <div class={styles.slot} data-plugin-slot=""><div class={styles.card}>
-      <PluginCardInfo iconKey={iconKey} title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
+      <PluginCardInfo iconKey={iconKey || downloadedIcon} title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
         source={authorDisplay} needsDependency={dependencies?.some(dep => !dep.installed || !dep.enabled)}
         issue={cloneFailed ? 'Files unavailable' : isBrokenMarketplace ? 'This is a marketplace of plugins'
           : isInstalled && !isCached ? 'Plugin files are not cached locally' : undefined} />
@@ -157,7 +158,7 @@ export function PluginCard({
       {installError && <PluginInstallError error={installError} retrying={installing} onRetry={handleInstall} />}
       {!cloneFailed && !isBrokenMarketplace && <PluginBadges counts={counts} />}
       {!cloneFailed && !isBrokenMarketplace && (isDownloaded ? previewDir && hasPreview : true) ? (
-        <PluginContentsPreview key={previewDir || name} dir={previewDir || ''} name={name} marketplace={marketplace} />
+        <PluginContentsPreview onIcon={setDownloadedIcon} key={previewDir || name} dir={previewDir || ''} name={name} marketplace={marketplace} />
       ) : null}
       {!isInstalled ? (
         <div class={styles.footer}>

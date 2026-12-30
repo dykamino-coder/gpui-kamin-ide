@@ -10,6 +10,8 @@ interface Props {
   pluginIconKey?: string
   pluginName?: string
   small?: boolean
+  /** In its own plugin a child needs no monogram or inherited logo. */
+  ownOnly?: boolean
   title?: string
 }
 
@@ -24,7 +26,8 @@ export function CatalogIcon(props: Props) {
   return <Tile key={[props.iconKey, props.pluginIconKey].join(':')} {...props} />
 }
 
-function Tile({ name, iconKey, pluginIconKey, pluginName, small, title }: Props) {
+function Tile({ name, iconKey, pluginIconKey, pluginName, small, title, ownOnly }: Props) {
+  if (ownOnly) pluginIconKey = undefined
   const bridge = useBridge()
   const tile = useRef<HTMLSpanElement>(null)
   const [image, show] = useState<{ src: string; inherited: boolean }>()
@@ -43,7 +46,7 @@ function Tile({ name, iconKey, pluginIconKey, pluginName, small, title }: Props)
 
   const tooltip = image?.inherited ? 'Icon from ' + (pluginName || 'the plugin') : title || name
   return (
-    <span ref={tile} class={small ? styles.small : styles.tile} title={tooltip} aria-hidden="true" data-letters={monogram(name)}>
+    <span ref={tile} class={small ? styles.small : styles.tile} title={tooltip} aria-hidden="true" data-letters={ownOnly ? undefined : monogram(name)}>
       {image && <img key={image.src} alt="" src={image.src} decoding="async" onError={() => {
         show(undefined)
         if (!image.inherited) fail(true)

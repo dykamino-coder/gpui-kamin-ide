@@ -10,7 +10,9 @@ import { ownErrors } from '../../../lib/own-errors'
 
 /** The parent keys this lazy preview by directory so late responses stay with their original card.
  *  With no directory the plugin's files are downloaded first. */
-export function PluginContentsPreview({ dir, name, marketplace }: { dir: string; name: string; marketplace: string }): JSX.Element | null {
+export function PluginContentsPreview({ dir, name, marketplace, onIcon }: {
+  dir: string; name: string; marketplace: string; onIcon: (key: string) => void
+}): JSX.Element | null {
   const bridge = useBridge()
   const [open, setOpen] = useState(false)
   const [contents, setContents] = useState<PluginContents | null>(null)
@@ -30,8 +32,10 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
         source = await ownErrors(bridge).getPluginSourcePath(name, marketplace)
       }
       const result = source ? await ownErrors(bridge).getPluginContents(source) : null
-      if (result) setContents(result)
-      else setError('The contents could not be read.')
+      if (result) {
+        setContents(result)
+        if (!dir && result.iconKey) onIcon(result.iconKey)
+      } else setError('The contents could not be read.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load contents')
     } finally {
@@ -57,7 +61,7 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
             <>
               <Section
                 icon="fa-graduation-cap"
-                label="Skills" pluginName={name} pluginIconKey={contents.iconKey}
+                label="Skills"
                 items={contents.skills}
               />
               <Section
@@ -80,8 +84,8 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
                   <div class={styles.mcpList}>
                     {contents.mcpServers.map((server, index) => (
                       <span key={server} class={styles.mcpBadge}>
-                        <CatalogIcon small name={server} iconKey={contents.serverIcons?.[index] ?? undefined}
-                          pluginIconKey={contents.iconKey} pluginName={name} />{server}
+                        {server}
+                        {contents.serverIcons?.[index] && <CatalogIcon small ownOnly name={server} iconKey={contents.serverIcons[index]} />}
                       </span>
                     ))}
                   </div>
@@ -123,12 +127,10 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
 }
 
 function Section({
-  icon, label, items, prefix, pluginName, pluginIconKey,
+  icon, label, items, prefix,
 }: {
   icon: string; label: string
   items: PluginContentItem[]
-  pluginName?: string
-  pluginIconKey?: string
   prefix?: string
 }): JSX.Element | null {
   if (!items.length) return null
@@ -142,9 +144,8 @@ function Section({
         {items.map(it => (
           <li key={it.name} class={styles.item}>
             <span class={styles.itemName}>
-              {pluginName && <CatalogIcon small name={it.name} iconKey={it.iconKey}
-                pluginName={pluginName} pluginIconKey={pluginIconKey} />}
               {prefix || ''}{it.name}
+              {it.iconKey && <CatalogIcon small ownOnly name={it.name} iconKey={it.iconKey} />}
             </span>
             {it.description && (
               <span class={styles.itemDesc}>{it.description}</span>
