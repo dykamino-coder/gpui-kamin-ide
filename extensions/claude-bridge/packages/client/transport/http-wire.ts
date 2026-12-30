@@ -35,12 +35,31 @@ export type HttpFetch = (url: string, init: HttpRequest, progress?: () => void) 
 /** A request this client sends: a multipart form reaches only a fetch that takes one (the runtime's). */
 export type HttpInit = Omit<HttpRequest, 'body'> & { body?: string | HttpForm }
 
+// Renew the deadline when the transport asks for another block. The request
+// size is the byte length of the same JSON used to check the snapshot digest.
+async function* uploadBlocks(bytes: Uint8Array, progress?: () => void) {
+  const size = 64 * 1024
+  for (let offset = 0; offset < bytes.length; offset += size) {
+    progress?.()
+    yield bytes.subarray(offset, offset + size)
+  }
+  progress?.()
+}
+
+type StreamingRequest = Omit<HttpRequest, 'body'> & { body: AsyncIterable<Uint8Array>; duplex: 'half' }
+type RuntimeFetch = (url: string, init: HttpRequest | StreamingRequest) => Promise<HttpResponse>
+
 /** The runtime's fetch (every Node 18+, browser, Deno and Bun has one). */
-export function runtimeFetch(): HttpFetch {
-  return (url, init) => {
-    const fetch = (globalThis as { fetch?: HttpFetch }).fetch
+export function runtimeFetch(encodeUpload?: (text: string) => Uint8Array): HttpFetch {
+  return (url, init, progress) => {
+    const fetch = (globalThis as { fetch?: RuntimeFetch }).fetch
     if (!fetch) return Promise.reject(new Error('This runtime has no fetch; pass one'))
-    return fetch(url, init)
+    if (!encodeUpload || typeof init.body !== 'string') return fetch(url, init)
+    const bytes = encodeUpload(init.body)
+    return fetch(url, {
+      ...init, duplex: 'half', body: uploadBlocks(bytes, progress),
+      headers: { ...init.headers, 'Content-Length': String(bytes.length) },
+    })
   }
 }
 

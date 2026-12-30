@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { BridgeHttp, bridgeHttpBase, type HttpFetch } from '@kamin/bridge-client/http'
+import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import { PublicationBudget } from './publication-budget'
 import { tokenHash } from '../../sync-namespace'
 import type { SyncUserData, SyncProjectData } from '@kamin/bridge-contracts/sync-types'
@@ -29,32 +29,13 @@ export function syncTarget(serverUrl: string, token: string): SyncTarget {
   return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId }
 }
 
-// Node fetch pulls this iterator under backpressure. Count bytes, not JS
-// characters: the server must receive the exact JSON whose digest we asked about.
-const CHUNK = 64 * 1024
-const upload: HttpFetch = (url, init, progress) => {
-  const bytes = Buffer.from(init.body!)
-  async function* chunks() {
-    for (let offset = 0; offset < bytes.length; offset += CHUNK) {
-      progress?.()
-      yield bytes.subarray(offset, offset + CHUNK)
-    }
-    progress?.()
-  }
-  const request = {
-    ...init, duplex: 'half', body: chunks(),
-    headers: { ...init.headers, 'Content-Length': String(bytes.length) },
-  }
-  return fetch(url, request as unknown as RequestInit)
-}
-
 /** Small control calls have a deadline. Uploads time out only after a quiet
  *  interval, including time to validate and store the last bytes. */
 function syncCall(target: SyncTarget, route: 'sync.user' | 'sync.project' | 'sync.published' | 'sync.remove', body?: string) {
   const snapshot = route === 'sync.user' || route === 'sync.project'
   const http = new BridgeHttp(bridgeHttpBase(target.origin), undefined, {
     timeoutMs: snapshot ? 30_000 : 10_000,
-    ...(snapshot && body && body.length >= CHUNK ? { fetch: upload } : {}),
+    ...(snapshot && body && body.length >= ASK_FROM_CHARS ? { encodeUpload: (text: string) => Buffer.from(text) } : {}),
     pinned: true,
   })
   return http.call(route, {
