@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto"
 import { rmSync, writeFileSync } from "node:fs"
 import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { confirmWrites } from "./confirm-writes.js"
+import { beginWrite, confirmWrites } from "./confirm-writes.js"
 import { renameWithRetry, renameWithRetrySync } from "./rename.js"
 import { cleanStoreTemps, notice, recover, recoverLater, retainPrevious, retainPreviousAsync, type Repair } from "./store-recovery.js"
 
@@ -81,6 +81,7 @@ export class JsonStore<T extends object> {
   }
 
   set(patch: Partial<T>): void {
+    beginWrite()
     this.cache = { ...this.get(), ...patch }
     if (this.memoryOnly) { JsonStore.pending.add(this); return }
     this.dirty = true

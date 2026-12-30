@@ -12,3 +12,46 @@ export async function confirmWrites(writes: Promise<boolean>[], closing = false)
     return true
   } catch { return false }
 }
+
+// One completion boundary per process. Writers still run concurrently across
+// independent files. A write admitted while another drain is waiting requires
+// a new pass, even if its own queue was empty on the first pass.
+let revision = 0
+let failures = 0
+let sealed = false
+const producers = new Set<Promise<unknown>>()
+
+export function beginWrite(): void {
+  if (sealed) throw new Error("Storage has closed")
+  revision++
+}
+
+/** Include work that only produces a store mutation after awaiting a relay.
+ * Keep each outcome: a later successful update cannot mask a refused one. */
+export function trackWrite<T>(start: () => Promise<T>): Promise<T> {
+  beginWrite()
+  const work = start()
+  producers.add(work)
+  void work.then(() => { producers.delete(work) }, () => {
+    failures++
+    producers.delete(work)
+  })
+  return work
+}
+
+export async function drainWrites(start: () => Promise<boolean>[], closing = false, final = false): Promise<boolean> {
+  const refused = failures
+  let saved = true
+  let pass: number
+  do {
+    pass = revision
+    const pending = [...producers].map(async work => { await work; return true })
+    if (!await confirmWrites([...pending, ...start()], closing) || failures !== refused) {
+      if (!closing) return false
+      saved = false
+    }
+  } while (revision !== pass)
+  // Seal in this same microtask, before returning the final RPC answer.
+  if (final) sealed = true
+  return saved
+}

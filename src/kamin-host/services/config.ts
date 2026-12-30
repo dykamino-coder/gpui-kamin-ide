@@ -11,7 +11,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
-import { confirmWrites } from "../confirm-writes.js"
+import { trackWrite } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
 import { renameWithRetry } from "../rename.js"
 import { repairConfig } from "./store-repairs.js"
@@ -175,7 +175,8 @@ function writeGlobalLayer(layer: Record<string, unknown>, key: string, value: un
 // extensions, or an extension racing a UI change) would both read the same
 // original and the second rename would silently drop the first's key. Chain
 // every write onto the previous so they apply one-at-a-time.
-const writes = new Map<string, Promise<void>>()
+// Two spellings (case, junctions) can resolve to the same file.
+let tail = Promise.resolve()
 
 async function doWriteWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
   const p = settingsPath(folder)
@@ -205,10 +206,8 @@ async function doWriteWorkspaceSetting(folder: string, key: string, value: unkno
  *  API (PRESERVES comments/formatting). `undefined` removes the key. Serialized
  *  + atomic. The same reader handles external changes and our writes. */
 function writeWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
-  const previous = writes.get(folder) ?? Promise.resolve()
-  const run = previous.catch(() => undefined).then(() => doWriteWorkspaceSetting(folder, key, value))
-    .finally(() => { if (writes.get(folder) === run) writes.delete(folder) })
-  writes.set(folder, run)
+  const run = trackWrite(() => tail.then(() => doWriteWorkspaceSetting(folder, key, value)))
+  tail = run.catch(() => undefined)
   return run
 }
 
@@ -239,9 +238,3 @@ function fire(keys: readonly string[]): void {
 
 export const pendingConfig = () => globalStore?.whenAvailable()
 export const initialSettings = () => initialRead
-export async function pendingSettingsWrites(closing = false): Promise<boolean> {
-  while (writes.size) {
-    if (!await confirmWrites([...writes.values()].map(write => write.then(() => true)), closing)) return false
-  }
-  return true
-}

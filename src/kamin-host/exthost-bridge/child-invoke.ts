@@ -4,6 +4,7 @@
 // these (see exthost-bridge/parent.ts INVOKE_ROUTES).
 import { join as joinPath } from "node:path"
 import type { ExtHost } from "../../exthost/index.js"
+import { trackWrite } from "../confirm-writes.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
 import { flushChildStorage } from "./flush-storage.js"
@@ -28,9 +29,9 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     snapshot: () => host.snapshot(),
     executeCommand: (id, ...args) => host.executeCommand(s(id), ...args.map(revive)),
     listExtensions: () => host.listExtensions(),
-    setExtensionEnabled: (id, enabled) => host.setExtensionEnabled(s(id), enabled as boolean),
-    installExtension: (extDir) => host.installExtension(s(extDir)),
-    uninstallExtension: (id) => host.uninstallExtension(s(id)),
+    setExtensionEnabled: (id, enabled) => trackWrite(() => host.setExtensionEnabled(s(id), enabled as boolean)),
+    installExtension: (extDir) => trackWrite(() => host.installExtension(s(extDir))),
+    uninstallExtension: (id) => trackWrite(() => host.uninstallExtension(s(id))),
     // ── language features (B6) ──
     provideCompletionItems: (uri, line, char, tk, tc) =>
       host.provideCompletionItems(s(uri), n(line), n(char), tk as number | undefined, tc as string | undefined),

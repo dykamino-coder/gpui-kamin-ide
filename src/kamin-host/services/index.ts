@@ -6,7 +6,7 @@ import { existsSync, rm } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { disposeWarmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
-import { confirmWrites } from "../confirm-writes.js"
+import { drainWrites } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { setStoreReporter } from "../store-recovery.js"
@@ -186,7 +186,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     sessionWrite(id, reply, () => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1])))
   // The shell awaits this barrier before the Job Object can kill the host.
   methods.set("kamin:sessions:flush", () =>
-    confirmWrites([JsonStore.flushAll(), opts.flushChild?.() ?? Promise.resolve(true)]))
+    drainWrites(() => [JsonStore.flushAll(), opts.flushChild?.() ?? Promise.resolve(true)]))
   // Legacy Electron Bridge cleanup: re-import saved sessions before the shell
   // deletes the old app's config (guarantees nothing is lost).
   methods.set("kamin:bridge:reimportSessions", () => sessions.reimportBridgeSessions())
@@ -200,8 +200,8 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 }
 
 /** App-quit path. */
-export async function disposeServices(): Promise<boolean> {
-  const saved = await JsonStore.flushAll(true)
+export async function disposeServices(final = false): Promise<boolean> {
+  const saved = await drainWrites(() => [JsonStore.flushAll(true)], true, final)
   watcher.watchWorkspace(null)
   disposeWarmSearch()
   return saved
