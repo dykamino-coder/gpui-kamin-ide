@@ -653,3 +653,8 @@ pre.hljs-block::-webkit-scrollbar-corner,
   .engine-refusal > span, .engine-refusal .engine-sign-in { grid-column: 1 / 4; }
   .engine-refusal-actions { grid-area: 3 / 1 / 4 / 4; flex-wrap: wrap; }
 }
+
+.file-selection-count { flex-shrink: 0; }
+@container file-status (max-width: 455px) {
+  .file-selection-count { display: none; }
+}
