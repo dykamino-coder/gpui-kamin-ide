@@ -43,7 +43,10 @@ impl RootView {
                     host_link::request_app_prefs(self.tx.clone());
                 }
             }
-            ShellEvent::Cz(CzEvent::LegacyBridge(found)) => self.cz.legacy_bridge = Some(found),
+            ShellEvent::Cz(CzEvent::LegacyBridge(found)) => {
+                self.cz.legacy_removing = false;
+                self.cz.legacy_bridge = Some(found);
+            }
             ShellEvent::Cz(CzEvent::SetCustomizePanel(id)) => {
                 self.cz.customize_panel = id;
                 if id == "extensions" && self.cz.extensions.is_none() {

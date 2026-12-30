@@ -1,8 +1,9 @@
 //! Keep exact recovery copies. Never include parser diagnostics or file contents in notices.
 import { createHash, randomUUID } from "node:crypto"
 import { copyFileSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, constants } from "node:fs"
+import { copyFile, link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
-import { renameWithRetrySync } from "./rename.js"
+import { renameWithRetry, renameWithRetrySync } from "./rename.js"
 
 export type Fields = Record<string, unknown>
 export type Repair = (fields: Fields, invalid: () => void) => void
@@ -69,6 +70,10 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
   if (current && !current.damaged) return { fields: current.parsed, good: true, memoryOnly: false }
   const backup = preserve(path, bytes)
   const prior = !current && previous ? read(previous) : undefined
+  return repaired(path, current, backup, prior, repair)
+}
+
+function repaired(path: string, current: ReturnType<typeof parse>, backup: string | undefined, prior: Buffer | undefined, repair?: Repair) {
   const fallback = prior && parse(prior, repair)
   const restored = fallback && !fallback.damaged ? fallback.parsed : undefined
   const [state, source] = restored
@@ -77,6 +82,41 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
       : ["could not be read", "The file was damaged and has no earlier save. KaminADE starts without this data."]
   notice(path, state, `${source}\n${backup ? `Damaged file: ${backup}` : "Changes are not saved now, because the damaged file could not be copied. Check access to the disk and restart KaminADE."}`, true)
   return { fields: current?.parsed ?? restored ?? {}, good: false, memoryOnly: !backup }
+}
+
+async function readLater(path: string): Promise<Buffer | undefined> {
+  try { return await readFile(path) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    // A dangling link is not a missing store.
+    try { await lstat(path) }
+    catch (statError) {
+      if ((statError as NodeJS.ErrnoException).code === "ENOENT") return undefined
+      throw statError
+    }
+    throw error
+  }
+}
+
+/** Boot has already returned. A retry of a busy profile must not freeze the
+ * other services, even when the file finally opens but turns out damaged. */
+export async function recoverLater(path: string, previous: string | undefined, repair?: Repair) {
+  const bytes = await readLater(path)
+  if (!bytes) {
+    await mkdir(dirname(path), { recursive: true })
+    return { fields: {}, good: false, memoryOnly: false }
+  }
+  const current = parse(bytes, repair)
+  if (current && !current.damaged) return { fields: current.parsed, good: true, memoryOnly: false }
+  const target = `${path}.${createHash("sha256").update(bytes).digest("hex")}.corrupt`
+  let backup: string | undefined
+  try {
+    try { await writeFile(target, bytes, { flag: "wx", mode: 0o600, flush: true }) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error }
+    if ((await readFile(target)).equals(bytes)) backup = target
+  } catch { /* Keep the damaged original intact in memory-only mode. */ }
+  const prior = !current && previous ? await readLater(previous) : undefined
+  return repaired(path, current, backup, prior, repair)
 }
 
 // Linking the old inode before atomic replacement avoids copying a large index.
@@ -90,6 +130,18 @@ export function retainPrevious(path: string, previous: string, mode: "live" | "e
   }
   try { renameWithRetrySync(temp, previous, mode) }
   finally { rmSync(temp, { force: true }) }
+}
+
+export async function retainPreviousAsync(path: string, previous: string): Promise<void> {
+  const temp = `${previous}.${randomUUID()}`
+  try { await link(path, temp) }
+  catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw err
+    await copyFile(path, temp, constants.COPYFILE_EXCL)
+  }
+  // On POSIX rename can succeed without consuming a second link to the same inode.
+  try { await renameWithRetry(temp, previous) }
+  finally { await rm(temp, { force: true }) }
 }
 
 const HOUR_MS = 3_600_000

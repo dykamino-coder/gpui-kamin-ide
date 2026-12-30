@@ -73,14 +73,21 @@ impl RootView {
                 // затем uninstall. Блокирующий `cmd /C <uninstaller>` уводим в
                 // поток — иначе окно висит на время удаления.
                 self.cz.legacy_removing = true;
-                std::thread::spawn(|| {
-                    if let Some(c) = crate::host_link::client() {
-                        crate::host::rpc::request_on(&c, "kamin:bridge:reimportSessions", vec![]);
+                std::thread::spawn(move || {
+                    if crate::host::rpc::request_shown(
+                        "kamin:bridge:reimportSessions",
+                        vec![],
+                        &tx,
+                        "Bridge was kept because saving its sessions was not confirmed",
+                    ) {
+                        match crate::legacy_bridge::uninstall_electron_bridge() {
+                            Ok(report) => eprintln!("legacy bridge removed: {report}"),
+                            Err(e) => eprintln!("legacy bridge removal failed: {e}"),
+                        }
                     }
-                    match crate::legacy_bridge::uninstall_electron_bridge() {
-                        Ok(report) => eprintln!("legacy bridge removed: {report}"),
-                        Err(e) => eprintln!("legacy bridge removal failed: {e}"),
-                    }
+                    let found = crate::legacy_bridge::detect_electron_bridge();
+                    let _ =
+                        tx.try_send(ShellEvent::Cz(crate::events::CzEvent::LegacyBridge(found)));
                 });
             }
             ModalAction::DeleteSession(id) => {

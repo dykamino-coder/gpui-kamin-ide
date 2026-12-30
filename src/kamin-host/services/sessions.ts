@@ -1,7 +1,7 @@
 //! Native session mutations publish snapshots to the shell and extension listeners.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
-import type { JsonStore } from "../json-store.js"
-import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
+import { JsonStore } from "../json-store.js"
+import { loadSessions, readLegacySessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
 import { appendSession, projectFor } from "./session-records.js"
 
 let store: JsonStore<Persisted>
@@ -19,16 +19,21 @@ export function initSessions(dataDir: string, bc: (channel: string, payload: unk
   const start = (late: boolean) => {
     if (source !== store) return
     reconcile(store)
-    const imported = importBridgeSessions()
-    if (late && !imported) publish(true)
+    if (!late) importBridgeSessions()
+    else {
+      publish(true)
+      if (!state().bridgeImported) void readLegacySessions().then(files => {
+        if (source === store) importBridgeSessions(false, files)
+      })
+    }
   }
   if (source.available) start(false)
   else source.onRecovery(() => { start(true) })
 }
 
-function importBridgeSessions(force = false): number {
+function importBridgeSessions(force = false, files?: string[]): number {
   if (state().bridgeImported && !force) return 0
-  const imported = seedSessions(state(), findOrCreateProject)
+  const imported = seedSessions(state(), findOrCreateProject, files, force)
   state().bridgeImported = true
   if (imported > 0) {
     emit(!force)
@@ -40,8 +45,13 @@ function importBridgeSessions(force = false): number {
 }
 
 /** Force a deduplicated rescan before the old Bridge configuration is removed. */
-export function reimportBridgeSessions(): number {
-  return importBridgeSessions(true)
+export function reimportBridgeSessions(): Promise<number> {
+  state() // Refuse a rescan until the native index is available.
+  return readLegacySessions(true).then(async files => {
+    const imported = importBridgeSessions(true, files)
+    if (!await JsonStore.flushAll()) throw new Error("Saving imported sessions failed")
+    return imported
+  })
 }
 
 function snapshot(): SessionsSnapshot {
