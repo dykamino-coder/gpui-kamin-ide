@@ -34,7 +34,6 @@ pub(super) struct Entry<T> {
     pub phase: Phase,
     pub accelerated: bool,
     pub revision: Option<u64>,
-    pub notify: bool,
     pub js: bool,
     /// The document its page was served with.
     pub document: Option<u64>,
@@ -110,7 +109,6 @@ impl<T> Runtime<T> {
             phase: Phase::Requested,
             accelerated: !software,
             revision,
-            notify: false,
             js: false,
             document: None,
             frame: false,
@@ -138,7 +136,7 @@ impl<T> Runtime<T> {
         }
         Some(token)
     }
-    pub fn created(&mut self, id: &str, token: u64, browser: T, now: Instant) -> Result<bool, T> {
+    pub fn created(&mut self, id: &str, token: u64, browser: T, now: Instant) -> Result<(), T> {
         if !self.current(id, token) || self.entries[id].browser.is_some() {
             return Err(browser);
         }
@@ -151,7 +149,7 @@ impl<T> Runtime<T> {
         } else {
             Phase::Loading
         };
-        Ok(std::mem::take(&mut e.notify))
+        Ok(())
     }
     pub fn proof(&mut self, id: &str, token: u64, js: bool, frame: bool, now: Instant) {
         if !self.current(id, token) {

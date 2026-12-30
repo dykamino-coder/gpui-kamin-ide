@@ -216,13 +216,14 @@ fn wake(views: &mut Views, appeared: Vec<String>) {
 ///
 /// Разбуженному мало снять флаг: на статичной странице Chromium сам кадра не
 /// шлёт, и панель осталась бы с картинкой, застывшей в момент скрытия. Поэтому
-/// показ сопровождаем тем же дуплетом, что и `browsers::nudge` — заодно и
+/// показ сопровождаем тем же дуплетом, что и `browser_size::nudge` — заодно и
 /// размер мог поменяться, пока вью спало.
 fn set_hidden(id: &str, hidden: bool) {
+    let view = id.to_owned();
     super::input::on_browser(id, move |host| {
         host.was_hidden(if hidden { 1 } else { 0 });
         if !hidden {
-            host.was_resized();
+            super::browser_size::tell(&view, host);
             host.invalidate(PaintElementType::from(
                 cef::sys::cef_paint_element_type_t::PET_VIEW,
             ));

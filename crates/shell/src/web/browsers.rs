@@ -2,7 +2,7 @@
 mod recovery;
 mod registry;
 
-pub(crate) use super::browser_size::{nudge, resize, resize_pending, scale_of, wanted_size};
+pub(crate) use super::browser_size::{resize, resize_pending, scale_of, wanted_size};
 use super::runtime::Runtime;
 use cef::*;
 pub(super) use recovery::{Failure, failed, watchdog};
@@ -45,16 +45,11 @@ pub(super) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool 
     r.proof(id, incarnation, true, false, Instant::now());
     true
 }
-pub(super) fn created(id: &str, token: u64, browser: Browser) -> Result<bool, Browser> {
+pub(super) fn created(id: &str, token: u64, browser: Browser) -> Result<(), Browser> {
     RUNTIME
         .lock()
         .unwrap()
         .created(id, token, browser, Instant::now())
-}
-pub(super) fn pending_scale(id: &str) {
-    if let Some(e) = RUNTIME.lock().unwrap().entries.get_mut(id) {
-        e.notify = true;
-    }
 }
 pub(super) fn accelerated(id: &str) -> bool {
     RUNTIME
@@ -125,7 +120,7 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
         r.navigating(id, token, url, Instant::now());
         token
     };
-    super::browser_size::set_wanted(id, width, height, scale);
+    super::browser_size::begin(id, width, height, scale);
     let accelerated = accelerated(id);
     let mut client = super::browser_client::create(id, incarnation);
     let window_info = WindowInfo {

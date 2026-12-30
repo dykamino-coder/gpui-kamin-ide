@@ -98,8 +98,8 @@ cef::wrap_render_handler! {
         ) -> ::std::os::raw::c_int {
             if super::browsers::token(&self.id) != Some(self.incarnation) { return 0; }
             let Some(info) = screen_info else { return 0 };
-            let (w, h) = super::browsers::wanted_size(&self.id).unwrap_or((1, 1));
-            info.device_scale_factor = super::browsers::scale_of(&self.id);
+            let (w, h, scale) = super::browser_size::told(&self.id);
+            info.device_scale_factor = scale;
             let rect = Rect { x: 0, y: 0, width: w, height: h };
             info.rect = rect.clone();
             info.available_rect = rect;
