@@ -240,7 +240,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage():
 
   // Mirror subscriptions wired once; they push to whichever child is current.
   deps.workspace.onChange((p) => { pushMirror(MIRROR_WORKSPACE, p) })
-  deps.sessions.onChange((s) => { pushMirror(MIRROR_SESSIONS, s) })
+  deps.sessions.onChange((s, selection) => { pushMirror(MIRROR_SESSIONS, ready && selection ? selection : s) })
   deps.sessions.onActiveChange((s) => { pushMirror(MIRROR_SESSIONS_ACTIVE, s) })
 
   spawn()

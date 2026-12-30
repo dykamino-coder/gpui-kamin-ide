@@ -7,12 +7,15 @@ import { appendSession, projectFor } from "./session-records.js"
 let store: JsonStore<Persisted>
 const state = (): Persisted => store.get()
 export const sessionsAvailable = (): boolean => store.available
-let broadcast: (channel: string, payload: unknown) => void = () => { /* set in initSessions */ }
+export interface Selection { selected: string; lastOpened: number }
+type Broadcast = (channel: string, payload: unknown, selection?: Selection) => void
+let broadcast: Broadcast = () => { /* set in initSessions */ }
 
-const changeListeners = new Set<(snap: SessionsSnapshot) => void>()
+type Listener = (snap: SessionsSnapshot, selection?: Selection) => void
+const changeListeners = new Set<Listener>()
 const activeListeners = new Set<(session: KaminSession | null) => void>()
 
-export function initSessions(dataDir: string, bc: (channel: string, payload: unknown) => void): void {
+export function initSessions(dataDir: string, bc: Broadcast): void {
   const source = loadSessions(dataDir)
   store = source
   broadcast = bc
@@ -58,17 +61,18 @@ function snapshot(): SessionsSnapshot {
   return { projects: state().projects, sessions: state().sessions, activeSessionId: state().activeSessionId }
 }
 
-function emit(activeChanged: boolean): void {
+function emit(activeChanged: boolean, selection?: Selection): void {
   store.set(state())
-  publish(activeChanged)
+  publish(activeChanged, selection)
 }
 
 // The shell listens over WS. The extension host also needs both in-process
 // buses, including an active selection after a delayed initial snapshot.
-function publish(activeChanged: boolean): void {
+function publish(activeChanged: boolean, selection?: Selection): void {
   const snap = snapshot()
-  broadcast("kamin:sessions:changed", snap)
-  for (const fn of changeListeners) fn(snap)
+  if (selection) broadcast("kamin:sessions:changed", snap, selection)
+  else broadcast("kamin:sessions:changed", snap)
+  for (const fn of changeListeners) fn(snap, selection)
   if (activeChanged) {
     const active = getActiveSession()
     for (const fn of activeListeners) fn(active)
@@ -77,7 +81,7 @@ function publish(activeChanged: boolean): void {
 
 export function listSessions(): SessionsSnapshot { return snapshot() }
 
-export function onSessionsChange(fn: (snap: SessionsSnapshot) => void): { dispose(): void } {
+export function onSessionsChange(fn: Listener): { dispose(): void } {
   changeListeners.add(fn); return { dispose: () => { changeListeners.delete(fn) } }
 }
 export function onActiveSessionChange(fn: (session: KaminSession | null) => void): { dispose(): void } {
@@ -218,13 +222,14 @@ export function moveSessionBefore(id: string, beforeId: string | null): Sessions
 // The shell receives the full list through sessions:changed and needs only the selection in the reply.
 // `again` (Retry of a switch the chat never confirmed) re-announces the active session to its owner.
 export function setActiveSession(id: string | null): SessionsSnapshot
-export function setActiveSession(id: string | null, reply: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId">
-export function setActiveSession(id: string | null, reply?: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
+export function setActiveSession(id: string | null, reply: unknown, again?: unknown, wire?: unknown): Pick<SessionsSnapshot, "activeSessionId">
+export function setActiveSession(id: string | null, reply?: unknown, again?: unknown, wire?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
   const session = id === null ? null : state().sessions.find((s) => s.id === id)
   if (session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
-    if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
-    emit(true)
+    const lastOpened = Date.now()
+    if (session) patchSession(session.id, { lastOpened, open: true })
+    emit(true, session && wire === "selection-v1" ? { selected: session.id, lastOpened } : undefined)
   }
   return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
 }

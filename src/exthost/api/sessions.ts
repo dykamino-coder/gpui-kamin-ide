@@ -81,7 +81,7 @@ export class SessionsApi {
     for (const s of next.sessions) {
       const before = prev.get(s.id)
       if (!before) added.push(s)
-      else if (!sessionEq(before, s)) changed.push(s)
+      else if (before !== s && !sessionEq(before, s)) changed.push(s)
     }
     const removed = previous.sessions.filter((s) => !nextIds.has(s.id))
     const projectsChanged = !sameProjectIds(previous.projects, next.projects)

@@ -4,62 +4,83 @@ use gpui::Context;
 use kamin_model::SessionsSnapshot;
 impl RootView {
     pub(super) fn session_snapshot(&mut self, value: serde_json::Value, cx: &mut Context<Self>) {
-        match serde_json::from_value::<SessionsSnapshot>(value) {
-            Ok(mut snap) => {
-                self.session_select.store.ready();
-                // Снапшот прежнего клика не возвращает к нему, пока
-                // хост не подтвердил последний (`session_select`).
-                snap.active_session_id =
-                    self.session_select.reconcile(snap.active_session_id.take());
-                // Сессия поднялась → гасим switching-спиннер чипа
-                if let Some(id) = self.switching_to.as_deref()
-                    && snap.sessions.iter().any(|s| s.id == id && s.open)
-                {
-                    self.switching_to = None;
-                }
-                // Сессия подтверждена хостом — дорезолвить только вью,
-                // которые ЕЩЁ НЕ подняты (первая активация из пустого
-                // состояния). Ре-резолв уже живого вью заставляет
-                // расширение прислать HTML заново → iframe перегружается
-                // с нуля — ЭТО и была «перезагрузка чата на каждом
-                // переключении»: тёплый свитч не должен трогать вебвью.
-                if self.pending_view_resolve && snap.active_session_id.is_some() {
-                    self.pending_view_resolve = false;
-                    for view in crate::host_link::KNOWN_WEBVIEWS {
-                        crate::host_link::resolve_webview((*view).to_string());
-                    }
-                }
-                // Протокол шторки — как chat-switch-cover.ts оригинала:
-                // расширение публикует bridgeShowing на активной сессии.
-                // false = свитч принят (гейт открыт); true ПОСЛЕ false =
-                // чат реально показывает новую сессию → шторка гаснет.
-                // Свежий true отличаем от залежавшегося флагом expect_fresh.
-                let showing = snap
-                    .active_session_id
-                    .as_deref()
-                    .and_then(|id| snap.sessions.iter().find(|s| s.id == id))
-                    .and_then(|s| s.metadata.as_ref())
-                    .and_then(|m| m.get("bridgeShowing"))
-                    .and_then(serde_json::Value::as_bool)
-                    .and_then(crate::state::chat_switch_retry::switch_signal);
-                match showing.filter(|_| snap.active_session_id == self.cover_target) {
-                    Some(false) => self.cover_expect_fresh = false,
-                    Some(true) if !self.cover_expect_fresh => {
-                        self.chat_is_there();
-                    }
-                    _ => {}
-                }
-                if self.sessions.as_ref() != Some(&snap) {
-                    self.sessions = Some(snap);
-                    self.sync_editor_owner(cx);
-                    if self.ed.owners.dirty_since_checkpoint {
-                        self.checkpoint(cx);
-                    }
-                    self.prune_session_stash();
-                    self.sync_documents(cx);
-                }
+        let changed = if value.get("selected").is_some() {
+            // A delta must never acknowledge unrelated optimistic pin or close edits.
+            if self.session_select.store.waiting {
+                self.refresh_list(cx);
+                return;
             }
-            Err(_) => self.list_failed("Invalid session list", cx),
+            let Some(snap) = self.sessions.as_mut() else {
+                self.refresh_list(cx);
+                return;
+            };
+            if !snap.apply_selection(&value) {
+                self.refresh_list(cx);
+                return;
+            }
+            snap.active_session_id = self.session_select.reconcile(snap.active_session_id.take());
+            true
+        } else {
+            let Ok(mut snap) = serde_json::from_value::<SessionsSnapshot>(value) else {
+                self.list_failed("Invalid session list", cx);
+                return;
+            };
+            self.session_select.store.ready();
+            snap.active_session_id = self.session_select.reconcile(snap.active_session_id.take());
+            let changed = self.sessions.as_ref() != Some(&snap);
+            if changed {
+                self.sessions = Some(snap);
+            }
+            changed
+        };
+        let Some(snap) = self.sessions.as_ref() else {
+            return;
+        };
+        // Сессия поднялась → гасим switching-спиннер чипа
+        if let Some(id) = self.switching_to.as_deref()
+            && snap.sessions.iter().any(|s| s.id == id && s.open)
+        {
+            self.switching_to = None;
+        }
+        // Сессия подтверждена хостом — дорезолвить только вью,
+        // которые ЕЩЁ НЕ подняты (первая активация из пустого
+        // состояния). Ре-резолв уже живого вью заставляет
+        // расширение прислать HTML заново → iframe перегружается
+        // с нуля — ЭТО и была «перезагрузка чата на каждом
+        // переключении»: тёплый свитч не должен трогать вебвью.
+        if self.pending_view_resolve && snap.active_session_id.is_some() {
+            self.pending_view_resolve = false;
+            for view in crate::host_link::KNOWN_WEBVIEWS {
+                crate::host_link::resolve_webview((*view).to_string());
+            }
+        }
+        // Протокол шторки — как chat-switch-cover.ts оригинала:
+        // расширение публикует bridgeShowing на активной сессии.
+        // false = свитч принят (гейт открыт); true ПОСЛЕ false =
+        // чат реально показывает новую сессию → шторка гаснет.
+        // Свежий true отличаем от залежавшегося флагом expect_fresh.
+        let showing = snap
+            .active_session_id
+            .as_deref()
+            .and_then(|id| snap.sessions.iter().find(|s| s.id == id))
+            .and_then(|s| s.metadata.as_ref())
+            .and_then(|m| m.get("bridgeShowing"))
+            .and_then(serde_json::Value::as_bool)
+            .and_then(crate::state::chat_switch_retry::switch_signal);
+        match showing.filter(|_| snap.active_session_id == self.cover_target) {
+            Some(false) => self.cover_expect_fresh = false,
+            Some(true) if !self.cover_expect_fresh => {
+                self.chat_is_there();
+            }
+            _ => {}
+        }
+        if changed {
+            self.sync_editor_owner(cx);
+            if self.ed.owners.dirty_since_checkpoint {
+                self.checkpoint(cx);
+            }
+            self.prune_session_stash();
+            self.sync_documents(cx);
         }
     }
 }

@@ -12,6 +12,7 @@ import { reviveCommandArg } from "../mcp-uri.js"
 import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_REVEAL_PATH, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
+import type { Selection } from "../services/sessions.js"
 import * as storage from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
 import { setStoreReporter } from "../store-recovery.js"
@@ -29,6 +30,15 @@ import {
   HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
+
+// The parent sends full snapshots until CHILD_READY. A selection then changes
+// one row of the seeded mirror. Retained extension snapshots must stay intact.
+export function mirrorSessions(base: SessionsSnapshot | null, next: SessionsSnapshot | Selection): SessionsSnapshot {
+  if ("sessions" in next) return next
+  if (!base) throw new Error("Selection before extension host seed")
+  const sessions = base.sessions.map(row => row.id === next.selected ? { ...row, lastOpened: next.lastOpened, open: true } : row)
+  return { ...base, activeSessionId: next.selected, sessions }
+}
 
 const MAX_EARLY_REJECTIONS = 512
 
@@ -74,7 +84,10 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
       else if (earlyRejections.length < MAX_EARLY_REJECTIONS) earlyRejections.push(payload)
     } else if (channel === MIRROR_WORKSPACE) setWorkspaceFolderMirror(payload as string | null)
     else if (channel === MIRROR_WATCH) { for (const fn of watchSinks) fn(payload as WatchEvent[]) }
-    else if (channel === MIRROR_SESSIONS) { sessionsSnap = payload as SessionsSnapshot; for (const fn of sessionChange) fn(sessionsSnap) }
+    else if (channel === MIRROR_SESSIONS) {
+      sessionsSnap = mirrorSessions(sessionsSnap, payload as SessionsSnapshot | Selection)
+      for (const fn of sessionChange) fn(sessionsSnap)
+    }
     else if (channel === MIRROR_SESSIONS_ACTIVE) { sessionsActive = payload as KaminSession | null; for (const fn of sessionActiveChange) fn(sessionsActive) }
   })
 

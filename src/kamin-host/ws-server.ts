@@ -10,6 +10,7 @@ import type { WebSocket } from "ws"
 import type { MessagePortLike } from "./port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "./protocol.js"
 import { RpcEndpoint } from "./rpc.js"
+import type { Selection } from "./services/sessions.js"
 
 // An `import` of this module reads each of its fields, and `http.WebSocket` loads all of undici.
 const { createServer } = process.getBuiltinModule("node:http")
@@ -20,7 +21,7 @@ export interface WsRpcServer {
   port: number
   token: string
   /** Fire-and-forget event to every connected client. */
-  broadcast(channel: string, payload: unknown): boolean
+  broadcast(channel: string, payload: unknown, selection?: Selection): boolean
   /** Request/response toward the native shell. Targets the most-recently
    *  connected client — the single app process in practice. Rejects if the
    *  shell WebSocket is not attached. */
@@ -95,6 +96,9 @@ export async function startWsRpcServer(methods: MethodTable, options: WsRpcServe
   // Insertion-ordered: the last entry is the most-recently connected window,
   // which `request()` targets for host→shell calls.
   const clients = new Set<RpcEndpoint>()
+  // A new connection has no base. Only a shell that has loaded the list
+  // and explicitly selects with the new protocol can consume a delta.
+  const selectionClients = new WeakSet<RpcEndpoint>()
 
   httpServer.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost")
@@ -120,6 +124,7 @@ export async function startWsRpcServer(methods: MethodTable, options: WsRpcServe
       const SLOW_MS = 1000
       for (const [method, fn] of methods) {
         endpoint.handle(method, async (...args: unknown[]) => {
+          if (method === "kamin:sessions:setActive" && args[3] === "selection-v1") selectionClients.add(endpoint)
           const t0 = Date.now()
           try {
             return await (fn)(...args)
@@ -155,8 +160,8 @@ export async function startWsRpcServer(methods: MethodTable, options: WsRpcServe
       resolve({
         port: addr.port,
         token,
-        broadcast: (channel, payload) => {
-          for (const c of clients) c.emit(channel, payload)
+        broadcast: (channel, payload, selection) => {
+          for (const c of clients) c.emit(channel, selection && selectionClients.has(c) ? selection : payload)
           return clients.size > 0
         },
         request: <T>(method: string, ...params: unknown[]): Promise<T> => {

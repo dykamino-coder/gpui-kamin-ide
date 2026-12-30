@@ -68,11 +68,12 @@ fn send_all() {
             Some(client) => client
                 .request(
                     "kamin:sessions:setActive",
-                    if again {
-                        vec![json!(id), json!("active-only"), json!("again")]
-                    } else {
-                        vec![json!(id), json!("active-only")]
-                    },
+                    vec![
+                        json!(id),
+                        json!("active-only"),
+                        json!(again.then_some("again")),
+                        json!("selection-v1"),
+                    ],
                 )
                 .map(|snapshot| active_of(&snapshot)),
             None => Err("kamin-host is not connected".to_string()),

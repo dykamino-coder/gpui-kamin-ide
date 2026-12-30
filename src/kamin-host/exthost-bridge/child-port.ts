@@ -6,6 +6,7 @@ import type { HostFs, WatchEvent } from "../../exthost/host-services.js"
 import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
 import { RpcPeerDisconnectedError } from "../rpc.js"
+import type { Selection } from "../services/sessions.js"
 
 /** Kill an exthost child AND its descendants (the language servers extensions
  *  fork — gopls, rust-analyzer, volar…). Without this, a crash-respawn stacks a
@@ -31,7 +32,7 @@ export interface ParentDeps {
   sessions: {
     list: () => SessionsSnapshot | null
     getActive: () => KaminSession | null
-    onChange: (fn: (s: SessionsSnapshot) => void) => void
+    onChange: (fn: (s: SessionsSnapshot, selection?: Selection) => void) => void
     onActiveChange: (fn: (s: KaminSession | null) => void) => void
     create: (projectId?: string, name?: string) => KaminSession
     setActive: (id: string) => void

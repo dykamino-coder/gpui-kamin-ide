@@ -44,3 +44,22 @@ it("drops a client that stops reading once its unsent output exceeds the limit",
   }
   expect(attached).toBe(false)
 })
+
+it("sends a selection only to opted-in connections, leaving old clients and reconnects on snapshots", async () => {
+  const change = { selected: "a", lastOpened: 123 }
+  const full = { activeSessionId: "a", sessions: [{ id: "a", open: true, lastOpened: 123 }] }
+  const broadcast = () => server?.broadcast("kamin:sessions:changed", full, change)
+  server = await startWsRpcServer(new Map([["kamin:sessions:setActive", broadcast]]))
+  const sender = await connect(server)
+  const other = await connect(server)
+  const next = (socket: WebSocket) => new Promise<unknown>(resolve => {
+    socket.once("message", (raw: Buffer) => { resolve((JSON.parse(raw.toString()) as { payload: unknown }).payload) })
+  })
+  const both = Promise.all([next(sender), next(other)])
+  sender.send(JSON.stringify({ kind: "req", id: 1, method: "kamin:sessions:setActive",
+    params: ["a", "active-only", null, "selection-v1"] }))
+  expect(await both).toEqual([change, full])
+  const fresh = next(await connect(server))
+  broadcast()
+  expect(await fresh).toEqual(full)
+})

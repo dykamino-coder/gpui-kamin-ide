@@ -67,6 +67,23 @@ pub struct SessionsSnapshot {
     pub bridge_imported: bool,
 }
 
+impl SessionsSnapshot {
+    /// Apply a selection only to a known row. A missing base needs a full list.
+    pub fn apply_selection(&mut self, change: &Value) -> bool {
+        let (Some(id), Some(time)) = (change["selected"].as_str(), change["lastOpened"].as_f64())
+        else {
+            return false;
+        };
+        let Some(row) = self.sessions.iter_mut().find(|row| row.id == id) else {
+            return false;
+        };
+        row.last_opened = time;
+        row.open = true;
+        self.active_session_id = Some(id.to_owned());
+        true
+    }
+}
+
 /// Цвета сессий (SESSION_COLORS, plan/50 §1) — валидируются при имплементации UI.
 pub const SESSION_COLORS: [&str; 8] = [
     "#89b4fa", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#94e2d5", "#fab387", "#f5c2e7",
@@ -104,6 +121,24 @@ mod tests {
             s.metadata.as_ref().unwrap()["bridge"]["conversationId"],
             json!("abc")
         );
+    }
+
+    #[test]
+    fn selection_only_reopens_the_known_row() {
+        let mut snap: SessionsSnapshot = serde_json::from_value(json!({
+            "projects": [], "sessions": [{"id":"a","projectId":"p","name":"A",
+                "lastOpened":1,"createdAt":1,"metadata":{"draft":"kept"}}]
+        }))
+        .unwrap();
+        let before = snap.clone();
+        assert!(!snap.apply_selection(&json!({"selected":"missing","lastOpened":2})));
+        assert!(!snap.apply_selection(&json!({"selected":"a"})));
+        assert_eq!(snap, before);
+        assert!(snap.apply_selection(&json!({"selected":"a","lastOpened":3})));
+        assert_eq!(snap.active_session_id.as_deref(), Some("a"));
+        assert!(snap.sessions[0].open);
+        assert_eq!(snap.sessions[0].last_opened, 3.0);
+        assert_eq!(snap.sessions[0].metadata, before.sessions[0].metadata);
     }
 
     #[test]
