@@ -8,6 +8,34 @@ import { RenderModels, type ChatRow } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
 import { withBridgeNotices } from './restart-notice'
+export const prompt = (uuid: string, parentUuid: string | null, content: string) => ({
+  type: 'user',
+  uuid,
+  parentUuid,
+  sessionId: 'native',
+  message: { role: 'user', content },
+})
+export const reply = (
+  uuid: string,
+  parentUuid: string | null,
+  text: string,
+  stop_reason: string | null = null,
+  id = 'msg_live',
+) => ({
+  type: 'assistant',
+  uuid,
+  parentUuid,
+  sessionId: 'native',
+  message: { role: 'assistant', id, model: 'fixture', content: [{ type: 'text', text }] as unknown[], stop_reason },
+})
+export const prior = () => line(prompt('p', null, 'prior')) + line(reply('a', 'p', 'whole', 'end_turn', 'msg_old'))
+export function start() {
+  const dir = tmp()
+  const file = join(dir, 'native.jsonl')
+  fs.writeFileSync(file, prior() + line(prompt('q', 'a', 'ONE')))
+  return { s: sessionAt(dir, file), file }
+}
+
 const dirs: string[] = []
 afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
