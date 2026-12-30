@@ -1,20 +1,12 @@
 // The computer of a chat goes away while the agent works (session-absence.ts):
 // a short break changes nothing, a longer one ends the turn, and the next
 // opening says so. Nothing that waited behind the turn starts by itself.
-import './session-switch-fixture.test-support'
 import { UPDATE_CLOSE_CODE } from '@kamin/bridge-client/protocol'
-import fs from 'node:fs'
-import path from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { Client, type Frame } from '../../../test-support/session-client'
-import { createChat, port, say, state } from './session-codex-fixture.test-support'
+import { createChat, port, say } from './session-enabled-engines.test-support'
 import { TURN_INTERRUPTED } from './restart-notice'
 import { sessionWork } from './session-work'
-
-vi.mock('../engine/engine-enablement', async (original) => ({
-  ...(await original<typeof import('../engine/engine-enablement')>()),
-  engineEnabled: () => true,
-}))
 
 // The message behind the turn waits for its end instead of joining it.
 vi.mock('./submission-cut-in', async (original) => ({
@@ -28,11 +20,6 @@ const engines = Object.entries(TURNS)
 
 beforeEach(() => {
   vi.stubEnv('OCB_AWAY_MS', String(AWAY))
-  const home = path.join(state.home, 'antigravity-home')
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
-  const token = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
-  fs.mkdirSync(path.dirname(token), { recursive: true })
-  fs.writeFileSync(token, 'fake-token')
 })
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
