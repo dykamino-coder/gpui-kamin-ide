@@ -4,6 +4,9 @@
 //! Joined panels lie on one `sheet` and only draw a line at their left and at
 //! their top, so there is nothing between two of them that could fail to meet.
 
+mod edge;
+pub(crate) use edge::{edge_panel, edge_view};
+
 use crate::backdrop;
 use crate::colors::rgba;
 use gpui::prelude::*;
@@ -125,6 +128,9 @@ fn framed(ground: AnyElement, inside: Edges<Pixels>, content: AnyElement) -> gpu
         div()
             .size_full()
             .rounded(px(m::card_radius()))
+            .when(inside.right == px(0.), |frame| {
+                frame.rounded_tr(px(0.)).rounded_br(px(0.))
+            })
             .pl(inside.left)
             .pt(inside.top)
             .pr(inside.right)
