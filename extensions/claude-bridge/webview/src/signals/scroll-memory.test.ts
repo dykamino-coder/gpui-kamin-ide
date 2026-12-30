@@ -84,3 +84,15 @@ it('keeps the place of a chat by its tab for the next document', async () => {
   await vi.advanceTimersByTimeAsync(1000)
   expect(api.state).toEqual({ scroll: { mine: { ...place, owner: 'chat:A', changedAt: expect.any(Number) } } })
 })
+
+it('a cache handoff flushes immediately and refuses a failed reading snapshot until it can retry', async () => {
+  api.state = {}
+  const { rememberScroll, save } = await import('./scroll-memory')
+  rememberScroll('tab', place)
+  api.setState.mockImplementationOnce(() => { throw new Error('snapshot full') })
+  expect(save()).toBe(false)
+  expect(save()).toBe(true)
+  expect(api.state).toMatchObject({ scroll: { tab: place } })
+  vi.advanceTimersByTime(150)
+  expect(api.setState).toHaveBeenCalledTimes(2)
+})
