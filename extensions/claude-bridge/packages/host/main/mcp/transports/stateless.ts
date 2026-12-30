@@ -6,6 +6,7 @@
 // `input_required`; the request is retried with the answers (MRTR).
 // https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions
 // https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr
+import { acceptIcons } from '../../catalog-icons/registry'
 import {
   MCP_CLIENT_STATELESS_OFFER,
   isMcpStatelessRevision,
@@ -175,6 +176,7 @@ export async function discoverStateless(
     state.revisionRefusal = undefined
     state.capabilities = record(reply.result?.capabilities) ?? {}
     const info = record(record(reply.result?._meta)?.[`${META}serverInfo`]) ?? record(reply.result?.serverInfo)
+    acceptIcons(state, info?.icons)
     const server = info?.name ? `server "${info.name}" v${info.version ?? '?'}, ` : ''
     ctx.appendLog(id, 'info', `[${transport}] ← server/discover ok: ${server}protocol ${picked.revision} (stateless)`)
     return true

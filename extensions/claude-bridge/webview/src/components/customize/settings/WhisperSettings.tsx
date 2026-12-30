@@ -90,7 +90,7 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
         </Button>
       </div>
       {mic.recording && (
-        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);display:flex;align-items:center;gap:10px">
+        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);display:flex;align-items:center;gap:10px">
           <span class={`${light.dot} ${light.activeDot}`} style="background:var(--accent-red)" aria-hidden="true" />
           <div style="flex:1;display:flex;align-items:center;gap:1px;height:20px">
             {(mic.bars.length > 0 ? mic.bars : Array(32).fill(3)).map((h, i) => (
@@ -101,13 +101,13 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
         </div>
       )}
       {transcribing && (
-        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);display:flex;align-items:center;gap:8px">
+        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);display:flex;align-items:center;gap:8px">
           <i class="fas fa-spinner fa-spin" style="color:var(--accent-yellow);font-size:14px" />
           <span style="font-size:var(--fs-sm);color:var(--accent-yellow)">Transcribing...</span>
         </div>
       )}
       {audioDataUri && !mic.recording && !transcribing && (
-        <div style="margin-top:6px;padding:6px 10px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
+        <div style="margin-top:6px;padding:6px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
           <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
           <audio controls src={audioDataUri} style="width:100%;height:32px" />
           {transcription && (

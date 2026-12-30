@@ -1,5 +1,5 @@
 .card {
-  background: var(--bg-primary);
+  background: var(--bg-raised);
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   overflow: hidden;

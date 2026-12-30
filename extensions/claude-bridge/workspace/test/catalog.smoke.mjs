@@ -14,6 +14,9 @@ async function seed({ root, home }) {
   }
   const plugin = path.join(home, '.kbridge/plugins/cache/catalog')
   await put(path.join(plugin, '.claude-plugin/plugin.json'), { name: 'catalog' })
+  await put(path.join(plugin, 'skills/lettering/SKILL.md'), 'Lettering')
+  await put(path.join(plugin, 'skills/lettering/icon.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/><text x="3" y="30" font-size="28">Hi</text></svg>')
   await put(path.join(plugin, 'output-styles/brief.md'), '---\ndescription: Concise answers\n---\nKeep it short')
   await put(path.join(home, '.kbridge/plugins/installed_plugins.json'), {
     version: 2, plugins: { 'catalog@local': [{ installPath: plugin }] },
@@ -54,6 +57,27 @@ test('shared catalog honours project and user ownership across pages', { timeout
     const skills = await list(b)
     assert.ok(skills.some(s => s.path === command && s.name === 'check/diff' && s.canDelete))
     assert.ok(skills.some(s => s.source === 'user' && s.name === 'user' && s.canDelete === false))
+    const wordmark = skills.find(s => s.source === 'plugin:catalog' && s.name === 'lettering')
+    assert.ok(wordmark?.iconKey)
+    const url = await b.evaluate(key => window.kaminBridge.getCatalogIcon(key), wordmark.iconKey)
+    const pixels = await b.evaluate(async src => {
+      const img = new Image()
+      img.src = src
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 40
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0, 40, 40)
+      const { data } = ctx.getImageData(0, 0, 40, 40)
+      let dark = 0, red = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] !== 255) continue
+        if (data[i] < 32) dark++
+        if (data[i] > 224) red++
+      }
+      return { dark, red }
+    }, url)
+    assert.ok(pixels.dark > 20 && pixels.red > 800, 'Black lettering survives on the red square')
     const agents = await a.evaluate(() => window.kaminBridge.listAgents())
     const agent = agents.find(row => row.name === 'checker' && row.source === 'project')
     assert.equal(agent?.model, 'sonnet')

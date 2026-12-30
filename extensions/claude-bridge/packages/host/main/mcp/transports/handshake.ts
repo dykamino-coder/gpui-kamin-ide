@@ -1,5 +1,6 @@
 // The MCP initialize handshake every transport runs: one offer, one reading of
 // the answer. The revisions are declared in contracts (mcp-revisions.ts).
+import { acceptIcons } from '../../catalog-icons/registry'
 import {
   MCP_CLIENT_OFFER,
   acceptMcpInitialize,
@@ -48,6 +49,7 @@ export function acceptInitialize(ctx: TransportContext, id: string, transport: s
   state.revisionRefusal = undefined
   state.capabilities = result?.capabilities ?? {}
   const info = result?.serverInfo
+  acceptIcons(state, info?.icons)
   const server = info?.name ? `server "${info.name}" v${info.version ?? '?'}, ` : ''
   ctx.appendLog(id, 'info', `[${transport}] ← initialize ok: ${server}protocol ${accepted.revision} (offered ${MCP_CLIENT_OFFER})`)
 }

@@ -117,7 +117,7 @@ export function LibraryHooks(): JSX.Element {
       {loadError && <PanelError message={loadError} kept onRetry={() => { void refreshAll() }} />}
       <div style="display:flex;flex-direction:column;gap:var(--space-3)">
         {templates.map(t => (
-          <div key={t.id} style="background:var(--bg-mantle);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:6px">
+          <div key={t.id} style="background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:6px">
             <div style="display:flex;align-items:flex-start;gap:var(--space-2);flex-wrap:wrap">
               <div style="flex:1;min-width:0">
                 <div style="font-weight:600;color:var(--text-primary);font-size:var(--fs-md)">{t.title}</div>

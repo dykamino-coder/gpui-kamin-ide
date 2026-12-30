@@ -4,7 +4,7 @@
   flex-direction: column;
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   overflow: hidden;
   min-height: 200px;
   max-height: 400px;
@@ -15,7 +15,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: var(--bg-mantle);
+  background: var(--bg-raised);
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-xs);
   color: var(--text-secondary);
@@ -61,7 +61,7 @@
 }
 
 .row:hover {
-  background: var(--bg-primary);
+  background: var(--bg-raised);
 }
 
 .ts {
@@ -81,11 +81,11 @@
 
 /* Level-specific coloring for the `msg` column only — the timestamp stays
    muted so the eye tracks time first and severity second. */
-.lvl-info .level { color: var(--accent-primary); }
+.lvl-info .level { color: var(--text-secondary); }
 .lvl-warn .level { color: var(--accent-yellow); }
 .lvl-warn .msg { color: var(--accent-yellow); }
 .lvl-error .level { color: var(--accent-red); }
 .lvl-error .msg { color: var(--accent-red); }
 .lvl-stderr .level { color: var(--accent-orange); }
 .lvl-stderr .msg { color: var(--accent-orange); }
-.lvl-stdout .level { color: var(--accent-teal); }
+.lvl-stdout .level { color: var(--text-secondary); }

@@ -25,7 +25,6 @@ export interface PresetDefinition {
   key: PresetKey
   label: string
   icon: string
-  accent: string
   apply: (ctx: PresetContext) => void
 }
 
@@ -36,7 +35,6 @@ export const PRESETS: PresetDefinition[] = [
     key: 'figma',
     label: 'Figma',
     icon: 'fab fa-figma',
-    accent: 'var(--accent-purple)',
     apply: (ctx) => {
       ctx.setName('figma')
       ctx.setType('http')
@@ -53,7 +51,6 @@ export const PRESETS: PresetDefinition[] = [
     key: 'context7',
     label: 'Context7',
     icon: 'fas fa-book',
-    accent: 'var(--accent-primary)',
     apply: (ctx) => {
       ctx.setName('context7')
       ctx.setType('stdio')
@@ -67,7 +64,6 @@ export const PRESETS: PresetDefinition[] = [
     key: 'playwright',
     label: 'Playwright',
     icon: 'fas fa-globe',
-    accent: 'var(--accent-green)',
     apply: (ctx) => {
       ctx.setName('playwright')
       ctx.setType('stdio')
@@ -81,7 +77,6 @@ export const PRESETS: PresetDefinition[] = [
     key: 'pencil',
     label: 'Pencil',
     icon: 'fas fa-pen',
-    accent: 'var(--accent-yellow)',
     apply: (ctx) => {
       // Pencil Desktop exposes a local HTTP MCP on 127.0.0.1:3100 while the
       // app is running — not an npm package. Requires Pencil.dev desktop open.
@@ -96,7 +91,6 @@ export const PRESETS: PresetDefinition[] = [
     key: 'github',
     label: 'GitHub',
     icon: 'fab fa-github',
-    accent: 'var(--text-primary)',
     apply: (ctx) => {
       ctx.setName('github')
       ctx.setType('stdio')
@@ -113,7 +107,6 @@ export const PRESETS: PresetDefinition[] = [
     key: 'chrome-devtools',
     label: 'Chrome DevTools',
     icon: 'fab fa-chrome',
-    accent: 'var(--accent-orange)',
     apply: (ctx) => {
       // Google's official chrome-devtools MCP — drives a local Chrome via
       // CDP for performance tracing, console/network inspection, DOM ops.

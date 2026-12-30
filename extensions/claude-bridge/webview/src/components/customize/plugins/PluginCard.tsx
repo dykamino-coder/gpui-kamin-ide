@@ -1,3 +1,4 @@
+import type { InstalledPluginInfo } from '@kamin/bridge-contracts/plugin-contents'
 import type { JSX } from 'preact'
 import type { PluginContentCounts } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
@@ -7,28 +8,21 @@ import { showToast } from '../../../signals/toasts'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { openFolder } from '../../../lib/open-outside'
 import { AddressLine } from '../shared/AddressLine'
-import { PluginCardHeader } from './PluginCardHeader'
+import { Button } from '../../ui/Button'
 import { PluginCardInfo } from './PluginCardInfo'
 import { PluginBadges } from './PluginBadges'
 import { PluginCardActions } from './PluginCardActions'
 import { PluginContentsPreview } from './PluginContentsPreview'
 import { PluginInstallError, PluginUnavailableNote } from './PluginCardCloneError'
 import { PluginCardSubPlugins } from './PluginCardSubPlugins'
-import { PluginCardBrokenActions } from './PluginCardBrokenActions'
 import { PluginCardDependencies } from './PluginCardDependencies'
 import styles from './PluginCard.module.css'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Counts = Partial<PluginContentCounts>
 
-interface Dependency {
-  name: string
-  requested: string
-  installed: boolean
-  enabled: boolean
-}
-
 interface Props {
+  iconKey?: string
   name: string
   version?: string
   description?: string
@@ -39,10 +33,11 @@ interface Props {
   isCached?: boolean
   isInstalled?: boolean
   enabled?: boolean
+  hasOptions?: boolean
   installPath?: string
   pluginPath?: string
   counts?: Counts
-  dependencies?: Dependency[]
+  dependencies?: InstalledPluginInfo['dependencies']
   /** True when marketplace.json declares the plugin source as a git URL —
    *  the Update button then downloads the declared commit before
    *  refreshing the installed cache. */
@@ -61,6 +56,7 @@ interface Props {
 
 export function PluginCard({
   name,
+  iconKey,
   version,
   description,
   marketplace,
@@ -68,7 +64,8 @@ export function PluginCard({
   author,
   isCached = false,
   isInstalled = false,
-  enabled = true,
+  enabled,
+  hasOptions,
   installPath,
   pluginPath,
   counts,
@@ -86,16 +83,12 @@ export function PluginCard({
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [installError, setInstallError] = useState<string | null>(null)
 
+  const [downloadedIcon, setDownloadedIcon] = useState<string>()
   const previewDir = pluginPath || installPath
   const hasPreview = counts?.skills || counts?.agents || counts?.commands || counts?.mcpServers || counts?.hooks
   const displayName = prettifyPluginName(name)
   const authorDisplay = author || marketplace
   const isBrokenMarketplace = counts?.isBrokenMarketplace === true
-  const iconColor = cloneFailed || isBrokenMarketplace
-    ? 'var(--accent-red)'
-    : !enabled
-      ? 'var(--text-disabled)'
-      : isInstalled ? (isCached ? 'var(--accent-green)' : 'var(--accent-yellow)') : 'var(--accent-primary)'
 
   async function handleInstall(): Promise<void> {
     setInstalling(true)
@@ -124,27 +117,24 @@ export function PluginCard({
       .finally(() => { setUninstalling(false) })
   }
 
+  const uninstall = (
+    <Button size="compact" variant={confirmUninstall ? 'danger' : 'ghost'} class={styles.remove}
+      onClick={handleUninstall} disabled={uninstalling}
+      title={confirmUninstall ? 'Click again to uninstall ' + displayName : 'Uninstall ' + displayName}>
+      {uninstalling ? 'Removing…' : confirmUninstall ? 'Confirm?' : 'Uninstall'}
+    </Button>
+  )
+
   return (
-    <div class={`${styles.card}${enabled ? '' : ` ${styles.off}`}`}>
-      <PluginCardHeader
-        iconColor={iconColor}
-        isInstalled={isInstalled}
-        onInstall={handleInstall}
-        onUninstall={handleUninstall}
-        installing={installing}
-        uninstalling={uninstalling}
-        confirmUninstall={confirmUninstall}
-        installDisabled={cloneFailed}
-        installDisabledReason={cloneFailed ? 'The files of this plugin are not available' : undefined}
-      />
-      <PluginCardInfo
-        title={displayName}
-        version={version}
-        isInstalled={isInstalled}
-        isCached={isCached}
-        enabled={enabled}
-      />
-      <div class={styles.author}>{isInstalled ? 'from' : 'by'} {authorDisplay}</div>
+    <div class={styles.slot} data-plugin-slot=""><div class={styles.card}>
+      <PluginCardInfo iconKey={iconKey || (isDownloaded ? undefined : downloadedIcon)} title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
+        source={authorDisplay} needsDependency={dependencies?.some(dep => !dep.installed || !dep.enabled || !!dep.issue)}
+        issue={cloneFailed ? 'Files unavailable' : isBrokenMarketplace ? 'This is a marketplace of plugins'
+          : isInstalled && !isCached ? 'Plugin files are not cached locally' : undefined} />
+      {dependencies && dependencies.length > 0 && (
+        <PluginCardDependencies dependencies={dependencies} />
+      )}
+      {description && <div class={styles.desc} title={description}>{description}</div>}
       {(isInstalled && installPath || marketplaceAddress) && <div>
         {isInstalled && installPath && <AddressLine icon="fa-folder" label="Plugin folder" value={installPath}
           onOpen={isBrowserHost() ? undefined : () => void openFolder(bridge, installPath)} />}
@@ -160,34 +150,30 @@ export function PluginCard({
           onParentRefresh={onRefresh}
         />
       )}
-      {description && <div class={styles.desc}>{description}</div>}
       {cloneFailed && <PluginUnavailableNote declaredSourcePath={declaredSourcePath} reason={cloneError} />}
       {installError && <PluginInstallError error={installError} retrying={installing} onRetry={handleInstall} />}
       {!cloneFailed && !isBrokenMarketplace && <PluginBadges counts={counts} />}
       {!cloneFailed && !isBrokenMarketplace && (isDownloaded ? previewDir && hasPreview : true) ? (
-        <PluginContentsPreview key={previewDir || name} dir={previewDir || ''} name={name} marketplace={marketplace} />
+        <PluginContentsPreview onIcon={setDownloadedIcon} key={previewDir || name} dir={previewDir || ''} name={name} marketplace={marketplace} />
       ) : null}
-      {dependencies && dependencies.length > 0 && (
-        <PluginCardDependencies dependencies={dependencies} />
+      {!isInstalled ? (
+        <div class={styles.footer}>
+          <Button size="compact" variant="primary" onClick={handleInstall} disabled={installing || cloneFailed}
+            title={cloneFailed ? 'The files of this plugin are not available' : undefined}>
+            {installing ? 'Installing…' : 'Install'}
+          </Button>
+        </div>
+      ) : isBrokenMarketplace ? (
+        <div class={styles.footer}>
+          {onOpenAsMarketplace && counts?.nestedMarketplaceRegistered && counts.nestedMarketplaceName && (
+            <Button size="compact" onClick={() => onOpenAsMarketplace(counts.nestedMarketplaceName!)}>Open as marketplace</Button>
+          )}
+          {uninstall}
+        </div>
+      ) : (
+        <PluginCardActions name={name} marketplace={marketplace} isCached={isCached} enabled={enabled} hasOptions={hasOptions}
+          onRefresh={onRefresh} uninstall={uninstall} />
       )}
-      {isInstalled && isBrokenMarketplace && (
-        <PluginCardBrokenActions
-          marketplace={marketplace}
-          uninstalling={uninstalling}
-          confirmUninstall={confirmUninstall}
-          onUninstall={handleUninstall}
-          onOpenAsMarketplace={onOpenAsMarketplace}
-        />
-      )}
-      {isInstalled && !isBrokenMarketplace && (
-        <PluginCardActions
-          name={name}
-          marketplace={marketplace}
-          isCached={isCached}
-          enabled={enabled}
-          onRefresh={onRefresh}
-        />
-      )}
-    </div>
+    </div></div>
   )
 }
