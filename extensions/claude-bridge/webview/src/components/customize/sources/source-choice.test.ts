@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
-import { found, idleHooks, inFilter, neededBy, notesOf, wasInUse } from './source-choice'
+import { filtersOf, found, inFilter, neededBy, notesOf, runsByItself, summaryOf, wasInUse } from './source-choice'
 
 const item = (key: string, state: SourceItem['state'] = 'new', more: Partial<SourceItem> = {}): SourceItem =>
   ({ key, kind: key.split('/')[0] as SourceItem['kind'], name: key.split('/')[1]!, state, ...more })
@@ -20,13 +20,13 @@ it('ends where two plugins need each other', () => {
   expect([...neededBy(items, new Set(['plugin/a'])).keys()]).toEqual(['plugin/b', 'plugin/a'])
 })
 
-it('takes as used what was not turned off, and names its hooks', () => {
+it('takes as used what was not turned off, and knows what runs by itself', () => {
   const items = [
     item('hook/1', 'new', { name: 'PreToolUse · Bash', description: 'node guard.mjs' }), item('hook/2', 'new', { off: true }), item('hook/3', 'same'),
     item('plugin/lint', 'new', { hooks: ['Stop', 'PreToolUse'] }), item('plugin/plain'), item('plugin/off', 'new', { off: true, hooks: ['Stop'] }),
   ]
   expect(items.filter(wasInUse).map(({ key }) => key)).toEqual(['hook/1', 'plugin/lint', 'plugin/plain'])
-  expect(idleHooks(items)).toEqual(['PreToolUse · Bash: node guard.mjs', 'plugin lint: Stop, PreToolUse'])
+  expect(items.filter(wasInUse).filter(runsByItself).map(({ key }) => key)).toEqual(['hook/1', 'plugin/lint'])
 })
 
 it('shows a failed thing in every filter and finds it by its words', () => {
@@ -40,6 +40,21 @@ it('shows a failed thing in every filter and finds it by its words', () => {
 
 it('says what bringing it means', () => {
   expect(notesOf(item('plugin/a', 'both', { change: '1.0 → 2.0', leadsBack: true }), ['lint'], { id: 'claude', name: 'Claude Code', folder: '~/.claude' })).toEqual([
-    '1.0 → 2.0', 'Different here and there: bringing it replaces what Bridge has', 'Comes along: needed by lint', 'Will still use files in ~/.claude',
+    '1.0 → 2.0', 'Different here and there: bringing it replaces what KBridge has', 'Comes along: needed by lint', 'Will still use files in ~/.claude',
   ])
+})
+
+it('sums up what there is in a few lines, each with its things', () => {
+  const lines = summaryOf([item('rule/style'), item('skill/review'), item('hook/1', 'new', { description: 'node guard.mjs' }), item('skill/deploy'), item('agent/tester')])
+  expect(lines.map(({ title, about, items: own }) => [title, about, own.length])).toEqual([
+    ['Hooks', 'Commands that run by themselves while an agent works', 1], ['Skills', 'review, deploy', 2], ['And more', 'Agents, Rules', 2],
+  ])
+  expect(summaryOf([item('rule/style')]).map(({ title }) => title)).toEqual(['Rules'])
+})
+
+it('offers a filter only for a list that falls into parts', () => {
+  expect(filtersOf([item('skill/a'), item('skill/b')])).toEqual([])
+  expect(filtersOf([item('skill/a', 'same')])).toEqual([])
+  expect(filtersOf([item('skill/a'), item('skill/b', 'same')])).toEqual(['all', 'new'])
+  expect(filtersOf([item('skill/a'), item('skill/b', 'both')])).toEqual(['all', 'new', 'changed'])
 })

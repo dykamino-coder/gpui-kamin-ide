@@ -1,11 +1,12 @@
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import type { SourceInfo } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceProgress } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
 import { useShownRead } from '../../../lib/page-shown'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
-import { SourceOfferDialog, type SourceQuestion } from './SourceOfferModal'
+import { SourceOfferDialog, type SourceQuestion } from './SourceOfferDialog'
+import { TransferProgress } from './SourceTransferBar'
 import { count } from './source-choice'
 import styles from './Sources.module.css'
 import { ownErrors } from '../../../lib/own-errors'
@@ -17,8 +18,20 @@ function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
   const [fresh, setFresh] = useState(false)
   const [question, setQuestion] = useState<SourceQuestion>()
 
+  const [running, setRunning] = useState<SourceProgress>()
+
   useEffect(() => {
-    void bridge.getSourceOffer(from.id).then((offer) => { setLeft(offer.left); setFresh(!!offer.fresh) }, () => { /* nothing to say */ })
+    const read = () => bridge.getSourceOffer(from.id).then((offer) => {
+      setLeft(offer.left)
+      setFresh(!!offer.fresh)
+      setRunning(offer.running)
+    }, () => { /* nothing to say */ })
+    void read()
+    return bridge.onSourceProgress((at) => {
+      if (at.source !== from.id) return
+      if (at.result || at.error) void read()
+      else setRunning(at)
+    })
   }, [bridge, from])
 
   async function choose(): Promise<void> {
@@ -27,15 +40,16 @@ function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
     }
   }
 
-  if (!left) return null
+  if (!left && !running && !question) return null
   return (
     <>
-      <div class={`${styles.warning} ${styles.left}`} role="status">
+      {running && !question && <div class={`${styles.note} ${styles.left}`}><TransferProgress at={running} /></div>}
+      {left > 0 && !running && <div class={`${styles.note} ${styles.left}`} role="status">
         <i class="fas fa-download" aria-hidden="true" />
-        <span class={styles.outcome}>{count(left, 'item')} from {from.name} {left === 1 ? 'is' : 'are'} not in Bridge and {left === 1 ? 'does' : 'do'} not work here.</span>
+        <span class={styles.outcome}>{count(left, 'item')} from {from.name} {left === 1 ? 'is' : 'are'} not in KBridge and {left === 1 ? 'does' : 'do'} not work here.</span>
         <Button onClick={() => void choose()}>Choose…</Button>
-      </div>
-      {question && <SourceOfferDialog {...question} onClose={(rest) => { setQuestion(undefined); setLeft(rest) }} />}
+      </div>}
+      {question && <SourceOfferDialog {...question} choosing onClose={(rest) => { setQuestion(undefined); setLeft(rest) }} />}
     </>
   )
 }

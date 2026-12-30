@@ -26,10 +26,10 @@ function SourcePage({ from }: { from: SourceInfo }): JSX.Element {
     <>
       <div class={styles.top}>
         <div class={styles.title}>
-          <h2><i class="fas fa-download" aria-hidden="true" /> Bring from {from.name}</h2>
+          <h2>Bring from {from.name}</h2>
           <Button icon={loading ? 'fa-spinner fa-spin' : 'fa-rotate'} disabled={busy} onClick={() => void load()}>Reload</Button>
         </div>
-        <p>Bridge works with its own copies in ~/.kbridge. Choose what to copy there from {from.folder}, which stays as it is.</p>
+        <p>What you choose is copied to ~/.kbridge and works here. {from.folder} stays as it is.</p>
       </div>
       {error
         ? <PanelError message={error} onRetry={() => void load()} />

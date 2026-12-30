@@ -15,7 +15,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   const [query, setQuery] = useState('')
   const [list, setList] = useState(given)
   const [error, setError] = useState<string>()
-  const [loading, setLoading] = useState(false)
+  const [reading, setReading] = useState(false)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(given?.items.filter(before).map(({ key }) => key)))
   const [progress, setProgress] = useState<SourceProgress>()
   const [result, setResult] = useState<SourceTransfer>()
@@ -25,29 +25,45 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   const items = list?.items ?? []
   const needed = useMemo(() => neededBy(items, chosen), [list, chosen])
 
-  useEffect(() => bridge.onSourceProgress((at) => {
-    if (at.source === source) setProgress(current => current && at)
-  }), [bridge, source])
+  /** Begun here: its answer comes to `take`. */
+  const own = useRef(false)
 
-  const load = useCallback(async () => {
+  /** What the list is now; undefined when it could not be read or a later reading took its place. */
+  const load = useCallback(async (): Promise<SourceList | undefined> => {
     const run = ++runs.current
-    setLoading(true)
+    setReading(true)
     try {
       const next = await ownErrors(bridge).listSource(source)
       if (run !== runs.current) return
       const there = new Set(next.items.map(({ key }) => key))
       setList(next)
+      setProgress(next.running)
       setChosen(current => new Set([...current].filter(key => there.has(key))))
       setError(undefined)
+      return next
     } catch (failure) {
       if (run === runs.current) setError(text(failure))
     } finally {
-      if (run === runs.current) setLoading(false)
+      if (run === runs.current) setReading(false)
     }
   }, [bridge, source])
 
-  /** What of it came; undefined when the transfer did not run at all. */
+  // One transfer for the whole program: begun in another window, it is shown here all the same.
+  useEffect(() => bridge.onSourceProgress((at) => {
+    if (at.source !== source) return
+    if (!at.result && !at.error) return setProgress(at)
+    if (own.current) return
+    setProgress(undefined)
+    if (at.error) return setError(at.error)
+    const { brought } = at.result!
+    setResult(at.result)
+    setChosen(current => new Set([...current].filter(key => !brought.includes(key))))
+    void load()
+  }), [bridge, source, load])
+
+  /** What of it came; undefined when no answer tells it. */
   async function take(keys: string[]): Promise<SourceTransfer | undefined> {
+    own.current = true
     setProgress({ source, done: 0, total: keys.length, name: '' })
     setResult(undefined)
     setRefused(undefined)
@@ -56,12 +72,23 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
       setResult(done)
       setChosen(current => new Set([...current].filter(key => !keys.includes(key))))
       await load()
+      setProgress(undefined)
       return done
     } catch (failure) {
-      setResult({ brought: [], failed: keys.map(key => ({ key, name: items.find(item => item.key === key)?.name ?? key, error: text(failure) })) })
+      // The answer was lost, not the transfer: it goes on without this page, and the folder tells what came.
+      own.current = false
+      const now = await load()
+      if (now?.running) return undefined
+      setProgress(undefined)
+      const came = new Set(now?.items.filter(({ state }) => state === 'same').map(({ key }) => key))
+      const failed = keys.filter(key => !came.has(key))
+      setResult({
+        brought: keys.filter(key => came.has(key)),
+        failed: failed.map(key => ({ key, name: items.find(item => item.key === key)?.name ?? key, error: text(failure) })),
+      })
       return undefined
     } finally {
-      setProgress(undefined)
+      own.current = false
     }
   }
 
@@ -83,15 +110,15 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
     })
   }
 
-  /** Brings the row of an item into view, whatever is searched for now. */
-  function reveal(key: string): void {
+  /** Brings the row of an item into view, whatever is searched for now; without one, the list from its start. */
+  function reveal(key?: string): void {
     setFilter('all')
     setQuery('')
-    setShown({ key })
+    setShown(key === undefined ? undefined : { key })
   }
 
   const keys = [...new Set([...chosen, ...needed.keys()])]
-  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading, load, chosen, choose, needed, keys, progress, result, refused, take, leave }
+  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading: reading, load, chosen, choose, needed, keys, progress, result, refused, take, leave }
 }
 
 export type SourceView = ReturnType<typeof useSource>

@@ -34,15 +34,15 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
           : <i class={`fas ${item.state === 'same' ? 'fa-check' : 'fa-minus'} ${styles.mark}`} aria-hidden="true" />}
         <span class={styles.text}>
           <span class={styles.name}>{item.name}</span>
-          {item.description && <span class={styles.desc} title={item.description}>{item.description}</span>}
+          {item.description && <span class={item.kind === 'hook' ? styles.command : styles.desc} title={item.description}>{item.description}</span>}
           {notes.length > 0 && <span class={styles.notes}>{notes.join(' · ')}</span>}
           {item.error && <span class={styles.failure}>Was not brought: {item.error}</span>}
           {item.detail && <span class={styles.detail}>{item.detail}</span>}
           {refused && <span class={styles.failure} role="alert">Could not be given up: {refused}</span>}
         </span>
       </label>
-      <span class={styles.state} data-state={item.state}>{stateName(item)}</span>
-      {item.error && <Button class={styles.leave} disabled={busy} onClick={onLeave} title="Bridge does without it and no longer reports it">Don't bring</Button>}
+      {stateName(item) && <span class={styles.state}>{stateName(item)}</span>}
+      {item.error && <Button class={styles.leave} disabled={busy} onClick={onLeave} title="KBridge does without it and no longer reports it">Don't bring</Button>}
     </div>
   )
 }

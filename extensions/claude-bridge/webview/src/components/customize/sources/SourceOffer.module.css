@@ -1,0 +1,72 @@
+/* The question about the things of another program: first what it is about, then the list. */
+.dialog { width: 520px; container-type: inline-size; }
+/* The list keeps its size whatever is looked for in it. */
+.picking { width: 640px; height: min(720px, 90vh); overflow: hidden; }
+
+/* In a low window what is said scrolls; the answers stay in sight. */
+.body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.head { padding: var(--space-6) var(--space-6) var(--space-5); }
+.head h2, .pickHead h2 { margin: 0; font-weight: 560; line-height: 1.3; color: var(--text-primary); }
+.head h2 { font-size: var(--fs-xl); }
+.pickHead h2 { font-size: var(--fs-lg); }
+.head p, .pickHead p, .after p { margin: 0; color: var(--text-secondary); line-height: 1.45; text-wrap: pretty; }
+.head p { margin-top: var(--space-2); min-height: 2.9em; font-size: var(--fs-sm); }
+.pickHead p { margin-top: var(--space-1); font-size: var(--fs-tab); }
+.pickHead { flex: none; display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-5) var(--space-5) var(--space-4); }
+.pickHead > div { min-width: 0; }
+
+.plate {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  margin: 0 var(--space-6);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  --strip-radius: var(--radius-sm);
+  --strip-tint: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+.kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+}
+/* The lines stay legible while their things are on the way. */
+.kind:disabled { opacity: 1; }
+.kind > i { flex: none; width: var(--space-5); text-align: center; color: var(--text-muted); font-size: var(--fs-md); }
+.kindText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kindName { font-size: var(--fs-sm); font-weight: 500; }
+.size { margin-left: 2px; color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--fs-tab); }
+.kind > .open { width: auto; font-size: var(--fs-xs); }
+.kind:disabled > .open { visibility: hidden; }
+
+.dialog > div:last-child:not(.body) { padding: var(--space-5) var(--space-6) var(--space-6); }
+.picking > div:last-child:not(.body) { padding: var(--space-4) var(--space-5); }
+/* Stands with the answers: nobody agrees without having had it before the eyes. */
+.trust { flex: none; margin: 0; padding: var(--space-3) var(--space-6) 0; color: var(--text-secondary); font-size: var(--fs-tab); line-height: 1.45; text-wrap: pretty; }
+/* The quiet button at the start stands under the text, its ground a little outside. */
+.start { margin-left: calc(-1 * var(--button-padding)); }
+
+/* The course and the result take the place of what was said before: that one keeps its room, so nothing moves. */
+.after { display: grid; grid-template-rows: minmax(6em, auto); align-items: start; padding: var(--space-4) var(--space-6) 0; font-size: var(--fs-tab); }
+.after > * { grid-area: 1 / 1; min-width: 0; }
+.after p + p { margin-top: var(--space-2); }
+.said { visibility: hidden; }
+
+@container (max-width: 400px) {
+  .head { padding: var(--space-5) var(--space-4) var(--space-4); }
+  .plate { margin: 0 var(--space-3); }
+  .after { padding: var(--space-4) var(--space-4) 0; }
+  .dialog > div:last-child:not(.body) { padding: var(--space-3) var(--space-4) var(--space-4); }
+  .trust { padding-inline: var(--space-4); }
+  .about { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
+@media (forced-colors: active) { .plate { border: 1px solid CanvasText; } .start { margin-left: 0; } }

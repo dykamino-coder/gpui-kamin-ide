@@ -16,6 +16,7 @@ vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 import { SourceOfferModal } from './SourceOfferModal'
 import { hasToken, initializing, onePage } from '../../../signals/ui'
 
+Element.prototype.scrollIntoView = () => {}
 const root = document.createElement('div')
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 const chosen = async (front: boolean) => { await act(() => { onePage.value = { name: 'Harbour', front } }); await settle() }
@@ -41,12 +42,13 @@ it('does not read before the page knows whether it is the chosen one', async () 
   await settle()
   expect(bridge.getSources).not.toHaveBeenCalled()
   await chosen(true)
-  expect(boxes()).toHaveLength(2)
+  expect(root.textContent).toContain('Bring everything')
 })
 
 it('goes with the chosen chat, keeps what is selected, and is gone once another page has the answer', async () => {
   await act(() => { initializing.value = false })
   await chosen(true)
+  await press(/^Choose/)
   await act(() => root.querySelector<HTMLInputElement>('[data-source-item="skill/a"] input')!.click())
   const selected = boxes()
   await chosen(false)
@@ -65,14 +67,12 @@ it('sees a transfer to its end in the page it was begun in', async () => {
   bridge.listSource.mockResolvedValue({ source: 'claude', items: [], unreadable: [] })
   await act(() => { initializing.value = false })
   await chosen(true)
-  await act(() => root.querySelector<HTMLInputElement>('label input')!.click())
-  if (!boxes().includes(true)) await act(() => root.querySelector<HTMLInputElement>('label input')!.click())
   await press(/^Bring/)
   await chosen(false)
   expect(root.querySelector('[role=dialog]')).not.toBeNull()
   await act(async () => { done({ brought: ['skill/a', 'skill/b'], failed: [] }) })
   await settle()
-  expect(root.textContent).toContain('2 items brought into Bridge.')
+  expect(root.textContent).toContain('2 items were brought and work here now.')
   await press(/^(Done|Close)$/)
   expect(root.textContent).toBe('')
 })

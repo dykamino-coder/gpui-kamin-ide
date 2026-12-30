@@ -20,7 +20,6 @@ vi.mock('../../../signals/toasts', () => ({ showToast }))
 
 const { SourcesPanel } = await import('./SourcesPanel')
 const { SourceOfferModal } = await import('./SourceOfferModal')
-const { SourceLeftNotice } = await import('./SourceLeftNotice')
 const { hasToken, initializing } = await import('../../../signals/ui')
 
 const item = (key: string, more: Partial<SourceItem> = {}): SourceItem =>
@@ -31,6 +30,7 @@ const guard = item('hook/1f', { name: 'PreToolUse · Bash', description: 'node g
 
 const CLAUDE: SourceInfo = { id: 'claude', name: 'Claude Code', folder: '~/.claude' }
 
+Element.prototype.scrollIntoView = () => {}
 const root = document.createElement('div')
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 const show = async (page: preact.JSX.Element) => { await act(() => render(page, root)); await settle() }
@@ -65,7 +65,7 @@ it('brings what was chosen with what it needs, and nothing before that', async (
   expect(bridge.takeFromSource).not.toHaveBeenCalled()
   await click(button('Bring 2 items'))
   expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['plugin/lint', 'marketplace/shop'])
-  expect(root.textContent).toContain('2 items brought into Bridge.')
+  expect(root.textContent).toContain('2 items brought into KBridge.')
   expect(showToast).not.toHaveBeenCalled()
 })
 
@@ -94,7 +94,7 @@ it('shows how far it is, names what did not come, brings only that again, and gi
   await act(() => end({ brought: ['skill/review'], failed: [failure] }))
   await settle()
   // The reason stands once, in the row; from the result one gets to a row that is not shown.
-  expect(root.querySelector('[role=status]')!.textContent).toBe('1 item brought into Bridge.1 item not brought.ShowRetry')
+  expect(root.querySelector('[role=status]')!.textContent).toBe('1 item brought into KBridge.1 item not brought.ShowRetry')
   expect(row('hook/1f')).toContain('Was not brought: The disk is full.ENOSPC: write')
   await search('review')
   expect(root.querySelector('[data-source-item="hook/1f"]')).toBeNull()
@@ -102,9 +102,9 @@ it('shows how far it is, names what did not come, brings only that again, and gi
   expect(document.activeElement).toBe(box('hook/1f'))
   await click(button('Retry'))
   expect(bridge.takeFromSource).toHaveBeenLastCalledWith('claude', ['hook/1f'])
-  bridge.leaveInSource.mockRejectedValueOnce(new Error('Bridge has no access to ~/.kbridge/sources.json.'))
+  bridge.leaveInSource.mockRejectedValueOnce(new Error('KBridge has no access to ~/.kbridge/sources.json.'))
   await click(button("Don't bring"))
-  expect(row('hook/1f')).toContain('Could not be given up: Bridge has no access to ~/.kbridge/sources.json.')
+  expect(row('hook/1f')).toContain('Could not be given up: KBridge has no access to ~/.kbridge/sources.json.')
   expect(row('hook/1f')).toContain('Was not brought')
   bridge.listSource.mockResolvedValue(listOf(guard))
   await click(button("Don't bring"))
@@ -125,22 +125,32 @@ it('filters and finds, and reads the folder only while the page is shown', async
   const rows = () => [...root.querySelectorAll('[data-source-item]')].map(element => element.getAttribute('data-source-item'))
   await click(button(/^Changed/))
   expect(rows()).toEqual(['skill/deploy'])
-  await click(button(/^All/))
+  await click(button('All'))
   await search('rev')
   expect(rows()).toEqual(['skill/review'])
 })
 
-it('asks at the first start with what was in use selected, and says which hooks do not run', async () => {
+it('asks at the first start for all that was in use with one press, and shows the things and the commands on request', async () => {
   const off = item('plugin/off', { off: true })
   bridge.getSourceOffer.mockResolvedValue({ left: 5, list: listOf(lint, off, item('marketplace/shop'), guard, item('connector/github', { signInAgain: true })) })
   bridge.listSource.mockResolvedValue(listOf(off, item('connector/github', { state: 'same', signInAgain: true })))
   bridge.takeFromSource.mockResolvedValue({ brought: ['plugin/lint', 'marketplace/shop', 'hook/1f', 'connector/github'], failed: [] })
   await show(<SourceOfferModal />)
-  expect(root.querySelector('[role=note]')!.textContent).toBe('These hooks do not run until you bring them:plugin lint: StopPreToolUse · Bash: node guard.mjs')
+  const text = () => root.querySelector('[role=dialog]')!.textContent!
+  expect(text()).toContain('What is turned off in Claude Code is left out.')
+  expect(text()).toContain('If not now, all this stops working here.')
+  expect(text()).not.toMatch(/node guard|New|~\//)
+  await click(button(/^Hooks/))
+  expect(document.activeElement).toBe(box('hook/1f'))
+  expect(row('hook/1f')).toContain('node guard.mjs')
+  expect(row('plugin/lint')).toContain('Runs commands by itself: Stop')
   expect(box('plugin/off').checked).toBe(false)
-  await click(button('Bring 4 items'))
+  expect(button('New')).toBeUndefined()
+  await click(root.querySelector<HTMLElement>('[aria-label=Back]')!)
+  await click(button('Bring everything'))
   expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['plugin/lint', 'marketplace/shop', 'hook/1f', 'connector/github'])
-  expect(root.querySelector('[role=status]')!.textContent).toBe('4 items brought into Bridge.Sign in again in Customize → MCP Servers: github.')
+  expect(root.querySelector('[role=status]')!.textContent).toBe('Sign in again in Customize → MCP Servers: github.')
+  expect(text()).toContain('Your setup from Claude Code is here4 items were brought and work here now.')
   await click(button('Done'))
   expect(root.querySelector('[role=dialog]')).toBeNull()
   expect(showToast).not.toHaveBeenCalled()
@@ -156,22 +166,23 @@ it('is put off with one button, stays open for what failed, and does not come be
   await settle()
   bridge.takeFromSource.mockResolvedValue({ brought: [], failed: [{ key: 'hook/1f', name: guard.name, error: 'No.' }] })
   bridge.listSource.mockResolvedValue(listOf({ ...guard, error: 'No.' }))
-  await click(button('Bring 1 item'))
+  await click(button('Bring everything'))
   expect(root.querySelector('[role=dialog]')!.textContent).toContain('1 item not brought.')
+  await click(button('Show'))
+  expect(row('hook/1f')).toContain('Was not brought: No.')
   await click(button('Not now'))
   expect(bridge.putOffSource).toHaveBeenCalledTimes(1)
   expect(root.querySelector('[role=dialog]')).toBeNull()
   expect(showToast).not.toHaveBeenCalled()
 })
 
-it('says on a first install what is selected, and names the hooks without speaking of a loss', async () => {
+it('speaks of no loss on a first install', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 2, fresh: true, list: listOf(guard, item('plugin/off', { off: true })) })
   await show(<SourceOfferModal />)
   const text = root.querySelector('[role=dialog]')!.textContent!
-  expect(text).toContain('What is turned on in Claude Code is selected.')
-  expect(text).not.toMatch(/no longer|until now|do not run/)
-  expect(root.querySelector('[role=note]')!.textContent).toBe('These hooks run in Bridge only after you bring them:PreToolUse · Bash: node guard.mjs')
-  expect([box('hook/1f').checked, box('plugin/off').checked]).toEqual([true, false])
+  expect(text).toContain('What you have in Claude Code can work here too.')
+  expect(text).toContain('If not now, nothing is copied.')
+  expect(text).not.toMatch(/no longer|until now|stops working/i)
 })
 
 it('is built from the programs found: one after another at the start, side by side on the page, or none', async () => {
@@ -180,9 +191,9 @@ it('is built from the programs found: one after another at the start, side by si
   bridge.getSourceOffer.mockResolvedValue({ left: 1, list: listOf(guard) })
   await show(<SourceOfferModal />)
   const title = () => root.querySelector('h2')?.textContent?.trim()
-  expect(title()).toBe('Bring your things from Claude Code')
+  expect(title()).toBe('Bring your setup from Claude Code?')
   await click(button('Not now'))
-  expect(title()).toBe('Bring your things from Other')
+  expect(title()).toBe('Bring your setup from Other?')
   await click(button('Not now'))
   expect(root.querySelector('[role=dialog]')).toBeNull()
   expect(bridge.putOffSource.mock.calls).toEqual([['claude'], ['other']])
@@ -206,9 +217,10 @@ it('reads a program when its turn comes: what came from the one before is not ne
   bridge.listSource.mockResolvedValue(listOf(item('skill/review', { state: 'same' })))
   await show(<SourceOfferModal />)
   expect(bridge.getSourceOffer.mock.calls).toEqual([['claude']])
-  await click(button('Bring 1 item'))
+  await click(button('Bring everything'))
   await click(button('Done'))
   expect(bridge.getSourceOffer.mock.calls).toEqual([['claude'], ['other']])
+  await click(button('Choose…'))
   expect([box('skill/review').checked, box('skill/deploy').checked]).toEqual([false, true])
 })
 
@@ -216,7 +228,7 @@ it('asks about the other programs when one cannot be read', async () => {
   bridge.getSources.mockResolvedValue([CLAUDE, { id: 'other' as 'claude', name: 'Other', folder: '~/.other' }])
   bridge.getSourceOffer.mockRejectedValueOnce(new Error('busy')).mockResolvedValue({ left: 1, list: listOf(guard) })
   await show(<SourceOfferModal />)
-  expect(root.querySelector('h2')!.textContent).toBe('Bring your things from Other')
+  expect(root.querySelector('h2')!.textContent).toBe('Bring your setup from Other?')
   expect(bridge.putOffSource).not.toHaveBeenCalled()
 })
 
@@ -227,16 +239,4 @@ it('says what is different in Bridge, and what has no place in it', async () => 
   expect(root.textContent).toContain('Stays only in Claude Code: the sandbox; the notify command.')
   await search('style')
   expect(root.textContent).not.toContain('Stays only')
-})
-
-it('keeps saying in Settings what was put off, and opens the choice there', async () => {
-  bridge.getSourceOffer.mockResolvedValue({ left: 2 })
-  bridge.listSource.mockResolvedValue(listOf(guard, item('skill/review')))
-  await show(<SourceLeftNotice />)
-  expect(root.textContent).toContain('2 items from Claude Code are not in Bridge')
-  await click(button('Choose…'))
-  expect(root.querySelector('[role=dialog]')).not.toBeNull()
-  bridge.getSourceOffer.mockResolvedValue({ left: 0 })
-  await show(<SourceLeftNotice key="again" />)
-  expect(root.textContent).toBe('')
 })

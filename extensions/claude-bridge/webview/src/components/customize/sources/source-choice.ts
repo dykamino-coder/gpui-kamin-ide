@@ -16,6 +16,7 @@ export const GROUPS: Array<{ kind: SourceItemKind; title: string; icon: string }
 ]
 
 export type SourceFilter = 'all' | 'new' | 'changed'
+export const FILTER_NAMES: Record<SourceFilter, string> = { all: 'All', new: 'New', changed: 'Changed' }
 
 const FILTERS: Record<SourceFilter, readonly SourceItem['state'][] | null> = {
   all: null, new: ['new'], changed: ['changed', 'both', 'kept'],
@@ -58,27 +59,53 @@ export function neededBy(items: SourceItem[], chosen: ReadonlySet<string>): Map<
   return needed
 }
 
-/** Hooks, also those inside plugins, that run nowhere until they are brought. */
-export function idleHooks(items: SourceItem[]): string[] {
-  return items.filter(wasInUse).flatMap(({ kind, name, description, hooks }) =>
-    kind === 'hook' ? [description ? `${name}: ${description}` : name] : hooks ? [`plugin ${name}: ${hooks.join(', ')}`] : [])
+/** A hook, or a plugin that has some: its commands start without being asked for. */
+export const runsByItself = ({ kind, hooks }: SourceItem): boolean => kind === 'hook' || !!hooks?.length
+
+/** The kinds a person knows by name; the others stand together in one line. */
+const NAMED: readonly SourceItemKind[] = ['plugin', 'hook', 'skill', 'connector']
+
+export interface SummaryLine { title: string; icon: string; about: string; items: SourceItem[] }
+
+/** What there is, in a few lines. */
+export function summaryOf(items: SourceItem[]): SummaryLine[] {
+  const groups = GROUPS.map(group => ({ ...group, items: items.filter(({ kind }) => kind === group.kind) })).filter(group => group.items.length > 0)
+  const named = groups.filter(({ kind }) => NAMED.includes(kind))
+  const others = groups.filter(({ kind }) => !NAMED.includes(kind))
+  const line = ({ kind, title, icon, items: own }: (typeof groups)[number]): SummaryLine => ({
+    title, icon, items: own,
+    about: kind === 'hook' ? 'Commands that run by themselves while an agent works' : own.map(({ name }) => name).join(', '),
+  })
+  if (others.length < 2) return [...named, ...others].map(line)
+  return [...named.map(line), {
+    title: 'And more', icon: 'fa-layer-group', items: others.flatMap(({ items: own }) => own),
+    about: others.map(({ title }) => title).join(', '),
+  }]
 }
 
-const STATES: Record<SourceItem['state'], string> = {
-  new: 'New', changed: 'Changed', both: 'Different', kept: 'Yours', removed: 'Removed', same: 'In Bridge', gone: 'Not found',
+/** Said of a thing only when it sets it apart: most of a first list is new. */
+const STATES: Partial<Record<SourceItem['state'], string>> = {
+  changed: 'Changed', both: 'Different', kept: 'Yours', removed: 'Removed', same: 'In KBridge', gone: 'Not found',
 }
-export const stateName = ({ state }: SourceItem): string => STATES[state]
+export const stateName = ({ state }: SourceItem): string | undefined => STATES[state]
+
+/** The parts a list falls into; none while it is all of one part. */
+export function filtersOf(items: SourceItem[]): SourceFilter[] {
+  const parts = (['new', 'changed'] as const).filter(part => items.some(({ state }) => FILTERS[part]!.includes(state)))
+  return parts.length === 0 || items.every(({ state }) => FILTERS[parts[0]!]!.includes(state)) ? [] : ['all', ...parts]
+}
 
 /** What the person should know before choosing it. */
 export function notesOf(item: SourceItem, needs: string[] | undefined, from: SourceInfo): string[] {
-  const { state, change, off, leadsBack, signInAgain, notes } = item
+  const { state, change, off, leadsBack, signInAgain, notes, hooks } = item
   if (state === 'same') return []
   return [
     ...(change ? [change] : []),
-    ...(state === 'both' ? ['Different here and there: bringing it replaces what Bridge has'] : []),
-    ...(state === 'kept' ? ['You changed it in Bridge: bringing it replaces your version'] : []),
-    ...(state === 'removed' ? ['You removed it from Bridge'] : []),
+    ...(state === 'both' ? ['Different here and there: bringing it replaces what KBridge has'] : []),
+    ...(state === 'kept' ? ['You changed it in KBridge: bringing it replaces your version'] : []),
+    ...(state === 'removed' ? ['You removed it from KBridge'] : []),
     ...(needs ? [`Comes along: needed by ${needs.join(', ')}`] : []),
+    ...(hooks?.length ? [`Runs commands by itself: ${hooks.join(', ')}`] : []),
     ...(off ? [`Turned off in ${from.name}`] : []),
     ...(signInAgain ? ['You will have to sign in again'] : []),
     ...(notes ?? []),
