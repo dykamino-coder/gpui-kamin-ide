@@ -13,7 +13,7 @@ use std::{
 mod delivered;
 mod query;
 use delivered::Delivered;
-use query::{Language, Query};
+use query::Language;
 pub(super) enum Work {
     Open {
         stamp: Stamp,
