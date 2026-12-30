@@ -12,6 +12,9 @@ const base = {
 const newer = { ...base, httpsProxy: 'http://other.example:8080' }
 
 describe('Configuration edits', () => {
+  it('never sends the legacy request pruning limit from the editor', () => {
+    expect(changedSettings(base, { ...base, maxRequests: 9 })).toEqual({})
+  })
   it('saves and clears the mirror independently of proxy restarts and detects concurrent edits', () => {
     const changed = { ...base, githubReleasesMirror: 'https://mirror.example/' }
     const clear = changedSettings(changed, { ...changed, githubReleasesMirror: null })

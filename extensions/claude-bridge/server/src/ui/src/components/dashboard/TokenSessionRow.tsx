@@ -21,11 +21,12 @@ interface TokenSessionRowProps {
   session: SessionRow
   /** A download was just asked for: another waits. */
   downloadBusy: boolean
+  deleteBusy: boolean
   onDownload: () => void
   onDelete: () => void
 }
 
-export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete }: TokenSessionRowProps) {
+export function TokenSessionRow({ session: s, downloadBusy, deleteBusy, onDownload, onDelete }: TokenSessionRowProps) {
   const shortId = s.sessionId.slice(0, 8)
   return (
     <tr style={{ borderBottom: '1px solid var(--border-secondary)' }}>
@@ -108,7 +109,7 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
         >
           <i class="fa-solid fa-download" />
         </button>
-        <button onClick={onDelete} title="Delete chat" class={action.deleteIcon}>
+        <button onClick={onDelete} disabled={deleteBusy} title="Delete chat" class={action.deleteIcon}>
           <i class="fa-solid fa-trash" />
         </button>
       </td>

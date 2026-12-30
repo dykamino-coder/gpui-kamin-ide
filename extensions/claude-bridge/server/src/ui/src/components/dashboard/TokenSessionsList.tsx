@@ -9,7 +9,7 @@ import { createJsonlDownloader } from '../../utils/jsonl-download'
 import { BuildProgress } from './BuildProgress'
 import { engineFilter, EngineFilterTabs, engineLabel } from './engine'
 import { cellStyle, TokenSessionRow } from './TokenSessionRow'
-import { TokenSessions } from './token-sessions'
+import { TokenSessions, type SessionRow } from './token-sessions'
 
 const headStyle = {
   ...cellStyle,
@@ -20,12 +20,6 @@ const headStyle = {
   fontSize: 12,
 }
 const numberHeadStyle = { ...headStyle, textAlign: 'right' as const }
-
-const DELETE_QUESTION = {
-  title: 'Delete chat?',
-  text: 'This chat will be deleted from the server with all its files, for every engine it used. This cannot be undone. What it cost stays in the statistics.',
-  action: 'Delete',
-}
 
 interface TokenSessionsListProps {
   tokenId: string
@@ -60,12 +54,18 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
     }
   }
 
-  async function remove(sessionId: string) {
-    if (!(await ask(DELETE_QUESTION))) return
+  async function remove({ sessionId, title }: SessionRow) {
+    const chat = title ? `“${title}” (${sessionId})` : sessionId
+    if (!(await ask({
+      title: 'Delete chat?',
+      text: `Delete ${chat} and its files from the server for every engine it used? This cannot be undone. Its cost stays in the statistics.`,
+      action: 'Delete',
+    }))) return
     try {
-      await list.remove(sessionId)
+      const warning = await list.remove(sessionId)
+      if (warning) tell('Check remaining files', `${chat}. ${warning}`)
     } catch (error) {
-      tell('The chat was not deleted', messageOf(error))
+      tell('Deletion not confirmed', `${chat}. ${messageOf(error)}. Check the refreshed list before trying again.`)
     }
   }
 
@@ -122,7 +122,8 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
                   session={session}
                   downloadBusy={downloadBusy}
                   onDownload={() => download(session.sessionId)}
-                  onDelete={() => remove(session.sessionId)}
+                  onDelete={() => remove(session)}
+                  deleteBusy={loading}
                 />
               ))}
             </tbody>
