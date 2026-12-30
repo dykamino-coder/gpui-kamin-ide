@@ -41,3 +41,13 @@ button.turn-error-action { display: block; margin-top: var(--space-2); }
   flex: none;
   color: var(--text-muted);
 }
+
+.jsonl-entry.turn-cut {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  padding: var(--space-1) 0;
+}
+.turn-cut .turn-error-mark { color: var(--text-muted); }
+.turn-cut .turn-error-body { white-space: normal; }
+.turn-cut .turn-error-action { display: inline-block; margin: 0 0 0 var(--space-2); }

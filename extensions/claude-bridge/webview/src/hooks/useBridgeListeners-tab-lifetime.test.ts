@@ -278,3 +278,24 @@ it('a replay whose connection drops is ended; the published tree stays', () => {
   emit('onConnectionStateChange', 'dropped', { status: 'disconnected' })
   expect(agentReplays.open('dropped')).toBe(false)
 })
+
+it('disconnect freezes the displayed answer and a new snapshot can still replace it', () => {
+  const emit = listen()
+  const id = 'cut-list'
+  emit('onTabCreated', tab(id))
+  const stub = {
+    type: 'assistant', uuid: 'live', __streaming: true, __streamingActiveBlock: 0,
+    message: { role: 'assistant', id: 'a', content: [{ type: 'text', text: '1. Seed' }] },
+  }
+  const first = () => jsonlEntriesByTab.peek().get(id)?.[0]
+  emit('onStreamingEntry', id, stub)
+  expect(first()?.__streaming).toBe(true)
+  emit('onConnectionStateChange', id, { status: 'disconnected' })
+  expect(first()?.message).toEqual(stub.message)
+  expect(first()?.__streaming).toBe(false)
+  expect(first()?.__streamingActiveBlock).toBeUndefined()
+  emit('onConnectionStateChange', id, { status: 'connected' })
+  emit('onStreamingEntry', id, stub)
+  expect(first()?.__streaming).toBe(true)
+  emit('onTabClosed', id)
+})
