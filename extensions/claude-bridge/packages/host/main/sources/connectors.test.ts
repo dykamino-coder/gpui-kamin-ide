@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { expect, it, vi } from 'vitest'
+import { connectorFiles } from './connectors'
 import { testHome } from './home.test-support'
 import { listSource, takeFromSource } from './transfer'
 
@@ -67,4 +68,14 @@ it('leaves credentials untouched when the connector already has a registration',
     expect(json('.kbridge/mcp.json').mcpServers.docs.url).toBe(url)
     expect(rename.mock.calls.some(([, to]) => String(to).endsWith('credentials.json'))).toBe(false)
   } finally { rename.mockRestore() }
+})
+
+it('imports definitions in order, keeping the last supplied registration', () => {
+  const files = connectorFiles((_name, entry) => ({
+    entry, notes: [String(entry.command)],
+    ...(entry.command === 'first' ? { registration: { clientId: 'registered' } } : {}),
+  }), [{ docs: { command: 'first' } }, { docs: { command: 'second' }, skipped: null }])
+  expect(files.connectors.mcpServers).toEqual({ docs: { command: 'second' } })
+  expect(files.notes?.get('docs')).toEqual(['second'])
+  expect(files.credentials.mcpOAuth).toEqual({ docs: { clientId: 'registered' } })
 })
