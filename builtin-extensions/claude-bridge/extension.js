@@ -79038,6 +79038,11 @@ var CAPABILITY_FIELDS = /* @__PURE__ */ new Set(["type", "sessionId", "id", "cap
 function record5(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
+function receiptOf({ channel, args }) {
+  if (channel !== "session:submission" || !Array.isArray(args) || typeof args[0] !== "string") return void 0;
+  const receipt = args[1];
+  return receipt?.id ? { tabId: args[0], receipt } : void 0;
+}
 function stateKind(channel, payload) {
   const p = record5(payload);
   if (!p) return void 0;
@@ -79055,7 +79060,7 @@ var ViewFrames = class {
   /** Per view, the newest states it was not given: the draft of each chat, and
    *  whether there is a token (under its channel). */
   states = /* @__PURE__ */ new WeakMap();
-  /** Per view and chat, the messages it may still show as on their way. */
+  /** Per view and chat, the messages it was told of and has not heard the end of. */
   waiting = /* @__PURE__ */ new WeakMap();
   /** `view` shows this message as on its way: a catch-up says how it ended. */
   waitsFor(view, tabId, id) {
@@ -79065,13 +79070,23 @@ var ViewFrames = class {
     if (ids) ids.add(id);
     else chats3.set(tabId, /* @__PURE__ */ new Set([id]));
   }
-  /** Whether `view` waits for this message's end, once. */
-  takeWaiting(view, tabId, id) {
-    const chats3 = this.waiting.get(view);
-    const ids = chats3?.get(tabId);
-    if (!ids?.delete(id)) return false;
-    if (!ids.size) chats3.delete(tabId);
-    return true;
+  /** Whether `view` waits for the end of this message, or of any of the chat. */
+  waits(view, tabId, id) {
+    const ids = tabId ? this.waiting.get(view)?.get(tabId) : void 0;
+    return !!ids && (id === void 0 || ids.has(id));
+  }
+  /** `view` is told of a message, or missed a word of it. The host can settle it
+   *  in silence later, so only a last word the view has taken ends the wait. */
+  tells(view, frame) {
+    const told2 = receiptOf(frame);
+    if (told2) this.waitsFor(view, told2.tabId, told2.receipt.id);
+    return frame;
+  }
+  took(view, frame) {
+    const told2 = receiptOf(frame);
+    if (!told2 || !spentReceipt(told2.receipt)) return;
+    const chats3 = this.waiting.get(view), ids = chats3?.get(told2.tabId);
+    if (ids?.delete(told2.receipt.id) && !ids.size) chats3.delete(told2.tabId);
   }
   forgetChat(view, tabId) {
     this.waiting.get(view)?.delete(tabId);
@@ -79080,11 +79095,9 @@ var ViewFrames = class {
   }
   /** `view` did not get this frame. Lost console output and rows are not sent
    *  again from here: the view is told, and asks for the chats it draws. */
-  miss(view, { channel, args }) {
-    if (channel === "session:submission" && Array.isArray(args) && typeof args[0] === "string") {
-      const receipt = args[1];
-      if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id);
-    }
+  miss(view, frame) {
+    const { channel, args } = frame;
+    this.tells(view, frame);
     if (channel === TOKEN_STATE) this.missState(view, TOKEN_STATE, { kind: "event", channel, args });
     if (channel === DRAFT_STATE && Array.isArray(args) && typeof args[0] === "string") this.missDraft(view, args[0], args[1]);
     if (!Array.isArray(args)) return;
@@ -79471,7 +79484,7 @@ var ViewFeed = class {
     if (!visible) this.consoleGone(view);
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view);
-      if (!visible && gap) this.resync.markStale(view);
+      if (visible ? this.frames.waits(view, this.views.get(view)?.one?.chat()) : gap) this.resync.markStale(view);
     }
     const due = this.resync.setVisible(view, visible);
     if (!visible) return;
@@ -79499,11 +79512,10 @@ var ViewFeed = class {
     this.views.saidPacks(view);
     for (const [tabId, id] of waiting5) this.frames.waitsFor(view, tabId, id);
   }
-  /** Which messages that are over `views` still wait for, each asked once;
-   *  undefined: an older page is told of every one. */
+  /** Which messages that are over `views` still wait for; undefined: an older page is told of every one. */
   waitedFor(views) {
     if (!views.every((view) => this.views.readsPacks(view))) return void 0;
-    return (tabId, id) => views.filter((view) => this.frames.takeWaiting(view, tabId, id)).length > 0;
+    return (tabId, id) => views.some((view) => this.frames.waits(view, tabId, id));
   }
   /** One frame to every page that draws it. */
   post(sent) {
@@ -79523,7 +79535,7 @@ var ViewFeed = class {
         continue;
       }
       if (args && !this.frames.admit(view, channel, args)) continue;
-      void this.transport.send(view, this.views.shown(view, frame)).then(
+      void this.transport.send(view, this.views.shown(view, this.frames.tells(view, frame))).then(
         (accepted) => this.delivered(view, resyncable, accepted, frame),
         () => this.delivered(view, resyncable, false, frame)
       );
@@ -79557,7 +79569,7 @@ var ViewFeed = class {
           if (!frame) continue;
           run2.sent();
           this.transport.stream(view, this.views.shown(view, frame), (accepted) => {
-            if (!accepted) this.frames.miss(view, frame);
+            this.frames[accepted ? "took" : "miss"](view, frame);
             if (!run2.current()) return;
             if (!accepted) this.consoleGone(view);
             run2.settled(accepted);
@@ -79572,7 +79584,7 @@ var ViewFeed = class {
   reaching(view, sent) {
     const frame = this.views.meant(view, sent);
     if (!frame || !this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return;
-    if (!this.resync.isHidden(view)) return frame;
+    if (!this.resync.isHidden(view)) return this.frames.tells(view, frame);
     this.missedBy(view, frame);
   }
   /** A resyncable frame did not reach the page: its next reveal catches it up. */
@@ -79584,6 +79596,7 @@ var ViewFeed = class {
     if (!this.views.has(view)) return;
     if (accepted) {
       this.refusing.delete(view);
+      this.frames.took(view, frame);
       return;
     }
     this.frames.forget(view);

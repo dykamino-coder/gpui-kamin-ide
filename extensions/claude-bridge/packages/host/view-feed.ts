@@ -101,7 +101,7 @@ export class ViewFeed {
     // Its resync bookkeeping starts over: a panel reported as not responding is tried again.
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view)
-      if (!visible && gap) this.resync.markStale(view)
+      if (visible ? this.frames.waits(view, this.views.get(view)?.one?.chat()) : gap) this.resync.markStale(view)
     }
     const due = this.resync.setVisible(view, visible)
     if (!visible) return
@@ -136,11 +136,10 @@ export class ViewFeed {
     for (const [tabId, id] of waiting) this.frames.waitsFor(view, tabId, id)
   }
 
-  /** Which messages that are over `views` still wait for, each asked once;
-   *  undefined: an older page is told of every one. */
+  /** Which messages that are over `views` still wait for; undefined: an older page is told of every one. */
   waitedFor(views: readonly vscode.Webview[]): ((tabId: string, id: string) => boolean) | undefined {
     if (!views.every(view => this.views.readsPacks(view))) return undefined
-    return (tabId, id) => views.filter(view => this.frames.takeWaiting(view, tabId, id)).length > 0
+    return (tabId, id) => views.some(view => this.frames.waits(view, tabId, id))
   }
 
   /** One frame to every page that draws it. */
@@ -166,7 +165,7 @@ export class ViewFeed {
         continue
       }
       if (args && !this.frames.admit(view, channel, args)) continue
-      void this.transport.send(view, this.views.shown(view, frame)).then(
+      void this.transport.send(view, this.views.shown(view, this.frames.tells(view, frame))).then(
         accepted => this.delivered(view, resyncable, accepted, frame),
         () => this.delivered(view, resyncable, false, frame),
       )
@@ -204,7 +203,7 @@ export class ViewFeed {
           if (!frame) continue
           run.sent()
           this.transport.stream(view, this.views.shown(view, frame), accepted => {
-            if (!accepted) this.frames.miss(view, frame)
+            this.frames[accepted ? 'took' : 'miss'](view, frame)
             if (!run.current()) return
             if (!accepted) this.consoleGone(view)
             run.settled(accepted)
@@ -220,7 +219,7 @@ export class ViewFeed {
   private reaching(view: vscode.Webview, sent: HostFrame): HostFrame | undefined {
     const frame = this.views.meant(view, sent)
     if (!frame || !this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return
-    if (!this.resync.isHidden(view)) return frame
+    if (!this.resync.isHidden(view)) return this.frames.tells(view, frame)
     this.missedBy(view, frame)
   }
 
@@ -232,7 +231,7 @@ export class ViewFeed {
 
   private delivered(view: vscode.Webview, resyncable: boolean, accepted: boolean, frame: HostFrame): void {
     if (!this.views.has(view)) return
-    if (accepted) { this.refusing.delete(view); return }
+    if (accepted) { this.refusing.delete(view); this.frames.took(view, frame); return }
     this.frames.forget(view)
     if (!resyncable) {
       this.frames.miss(view, frame)

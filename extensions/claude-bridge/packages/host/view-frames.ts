@@ -58,6 +58,13 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
+/** The receipt of one message and its chat. */
+function receiptOf({ channel, args }: { channel?: unknown; args?: unknown }): { tabId: string; receipt: SubmissionUpdate } | undefined {
+  if (channel !== 'session:submission' || !Array.isArray(args) || typeof args[0] !== 'string') return undefined
+  const receipt = args[1] as SubmissionUpdate | undefined
+  return receipt?.id ? { tabId: args[0], receipt } : undefined
+}
+
 /** Which restatable state a frame carries, if any. */
 export function stateKind(channel: string, payload: unknown): Kind | undefined {
   const p = record(payload)
@@ -81,7 +88,7 @@ export class ViewFrames<V extends object> {
    *  whether there is a token (under its channel). */
   private states = new WeakMap<V, Map<string, HostFrame>>()
 
-  /** Per view and chat, the messages it may still show as on their way. */
+  /** Per view and chat, the messages it was told of and has not heard the end of. */
   private waiting = new WeakMap<V, Map<string, Set<string>>>()
 
   /** `view` shows this message as on its way: a catch-up says how it ended. */
@@ -93,13 +100,25 @@ export class ViewFrames<V extends object> {
     else chats.set(tabId, new Set([id]))
   }
 
-  /** Whether `view` waits for this message's end, once. */
-  takeWaiting(view: V, tabId: string, id: string): boolean {
-    const chats = this.waiting.get(view)
-    const ids = chats?.get(tabId)
-    if (!ids?.delete(id)) return false
-    if (!ids.size) chats!.delete(tabId)
-    return true
+  /** Whether `view` waits for the end of this message, or of any of the chat. */
+  waits(view: V, tabId: string | null | undefined, id?: string): boolean {
+    const ids = tabId ? this.waiting.get(view)?.get(tabId) : undefined
+    return !!ids && (id === undefined || ids.has(id))
+  }
+
+  /** `view` is told of a message, or missed a word of it. The host can settle it
+   *  in silence later, so only a last word the view has taken ends the wait. */
+  tells<F extends { channel?: unknown; args?: unknown }>(view: V, frame: F): F {
+    const told = receiptOf(frame)
+    if (told) this.waitsFor(view, told.tabId, told.receipt.id)
+    return frame
+  }
+
+  took(view: V, frame: { channel?: unknown; args?: unknown }): void {
+    const told = receiptOf(frame)
+    if (!told || !spentReceipt(told.receipt)) return
+    const chats = this.waiting.get(view), ids = chats?.get(told.tabId)
+    if (ids?.delete(told.receipt.id) && !ids.size) chats!.delete(told.tabId)
   }
 
   forgetChat(view: V, tabId: unknown): void {
@@ -110,11 +129,9 @@ export class ViewFrames<V extends object> {
 
   /** `view` did not get this frame. Lost console output and rows are not sent
    *  again from here: the view is told, and asks for the chats it draws. */
-  miss(view: V, { channel, args }: { channel?: unknown; args?: unknown }): void {
-    if (channel === 'session:submission' && Array.isArray(args) && typeof args[0] === 'string') {
-      const receipt = args[1] as SubmissionUpdate | undefined
-      if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id)
-    }
+  miss(view: V, frame: { channel?: unknown; args?: unknown }): void {
+    const { channel, args } = frame
+    this.tells(view, frame)
     if (channel === TOKEN_STATE) this.missState(view, TOKEN_STATE, { kind: 'event', channel, args } as HostFrame)
     if (channel === DRAFT_STATE && Array.isArray(args) && typeof args[0] === 'string') this.missDraft(view, args[0], args[1])
     if (!Array.isArray(args)) return
