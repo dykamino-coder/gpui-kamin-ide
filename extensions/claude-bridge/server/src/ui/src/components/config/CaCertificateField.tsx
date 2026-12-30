@@ -1,52 +1,72 @@
 import { FormField } from '../shared/FormField'
 import { action, field } from '../shared/controls'
-import { useEffect, useRef, useState } from 'preact/hooks'
-import { api, type CaCertificateInfo, type ProxySettings } from '../../services/api-client'
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { Signal } from '@preact/signals'
+import { api, type CaCertificateInfo } from '../../services/api-client'
+import { createRequestOwner } from '../../utils/latest-request'
 import { messageOf } from '../../utils/formatters'
 import styles from './CompactConfig.module.css'
 
 /** The corporate CA: upload a file or paste its text; shows what is stored and why a file is refused. */
 export function CaCertificateField({
   caCert,
+  busy,
+  onStart,
   onStored,
   onClear,
 }: {
   caCert: string | null
-  onStored: (settings: ProxySettings) => void
+  busy: Signal<boolean>
+  onStart: () => void
+  onStored: (path: string | null) => void
   onClear: () => void
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [pasting, setPasting] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const saving = busy.value
+  const reads = useMemo(createRequestOwner, [])
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [certificates, setCertificates] = useState<CaCertificateInfo[]>([])
 
-  useEffect(() => {
-    if (!caCert) return setCertificates([])
+  useLayoutEffect(() => {
+    const token = reads.begin()
+    setCertificates([])
+    setError(null)
+    if (!caCert) return
     api
       .getCaCertInfo()
       .then((info) => {
+        if (!reads.isCurrent(token)) return
+        if (info.path !== caCert) return setError('Certificate changed. Reload to review the new settings.')
         setCertificates(info.certificates)
         setError(info.error ?? null)
       })
-      .catch((failure) => setError(`The certificate was not read: ${messageOf(failure)}`))
+      .catch((failure) => {
+        if (reads.isCurrent(token)) setError(`The certificate was not read: ${messageOf(failure)}`)
+      })
   }, [caCert])
 
   async function store(input: File | string) {
-    if (saving) return
-    setSaving(true)
+    if (busy.value) return
+    busy.value = true
+    onStart()
+    reads.begin() // A pasted replacement can have exactly the same path.
     setError(null)
     try {
       const result = await api.uploadCaCert(input)
       setCertificates(result.certificates)
       setPasting(false)
       setText('')
-      onStored(result)
+      onStored(result.caCert)
     } catch (failure) {
-      setError(messageOf(failure))
+      setCertificates([])
+      setError(`Certificate save not confirmed. ${messageOf(failure)}`)
+      const current = await api.getCaCertInfo().catch(() => null)
+      if (current?.path === caCert) setCertificates(current.certificates)
+      else setError(`Certificate save not confirmed. ${messageOf(failure)} Reload to check the current settings.`)
     } finally {
-      setSaving(false)
+      busy.value = false
     }
   }
 
