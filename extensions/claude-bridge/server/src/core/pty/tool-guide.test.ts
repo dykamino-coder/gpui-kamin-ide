@@ -21,7 +21,7 @@ it('describes every registered client tool', () => {
 for (const id of AGENT_ENGINES) {
   it('shows the client tools available through the gateway for ' + id, () => {
     const catalog = sessionToolCatalog({ engine: id, host, registeredTools: [] })
-    const names = new Set(catalog.tools.map(tool => tool.name))
-    expect(tools.filter(name => offeredByBridge(name, id))).toEqual(tools.filter(name => names.has(name)))
+    const names = new Set(catalog.tools.map((tool) => tool.name))
+    expect(tools.filter((name) => offeredByBridge(name, id))).toEqual(tools.filter((name) => names.has(name)))
   })
 }
