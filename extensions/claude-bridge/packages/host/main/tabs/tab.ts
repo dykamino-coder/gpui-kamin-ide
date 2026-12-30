@@ -25,6 +25,8 @@ export interface Tab {
    *  not attach to a server session until the user acts. `syncing`: its start
    *  owns the first connect until the user and project sync settles. */
   waits?: 'dormant' | 'syncing'
+  /** The person took it off the server: it comes back only by their act. */
+  off?: boolean
   /** A card of the chat waits for the person, who does not see it. */
   asks?: boolean
 }
