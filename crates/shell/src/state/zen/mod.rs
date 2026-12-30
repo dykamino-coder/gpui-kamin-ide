@@ -48,6 +48,8 @@ pub(crate) struct Zen {
     reveal: Option<String>,
     /// The chat that gets the keyboard.
     typing: Option<String>,
+    /// Its page, and since when that is loaded.
+    drawn: Option<(String, Instant)>,
     arrival: Arrival,
     /// All pages that were missing have drawn something since.
     loaded: Option<Instant>,
@@ -123,9 +125,15 @@ impl RootView {
                 // It is under the pointer: the canvas stays where it is, and
                 // its page has the keyboard since the press.
                 self.zen.reveal = None;
-                self.zen.typing = None;
-                held::arrived(&chat_view_of(&id), &id);
-                held::leave();
+                let view = chat_view_of(&id);
+                if self.zen.there.contains(&view) {
+                    self.zen.typing = None;
+                    held::arrived(&view, &id);
+                    held::leave();
+                } else {
+                    held::begin(&view, &id);
+                    self.zen.typing = Some(id);
+                }
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
             ZenEvent::Stands(view) => {

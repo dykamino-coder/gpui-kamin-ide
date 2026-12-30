@@ -60,6 +60,9 @@ impl RootView {
                 stand.any(|(chat, place)| chat == id && place.seen(top, h))
             };
             self.zen.typing = active.filter(seen);
+            if self.zen.typing.is_none() {
+                crate::web::held::leave();
+            }
         }
         let now = Instant::now();
         let held = match &self.zen.held {
@@ -101,6 +104,8 @@ impl RootView {
         if let Some(view) = self.zen.takes_keys() {
             self.pending_keyboard_view = Some(view);
             window.request_animation_frame();
+        } else if self.zen.keys_wait() {
+            self.schedule_loader_tick(cx);
         }
         let mut chats = Vec::new();
         for (view, session, at) in shown {
