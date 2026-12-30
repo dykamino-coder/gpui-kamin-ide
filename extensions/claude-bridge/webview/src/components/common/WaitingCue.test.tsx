@@ -22,6 +22,14 @@ it('is silent for a moment, counted once for all who take part in one wait', asy
   expect(quiet(), 'shown as it was, without a new pause').toBe('-500ms')
 })
 
+it('goes on with the wait of its panel in the shell', async () => {
+  vi.stubGlobal('__kaminWaited', 1000)
+  now.mockReturnValue(150)
+  await act(() => render(<First />, root))
+  expect(quiet()).toBe('-750ms')
+  vi.unstubAllGlobals()
+})
+
 it('counts anew when nothing waited in between', async () => {
   now.mockReturnValue(5000)
   await act(() => render(<Then />, root))

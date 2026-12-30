@@ -8,9 +8,13 @@ export const QUIET_MS = 400
 let waiting = 0
 let began: number | undefined
 
-/** When the wait began that the caller is a part of. `since`: the time a new one counts from. */
+/** The panel of this page has waited so long before the page began. */
+const waited = (): number => (window as { __kaminWaited?: number }).__kaminWaited ?? 0
+
+/** When the wait began that the caller is a part of. `since`: the time a new one
+ *  counts from; 0, the start of the page, goes on with the wait of its panel. */
 export function useWait(since?: number): number {
-  const [from] = useState(() => began ??= since ?? performance.now())
+  const [from] = useState(() => began ??= since === 0 ? -waited() : since ?? performance.now())
   useLayoutEffect(() => {
     waiting++
     return () => {

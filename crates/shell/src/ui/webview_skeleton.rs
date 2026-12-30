@@ -1,7 +1,7 @@
 //! Скелет загрузки вебвью-панели и терминальная ошибка загрузки.
 //!
 //! Визуал скелета = ЕДИНЫЙ брендовый лоадер (`chat_switch_skeleton::
-//! brand_loader`): раньше здесь жил собственный шиммер-скелет строк — светлее
+//! waiting_sign`): раньше здесь жил собственный шиммер-скелет строк — светлее
 //! фоном, с прямыми углами и без отступов, «какая-то своя особенная загрузка»
 //! рядом с брендовой шторкой чата. Теперь загрузка везде выглядит одинаково;
 //! от старого остались только подпись ожидания (после трёх секунд — какой
@@ -16,45 +16,51 @@ use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
+use std::time::Duration;
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
 /// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
 const EXPLAIN_AFTER_S: u64 = 3;
+/// A shorter wait is not announced: its sign would only flash.
+pub(crate) const QUIET: Duration = Duration::from_millis(400);
 
 fn card(p: &'static Palette) -> gpui::Div {
     super::webview_body::panel_overlay().child(crate::backdrop::panel_ground(p))
 }
 
-/// Скелет загрузки панели: брендовый лоадер + подпись ожидания.
-pub fn skeleton(seconds: u64, attempts: u32, p: &'static Palette) -> AnyElement {
-    let mut wrap = card(p).flex().flex_col().child(
-        div()
-            .relative()
-            .flex_1()
-            .min_h(px(0.))
-            .child(crate::ui::chat_switch_skeleton::brand_loader(p, "Loading…")),
-    );
-
-    if seconds >= EXPLAIN_AFTER_S {
-        let mut note = format!("Waiting for the extension host to open this panel · {seconds}s");
-        if attempts > 1 {
-            note.push_str(&format!(" · attempt {attempts}"));
-        }
-        wrap = wrap.child(
-            div()
-                .pb(px(m::SPACE_3))
-                .w_full()
-                .text_center()
-                .text_size(px(m::FS_XS))
-                .text_color(rgba(p.text_disabled))
-                .child(note),
-        );
+/// The wait of the page `view`: at first the bare panel, then the sign, and
+/// under it, without moving it, why it takes so long.
+pub fn skeleton(view: &str, waited: Duration, attempts: u32, p: &'static Palette) -> AnyElement {
+    let card = card(p);
+    if waited < QUIET {
+        return card.into_any_element();
     }
-    wrap.into_any_element()
+    let seconds = waited.as_secs();
+    let note = (attempts > 0 && seconds >= EXPLAIN_AFTER_S).then(|| {
+        let again = if attempts > 1 {
+            format!(" · attempt {attempts}")
+        } else {
+            String::new()
+        };
+        format!("Waiting for the extension host to open this panel · {seconds}s{again}")
+    });
+    card.child(crate::ui::chat_switch_skeleton::waiting_sign(view, p))
+        .when_some(note, |card, note| {
+            card.child(
+                div()
+                    .absolute()
+                    .bottom(px(m::SPACE_3))
+                    .w_full()
+                    .text_center()
+                    .text_size(px(m::FS_XS))
+                    .text_color(rgba(p.text_disabled))
+                    .child(note),
+            )
+        })
+        .into_any_element()
 }
-
 /// Терминальное состояние: бюджет resolve исчерпан.
 pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     error_card(

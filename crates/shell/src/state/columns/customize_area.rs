@@ -101,17 +101,19 @@ impl RootView {
                                 // и попытки, иначе подписи не появятся вовсе.
                                 let id = self.cz.customize_contrib.clone().unwrap_or_default();
                                 let owner = crate::host::webview_owner::key(&id);
-                                let secs = self
+                                let waited = self
                                     .view_resolve_start
                                     .get(&owner)
-                                    .map(|t| t.elapsed().as_secs())
-                                    .unwrap_or(0);
+                                    .map(std::time::Instant::elapsed)
+                                    .unwrap_or_default();
                                 let tries =
                                     self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
                                 div()
                                     .relative()
                                     .size_full()
-                                    .child(crate::ui::webview_skeleton::skeleton(secs, tries, p))
+                                    .child(crate::ui::webview_skeleton::skeleton(
+                                        &id, waited, tries, p,
+                                    ))
                                     .into_any_element()
                             };
                             // Хедер `h1` + «Contributed by an

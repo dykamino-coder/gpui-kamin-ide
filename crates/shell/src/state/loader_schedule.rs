@@ -1,13 +1,15 @@
 //! Ограниченная retry-политика провайдера; прогресс не требует display frames.
 
 use super::loader_cover::CoverFrame;
+use crate::ui::webview_skeleton::QUIET;
 use crate::web::PanelLoad;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct PanelCover {
     untracked_since: Option<Instant>,
-    ready_since: Option<Instant>,
+    /// The wait of the panel: for its page and then for the first frame of it.
+    waits_since: Option<Instant>,
 }
 
 impl PanelCover {
@@ -15,30 +17,39 @@ impl PanelCover {
         if phase != PanelLoad::Untracked {
             self.untracked_since = None;
         }
-        if phase != PanelLoad::Ready {
-            self.ready_since = None;
+        match phase {
+            PanelLoad::Ready | PanelLoad::Failed => self.waits_since = None,
+            PanelLoad::Untracked | PanelLoad::Loading => {
+                self.waits_since.get_or_insert(now);
+            }
         }
         match phase {
-            PanelLoad::Untracked => {
-                let since = *self.untracked_since.get_or_insert(now);
-                if now.duration_since(since) >= Duration::from_secs(20) {
-                    CoverFrame::Failed
-                } else {
-                    CoverFrame::Shown(1.0)
-                }
-            }
-            PanelLoad::Loading => CoverFrame::Shown(1.0),
+            // A page that is there needs no cover, also when it was hidden.
+            PanelLoad::Ready => CoverFrame::Hidden,
             PanelLoad::Failed => CoverFrame::Failed,
-            PanelLoad::Ready => {
-                let since = *self.ready_since.get_or_insert(now);
-                let fade = now.duration_since(since).as_secs_f32() / 0.180;
-                if fade < 1.0 {
-                    CoverFrame::Shown(1.0 - fade)
+            PanelLoad::Untracked
+                if now.duration_since(*self.untracked_since.get_or_insert(now))
+                    >= Duration::from_secs(20) =>
+            {
+                CoverFrame::Failed
+            }
+            PanelLoad::Untracked | PanelLoad::Loading => {
+                if self.waited(now) < QUIET {
+                    CoverFrame::Quiet
                 } else {
-                    CoverFrame::Hidden
+                    CoverFrame::Shown
                 }
             }
         }
+    }
+
+    pub(super) fn waits_since(&self) -> Option<Instant> {
+        self.waits_since
+    }
+
+    pub(super) fn waited(&self, now: Instant) -> Duration {
+        self.waits_since
+            .map_or(Duration::ZERO, |since| now.duration_since(since))
     }
 }
 pub(super) const TICK: Duration = Duration::from_millis(250);
@@ -81,28 +92,31 @@ mod tests {
         let mut panel = PanelCover::default();
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
-        assert_eq!(
-            panel.frame(PanelLoad::Untracked, start),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, at(13)),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, at(21)),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Ready, at(23)),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(panel.frame(PanelLoad::Ready, at(24)), CoverFrame::Hidden);
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, at(90)),
-            CoverFrame::Shown(1.0)
-        );
+        assert_eq!(panel.frame(PanelLoad::Untracked, start), CoverFrame::Quiet);
+        assert_eq!(panel.frame(PanelLoad::Loading, at(13)), CoverFrame::Shown);
+        assert_eq!(panel.frame(PanelLoad::Loading, at(21)), CoverFrame::Shown);
+        assert_eq!(panel.frame(PanelLoad::Ready, at(23)), CoverFrame::Hidden);
+        assert_eq!(panel.frame(PanelLoad::Loading, at(90)), CoverFrame::Quiet);
         assert_eq!(panel.frame(PanelLoad::Failed, at(91)), CoverFrame::Failed);
+    }
+
+    #[test]
+    fn a_page_that_is_there_is_shown_without_a_cover_and_a_short_wait_without_a_sign() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // Shown again after Customize: the panel begins anew, its page does not.
+        assert_eq!(
+            PanelCover::default().frame(PanelLoad::Ready, start),
+            CoverFrame::Hidden
+        );
+        let mut panel = PanelCover::default();
+        assert_eq!(panel.frame(PanelLoad::Loading, start), CoverFrame::Quiet);
+        assert_eq!(
+            panel.frame(PanelLoad::Untracked, at(399)),
+            CoverFrame::Quiet
+        );
+        assert_eq!(panel.frame(PanelLoad::Loading, at(400)), CoverFrame::Shown);
+        assert_eq!(panel.waited(at(900)), Duration::from_millis(900));
     }
 
     #[test]
@@ -110,21 +124,11 @@ mod tests {
         let mut panel = PanelCover::default();
         let now = Instant::now();
         let late = now + Duration::from_secs(20);
-        assert_eq!(
-            panel.frame(PanelLoad::Untracked, now),
-            CoverFrame::Shown(1.0)
-        );
+        assert_eq!(panel.frame(PanelLoad::Untracked, now), CoverFrame::Quiet);
         assert_eq!(panel.frame(PanelLoad::Untracked, late), CoverFrame::Failed);
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, late),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Untracked, late),
-            CoverFrame::Shown(1.0)
-        );
+        assert_eq!(panel.frame(PanelLoad::Loading, late), CoverFrame::Shown);
+        assert_eq!(panel.frame(PanelLoad::Untracked, late), CoverFrame::Shown);
     }
-
     #[test]
     fn backoff_waits_for_deadline_and_stays_capped() {
         assert!(!should_retry(1, Some(Duration::from_millis(524))));

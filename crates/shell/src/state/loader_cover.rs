@@ -1,122 +1,73 @@
-//! Шторка переключения: deadline и fade не зависят от декоративной анимации.
+//! What covers a panel while it waits. A wait that is over soon is not
+//! announced; a longer one has one sign until its end; what is there then is
+//! shown at once, without a sign fading over it.
 
-/// Что шторка переключения чата показывает в этом кадре.
+use std::time::{Duration, Instant};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum CoverFrame {
-    /// Шторки нет: грейс, подтверждение внутри грейса или фейд закончен.
+    /// Nothing is covered.
     Hidden,
-    /// Шторка с этой непрозрачностью.
-    Shown(f32),
+    /// The page has nothing to show yet: the ground of the panel, without a sign.
+    Quiet,
+    /// The sign of the wait.
+    Shown,
     /// Срок вышел без подтверждения: ошибка с повтором (H06).
     Failed,
 }
 
-/// Шаг шторки переключения чата за кадр.
+/// The choice of a chat: when it began and when the page had the chat. The chat
+/// before stays on the screen for `quiet`.
 ///
-/// Срок сохраняется: шторка не висит дольше `timeout_ms`.
-/// Молча гаснуть по сроку нельзя: это открыло бы содержимое, которое чат так и не
-/// подтвердил, — прежнюю сессию под новой подсветкой. Поэтому по сроку
-/// показывается ошибка с повтором; запоздавшее подтверждение снимает её тем
-/// же фейдом, что и подтверждение вовремя. Состояние ошибки выводится из
-/// отметок, а не пишется в них, поэтому оно одинаково на каждом кадре.
+/// Молча снимать шторку по сроку нельзя: это открыло бы содержимое, которое чат
+/// так и не подтвердил, — прежнюю сессию под новой подсветкой. Поэтому по сроку
+/// показывается ошибка с повтором; запоздавшее подтверждение снимает и её.
 pub(super) fn cover_step(
-    cover: Option<(std::time::Instant, Option<std::time::Instant>)>,
-    timeout_ms: u128,
-    grace_ms: u128,
-    fade_ms: f32,
+    cover: Option<(Instant, Option<Instant>)>,
+    timeout: Duration,
+    quiet: Duration,
 ) -> CoverFrame {
-    let Some((started, cleared)) = cover else {
-        return CoverFrame::Hidden;
-    };
-    match cleared {
-        None if started.elapsed().as_millis() >= timeout_ms => CoverFrame::Failed,
-        None if started.elapsed().as_millis() < grace_ms => CoverFrame::Hidden,
-        None => CoverFrame::Shown(1.0),
-        // Подтвердилось внутри грейса — шторки не было, гаснуть нечему.
-        Some(t) if t.duration_since(started).as_millis() < grace_ms => CoverFrame::Hidden,
-        Some(t) => {
-            let k = t.elapsed().as_millis() as f32 / fade_ms;
-            if k < 1.0 {
-                CoverFrame::Shown(1.0 - k)
-            } else {
-                CoverFrame::Hidden
-            }
-        }
+    match cover {
+        Some((began, None)) if began.elapsed() >= timeout => CoverFrame::Failed,
+        Some((began, None)) if began.elapsed() >= quiet => CoverFrame::Shown,
+        _ => CoverFrame::Hidden,
     }
 }
 
 #[cfg(test)]
 mod cover_tests {
     use super::CoverFrame;
+    use crate::ui::webview_skeleton::QUIET;
     use std::time::{Duration, Instant};
 
-    const TIMEOUT: u128 = 2500;
-    const GRACE: u128 = 250;
-    const FADE: f32 = 140.0;
+    fn step(age_ms: u64, there: bool, quiet: Duration) -> CoverFrame {
+        let began = Instant::now() - Duration::from_millis(age_ms);
+        let cover = Some((began, there.then(Instant::now)));
+        super::cover_step(cover, Duration::from_millis(2500), quiet)
+    }
 
-    fn step(cover: Option<(Instant, Option<Instant>)>) -> CoverFrame {
-        super::cover_step(cover, TIMEOUT, GRACE, FADE)
+    #[test]
+    fn the_chat_before_stays_for_a_short_wait_and_a_longer_one_has_a_sign() {
+        assert_eq!(step(0, false, QUIET), CoverFrame::Hidden);
+        assert_eq!(step(300, false, QUIET), CoverFrame::Hidden);
+        assert_eq!(step(1000, false, QUIET), CoverFrame::Shown);
+    }
+
+    #[test]
+    fn a_chat_that_is_there_is_shown_at_once() {
+        assert_eq!(step(100, true, QUIET), CoverFrame::Hidden);
+        assert_eq!(step(1000, true, QUIET), CoverFrame::Hidden);
     }
 
     #[test]
     fn host_audit_h06_the_deadline_shows_an_error_with_retry_not_the_old_chat() {
-        // Подтверждения готовности не было, срок давно прошёл.
-        let cover = Some((Instant::now() - Duration::from_millis(3000), None));
-        assert_eq!(step(cover), CoverFrame::Failed);
-        std::thread::sleep(Duration::from_millis(30));
-        assert_eq!(
-            step(cover),
-            CoverFrame::Failed,
-            "the error must not fade away"
-        );
+        assert_eq!(step(3000, false, QUIET), CoverFrame::Failed);
+        assert_eq!(step(4000, true, QUIET), CoverFrame::Hidden, "late is there");
     }
 
     #[test]
-    fn до_срока_без_подтверждения_шторка_непрозрачна() {
-        let cover = Some((Instant::now() - Duration::from_millis(1000), None));
-        assert_eq!(step(cover), CoverFrame::Shown(1.0));
-    }
-
-    #[test]
-    fn запоздавшее_подтверждение_снимает_ошибку_фейдом() {
-        let started = Instant::now() - Duration::from_millis(4000);
-        let cover = Some((started, Some(Instant::now() - Duration::from_millis(70))));
-        let CoverFrame::Shown(opacity) = step(cover) else {
-            panic!("на середине фейда шторка ещё видна");
-        };
-        assert!(
-            opacity > 0.0 && opacity < 1.0,
-            "прозрачность вне диапазона: {opacity}"
-        );
-        let cover = Some((started, Some(Instant::now() - Duration::from_millis(500))));
-        assert_eq!(step(cover), CoverFrame::Hidden);
-    }
-
-    #[test]
-    fn подтверждение_внутри_грейса_шторку_не_показывает() {
-        let started = Instant::now();
-        let cover = Some((started, Some(started + Duration::from_millis(100))));
-        assert_eq!(step(cover), CoverFrame::Hidden);
-    }
-
-    #[test]
-    fn host_audit_retry_cover_shows_at_once_and_fades_on_a_quick_confirmation() {
-        // Повтор из ошибки: шторка уже на экране, грейс 0 — сразу непрозрачна,
-        // а подтверждение в первые миллисекунды гасит её фейдом, а не скрывает.
-        let started = Instant::now();
-        assert_eq!(
-            super::cover_step(Some((started, None)), TIMEOUT, 0, FADE),
-            CoverFrame::Shown(1.0)
-        );
-        let cleared = Some((started, Some(Instant::now())));
-        assert!(matches!(
-            super::cover_step(cleared, TIMEOUT, 0, FADE),
-            CoverFrame::Shown(opacity) if opacity > 0.5
-        ));
-    }
-
-    #[test]
-    fn внутри_грейса_без_подтверждения_шторки_ещё_нет() {
-        assert_eq!(step(Some((Instant::now(), None))), CoverFrame::Hidden);
+    fn host_audit_retry_cover_shows_at_once() {
+        // The error turns into the sign: the old chat is not seen between them.
+        assert_eq!(step(0, false, Duration::ZERO), CoverFrame::Shown);
     }
 }

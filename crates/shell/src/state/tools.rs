@@ -183,7 +183,12 @@ impl RootView {
                     // Its extension has not registered yet: the registry drops
                     // unknown tools as soon as it arrives.
                     self.schedule_loader_tick(cx);
-                    return Some(crate::ui::webview_skeleton::skeleton(0, 0, p));
+                    return Some(crate::ui::webview_skeleton::skeleton(
+                        other,
+                        crate::host_link::t0().elapsed(),
+                        0,
+                        p,
+                    ));
                 };
                 let (label, icon) = (
                     crate::activity::intern(&label),
