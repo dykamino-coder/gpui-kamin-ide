@@ -127,7 +127,7 @@ export function PluginCard({
   )
 
   return (
-    <div class={styles.card}>
+    <div class={styles.slot} data-plugin-slot=""><div class={styles.card}>
       <PluginCardInfo title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
         source={authorDisplay} needsDependency={dependencies?.some(dep => !dep.installed || !dep.enabled)}
         issue={cloneFailed ? 'Files unavailable' : isBrokenMarketplace ? 'This is a marketplace of plugins'
@@ -175,6 +175,6 @@ export function PluginCard({
         <PluginCardActions name={name} marketplace={marketplace} isCached={isCached} enabled={enabled}
           onRefresh={onRefresh} uninstall={uninstall} />
       )}
-    </div>
+    </div></div>
   )
 }

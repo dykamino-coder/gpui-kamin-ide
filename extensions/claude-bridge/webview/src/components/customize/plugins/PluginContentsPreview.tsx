@@ -38,7 +38,7 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
   }
 
   return (
-    <div class={styles.wrap}>
+    <div class={styles.wrap} data-preview-open={open || undefined}>
       <Button variant="ghost" aria-expanded={open}
         size="compact" class={styles.toggle}
         onClick={toggle}

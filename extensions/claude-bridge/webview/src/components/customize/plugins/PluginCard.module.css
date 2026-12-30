@@ -1,5 +1,9 @@
+.slot {
+  --preview-size: min(320px, 42vh);
+  --preview-gap: 6px;
+}
+
 .card {
-  align-self: start;
   background: var(--bg-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);

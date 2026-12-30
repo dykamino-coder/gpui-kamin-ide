@@ -1,7 +1,7 @@
 .wrap {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--preview-gap, 6px);
 }
 
 .toggle { align-self: flex-start; }
@@ -11,7 +11,8 @@
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px;
-  height: min(320px, 42vh);
+  box-sizing: border-box;
+  height: var(--preview-size, min(320px, 42vh));
   overflow-y: auto;
   scrollbar-gutter: stable;
   background: transparent;
