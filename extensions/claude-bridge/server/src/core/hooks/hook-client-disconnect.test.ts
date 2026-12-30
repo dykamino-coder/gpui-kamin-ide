@@ -212,17 +212,17 @@ describe('local SessionStart relay while the IDE disconnects', () => {
     expect(frames.filter((type) => type === 'hook:execute')).toHaveLength(1)
   })
 
-  it('returns the dispatcher timeout as an HTTP envelope', async () => {
+  it('returns a missing receipt as an HTTP envelope', async () => {
     vi.useFakeTimers()
     const ws = client()
     const hookId = seed(ws, 'user', 1)
     const sent = new Promise<void>((resolve) => ws.send.mockImplementation(() => resolve()))
     const pending = request(hookId)
     await sent
-    await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(2500)
     const res = await pending
     expect(res.status).toBe(200)
-    expect((await res.json()).result).toMatchObject({ exitCode: 124, outcome: 'timeout' })
+    expect((await res.json()).result).toMatchObject({ exitCode: 124, outcome: 'timeout', receipt: 'unacknowledged' })
     expect(ws.listenerCount('close')).toBe(0)
   })
 

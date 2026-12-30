@@ -88,7 +88,7 @@ export function MonitorsPanel(): JSX.Element {
                 key={m.id}
                 class={`${styles.chip} ${styles[`chip-${m.status}`] ?? ''}`}
                 onClick={() => setSelectedId(m.id)}
-                title={`${m.pluginName}: ${m.description || m.monitorName}`}
+                title={`${m.pluginName} · ${m.status} · ${m.description || m.monitorName}`}
               >
                 <span class={styles.dot} />
                 <span class={styles.chipLabel}>{m.monitorName}</span>

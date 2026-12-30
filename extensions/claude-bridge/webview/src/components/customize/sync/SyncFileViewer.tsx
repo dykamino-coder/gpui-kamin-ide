@@ -25,7 +25,7 @@ export function SyncFileViewer({ selected, fileData, fileLoading, fileError }: P
   return (
     <>
       <div style="padding:8px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px">
-        <i class="fas fa-file-lines" style="color:var(--accent-primary);font-size:14px" />
+        <i class="fas fa-file-lines" style="color:var(--text-secondary);font-size:14px" />
         <span style="color:var(--text-primary);font-size:var(--fs-code);font-family:var(--font-mono);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title={selected.absPath}>
           {selected.label}
         </span>

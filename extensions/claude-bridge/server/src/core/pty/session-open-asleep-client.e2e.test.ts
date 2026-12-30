@@ -1,29 +1,12 @@
 // The real client opens a real sleeping chat: what it sends by itself after
 // session:created (its permission mode, say) must not start an engine.
-import './session-switch-fixture.test-support'
+import { createChat, port, say } from './session-enabled-engines.test-support'
 import { SessionTab, type SessionTabPorts } from '@kamin/bridge-client/host'
 import { nodeSocketFactory } from '@kamin/bridge-client/node'
-import fs from 'node:fs'
-import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import { Client } from '../../../test-support/session-client'
-import { createChat, port, say, state } from './session-codex-fixture.test-support'
-
-// The administrator enabled Antigravity (it is off by default): without this its
-// rows below would run Claude.
-vi.mock('../engine/engine-enablement', async (original) => ({
-  ...(await original<typeof import('../engine/engine-enablement')>()),
-  engineEnabled: () => true,
-}))
-beforeEach(() => {
-  const home = path.join(state.home, 'antigravity-home')
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
-  const token = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
-  fs.mkdirSync(path.dirname(token), { recursive: true })
-  fs.writeFileSync(token, 'fake-token')
-})
 
 const todos = { historyChanged: () => {}, restoreMirror: () => {}, nextSession: () => todos }
 /** A host without tools, shells or notices: only what the tab itself sends. */

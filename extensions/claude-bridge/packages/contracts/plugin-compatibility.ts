@@ -34,6 +34,7 @@ export interface PluginAgentCompatibility {
 }
 
 export interface PluginCompatibility {
+  iconKey?: string
   id: string
   name: string
   version?: string

@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PluginRegistry } from '../../plugins/registry'
+import { resolveDependencyClosure } from '../../plugins/dependencies'
 import { loadPluginOptions } from '../../plugins/options'
 import { registerBrowseHandlers } from './handlers-browse'
 import { registerContentHandlers } from './handlers-content'
@@ -45,6 +47,23 @@ afterEach(() => {
 })
 
 const state = (rows: any[]) => rows.map(row => [row.name, row.isInstalled, row.isCached])
+
+it('lists references only and resolves the declared icon and skill art through the shared host', async () => {
+  registry({ version: 2, plugins: { [ID]: [{ installPath: cache, version: '1' }] } })
+  put(path.join(cache, '.claude-plugin/plugin.json'), { name: 'lint', icon: './art/brand.svg' })
+  put(path.join(cache, 'skills/run/SKILL.md'), 'Run this')
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>'
+  put(path.join(cache, 'art/brand.svg'), svg)
+  const [row] = await call('plugins:list-installed')
+  expect(JSON.stringify(row)).not.toContain('base64')
+  expect(await call('plugins:catalog-icon', row.iconKey)).toMatch(/^data:image\/svg\+xml;/)
+  const preview = await call('plugins:get-contents', cache)
+  expect(preview.iconKey).toBe(row.iconKey)
+  expect(await call('plugins:catalog-icon', preview.skills[0].iconKey)).toBeNull()
+  put(path.join(cache, 'skills/run/icon.svg'), svg)
+  const again = await call('plugins:get-contents', cache)
+  expect(await call('plugins:catalog-icon', again.skills[0].iconKey)).toMatch(/^data:image/)
+})
 
 it('shows an installed plugin in every list', async () => {
   registry({ version: 2, plugins: { [ID]: [{ installPath: cache, version: '1.2.0' }] } })
@@ -115,4 +134,58 @@ it.each([
   expect(rows.map((row: any) => [row.name, row.counts.lspServers])).toEqual(names.map(name => [name, 1]))
   expect(read.mock.calls.filter(([name]) => name === file)).toHaveLength(1)
   expect(turns).toBeGreaterThanOrEqual(channel.includes('browse') ? 1 : names.length)
+})
+
+it('uses the same switch, options and dependencies everywhere without reading credentials', async () => {
+  registry({ version: 2, plugins: { [ID]: [{ installPath: cache }] } })
+  put(path.join(cache, 'plugin.json'), { dependencies: ['absent'] })
+  put(path.join(cache, '.claude-plugin/plugin.json'), { dependencies: ['absent'], userConfig: { secret: { sensitive: true } } })
+  put(path.join(home, '.kbridge/settings.json'), { enabledPlugins: { [ID]: false } })
+  const read = vi.spyOn(fs, 'readFileSync')
+  const state = { enabled: false, hasOptions: true, dependencies: [{ installed: false, enabled: false, name: 'absent' }] }
+  for (const [channel, arg] of [['list-installed', ''], ['browse-marketplace', 'shop'], ['browse-nested-marketplace', market]]) {
+    const [row] = await call('plugins:' + channel, arg)
+    expect(row).toMatchObject(state)
+  }
+  expect(read.mock.calls.some(([file]) => String(file).endsWith('credentials.json'))).toBe(false)
+})
+
+it('keeps artwork in the authorized checkout even when a catalogue points out through a parent link', async () => {
+  put(path.join(cache, 'plugin/icon.svg'), '<svg/>')
+  fs.symlinkSync(cache, path.join(market, 'through'), 'junction')
+  put(path.join(market, '.claude-plugin/marketplace.json'), { name: 'shop', plugins: [
+    { name: 'absolute', source: { source: 'directory', path: path.join(cache, 'plugin') } },
+    { name: 'ancestor', source: './through/plugin' }, { name: '../../cache/plugin' },
+  ] })
+  for (const [channel, arg] of [['browse-marketplace', 'shop'], ['browse-nested-marketplace', market]]) {
+    const rows = await call('plugins:' + channel, arg)
+    expect(rows).toHaveLength(3)
+    expect(rows.every((r: any) => !r.iconKey)).toBe(true)
+  }
+  expect(await call('plugins:browse-nested-marketplace', cache)).toEqual([])
+})
+
+it('checks the exact marketplace, files and range used by Enable', async () => {
+  const dep = path.join(home, 'dep')
+  const parent = { [ID]: [{ installPath: cache }], 'dep@shop': [{ installPath: market, version: '2.1.0' }] }
+  put(path.join(cache, '.claude-plugin/plugin.json'), {
+    name: 'lint', dependencies: [{ name: 'dep', marketplace: 'partner', version: '^2.0.0' }],
+  })
+  async function show(version?: string) {
+    const extra = version ? { 'dep@partner': [{ installPath: dep, version }] } : {}
+    registry({ version: 2, plugins: { ...parent, ...extra } })
+    const rows = await call('plugins:list-installed')
+    return rows.find((row: { name: string }) => row.name === 'lint').dependencies[0]
+  }
+  const enable = () => resolveDependencyClosure(new PluginRegistry(), ID)
+  expect(await show()).toMatchObject({ installed: false, requested: 'dep@partner ^2.0.0' })
+  expect(enable).toThrow('Missing dependency dep@partner')
+  expect(await show('2.1.0')).toMatchObject({ installed: false, issue: expect.stringContaining('missing files') })
+  expect(enable).toThrow('Missing dependency dep@partner')
+  fs.mkdirSync(dep)
+  const mismatch = await show('1.0.0')
+  expect(mismatch.issue).toContain('does not satisfy ^2.0.0')
+  expect(enable).toThrow(mismatch.issue)
+  expect(await show('2.1.0')).toMatchObject({ installed: true, enabled: true, issue: undefined })
+  expect(enable()).toEqual(['dep@partner'])
 })

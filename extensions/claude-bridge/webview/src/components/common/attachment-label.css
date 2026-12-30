@@ -8,4 +8,3 @@
 }
 .attachment-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-label i { color: var(--text-muted); }
-.attachment-label .fa-folder { color: var(--accent-primary); }

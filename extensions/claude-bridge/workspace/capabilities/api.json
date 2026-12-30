@@ -429,6 +429,28 @@
     }
   },
   {
+    "id": "api:getCatalogIcon",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:plugins:catalog-icon"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
+    "id": "api:getHostTools",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:tools:available"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
     "id": "api:getHomeSync",
     "status": "supported-in-browser-host",
     "provider": "routes",

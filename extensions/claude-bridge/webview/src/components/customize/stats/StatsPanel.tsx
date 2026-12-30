@@ -25,7 +25,7 @@ export function StatsPanel(): JSX.Element {
   return (
     <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto">
       <div style="
-        width:660px;max-width:100%;background:var(--bg-mantle);border:1px solid var(--ring-soft);
+        width:660px;max-width:100%;background:var(--bg-raised);border:1px solid var(--ring-soft);
         border-radius:var(--radius-lg);padding:18px;box-shadow:var(--shadow-card);
         font-variant-numeric:tabular-nums;position:relative
       ">
@@ -65,7 +65,7 @@ export function StatsPanel(): JSX.Element {
       </div>
       {hover && (
         <div
-          style={`position:fixed;left:${hover.x}px;top:${hover.y}px;transform:translate(-50%,-100%);background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-xs);padding:4px 10px;font-size:var(--fs-sm);line-height:1.45;color:var(--text-primary);white-space:pre;pointer-events:none;box-shadow:var(--shadow-mini);z-index:9999`}
+          style={`position:fixed;left:${hover.x}px;top:${hover.y}px;transform:translate(-50%,-100%);background:var(--bg-pop);border:1px solid var(--ring-soft);border-radius:var(--radius-xs);padding:4px 10px;font-size:var(--fs-sm);line-height:1.45;color:var(--text-primary);white-space:pre;pointer-events:none;box-shadow:var(--shadow-mini);z-index:9999`}
         >
           {hover.label}
         </div>

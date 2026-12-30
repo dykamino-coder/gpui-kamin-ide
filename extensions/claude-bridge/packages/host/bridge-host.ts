@@ -28,7 +28,7 @@ import { registerSessionsIPC } from './main/ipc/sessions'
 import { registerSkillsAgentsIPC } from './main/ipc/skills-agents'
 import { registerSyncIPC } from './main/ipc/sync'
 import { registerTabsIPC } from './main/ipc/tabs'
-import { probeHostDeclaration, HostToolCatalog, type HostTraits } from './main/mcp/host-declaration'
+import { registerHostTools, type HostTraits } from './main/ipc/host-tools'
 import type { McpServerManager } from './main/mcp/manager'
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
@@ -206,12 +206,7 @@ export class BridgeHost extends PageHost {
   /** What every session is told of this host when it is created. */
   private describeSessions({ hostTraits, sessionInstructions }: BridgeHostOptions): void {
     const { hooks } = this.tabManager
-    // The tools this host can execute (the registered ones minus those with no
-    // shell, git or preview behind them); the connection caches the result.
-    hooks.hostTools = new HostToolCatalog(async () => {
-      const { getRegisteredTools } = await import('./main/mcp/tool-registry')
-      return probeHostDeclaration(getRegisteredTools(), hostTraits)
-    })
+    hooks.hostTools = registerHostTools(hostTraits)
     // The user's standing instructions are APPENDED server-side to the technical
     // prompt. Read for each session, so an edit takes effect on the next one and
     // follows the CURRENT token (the store keys them by token).

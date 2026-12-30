@@ -60,7 +60,7 @@ export async function buildPluginSnapshots(
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
       const options = loadNonSensitiveOptions(plugin.key, manifest)
 
-      const skillsRefs = pluginSkillRefs(plugin.installPath, manifest)
+      const skillsRefs = await pluginSkillRefs(plugin.installPath, manifest)
 
       // Per Claude's merge contract commands/agents/outputStyles/themes replace
       // their default directory when explicitly declared; skills add to default.

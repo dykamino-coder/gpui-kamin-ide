@@ -2,9 +2,11 @@
 // person's and those of the enabled plugins.
 import path from 'node:path'
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
-import { readCatalogText } from '../ipc/catalog-read'
+import { catalogRows, readCatalogText } from '../ipc/catalog-read'
 import type { SkillRoots } from '../ipc/skill-files'
 import { firstBodyLine } from '../frontmatter'
+import { pluginIcon, skillIcon } from '../catalog-icons/registry'
+import { PluginScan } from '../plugins/scan'
 import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
@@ -71,11 +73,13 @@ const readCommands = (files: readonly { name: string; path: string }[], source: 
     return content === null ? null : parseSkill({ path: file, fileName: path.basename(file), source, content, command: name })
   })
 
-async function ownSkills(folder: string, source: string): Promise<SkillRow[]> {
+async function ownSkills(folder: string, source: string, pictured: boolean): Promise<SkillRow[]> {
+  const artwork = pictured ? new Set<string>() : undefined
   const [skills, commands] = await Promise.all([
-    skillFolders(path.join(folder, 'skills')).then((files) => readSkills(files, source)),
+    skillFolders(path.join(folder, 'skills'), artwork).then((files) => readSkills(files, source)),
     commandFiles(path.join(folder, 'commands')).then((files) => readCommands(files, source)),
   ])
+  if (artwork) attachIcons(skills, folder, artwork)
   return [...skills, ...commands]
 }
 
@@ -99,34 +103,51 @@ async function pluginCommands(root: string, field: unknown, source: string): Pro
   return [...(await readCommands([...files].map(([file, name]) => ({ name, path: file })), source)), ...named]
 }
 
-async function pluginSkills({ name, marketplace, installPath: root }: InstalledPlugin): Promise<SkillRow[]> {
-  const manifest = await readEffectivePluginManifest(root, name, marketplace)
+function attachIcons(rows: SkillRow[], root: string, artwork: Set<string>) {
+  for (const { item } of rows) {
+    if (artwork.has(path.dirname(item.path))) item.iconKey = skillIcon(item.path, root)
+  }
+}
+
+async function pluginSkills(scan: PluginScan, pictured: boolean, { name, marketplace, installPath: root }: InstalledPlugin): Promise<SkillRow[]> {
+  const manifest = await readEffectivePluginManifest(root, name, marketplace, scan)
   const source = `plugin:${name}`
   const files = new Set<string>()
-  for (const { path: at, folder } of await declaredPaths(root, pluginSkillRefs(root, manifest))) {
-    for (const file of folder ? await skillFilesBelow(at) : [at]) if (isSkillFile(file)) files.add(file)
+  const artwork = pictured ? new Set<string>() : undefined
+  for (const { path: at, folder } of await declaredPaths(root, await pluginSkillRefs(root, manifest))) {
+    if (!folder) artwork?.add(path.dirname(at))
+    for (const file of folder ? await skillFilesBelow(at, artwork) : [at]) if (isSkillFile(file)) files.add(file)
   }
   const [commands, skills] = await Promise.all([
     pluginCommands(root, manifest.commands, source),
     readSkills([...files], source),
   ])
-  return [...commands, ...skills]
+  const rows = [...commands, ...skills]
+  if (artwork && rows.length) {
+    const key = await pluginIcon(root, manifest.icon)
+    attachIcons(skills, root, artwork)
+    if (key) for (const { item } of rows) item.pluginIconKey = key
+  }
+  return rows
 }
 
 /** Every skill and command there is, also those only the agent calls. */
-export async function scanSkillRows(cwd: string | null, roots: SkillRoots): Promise<SkillRow[]> {
+export async function scanSkillRows(cwd: string | null, roots: SkillRoots, view?: 'settings'): Promise<SkillRow[]> {
+  const pictured = view === 'settings'
+  const scan = new PluginScan()
   const [project, user, plugins] = await Promise.all([
-    roots.projectClaudeDir ? ownSkills(roots.projectClaudeDir, 'project') : [],
-    ownSkills(roots.userDir, 'user'),
-    listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginSkills))),
+    roots.projectClaudeDir ? ownSkills(roots.projectClaudeDir, 'project', pictured) : [],
+    ownSkills(roots.userDir, 'user', pictured),
+    listEnabledInstalledPlugins({ cwd: cwd ?? undefined }, scan)
+      .then(installed => catalogRows(installed, plugin => pluginSkills(scan, pictured, plugin))),
   ])
   return [...project, ...user, ...plugins.flat()]
 }
 
 /** Those a person can call. */
-export async function scanSkills(cwd: string | null, roots: SkillRoots): Promise<SkillItem[]> {
+export async function scanSkills(cwd: string | null, roots: SkillRoots, view?: 'settings'): Promise<SkillItem[]> {
   const off = switchedOff()
-  return (await scanSkillRows(cwd, roots))
+  return (await scanSkillRows(cwd, roots, view))
     .filter(({ item, kind, place, invocable }) => invocable && !(item.source === 'user' && off.has(`${kind}/${place}`)))
     .map(({ item }) => item)
 }

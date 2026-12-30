@@ -11,7 +11,7 @@
 }
 .jsonl-entry-user {
   padding: var(--chat-pad-y) var(--chat-pad-x);
-  background: var(--bg-base);
+  background: var(--bg-raised);
   border-radius: var(--radius-md);
 }
 /* Shared role-line layout — colour overrides go per type below. */
@@ -26,8 +26,8 @@
   align-items: center;
   gap: 6px;
 }
-.jsonl-entry-user .entry-role { color: var(--accent-primary); font-weight: 600; flex-wrap: wrap; }
-.jsonl-entry-assistant .entry-role { color: var(--accent-maroon); font-weight: 600; }
+.jsonl-entry-user .entry-role { color: var(--text-secondary); font-weight: 600; flex-wrap: wrap; }
+.jsonl-entry-assistant .entry-role { color: var(--text-secondary); font-weight: 600; }
 /* Shared text body — type-specific tone overrides below. */
 .jsonl-entry-user .entry-text,
 .jsonl-entry-system .entry-text {
@@ -38,7 +38,7 @@
 }
 .jsonl-entry-user .entry-text { color: var(--text-primary); }
 .jsonl-entry-system {
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border: 1px solid var(--ring-soft);
   padding: 8px 0 10px;
 }
@@ -80,7 +80,7 @@
   margin: 2px auto 6px;
   padding: 6px 12px;
   list-style: none;
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border-radius: var(--radius-sm);
   line-height: var(--lh-normal);
 }
@@ -140,7 +140,7 @@
   gap: 6px;
   font-size: var(--fs-xs);
   font-weight: 500;
-  color: var(--accent-green);
+  color: var(--text-secondary);
   letter-spacing: 0.08em;
   font-feature-settings: 'ss01';
 }
@@ -150,8 +150,8 @@
   gap: 5px;
 }
 .jsonl-entry-teammate {
-  background: var(--bg-tint-primary);
-  border: 1px solid var(--bg-overlay-hover);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   padding: 8px 12px;
   margin-right: 40px;
 }
@@ -309,7 +309,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 }
 .block-tool-use.expanded {
   margin: 8px 0; border-color: var(--ring-soft);
-  border-radius: var(--radius-md); background: var(--bg-sidebar);
+  border-radius: var(--radius-md); background: var(--bg-raised);
 }
 .block-tool-use:not(.expanded) > .tool-result-inline { display: none; }
 .block-tool-use .tool-header {
@@ -386,7 +386,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 .unknown-block {
   margin: 6px 12px; padding: 8px 12px;
   border: 1px dashed var(--ring-soft); border-radius: var(--radius-sm);
-  background: var(--bg-mantle); color: var(--text-muted);
+  background: var(--bg-raised); color: var(--text-muted);
   font-family: var(--font-mono); font-size: var(--fs-sm);
   white-space: pre-wrap; word-break: break-word;
   max-height: 320px; overflow: auto;
@@ -395,7 +395,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 .block-tool-result {
   margin: 6px 0; border: 1px solid var(--ring-soft);
   border-radius: var(--radius-md); overflow: hidden;
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
 }
 .block-tool-result .result-header,
 .tool-result-inline .result-header {

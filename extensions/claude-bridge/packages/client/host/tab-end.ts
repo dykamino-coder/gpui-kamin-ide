@@ -4,6 +4,7 @@ import { writeFrame } from '../transport/frames.js'
 import { UPDATE_CLOSE_CODE } from '../transport/policy.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
 import type { SentRecord } from '../session/sent-record.js'
+import { CLOSED_WARNING } from '../session/outbox.js'
 import { waitForSessionClosed } from './session-close.js'
 import type { TabSocket } from './session-tab-ports.js'
 import type { TabSession } from './tab-session.js'
@@ -11,6 +12,18 @@ import type { TabSession } from './tab-session.js'
 /** The app ends: `closed` by the person, whose agents end with it, or to restart for an `update`. */
 export type Leaving = 'closed' | 'update'
 export interface DisconnectOptions { endSession?: boolean; linger?: boolean; acknowledged?: boolean; leaving?: Leaving | undefined }
+
+export function disposeTab<S extends TabSocket>(tab: TabSession<S>, opts: Pick<DisconnectOptions, 'endSession' | 'leaving'>): void {
+  if (tab.disposed) return
+  const { core } = tab
+  tab.disposed = true
+  core.desk.returnHeld(CLOSED_WARNING)
+  if (core.handoffWait) core.handoff.end([], false)
+  tab.commands.dispose()
+  tab.disconnect(opts)
+  core.handoffWait = undefined
+  tab.history.clearJsonlCache()
+}
 
 export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: DisconnectOptions): void {
   const { link, history, core } = tab

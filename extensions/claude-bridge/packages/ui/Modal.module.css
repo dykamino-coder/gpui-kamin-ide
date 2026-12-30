@@ -21,9 +21,9 @@
   max-height: min(90vh, 100%);
   overflow: auto;
   color: var(--text-primary);
-  /* sheet-2 is the same colour in embedded pages and the dashboard.
-     Popover and input tokens can coincide, masking the shape of a field. */
-  background: var(--bg-sidebar, var(--bg-secondary));
+  /* Only the native host replaces the page ground with a photo. Elsewhere
+     the second sheet keeps the same contrast against inputs in both clients. */
+  background: var(--dialog-ground, var(--bg-sidebar, var(--bg-secondary)));
   border: 1px solid var(--ring);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal, var(--shadow-xl));

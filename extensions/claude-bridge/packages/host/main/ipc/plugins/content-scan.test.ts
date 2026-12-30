@@ -21,7 +21,8 @@ const manifest = { mcpServers: { example: {} }, hooks, lspServers: { ts: {} } }
 it.each(['plugin.json', '.claude-plugin/plugin.json'])('reads %s once per operation and refreshes on next scan', async file => {
   const target = path.join(root, file)
   fs.writeFileSync(target, JSON.stringify(manifest))
-  const read = vi.spyOn(fs, 'readFileSync')
+  const sync = vi.spyOn(fs, 'readFileSync')
+  const read = vi.spyOn(fs.promises, 'readFile')
   const reads = () => read.mock.calls.filter(([name]) => name === target).length
   const counts = await countPluginContents(root)
   expect(reads()).toBe(1)
@@ -29,6 +30,7 @@ it.each(['plugin.json', '.claude-plugin/plugin.json'])('reads %s once per operat
   fs.writeFileSync(target, JSON.stringify({ ...manifest, mcpServers: { fresh: {} } }))
   const preview = await listPluginContents(root)
   expect(reads()).toBe(2)
+  expect(sync.mock.calls.some(([file]) => file === target)).toBe(false)
   expect(preview.mcpServers).toEqual(['fresh'])
   expect(preview.hooks).toEqual([{ event: 'PreToolUse', matcher: 'Read', type: 'command', summary: 'echo ok' }])
 })
@@ -51,7 +53,7 @@ it.each(['{', '{"hooks":{}}'])('continues from incomplete manifest %s to local d
 
 it('lists a skill without a description when its file cannot be read', async () => {
   fs.writeFileSync(path.join(root, 'SKILL.md'), '---\ndescription: x\n---\n')
-  vi.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(new Error('read failed'))
+  vi.spyOn(fs.promises, 'readFile').mockRejectedValue(new Error('read failed'))
   expect((await listPluginContents(root)).skills).toEqual([{ name: path.basename(root), description: undefined }])
 })
 

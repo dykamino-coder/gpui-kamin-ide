@@ -16,13 +16,21 @@ import { describe, expect, it, vi } from 'vitest'
 describe('codex chat over the Bridge session WebSocket', () => {
   it('gates the chat until an administrator signs in with the device code', async () => {
     const runtime = runtimeMod.codexRuntime()
-    await runtime.logout()
     const client = await Client.open(port)
-    await createChat(client, { engine: 'codex' })
+    expect(await createChat(client, { engine: 'codex' })).toMatchObject({ type: 'session:created', engine: 'codex' })
+    // An existing chat can lose its account. A new one is refused before
+    // there is a session that could acknowledge or dismiss a message.
+    await runtime.logout()
+    const refused = await Client.open(port)
+    expect(await createChat(refused, { engine: 'codex' })).toMatchObject({
+      type: 'session:error',
+      engineRefusal: 'sign-in',
+    })
+    refused.close()
     const receipt = await say(client, 'are you there?', 'gate-1')
     expect(receipt).toMatchObject({ state: 'uncertain' })
     expect(receipt.warning).toContain('not signed in')
-    expect(await client.next((f) => f.type === 'codex:auth')).toMatchObject({ loggedIn: false })
+    await client.next((f) => f.type === 'codex:auth' && f.loggedIn === false)
 
     const dismissedFrom = client.frames.length
     client.send({ type: 'session:submission-action', id: 'gate-1', action: 'dismiss' })

@@ -1,5 +1,6 @@
 // Which plugins are installed and on, for every feature that comes from one.
 import fs from 'fs'
+import { catalogRows } from '../ipc/catalog-read'
 import path from 'path'
 import type { PluginCatalog } from './catalog'
 import { readEffectivePluginManifest } from './effective-manifest'
@@ -105,12 +106,12 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
       }
     }
   }
-  const out: InstalledPlugin[] = []
   const signal = catalog instanceof PluginScan ? catalog.signal : undefined
-  for (const [key, installPath] of installedMap) {
+  const rows = await catalogRows([...installedMap], async ([key, installPath]) => {
     signal?.throwIfAborted()
-    if (enabled.get(key) === false) continue
-    if (!fs.existsSync(installPath)) continue
+    if (enabled.get(key) === false) return
+    if (!await fs.promises.stat(installPath).then(s => s.isDirectory(), () => false)) return
+    signal?.throwIfAborted()
 
     const { name, marketplace } = splitPluginId(key)
     // An explicit settings value wins. Otherwise `defaultEnabled: false`
@@ -119,10 +120,11 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
     if (!enabled.has(key)) {
       const manifest = await readEffectivePluginManifest(installPath, name, marketplace, catalog)
       signal?.throwIfAborted()
-      if (manifest.defaultEnabled === false) continue
+      if (manifest.defaultEnabled === false) return
     }
-    out.push({ name, marketplace, key, installPath })
-  }
+    return { name, marketplace, key, installPath }
+  }, signal ? 1 : 4)
+  const out = rows.filter(row => row !== undefined)
   const explicitlyEnabled = new Set(
     [...enabled].filter(([, value]) => value === true).map(([key]) => key),
   )

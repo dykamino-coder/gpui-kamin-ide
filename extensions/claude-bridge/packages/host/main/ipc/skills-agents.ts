@@ -39,7 +39,7 @@ function skillRoots(cwd: string | null): SkillRoots {
 /** Settings views share a 30-second scan and its concurrent requests. */
 function cachedSkills(cwd: string | null): Promise<SkillItem[]> {
   if (skillsCache && skillsCache.cwd === cwd && Date.now() < skillsCache.expires) return skillsCache.request
-  const request = scanSkills(cwd, skillRoots(cwd)).then(
+  const request = scanSkills(cwd, skillRoots(cwd), 'settings').then(
     (rows) => {
       if (skillsCache?.request === request) skillsCache.expires = Date.now() + 30_000
       return rows

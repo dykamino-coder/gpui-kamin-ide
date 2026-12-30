@@ -24,7 +24,7 @@ export function OAuthFields({
   onUseOAuthChange, onAuthServerUrlChange, onClientIdChange, onClientSecretChange, onScopeChange,
 }: Props): JSX.Element {
   return (
-    <div style="margin-top:12px;padding:12px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
+    <div style="margin-top:12px;padding:12px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
       <Switch
         checked={useOAuth}
         onChange={onUseOAuthChange}
