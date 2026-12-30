@@ -57279,6 +57279,7 @@ var SETTLE_MS = 4e3;
 var SETTLE_HARD_CAP_MS = 6e4;
 var POST_REPLAY_GRACE_MS = 1500;
 var SessionIdleTracker = class {
+  /** `command`: the console ran one of its own commands, no turn has ended. */
   constructor(onIdle) {
     this.onIdle = onIdle;
   }
@@ -57299,6 +57300,8 @@ var SessionIdleTracker = class {
    *  by a key of the console, which a panel or an editor there can take for
    *  itself; an answer that ends the turn says so. */
   stop = null;
+  /** What the work was, as far as the CLI's events and the transcript say. */
+  work;
   /** The person stopped the turn: its end is no news to them. */
   stopped(typed = false) {
     if (!this.wasWorking) return;
@@ -57312,7 +57315,8 @@ var SessionIdleTracker = class {
   /** What the transcript says of the turns. A message that waited for the stop
    *  begins its turn with no idle between; the message of the stopped turn can
    *  come later than the person's Stop, but not later than the written one. */
-  read({ stopped, started: started3, finished: finished3 }) {
+  read({ stopped, started: started3, finished: finished3 }, work) {
+    if (work && this.work !== "turn") this.work = work;
     if (stopped) this.stopped();
     else if (finished3 && this.stop?.typed) this.stop = null;
     if (stopped && this.stop) this.stop.written = true;
@@ -57346,6 +57350,7 @@ var SessionIdleTracker = class {
     if (hookDriven) this.hookSeen = true;
     if (isWorking) {
       if (hookDriven && this.stop?.idle) this.stop = null;
+      if (hookDriven) this.work = "turn";
       this.lastWorkingAt = Date.now();
       this.wasWorking = true;
       if (this.debounceTimer) {
@@ -57362,8 +57367,9 @@ var SessionIdleTracker = class {
       this.debounceTimer = null;
       if (!this.wasWorking) return;
       this.wasWorking = false;
-      const status = this.stop ? "interrupted" : "completed";
+      const status = this.stop ? "interrupted" : this.work === "command" ? "command" : "completed";
       this.stop = null;
+      this.work = void 0;
       if (this.settleActive()) return;
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
       this.onIdle(rawTitle ?? "", status);
@@ -57378,6 +57384,7 @@ var SessionIdleTracker = class {
     }
     this.wasWorking = false;
     this.stop = null;
+    this.work = void 0;
   }
 };
 
@@ -60710,6 +60717,7 @@ function failTabSession(tab, error, awaitClosed) {
 
 // ../packages/client/session/stopped-turn.ts
 init_conversation_records();
+init_transcript_roles();
 var CLAUDE = /* @__PURE__ */ new Set(["[Request interrupted by user]", "[Request interrupted by user for tool use]"]);
 var NOTE = "Interrupted by user";
 function firstText(message) {
@@ -60737,6 +60745,17 @@ function turnBounds(rows3) {
     } else if (conversationRecordKind(row2) === "human") asked3 = true;
   }
   return { stopped: false, started: asked3, finished: finished3 };
+}
+var COMMAND = /<(?:command-name|local-command-stdout|local-command-stderr)>/;
+function workOf(rows3) {
+  let command = false;
+  for (const one of rows3) {
+    const row2 = one;
+    if (row2.isSidechain) continue;
+    if (row2.type === "assistant" || conversationRecordKind(row2) === "human") return "turn";
+    command ||= COMMAND.test(userText(conversationContent(row2)));
+  }
+  return command ? "command" : void 0;
 }
 
 // ../packages/client/host/tab-frame-host.ts
@@ -60814,7 +60833,7 @@ function events(tab) {
       tab.left.read();
     },
     noteLiveRows: (rows3) => {
-      idle.read(turnBounds(rows3));
+      idle.read(turnBounds(rows3), workOf(rows3));
       tab.left.read(rows3);
     },
     withheldRows: (rows3) => tabHooks.withheldRows?.(tabId, rows3),
@@ -62878,7 +62897,7 @@ var TabSession = class {
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry));
     this.idle = new SessionIdleTracker((rawTitle, status) => {
       this.permissions.retryPermissionChoice();
-      if (attentionFor({ kind: "turn-end", status })) tabHooks.onSessionIdle?.(tabId, rawTitle);
+      if (status !== "command" && attentionFor({ kind: "turn-end", status })) tabHooks.onSessionIdle?.(tabId, rawTitle);
     });
   }
   config;
@@ -63457,7 +63476,7 @@ function chatNotices(tabs2, pageVisible, open) {
   const closeNotice = (tabId, requestId) => closeToastsMatching((shown2) => shown2.kind === "question" && shown2.requestId === requestId && shown2.tabId === tabId);
   tabs2.hooks.onSessionIdle = (tabId, rawTitle) => {
     if (onScreen(tabId)) return;
-    spawnToast({ kind: "finished", tabId, title: "Session finished", message: `Tab \xAB${nameOf2(tabId, rawTitle)}\xBB is ready.` });
+    spawnToast({ kind: "finished", tabId, title: "Session finished", message: `\xAB${nameOf2(tabId, rawTitle)}\xBB has answered.` });
   };
   return {
     /** A card came or went, or the person may see another chat now. A card is
@@ -74887,7 +74906,10 @@ var TabManager = class {
     const tab = this.open.byId.get(tabId);
     if (!tab) return;
     this.open.show(tab);
-    if (!tab.waits && tab.connection.getExtendedState().status === "disconnected") tab.connection.connect();
+    if (!tab.waits && tab.connection.getExtendedState().status === "disconnected") {
+      tab.off = void 0;
+      tab.connection.connect();
+    }
     this.open.tellSwitched(tabId);
   }
   /** A dormant tab attaches to its conversation without a user act (restored
@@ -74906,13 +74928,17 @@ var TabManager = class {
     if (!tab) return;
     if (tab.waits === "syncing") tab.waits = void 0;
     if (reason2 === "delete") tab.connection.disconnect({ endSession: true });
-    else tab.connection.disconnectForRebind();
+    else {
+      tab.off = true;
+      tab.connection.disconnectForRebind();
+    }
   }
   /** Connect a disconnected tab again; its stored config resumes the same conversation. */
   reconnectTab(tabId) {
     const tab = this.open.byId.get(tabId);
     if (!tab) return;
     tab.waits = void 0;
+    tab.off = void 0;
     emitPageEvent(this.open.window.webContents, "bridge:console-reset", tabId);
     tab.connection.reconnect();
   }
@@ -84243,11 +84269,13 @@ var NativeRespawnState = class {
         sessionRecordOf(tab, "replace"),
         {
           background: true,
-          dormant: tab.dormant === true,
+          dormant: tab.dormant === true || !tab.off && tab.id !== saved.activeTabId,
           toRead: tab.id !== saved.activeTabId,
           restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt }
         }
       );
+      const opened2 = this.tm.getTab(tab.id);
+      if (opened2 && tab.off) opened2.off = true;
       if (tab.nativeId) {
         this.tabToNative.set(tab.id, tab.nativeId);
         this.nativeToTab.set(tab.nativeId, tab.id);
@@ -84295,6 +84323,7 @@ var NativeRespawnState = class {
           workspacePermission: workspacePermission2,
           permissionSelection: permissionSelection2 && { ...permissionSelection2 },
           dormant,
+          off: this.tm.getTab(id)?.off,
           model: model ?? this.tm.getTab(id)?.config.model,
           nativeId: this.tabToNative.get(id)
         })
