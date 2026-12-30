@@ -26,7 +26,7 @@ export interface BridgeTransport {
   undelivered(frame: unknown): void
 }
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
-import { historyDelivery } from './history-delivery'
+import { historyDelivery, type HistoryBatch } from './history-delivery'
 import type { EventFrame, ReplyFrame, WaitFrame } from './transport-frames'
 type Listener = Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>
 /** `window` receives window-message frames when the port has no private
@@ -36,7 +36,7 @@ export function createBridgeTransport(
   port: HostPort,
   window?: Listener,
   reportFailure: (channel: string, reason: string, shown: boolean) => void = () => {},
-  batchHistory = false,
+  batchHistory?: HistoryBatch,
 ): BridgeTransport {
   let seq = 0
   const generation: string = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`

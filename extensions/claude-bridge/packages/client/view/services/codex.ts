@@ -13,6 +13,10 @@ export function appEnvelope(text: string) {
   return /^<(turn_aborted|subagent_notification|agent_message_board_notification)>[\s\S]*<\/\1>$/.test(text)
 }
 
+export function abortedTurn(text: string) {
+  return text.startsWith('<turn_aborted>') && appEnvelope(text)
+}
+
 export function appContext(text: string) {
   return /^<(?:environment_context|permissions instructions)>/.test(text)
 }
@@ -27,7 +31,7 @@ export function appNotice(text: string, subtype?: string) {
   if (reroute) return 'Switched to ' + plainNotice(reroute[1], 'another model')
   if (subtype === 'configWarning') return plainNotice(text, 'Check your settings')
   if (subtype === 'deprecationNotice') return plainNotice(text, 'A setting is being retired')
-  if (text.startsWith('<turn_aborted>')) return 'Interrupted by user'
+  if (abortedTurn(text)) return 'Interrupted by user'
   if (text.startsWith('<agent_message_board_notification>')) return plainNotice(text, 'Agent message board updated')
   if (text.startsWith('<subagent_notification>')) {
     if (appFailure(text)) return 'Subagent failed'

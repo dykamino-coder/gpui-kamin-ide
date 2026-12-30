@@ -19,10 +19,10 @@ import { hydrateTurnSteps } from '../signals/turn-steps'
 import { hostEditorSelection, hydrateAttachActiveFile } from '../signals/file-viewer'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
-import { savedTabsRead } from '../lib/tabs-read'
+import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from '../lib/tabs-read'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
-import { askHost } from '../lib/page-shown'
+import { askHost, onPageShown } from '../lib/page-shown'
 import { snd } from '../lib/bridge-transport'
 import { SEND } from '@kamin/bridge-contracts/page-channels'
 import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
@@ -33,13 +33,7 @@ import { ownErrors } from '../lib/own-errors'
 
 const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
 
-/**
- * Runs the one-time initialization logic on mount:
- * - Fetches existing tabs from the bridge
- * - Sets the active tab
- * - Requests history only in panels rendering transcript data
- * - Falls back to customize/settings only if no config exists (first launch)
- */
+/** Load the workspace and request history for panels that show it. */
 export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', section?: ToolsSection): void {
   useEffect(() => {
     // Name what THIS panel retains in freeze/OOM reports. The shared heap number
@@ -149,6 +143,22 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       }
     }
 
+    let pinsMissing = false
+    function missingPins(reason: string): void {
+      pinsMissing = true
+      failTabsRestore(reason)
+    }
+    function readPins(): void {
+      pinsMissing = false
+      void ensureSavedTabs(bridge, applyRestoredState).catch(error => {
+        if (disposed || savedTabsWereRead() || error instanceof TabsAccountChanged) return
+        missingPins(error instanceof Error ? error.message : String(error))
+      })
+    }
+    const stopPins = role === 'chat' ? onPageShown(() => {
+      if (pinsMissing && !savedTabsWereRead()) readPins()
+    }) : undefined
+
     async function init(): Promise<void> {
       await readStart()
       if (!layoutRequested && !disposed) {
@@ -156,9 +166,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         const ask = askReading()
         void bridge.getLayout().then(layout => hydrateLayout(ask, layout), () => hydrateLayout(ask))
       }
-      // Start-up reads are re-asked when a reply is lost (INC-2026-0065): a lost
-      // reply used to keep `initializing` true — the loader — forever.
-      // Resolve the token gate before loading tabs and history.
+      // Bound retries so a lost reply cannot leave the loader up forever (INC-2026-0065).
       stage = 'get-config'
       config ??= await readWithRetry('get-config', () => ownErrors(bridge).getConfig())
       hasToken.value = !!(config.serverUrl && config.token)
@@ -168,20 +176,14 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       if (existingTabs.length > 0) tabs.value = mergeInitialTabSnapshot(tabs.value, existingTabs)
       stopWatching?.()
       if (!disposed && role === 'chat') stopWatching = watchReading(bridge, existingTabs)
-      // Always restore persisted state, even when there are no live tabs —
-      // a user who restarts the app with all tabs closed still needs their
-      // pinned chips (as ghosts) so they can click to revive sessions.
-      // Token mismatch returns [] which naturally resets pinned state.
-      try {
-        const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => ownErrors(bridge).restoreTabsState())
-        persisted = undefined
-        if (saved === null) throw new Error('the saved tabs could not be read')
-        if (Array.isArray(saved) && saved.length > 0) applyRestoredState(saved)
+      // The active chat must not wait for a lost reply about pins. An older
+      // host sends them separately. A concurrent save shares the same read.
+      if (role === 'chat') {
+        if (persisted === null) missingPins('the saved tabs could not be read')
+        else if (persisted === undefined) readPins()
+        else if (persisted.length) applyRestoredState(persisted)
         else savedTabsRead()
-      } catch (error) {
-        // The sessions still open; what could not be read is the saved pins and
-        // order — said so, not passed off as "nothing was pinned".
-        failTabsRestore(error instanceof Error ? error.message : String(error))
+        persisted = undefined
       }
       if (existingTabs.length > 0) {
         stage = 'tab:get-active'
@@ -204,8 +206,6 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       }
       // No chat to draw: nothing the page asks waits for one.
       if (existingTabs.length === 0) firstScreenShown()
-      // First launch with no token: the NoTokenGateModal covers the whole UI, and the
-      // navigation stays on the sessions view: with a token the person lands in the chat.
     }
     // `shown`: the page already shows sessions, so a re-read keeps them on screen
     // instead of the start-up loader.
@@ -223,9 +223,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     }
     run()
 
-    // The page is kept across a switch of the open folder (window-scoped view).
-    // What came from the previous folder is dropped and read again by the same
-    // reads a cold start makes; tab content follows the switch to the new chat.
+    // The page survives folder changes. Reload host state for the new folder.
     const unsubFolder = bridge.onWorkspaceFolderChanged?.(() => {
       dropReplies()
       stopHistory?.()
@@ -239,6 +237,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     })
     return () => {
       disposed = true
+      stopPins?.()
       dropReplies()
       stopWatching?.()
       stopReading?.()

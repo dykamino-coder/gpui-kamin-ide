@@ -57,7 +57,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       // Cached for a renderer reload, within the limits of chat-history-memory.ts.
       ctx.pushJsonlCache(entries, msg.replay === true)
       ctx.streams?.reconcile(entries)
-      ctx.batcher.queueMain(entries)
+      ctx.batcher.queueMain(entries, msg.replay === true)
       if (ctx.isRendererMuted?.()) ctx.withheldRows?.(entries)
       if (msg.replay !== true) ctx.noteLiveRows?.(entries)
       break

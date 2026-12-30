@@ -1,3 +1,4 @@
+import { batch } from '@preact/signals'
 // postMessage transport for the Bridge webview ↔ extension host. The core is
 // shared with @kaminide/bridge-browser-client (browser-client/src/transport.ts).
 // The port reads `vscodeApi` live: the browser entry installs its socket before
@@ -26,7 +27,7 @@ function reportFailure(channel: string, reason: string, shown: boolean): void {
   if (!shown) showToast({ type: 'error', title: reason, duration: 0 })
 }
 const transport = createBridgeTransport(port, typeof window === 'undefined' ? undefined : window, reportFailure,
-  true, // paint consecutive history frames together
+  batch, // paint consecutive history frames together
 )
 
 // The native transport reports a dispatched frame whose outcome it gave up on;

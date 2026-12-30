@@ -51,8 +51,8 @@ export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt
   if (status === 'error') {
     return <ProblemMark size={15} reason={error || (transportFailure && failureLabel(transportFailure))} />
   }
-  const pending = nextRetryAt !== undefined && status !== 'connected'
-  const wait = !pending && status !== 'disconnected' && syncWait
+  const wait = status !== 'disconnected' && syncWait
+  const pending = !wait && nextRetryAt !== undefined && status !== 'connected'
   const synced = !wait && !(syncFailed && status === 'connected')
   const label = wait ? `${wait} New messages wait for workspace hooks.`
     : synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`
@@ -63,7 +63,7 @@ export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt
     const left = Math.ceil(remaining / 1000)
     return { text: prefix + retryLabel(left, retryAttempt ?? 0), nextMs: remaining ? remaining - (left - 1) * 1000 : 0 }
   }
-  const tooltip = pending ? countdown().text : error && !reason ? `${label}: ${error}` : prefix + label
+  const tooltip = wait ? label : pending ? countdown().text : error && !reason ? `${label}: ${error}` : prefix + label
   const color = synced ? COLOR[status] : 'var(--accent-yellow)'
   return (
     <span

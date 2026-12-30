@@ -11,7 +11,7 @@ import type { TabSession } from './tab-session.js'
 
 /** The app ends: `closed` by the person, whose agents end with it, or to restart for an `update`. */
 export type Leaving = 'closed' | 'update'
-export interface DisconnectOptions { endSession?: boolean; linger?: boolean; acknowledged?: boolean; leaving?: Leaving | undefined }
+export interface DisconnectOptions { reconnecting?: boolean; endSession?: boolean; linger?: boolean; acknowledged?: boolean; leaving?: Leaving | undefined }
 
 export function disposeTab<S extends TabSocket>(tab: TabSession<S>, opts: Pick<DisconnectOptions, 'endSession' | 'leaving'>): void {
   if (tab.disposed) return
@@ -33,7 +33,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
   const terminal = opts.endSession || tab.disposed
   let waitingForClose = false
   link.halt()
-  tab.start.hooks.cancel()
+  const retryingSync = tab.start.hooks.cancel(opts.reconnecting && !terminal)
   tab.hibernating = false
 
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
@@ -85,7 +85,8 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
   // a reset made the backoff an endless 1 s loop when the CLI dies at its start.
   // The link's stability timer resets it, or the user's own end of the session.
   if (opts.endSession) link.attempt = 0
-  tab.setState({ status: 'disconnected' })
+  if (retryingSync) tab.enterState({ status: 'disconnected' })
+  else tab.setState({ status: 'disconnected' })
 }
 
 /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
@@ -94,8 +95,11 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
 export function failTabSession<S extends TabSocket>(tab: TabSession<S>, error: string, awaitClosed: boolean,
   engineRefusal?: import('../session/engine-description.js').EngineRefusalKind): void {
   const { link, ws } = tab
-  tab.start.hooks.cancel()
-  tab.setState({ ...tab.connection.state, status: 'error', error, engineRefusal })
+  // A server waiting for configuration can time out before the next upload.
+  // Keep that failure through the redial. A held refusal still takes priority.
+  const retryingSync = tab.start.hooks.cancel(!tab.core.heldRefusal && !engineRefusal)
+  if (retryingSync) tab.setState({ status: 'connecting', error })
+  else tab.setState({ ...tab.connection.state, status: 'error', error, engineRefusal })
   // The server stops the CLI after this error and still relays its SessionEnd
   // here; it ends with session:closed. Only a server that announced the
   // protocol promises that message; any other keeps the immediate close.

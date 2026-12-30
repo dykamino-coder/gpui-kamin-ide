@@ -1,3 +1,7 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { planFileCall } from './claude-plan-file'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { EngineDriver } from './engine-driver'
@@ -52,6 +56,52 @@ it("puts Claude's native plan approval into the chat and returns to the mode bef
     },
   })
   expect(session.pendingElicitations.size).toBe(0)
+})
+
+it('shows the file written by this chat when the CLI sends no plan text, without changing the approval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'approval-'))
+  vi.stubEnv('CLAUDE_CONFIG_DIR', dir)
+  try {
+    const transcript = path.join(dir, 'chat.jsonl')
+    const file = path.join(dir, 'plans', 'example.md')
+    const name = (planFilePath: string) => fs.appendFileSync(transcript,
+      JSON.stringify({ type: 'attachment', attachment: { type: 'plan_mode', planFilePath } }) + '\n')
+    name(file)
+    const session = Object.assign(claude(), { inputCount: 1, jsonlWatcher: { getFilePath: () => transcript } })
+    const write = () => planFileCall(session, 'Write', { file_path: file, content: '# Draft' })
+    const show = async (chat: PtySession, expected: string, input = {}) => {
+      vi.mocked(sendToClient).mockClear()
+      const payload = { session_id: chat.id, hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: input }
+      const pending = answerNativePlanApproval(chat, payload as HookInputPayload, new AbortController().signal)
+      expect(sent()).toContainEqual(expect.objectContaining({ type: 'elicitation:request', message: expected }))
+      card(chat).resolve({ action: 'accept' })
+      expect(await pending).toMatchObject({ hookSpecificOutput: { decision: { updatedInput: input } } })
+    }
+    write()
+    planFileCall(session, 'Edit', { file_path: file, old_string: 'Draft', new_string: 'Final' })
+    planFileCall(session, 'Write', { file_path: file.replace('.md', '-agent-b.md'), content: 'Other' })
+    const missing = 'Claude wants to exit plan mode.'
+    await show(claude(), missing)
+    await show(session, '# Final')
+    await show(session, missing)
+    write()
+    await show(session, 'Inline', { plan: 'Inline' })
+    write()
+    fs.writeFileSync(file, 'Changed elsewhere')
+    await show(session, missing)
+    write()
+    endNativePlanApproval(session)
+    await show(session, missing)
+    write()
+    session.inputCount++
+    await show(session, missing)
+    write()
+    name(path.join(dir, 'plans', 'next.md'))
+    await show(session, missing)
+  } finally {
+    vi.unstubAllEnvs()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 // Claude Code ignores a hook's allow for a tool that needs the person (ExitPlanMode)

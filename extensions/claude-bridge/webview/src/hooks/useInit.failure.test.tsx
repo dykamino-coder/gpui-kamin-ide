@@ -11,6 +11,7 @@ vi.mock('../lib/webview-api', async original => ({ ...await original<typeof impo
 import { useInit } from './useInit'
 import { initFailure, initializing } from '../signals/ui'
 import { tabs, activeTabId } from '../signals/tabs'
+import { savedTabsUnread } from '../lib/tabs-read'
 import { tabsPersistState } from '../lib/tabs-persist'
 
 const flush = async () => { for (let i = 0; i < 10; i++) await act(() => Promise.resolve()) }
@@ -38,6 +39,7 @@ let root: HTMLDivElement
 beforeEach(() => {
   root = document.createElement('div')
   document.body.append(root)
+  savedTabsUnread()
   initializing.value = true
   initFailure.value = null
   tabs.value = []
@@ -45,6 +47,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => render(null, root))
+  vi.useRealTimers()
   root.remove()
   delete (window as { kaminBridge?: unknown }).kaminBridge
 })
@@ -72,4 +75,28 @@ it('pins and order that could not be read are reported, not silently reset', asy
   expect(tabsPersistState.value.restoreError).toContain('tabs state unreadable')
   expect(api.showNotification).toHaveBeenCalled()
   expect(initFailure.value, 'the sessions themselves loaded').toBeNull()
+})
+
+it('five lost pin replies leave the chat usable and the next reveal restores pins without a write', async () => {
+  vi.useFakeTimers()
+  const restoreTabsState = vi.fn(() => new Promise<unknown>(() => {}))
+  const saveTabsState = vi.fn()
+  const api = bridge({ restoreTabsState, saveTabsState })
+  ;(window as { kaminBridge?: unknown }).kaminBridge = api
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  expect(initializing.value).toBe(false)
+  expect(api.getActiveTab).toHaveBeenCalledTimes(1)
+  expect(tabs.peek().map(tab => tab.id)).toEqual(['a'])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(restoreTabsState).toHaveBeenCalledTimes(5)
+  expect(tabsPersistState.peek().restoreError).toContain('5 attempts')
+  restoreTabsState.mockResolvedValue([{ id: 'old', title: 'A', cwd: '', pinned: true, order: 0 }])
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flush()
+  expect(tabs.peek()[0]?.pinned).toBe(true)
+  expect(tabsPersistState.peek().restoreError).toBeNull()
+  expect(saveTabsState).not.toHaveBeenCalled()
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(restoreTabsState).toHaveBeenCalledTimes(6)
 })

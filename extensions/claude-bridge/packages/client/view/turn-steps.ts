@@ -181,6 +181,7 @@ export function foldTurnSteps(rows: readonly ChatRow[], options: FoldOptions): {
   folds: Map<string, TurnStepsEntry>
 } {
   const folds = new Map<string, TurnStepsEntry>()
+  if (!rows.some(isStep)) return { rows: rows as ChatRow[], folds }
   const out: ChatRow[] = []
   const starts = turnStarts(rows, options.known)
   const recorded = options.pauses ?? workPauses(rows)

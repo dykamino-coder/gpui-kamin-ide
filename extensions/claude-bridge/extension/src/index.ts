@@ -119,14 +119,14 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(viewLifetimes)
   // A panel that refused its catch-up again and again is not fed snapshots
   // forever: the user is told, and Reload starts its page over.
-  const reloads = new WeakMap<vscode.Webview, { name: string; reload: () => void; warned?: boolean }>()
+  const reloads = new WeakMap<vscode.Webview, { name: string; visible: () => boolean; reload: () => void; warned?: boolean }>()
   host.setResyncStalledHandler(async webview => {
     const panel = reloads.get(webview)
-    if (!panel || panel.warned) return
+    if (!panel?.visible() || panel.warned) return
     panel.warned = true
     try {
       const choice = await vscode.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, 'Reload')
-      if (choice === 'Reload' && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload()
+      if (choice === 'Reload' && panel.visible() && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload()
     } catch (error) {
       console.warn('[bridge] panel recovery failed', error)
     } finally {
@@ -148,7 +148,7 @@ export function activate(context: vscode.ExtensionContext): void {
         }
         load()
         const webview = view.webview
-        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load })
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, visible: () => view.visible, reload: load })
         // The role withholds the per-session firehose (jsonl/streaming/pty) from
         // panels that render none of it — the customize sections get none, the
         // tools panels keep only a projected slice on the webview side. This is

@@ -58,7 +58,7 @@ describe('hibernation state on session:activity', () => {
       ctx,
     )
     expect((sent[0]!.args[1] as Record<string, unknown>).hibernation).toBeUndefined()
-    expect(ctx.trackActivityForIdle).toHaveBeenCalledWith('', true, true)
+    expect(ctx.trackActivityForIdle).toHaveBeenCalledWith('', true, true, false)
     expect(ctx.notifyActivity).toHaveBeenCalledWith(true, true)
   })
 })

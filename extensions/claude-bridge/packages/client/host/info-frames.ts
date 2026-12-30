@@ -133,7 +133,9 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       const activity = (ctx.activity ??= new TabActivity()).read(msg)
       emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, activity)
       if (activity.hibernation || typeof msg.isWorking !== 'boolean') break
-      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven)
+      // Even cliMod:false identifies a console snapshot. Older servers call it
+      // hook-driven too, including when only a local command is running.
+      ctx.trackActivityForIdle(activity.rawTitle, msg.isWorking, activity.hookDriven, typeof msg.cliMod === 'boolean')
       ctx.notifyActivity(msg.isWorking, activity.hookDriven)
       break
     }

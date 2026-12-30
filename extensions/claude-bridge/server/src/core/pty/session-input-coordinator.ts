@@ -34,6 +34,12 @@ export function reconcileSessionInputSurface(session: PtySession, surface: Input
   inputOf(session).show(surface)
 }
 
+/** The prompt can be busy with a command of Bridge, with no answer for the
+ * person to wait for. A native turn may begin without another terminal Enter. */
+export function maintenanceLine(session: PtySession, turnOpen = false): boolean {
+  return inputs.get(session)?.bridgeCommand(turnOpen) ?? false
+}
+
 export function setSessionPromptReady(session: PtySession, promptReady: boolean): void {
   inputOf(session).setPromptReady(promptReady)
 }

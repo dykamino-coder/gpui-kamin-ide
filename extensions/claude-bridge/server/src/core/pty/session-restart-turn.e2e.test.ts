@@ -1,29 +1,14 @@
 // The server stops while a chat off screen is in a turn. Its process outlives
 // its sessions by seconds; the client that reconnects meanwhile must not take
 // the cut turn for a finished one, or the chat stays asleep after the restart.
-import './session-switch-fixture.test-support'
 import { SessionTab, type SessionTabPorts } from '@kamin/bridge-client/host'
 import { nodeSocketFactory } from '@kamin/bridge-client/node'
-import fs from 'node:fs'
-import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
-import { port, state } from './session-codex-fixture.test-support'
+import { port } from './session-enabled-engines.test-support'
 import { publishSubmission } from './submission-receipts'
 import { setServerClosing } from '../server/closing'
 import { stopAcceptingClients } from '../server/ws'
-
-vi.mock('../engine/engine-enablement', async (original) => ({
-  ...(await original<typeof import('../engine/engine-enablement')>()),
-  engineEnabled: () => true,
-}))
-beforeEach(() => {
-  const home = path.join(state.home, 'antigravity-home')
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
-  const token = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
-  fs.mkdirSync(path.dirname(token), { recursive: true })
-  fs.writeFileSync(token, 'fake-token')
-})
 
 const todos = { historyChanged: () => {}, restoreMirror: () => {}, nextSession: () => todos }
 const ports = {
@@ -64,6 +49,8 @@ async function chatInTurn(engine: string, turn: string) {
   chat.tabHooks.onNotRunning = vi.fn()
   chat.connect()
   await vi.waitFor(() => expect(chat.getExtendedState().status).toBe('authenticated'), 20_000)
+  expect(chat.getEngine()).toBe(engine)
+  expect((await core()).getAllSessions()[0]?.engine).toBe(engine)
   const last = (event: string, of: (data: object) => boolean) =>
     page.findLast(([name, , data]) => name === event && of(data as object))?.[2]
   const working = () => last('session:activity', (data) => 'isWorking' in data)
@@ -73,7 +60,7 @@ async function chatInTurn(engine: string, turn: string) {
   chat.submitText(turn, 'turn')
   await vi.waitFor(() => expect(working()).toMatchObject({ isWorking: true }), 20_000)
   const row = (id: string) => last('session:submission', (data) => (data as Row).id === id) as Row | undefined
-  return { chat, row, leftAsleep: chat.tabHooks.onNotRunning }
+  return { chat, row, working, leftAsleep: chat.tabHooks.onNotRunning }
 }
 
 /** index.ts shutdown(): the sessions end, the process still closes its engines
@@ -101,7 +88,7 @@ it.each([
   'a %s chat off screen comes back by itself after the restart that cut its turn: the server %s',
   async (engine, server, turn) => {
     const { getAllSessions } = await core()
-    const { chat, leftAsleep } = await chatInTurn(engine, turn)
+    const { chat, working, leftAsleep } = await chatInTurn(engine, turn)
     chat.setRendererMuted(true)
     const refuses = server !== 'is older and still takes them'
     const gone = await restartServer(refuses)
@@ -113,6 +100,17 @@ it.each([
       },
       { timeout: 20_000, interval: 100 },
     )
+    chat.setRendererMuted(false)
+    await vi.waitFor(() => expect(chat.getExtendedState().status).toBe('authenticated'), 20_000)
+    expect(getAllSessions()[0]?.engine).toBe(engine)
+    await vi.waitFor(() => expect(working()).toMatchObject({ isWorking: false }), 20_000)
+    chat.submitText('/fake-note lighthouse', 'after-restart')
+    await vi.waitFor(() => {
+      const answers = chat.getChatEntries().filter((entry) => entry.type === 'assistant')
+      expect(answers.some((entry) => JSON.stringify(entry.message).includes('harbour'))).toBe(true)
+      expect(answers.filter((entry) => JSON.stringify(entry.message).includes('lighthouse'))).toHaveLength(1)
+      expect(working()).toMatchObject({ isWorking: false })
+    }, 30_000)
   },
   90_000,
 )

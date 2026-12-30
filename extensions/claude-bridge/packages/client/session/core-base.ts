@@ -106,7 +106,7 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     // A manual retry can race the backoff after close already cleared the socket.
     // Retire that timer before opening a replacement, even if construction fails.
     this.link.cancelReconnect()
-    if (this.link.socket) this.host.disconnect({})
+    if (this.link.socket) this.host.disconnect({ reconnecting: true })
     this.link.connect(this.host.endpoint())
   }
 

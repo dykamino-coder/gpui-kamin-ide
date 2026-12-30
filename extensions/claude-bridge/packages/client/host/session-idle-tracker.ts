@@ -106,11 +106,14 @@ export class SessionIdleTracker {
     *  ONE `Stop` of the main turn. On a server that reports the CLI's events a
     *  guessed idle state therefore has to last longer.
    */
-  track(rawTitle: string | undefined, isWorking: boolean, hookDriven = false): void {
+  track(rawTitle: string | undefined, isWorking: boolean, hookDriven = false, consoleSnapshot = false): void {
     if (hookDriven) this.hookSeen = true
     if (isWorking) {
       if (hookDriven && this.stop?.idle) this.stop = null
-      if (hookDriven) this.work = 'turn'
+      // A busy composer may be running only a local command, even one that
+      // leaves no row. A live prompt or answer in read() confirms a turn.
+      if (consoleSnapshot) this.work ??= 'command'
+      else if (hookDriven) this.work = 'turn'
       this.lastWorkingAt = Date.now()
       this.wasWorking = true
       if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null }

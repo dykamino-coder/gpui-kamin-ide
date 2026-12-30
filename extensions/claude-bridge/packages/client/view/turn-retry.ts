@@ -3,6 +3,8 @@
 // still the chat's last word. Nothing repeats by itself: the cut turn may
 // already have run commands.
 import { conversationRecordKind, type ConversationRecord } from '../session/conversation-records.js'
+import { userText } from '../session/transcript-roles.js'
+import { abortedTurn } from './services/codex.js'
 import type { WorkspaceDraft } from '@kamin/bridge-submissions'
 
 export interface TurnRetry {
@@ -16,6 +18,7 @@ export interface TurnRetry {
 
 interface Row extends ConversationRecord {
   uuid?: string
+  submissionId?: string
   retry?: TurnRetry
 }
 
@@ -28,7 +31,11 @@ export function turnRetry(notice: Row, rows: readonly Row[]): TurnRetry | null {
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]!
     if (row.uuid === notice.uuid) passed = true
-    else if (conversationRecordKind(row) === 'human') return passed && !!row.uuid && retry.uuids.includes(row.uuid) ? retry : null
+    else if ((row.type === 'user' && row.submissionId) || conversationRecordKind(row) === 'human') {
+      // Old transcripts stored the engine's stop as a user row.
+      if (passed && row.type === 'user' && !row.submissionId && abortedTurn(userText(row.message?.content).trim())) continue
+      return passed && !!row.uuid && retry.uuids.includes(row.uuid) ? retry : null
+    }
   }
   return null
 }

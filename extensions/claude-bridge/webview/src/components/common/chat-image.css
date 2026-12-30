@@ -4,6 +4,14 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* Inline results remount when a streamed tool becomes a folded step.
+   Reserve the same slot before observation, through decode and after eviction. */
+.inline-thumbnail {
+  display: inline-grid;
+  place-items: center;
+  width: 140px;
+  height: 108px;
+}
 .chat-image-thumb, .chat-image-zoom {
   display: inline-block;
   vertical-align: middle;

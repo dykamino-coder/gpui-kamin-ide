@@ -67,6 +67,21 @@ beforeEach(async () => {
 })
 afterEach(async () => { await act(() => render(null, root)); root.remove(); vi.unstubAllGlobals() })
 
+it('keeps the sync warning above the same draft throughout a retry', async () => {
+  await type('draft')
+  const tab = tabs.peek()[0]!
+  const workspaceSyncWait = 'Check file access. Retrying automatically.'
+  const notice = () => root.querySelector('.workspace-sync-notice')
+  for (const state of [{ status: 'connected' }, { status: 'connecting', nextRetryAt: Date.now() + 1000 },
+    { status: 'connecting' }, { status: 'connected' }] as const) {
+    await act(() => { tabs.value = [{ ...tab, ...state, workspaceSyncWait, workspaceSyncFailed: true }] })
+    expect(notice()?.textContent).toContain(workspaceSyncWait)
+    expect(field().value).toBe('draft')
+  }
+  await act(() => { tabs.value = [tab] })
+  expect(notice()).toBeNull()
+})
+
 it('puts it behind the stored text, also when the person goes on to another chat', async () => {
   await type('words')
   expect(field().readOnly).toBe(false)
