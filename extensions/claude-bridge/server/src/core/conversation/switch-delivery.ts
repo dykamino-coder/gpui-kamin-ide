@@ -1,7 +1,7 @@
 // The joining engine has its session open: the history is written into it.
 
 import { sizeIfPresent } from '../utils/file-state'
-import { buildHandoff, readHandoff } from '../engine/handoff'
+import { handoffFromRows, readHandoff } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
 import { readSingleEngineSwitches } from './switch-record'
 import { syncNative, type ContinuationFallback, type ConversationContinuation } from './continuation'
@@ -12,7 +12,7 @@ import { nativeTranscriptPath } from './native-paths'
 import { warnLog } from '../logging'
 import { loadManifest, saveManifest } from './manifest'
 import { lineCountBefore, wholeLinesEnd } from './log-read'
-import { readLogEntriesWithSwitches, rowsWithSwitches } from './switched-log'
+import { rowsWithSwitches } from './switched-log'
 import { readSegmentDelivery } from './delivery-read'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchPlan } from './switch-types'
@@ -91,10 +91,7 @@ export async function deliverOpened(
             },
           )
         : !manifest && readSingleEngineSwitches(log).length > 0
-          ? buildHandoff(
-              (await readLogEntriesWithSwitches(log, range.from, range.to)).map((i) => i.entry),
-              source,
-            )
+          ? await handoffFromRows(rowsWithSwitches(log, range.from, range.to), source)
           : await readHandoff(log, source, { from: range.from, to: range.to })
     plan.segment.pendingContext = handoff?.text ?? null
     plan.segment.contextBytes = handoff ? Buffer.byteLength(handoff.text) : 0
