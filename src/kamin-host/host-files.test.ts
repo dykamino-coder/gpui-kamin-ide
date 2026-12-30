@@ -1,8 +1,10 @@
+import type * as Promises from "node:fs/promises"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, it, vi } from "vitest"
 import { mirrorSessions } from "./exthost-bridge/child.js"
 import { buildServiceMethods, disposeServices } from "./services/index.js"
+import { loadSessions } from "./services/seed-sessions.js"
 import { initSessions, listSessions, newSessionInFolder, reimportBridgeSessions, setActiveSession } from "./services/sessions.js"
 import { getWorkspaceFolder } from "./services/workspace.js"
 import { deferred, testDirectories } from "./test-directories.js"
@@ -61,6 +63,37 @@ it("refuses legacy removal on a damaged source and confirms only after publishin
     expect(await reimportBridgeSessions()).toBe(0)
     expect(await readFile(join(dir, "sessions.json"), "utf8")).toContain('"conversationId":"demo"')
     expect(listSessions().sessions).toHaveLength(1)
+  } finally {
+    vi.unstubAllEnvs()
+    await disposeServices()
+  }
+})
+
+it("checks both historical formats on disk and refuses deletion if the source changed", async () => {
+  const dir = tmp()
+  vi.stubEnv("APPDATA", dir)
+  try {
+    initSessions(dir, vi.fn())
+    await disposeServices()
+    const legacy = join(dir, "Electron")
+    await mkdir(legacy)
+    const file = join(legacy, "open-claude-bridge-config.json")
+    await writeFile(file, JSON.stringify({
+      savedSessionsByToken: { demo: [{ conversationId: "label", label: 7 }] },
+      savedSessions: [{ conversationId: "flat" }],
+    }))
+    expect(await reimportBridgeSessions()).toBe(2)
+    expect(loadSessions(dir).get().sessions.map(row => row.name)).toEqual(["7", "Session"])
+    await writeFile(file, JSON.stringify({ savedSessions: [{ conversationId: "invalid", cwd: {} }] }))
+    await expect(reimportBridgeSessions()).rejects.toThrow(/original files/)
+    expect(listSessions().sessions).toHaveLength(2)
+    await writeFile(file, "{}")
+    const fs = await vi.importActual<typeof Promises>("node:fs/promises")
+    vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+      await fs.writeFile(file, JSON.stringify({ savedSessions: [{ conversationId: "late" }] }))
+      await fs.writeFile(...args)
+    })
+    await expect(reimportBridgeSessions()).rejects.toThrow(/original files/)
   } finally {
     vi.unstubAllEnvs()
     await disposeServices()

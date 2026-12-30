@@ -1,9 +1,11 @@
 //! Native session mutations publish snapshots to the shell and extension listeners.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
+import { trackWrite } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
-import { loadSessions, readLegacySessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
+import { verifyImport, loadSessions, readLegacySessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
 import { appendSession, projectFor } from "./session-records.js"
 
+let root: string
 let store: JsonStore<Persisted>
 const state = (): Persisted => store.get()
 export const sessionsAvailable = (): boolean => store.available
@@ -16,6 +18,7 @@ const changeListeners = new Set<Listener>()
 const activeListeners = new Set<(session: KaminSession | null) => void>()
 
 export function initSessions(dataDir: string, bc: Broadcast): void {
+  root = dataDir
   const source = loadSessions(dataDir)
   store = source
   broadcast = bc
@@ -34,7 +37,7 @@ export function initSessions(dataDir: string, bc: Broadcast): void {
   else source.onRecovery(() => { start(true) })
 }
 
-function importBridgeSessions(force = false, files?: string[]): number {
+function importBridgeSessions(force = false, files?: (string | undefined)[]): number {
   if (state().bridgeImported && !force) return 0
   const imported = seedSessions(state(), findOrCreateProject, files, force)
   state().bridgeImported = true
@@ -50,9 +53,12 @@ function importBridgeSessions(force = false, files?: string[]): number {
 /** Force a deduplicated rescan before the old Bridge configuration is removed. */
 export function reimportBridgeSessions(): Promise<number> {
   state() // Refuse a rescan until the native index is available.
-  return readLegacySessions(true).then(async files => {
+  return trackWrite(async () => {
+    const files = await readLegacySessions(true)
     const imported = importBridgeSessions(true, files)
+    const expected = state().sessions
     if (!await JsonStore.flushAll()) throw new Error("Saving imported sessions failed")
+    await verifyImport(root, files, expected)
     return imported
   })
 }

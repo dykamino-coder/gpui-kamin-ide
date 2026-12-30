@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { KaminProject, KaminSession } from "../../api/types.js"
 import { JsonStore } from "../json-store.js"
+import { record } from "../store-recovery.js"
 import { repairSessions } from "./store-repairs.js"
 
 export interface Persisted {
@@ -38,7 +39,19 @@ export function reconcile(store: JsonStore<Persisted>) {
   return state
 }
 
-interface LegacyBridgeSavedSession { conversationId?: string; cwd?: string; label?: string; folderName?: string; lastActivity?: string }
+type LegacyBridgeSavedSession = ReturnType<typeof legacyRow>
+
+function legacyRow(value: unknown) {
+  if (!record(value) || typeof value.conversationId !== "string" || !value.conversationId.trim()) throw new Error()
+  const field = (key: string) => {
+    const v = value[key]
+    if (v == null) return undefined
+    if (typeof v === "string") return v
+    if (key === "label" && typeof v === "number" && Number.isFinite(v)) return String(v)
+    throw new Error()
+  }
+  return { conversationId: value.conversationId, cwd: field("cwd"), label: field("label"), folderName: field("folderName"), lastActivity: field("lastActivity") }
+}
 
 function legacyPaths(): string[] {
   const appData = process.env.APPDATA
@@ -50,15 +63,15 @@ function legacyPaths(): string[] {
     : []
 }
 
-export async function readLegacySessions(beforeRemoval = false): Promise<string[]> {
+export async function readLegacySessions(beforeRemoval = false): Promise<(string | undefined)[]> {
   const files = await Promise.all(legacyPaths().map(async path => {
-    try { return await readFile(path, "utf8") }
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(await readFile(path)) }
     catch (error) {
       if (beforeRemoval && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error
       return undefined
     }
   }))
-  return files.filter(file => file !== undefined)
+  return files
 }
 
 function bootFiles(): string[] {
@@ -68,7 +81,7 @@ function bootFiles(): string[] {
 }
 
 /** Deduplicate by conversation ID, including on forced reimport. */
-export function seedSessions(state: { sessions: KaminSession[] }, findOrCreateProject: (path: string | null) => KaminProject, files = bootFiles(), beforeRemoval = false): number {
+export function seedSessions(state: { sessions: KaminSession[] }, findOrCreateProject: (path: string | null) => KaminProject, files: (string | undefined)[] = bootFiles(), beforeRemoval = false): number {
   const seen = new Set<string>()
   for (const s of state.sessions) {
     const cid = (s.metadata?.bridge as { conversationId?: string } | undefined)?.conversationId
@@ -82,18 +95,19 @@ export function seedSessions(state: { sessions: KaminSession[] }, findOrCreatePr
   // must never give the uninstaller permission to remove the originals.
   const rows: LegacyBridgeSavedSession[] = []
   for (const file of files) {
+    if (file === undefined) continue
     try {
-      const raw = JSON.parse(file) as { savedSessionsByToken?: Record<string, (LegacyBridgeSavedSession | null)[]> } | null
-      const groups = raw?.savedSessionsByToken ?? {}
-      if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof groups !== "object" || Array.isArray(groups)) throw new Error()
-      for (const group of Object.values(groups)) {
-        if (!Array.isArray(group)) throw new Error()
-        for (const row of group) {
-          if (!row?.conversationId || typeof row.conversationId !== "string") {
-            if (beforeRemoval) throw new Error()
-            continue
-          }
-          rows.push(row)
+      const raw: unknown = JSON.parse(file)
+      if (!record(raw)) throw new Error()
+      const groups = raw.savedSessionsByToken === undefined ? {} : raw.savedSessionsByToken
+      if (!record(groups)) throw new Error()
+      const lists = Object.values(groups)
+      if (raw.savedSessions !== undefined) lists.push(raw.savedSessions)
+      for (const list of lists) {
+        if (!Array.isArray(list)) throw new Error()
+        for (const entry of list) {
+          try { rows.push(legacyRow(entry)) }
+          catch (error) { if (beforeRemoval) throw error }
         }
       }
     } catch {
@@ -118,4 +132,18 @@ export function seedSessions(state: { sessions: KaminSession[] }, findOrCreatePr
   }
   if (added.length) state.sessions = [...state.sessions, ...added]
   return added.length
+}
+
+// The uninstall RPC authorizes removal. Check the actual published document
+// with the boot repair rules, including rows deduplicated on a previous run.
+export async function verifyImport(root: string, files: (string | undefined)[], expected: KaminSession[]): Promise<void> {
+  const fail = (): never => { throw new Error("Cannot confirm Bridge import. The original files are still needed.") }
+  const data: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await readFile(join(root, "sessions.json"))))
+  if (!record(data)) return fail()
+  repairSessions(data, fail)
+  const ids = (sessions: KaminSession[]) => sessions.map(s => (s.metadata?.bridge as { conversationId?: string } | undefined)?.conversationId)
+  const saved = new Set(ids(data.sessions as KaminSession[]))
+  if (ids(expected).some(id => id && !saved.has(id))) fail()
+  const current = await readLegacySessions(true)
+  if (files.length !== current.length || files.some((text, i) => text !== current[i])) fail()
 }
