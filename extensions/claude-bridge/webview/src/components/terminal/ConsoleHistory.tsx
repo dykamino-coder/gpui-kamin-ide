@@ -4,6 +4,8 @@ import { useBridge } from '../../hooks/useBridge'
 import { askHost } from '../../lib/page-shown'
 import { isBrowserHost } from '../../lib/webview-api'
 import { engineInfo } from '../../signals/agent'
+import { tabs } from '../../signals/tabs'
+import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import { getJsonlEntries } from '../../signals/jsonl-store'
 import { displayedMessage } from '../../signals/message-display'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -43,6 +45,10 @@ export function ConsoleHistory({ tabId, reason, standalone }: { tabId: string; r
     return off
   }, [native, tabId])
   const rows = recent(tabId, native ? tail : getJsonlEntries(tabId))
+  const current = engineInfo(tabs.value.find(t => t.id === tabId)?.engine)
+  const move = engineSwitchByTab.value.get(tabId)
+  const note = move ? engineSwitchLabel(move.step, engineInfo(move.engine).name, current.name) : reason
+  const starting = `Starting console for ${current.cliName}…`
   const log = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
@@ -52,14 +58,14 @@ export function ConsoleHistory({ tabId, reason, standalone }: { tabId: string; r
       <div ref={log} class={styles.messages}>
         {rows.length ? 'Recent messages from this chat' : 'No recent messages'}
         {rows.map(({ user, engine, text, clock }) => <div class={styles.row}>
-          <strong class={user ? styles.user : styles.agent}>{user ? '❯ You' : '● ' + engineInfo(engine).name}</strong>  {clock}
+          <strong class={user ? styles.user : styles.agent}>{user ? '❯ You' : '● ' + (engine ? engineInfo(engine) : current).name}</strong>  {clock}
           <div class={styles.text}>{text}</div>
         </div>)}
       </div>
       <div class={styles.status}>
-        {reason ? <span role="status">{reason}</span> : rows.length
-          ? <QuietNote>Starting console…</QuietNote>
-          : <WaitingCue compact title="Starting console…" />}
+        {note ? <div role="status"><span>{note}</span></div> : rows.length
+          ? <QuietNote>{starting}</QuietNote>
+          : <div role="status"><WaitingCue compact title={starting} /></div>}
       </div>
     </div>
   )
