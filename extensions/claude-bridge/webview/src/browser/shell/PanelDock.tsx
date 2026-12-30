@@ -5,7 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useRef, useState } from 'preact/hooks'
 import type { Panel, ShellState, Slot } from '@kamin/bridge-contracts/workspace-shell'
 import { shellState, updateShell } from './state'
-import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { WorkspaceMenu } from './WorkspaceMenu'
 
 const titles: Record<Panel, string> = { chat: 'KBridge Chat', console: 'KBridge Console', agents: 'Agents' }
 const icons: Record<Panel, string> = { chat: 'fa-comment', console: 'fa-terminal', agents: 'fa-users' }
@@ -20,8 +20,6 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
   const state = shellState.value
   const [menu, setMenu] = useState<Slot | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  useEscapeLayer(menu !== null, escapePriority.menu, () => { setMenu(null); opener.current?.focus() }, () => menuRef.current)
   const [dragging, setDragging] = useState<Panel | null>(null)
   const hasRight = state.panels.right.length > 0
   const hasBottom = state.panels.bottom.length > 0
@@ -34,11 +32,11 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
         <Button size="bare" class={'ws-panel-tab' + (state.active[slot] === panel ? ' selected' : '')} role="tab" aria-selected={state.active[slot] === panel}
           draggable onDragStart={e => { setDragging(panel); e.dataTransfer?.setData('application/x-workspace-panel', panel) }} onDragEnd={() => setDragging(null)}
           onClick={() => updateShell({ type: 'activate', panel })}><i class={'fas ' + icons[panel]} />{titles[panel]}</Button>)}</div>
-      <Button size="bare" class="ws-icon" aria-label={slot + ' panel menu'} onClick={e => { opener.current = e.currentTarget; setMenu(menu === slot ? null : slot) }}><i class="fas fa-ellipsis" /></Button>
-      {menu === slot && <div ref={menuRef} class="ws-dock-menu" role="menu">
+      <Button size="bare" class="ws-icon" aria-haspopup="menu" aria-expanded={menu === slot} aria-label={slot + ' panel menu'} onClick={e => { opener.current = e.currentTarget; setMenu(menu === slot ? null : slot) }}><i class="fas fa-ellipsis" /></Button>
+      {menu === slot && <WorkspaceMenu class="ws-dock-menu" label={slot + ' panel menu'} opener={opener.current} close={() => setMenu(null)}>
         {state.panels[slot].map(panel => <div key={panel}><strong>{titles[panel]}</strong>{slots.filter(s => s !== slot).map(target =>
-          <Button size="bare" onClick={() => { updateShell({ type: 'move', panel, slot: target }); setMenu(null) }}>Move to {target}</Button>)}</div>)}
-      </div>}
+          <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { updateShell({ type: 'move', panel, slot: target }); setMenu(null) }}>Move to {target}</Button>)}</div>)}
+      </WorkspaceMenu>}
     </div>)}
     {(['chat', 'console', 'agents'] as Panel[]).map(panel => {
       const slot = panelSlot(panel)

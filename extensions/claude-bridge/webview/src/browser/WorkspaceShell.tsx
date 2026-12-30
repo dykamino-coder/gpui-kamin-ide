@@ -1,7 +1,8 @@
 import { ShellDivider } from './shell/ShellDivider'
 import { Button } from '../components/ui/Button'
 import { Strip } from '../components/ui/Strip'
-import { useCallback, useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { WorkspaceMenu } from './shell/WorkspaceMenu'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import { Mark } from '../components/common/Mark'
 import { ChatRoot } from '../roots/ChatRoot'
@@ -29,6 +30,7 @@ import './shell/workspace-dock.css'
 export function WorkspaceShell({ signOut }: { signOut: () => void }) {
   useEffect(connectShell, [])
   const [more, setMore] = useState(false)
+  const moreButton = useRef<HTMLButtonElement>(null)
   const settings = sidebarMode.value === 'customize'
   const state = shellState.value
   // Compact navigation belongs to this view. Never rewrite the shared desktop layout on resize.
@@ -108,8 +110,12 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
         <Strip items=".ws-rail > button" />
         <Button size="bare" class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-gear" /></Button>
         <Button size="bare" class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></Button>
-        <Button size="bare" class="ws-icon" aria-label="More workspace actions" onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></Button>
-        {more && <div class="ws-more-menu"><Button size="bare" onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</Button><Button size="bare" onClick={() => { showSettings(); setMore(false) }}>Settings</Button><Button size="bare" onClick={signOut}>Sign out</Button></div>}
+        <Button size="bare" class="ws-icon" aria-label="More workspace actions" buttonRef={moreButton} aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></Button>
+        {more && <WorkspaceMenu class="ws-more-menu" label="More workspace actions" opener={moreButton.current} close={() => setMore(false)}>
+          <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</Button>
+          <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { showSettings(); setMore(false) }}>Settings</Button>
+          <Button size="bare" role="menuitem" data-menu-item="" onClick={signOut}>Sign out</Button>
+        </WorkspaceMenu>}
       </nav>
       {(compact ? drawer : state.sidebarVisible) && <div class="ws-sidebar-frame">
         <div hidden={settings}><SessionSidebar onOpen={closeDrawer} /></div>
