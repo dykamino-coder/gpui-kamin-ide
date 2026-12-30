@@ -1,5 +1,6 @@
 //! Запросы поиска и чтения: find-in-files, символы воркспейса, файл, команды.
 
+use super::registry;
 use crate::events::EdEvent;
 pub use crate::events::ShellEvent;
 use crate::host_link::client;
@@ -82,21 +83,15 @@ pub fn request_commands(tx: Sender<ShellEvent>) {
         let Ok(snap) = client.request("kamin:registry:snapshot", vec![]) else {
             return;
         };
-        let cmds = snap
-            .get("commands")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|c| {
-                        Some(crate::ui::command_palette::CommandItem {
-                            id: c.get("id")?.as_str()?.to_string(),
-                            title: c.get("title")?.as_str()?.to_string(),
-                            category: c.get("category").and_then(Value::as_str).map(String::from),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let cmds = registry::commands(&snap)
+            .map(
+                |(id, title, category)| crate::ui::command_palette::CommandItem {
+                    id: id.into(),
+                    title: title.into(),
+                    category: category.map(String::from),
+                },
+            )
+            .collect();
         let _ = tx.try_send(ShellEvent::Commands(cmds));
         let _ = tx.try_send(palette_gate(&snap));
     });
@@ -106,24 +101,10 @@ pub fn request_commands(tx: Sender<ShellEvent>) {
 pub(crate) fn palette_gate(snap: &Value) -> ShellEvent {
     // `contributes.menus.commandPalette` + ключи контекста реестра:
     // без них палитра показывает команды, которые оригинал прячет
-    let gate: Vec<(String, String)> = snap
-        .get("menus")
-        .and_then(|m| m.get("commandPalette"))
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|m| {
-                    Some((
-                        m.get("command")?.as_str()?.to_string(),
-                        m.get("when")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string(),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let gate = registry::rows(&snap["menus"]["commandPalette"])
+        .iter()
+        .filter_map(registry::command_when)
+        .collect();
     let ctx: Vec<(String, Value)> = snap
         .get("contextKeys")
         .and_then(Value::as_object)
