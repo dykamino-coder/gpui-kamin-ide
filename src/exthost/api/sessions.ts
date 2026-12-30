@@ -4,7 +4,7 @@
 // methods. Mirrors the Diagnostics registry + the editors.ts listener-bridge so
 // the future Bridge VSIX can drive sessions with real vscode `Event<T>`.
 import type { KaminProject, KaminSession, SessionsSnapshot } from "../../api/types.js"
-import type { SessionsHost } from "../host-services.js"
+import type { SessionEditorSelection, SessionsHost } from "../host-services.js"
 import { EventEmitter } from "./shared.js"
 
 /** vscode-style change event — added/removed/changed sessions since the last fire. */
@@ -40,6 +40,11 @@ function sameProjectIds(a: readonly KaminProject[], b: readonly KaminProject[]):
 
 export class SessionsApi {
   private readonly sessionsEmitter = new EventEmitter<SessionsChangeEvent>()
+  private readonly editorEmitter = new EventEmitter<string>()
+  readonly onDidChangeEditorSelection = this.editorEmitter.event
+  getEditorSelection(id: string): SessionEditorSelection | null {
+    return this.host.getEditorSelection?.(id) ?? null
+  }
   private readonly activeEmitter = new EventEmitter<KaminSession | undefined>()
   private readonly projectsEmitter = new EventEmitter<readonly KaminProject[]>()
   /** Real `vscode.Event<T>` — the returned Disposable goes into `subscriptions`. */
@@ -61,6 +66,8 @@ export class SessionsApi {
       host.onChange((next) => { this.diff(next) }),
       host.onActiveChange((session) => { this.activeEmitter.fire(session ?? undefined) }),
     ]
+    const editors = host.onEditorSelectionChange?.(id => { this.editorEmitter.fire(id) })
+    if (editors) this.subs.push(editors)
   }
 
   dispose(): void { for (const s of this.subs) s.dispose() }

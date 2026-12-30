@@ -40,7 +40,19 @@ declare module "kaminide" {
   /** Mirrors `vscode.Event<T>` — the returned Disposable goes into subscriptions. */
   export type Event<T> = (listener: (e: T) => unknown, thisArgs?: unknown, disposables?: Disposable[]) => Disposable
 
+  /** Выделение в файле этой сессии. Строки с 1 включительно, text пуст у курсора. */
+  export interface SessionEditorSelection {
+    readonly path: string
+    readonly startLine: number
+    readonly endLine: number
+    readonly text: string
+  }
+
   export interface SessionsApi {
+    /** API 2.5.0+. Снимок не зависит от фокуса, null при отсутствии файла или данных. */
+    getEditorSelection?(sessionId: string): SessionEditorSelection | null
+    /** API 2.5.0+. Передаёт id сессии, включая закрытие её файла. */
+    readonly onDidChangeEditorSelection?: Event<string>
     /** All sessions, live. */
     readonly all: readonly KaminSession[]
     /** All projects, live. */

@@ -120,6 +120,8 @@ export function buildStorageHost(requestRenderer: SecretRelay): StorageHost {
 export function buildSessionsHost(deps: ChildDeps): SessionsHost {
   const { call } = deps
   return {
+    getEditorSelection: editors.getSessionEditor,
+    onEditorSelectionChange: editors.onSessionEditorChange,
     list: () => deps.sessions.snapshot(),
     getActive: () => deps.sessions.active(),
     onChange: (fn) => deps.sessions.onChange(fn),
