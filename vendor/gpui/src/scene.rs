@@ -2216,6 +2216,7 @@ pub struct PolychromeSprite {
     /// image fills cells of this size laid from `bounds.origin` over all of
     /// `bounds`, each cell exactly as a sprite of that cell would draw it.
     /// Zero: one image stretched over `bounds`.
+    /// For keyed pages only, the vertical fade interval (empty by default).
     pub pattern: Size<ScaledPixels>,
     /// KaminIDE patch: the colour the image is mixed with, by its alpha
     /// (`Window::paint_backdrop_image`). Transparent: the image alone. The

@@ -223,3 +223,25 @@ fn a_page_behind_a_change_of_theme_keeps_giving_its_old_ground_away() {
 }
 
 mod images;
+
+#[test]
+fn only_the_inside_of_each_page_edge_loses_coverage() {
+    devices(|r, name| {
+        let background = image(r, page(|_, _| [60.0, 80.0, 100.0]));
+        let foreground = image(r, page(|_, _| [240.0; 3]));
+        let panel = sprite(background, None, 0.0, 32.0);
+        let mut feed = sprite(foreground, Some(KEYS[0]), 0.0, 32.0);
+        let base = frame(r, [panel, feed]);
+        feed.pattern = gpui::size(gpui::ScaledPixels(6.0), gpui::ScaledPixels(26.0));
+        let faded = frame(r, [panel, feed]);
+        for y in 0..SIDE {
+            let before = rgb(&base, 16, y);
+            let after = rgb(&faded, 16, y);
+            if y == 6 || y == 25 {
+                assert!(after[0] > 60.0 && after[0] < before[0], "{name} {y}");
+            } else {
+                assert_eq!(after, before, "{name} {y}");
+            }
+        }
+    });
+}

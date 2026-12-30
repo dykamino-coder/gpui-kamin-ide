@@ -3634,6 +3634,18 @@ impl Window {
         corner_radii: Corners<Pixels>,
         texture: &ExternalTexture,
     ) {
+        self.paint_external_texture_px_with_fade(bounds_px, corner_radii, texture, None);
+    }
+
+    /// KaminIDE patch: keyed pages can fade inside a vertical interval in page
+    /// device pixels. Extend either end past the page to leave that end sharp.
+    pub fn paint_external_texture_px_with_fade(
+        &mut self,
+        bounds_px: Bounds<DevicePixels>,
+        corner_radii: Corners<Pixels>,
+        texture: &ExternalTexture,
+        fade: Option<std::ops::Range<DevicePixels>>,
+    ) {
         self.invalidator.debug_assert_paint();
         let (pad, wash) = crate::scene::page_sprite(texture.1);
         let scale_factor = self.scale_factor();
@@ -3653,7 +3665,13 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             wash,
-            pattern: crate::Size::default(),
+            pattern: match fade {
+                Some(span) if pad & crate::SPRITE_KEYED != 0 => size(
+                    ScaledPixels(span.start.0 as f32),
+                    ScaledPixels(span.end.0 as f32),
+                ),
+                _ => crate::Size::default(),
+            },
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
