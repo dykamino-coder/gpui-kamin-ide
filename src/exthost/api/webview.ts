@@ -119,6 +119,12 @@ export class Webviews {
   }
 
   /** Start restoration once a renderer connects; retry failed/pending entries. */
+  /** The shell drops its modal queue with the connection. Retire its owners
+   * so waiting pages can recover locally and new requests get a new turn. */
+  disconnectModals(): void {
+    for (const panel of this.panels.values()) if (panel.modal) panel.hostDispose?.()
+  }
+
   restore(activate?: (viewType: string) => Promise<void>): void {
     this.restoration.restore(activate)
   }

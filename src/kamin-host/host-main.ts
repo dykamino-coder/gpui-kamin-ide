@@ -135,6 +135,9 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   })
 
   ws = await startWsRpcServer(methods, {
+    disconnected: () => {
+      void exthost.invoke("disconnectModals").catch(error => console.warn("[webview] disconnect", error))
+    },
     connected: client => {
       for (const [channel, payload] of notices.splice(0)) client.emit(channel, payload)
     },

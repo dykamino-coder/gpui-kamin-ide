@@ -78,3 +78,33 @@ describe("kaminide.window.createModal", () => {
     expect(told("kamin:webview:dispose")).toEqual([expect.objectContaining({ id: ID })])
   })
 })
+it("can show and close under another page's full post quota, releasing its document", () => {
+  const { views, modal, ends, told } = open()
+  modal.webview.html = "review"
+  const [{ owner, document }] = told("kamin:webview:html")
+  views.deliverMessage(ID, { __kaminLoaded: true, document, epoch: 1 }, String(owner))
+  const records = (views as unknown as { posts: { documents: { owners: Map<string, unknown> } } }).posts.documents.owners
+  expect(records.size).toBe(1)
+  const neighbor = views.createModal("other", "other", {}, "/other", "pub.ext")
+  for (let i = 0; i < 512; i++) void neighbor.webview.postMessage({ i })
+  modal.show({ width: 450, height: 300 })
+  views.updateViewState(ID, true, true)
+  modal.closable = false
+  modal.dispose()
+  expect(ends).toEqual(["disposed"])
+  expect(told("kamin:webview:dispose")).toHaveLength(1)
+  expect(records.size).toBe(0)
+  views.disposeFromRenderer("webview-2")
+})
+
+it("invalidates modal owners on shell disconnect without disposing editor panels", () => {
+  const { views, ends } = open()
+  const editor = views.createPanel("editor", "kept", 1, {})
+  const disposed = vi.fn()
+  editor.onDidDispose(disposed)
+  views.updateViewState(ID, true, true)
+  views.disconnectModals()
+  expect(ends).toEqual(["disposed"])
+  expect(disposed).not.toHaveBeenCalled()
+  editor.dispose()
+})

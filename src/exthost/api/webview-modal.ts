@@ -35,8 +35,11 @@ export function createModalPage(host: PageHost, id: string, owner: string, viewT
     // Its page lives from the start, unseen: it may measure itself before `show`.
     receives: () => !state.disposed,
   })
-  const tell = (): void => {
-    broadcast("kamin:webview:modal", { id, owner, title: state.title, closable: state.closable, ...state.size })
+  const tell = (next: Partial<typeof state>): void => {
+    broadcast("kamin:webview:modal", {
+      id, owner, ...state.size, ...next.size, title: next.title ?? state.title, closable: next.closable ?? state.closable,
+    })
+    Object.assign(state, next)
   }
   const finish = (end: ModalEnd): void => {
     state.disposed = true
@@ -52,6 +55,7 @@ export function createModalPage(host: PageHost, id: string, owner: string, viewT
   })
   host.panelOwner.set(id, ownerExtId)
   host.panels.set(id, {
+    modal: true,
     owner,
     document,
     receiveMessage: (msg) => { received.fire(msg) },
@@ -81,14 +85,12 @@ export function createModalPage(host: PageHost, id: string, owner: string, viewT
     get title(): string { return state.title },
     set title(v: string) {
       if (state.disposed || v === state.title) return
-      state.title = v
-      tell()
+      tell({ title: v })
     },
     get closable(): boolean { return state.closable },
     set closable(v: boolean) {
       if (state.disposed || v === state.closable) return
-      state.closable = v
-      tell()
+      tell({ closable: v })
     },
     get visible(): boolean { return state.visible },
     onDidChangeVisibility: onVisibility.event,
@@ -97,12 +99,11 @@ export function createModalPage(host: PageHost, id: string, owner: string, viewT
     show: (size: ModalSize): void => {
       const next = whole(size)
       if (state.disposed || (next.width === state.size?.width && next.height === state.size.height)) return
-      state.size = next
-      tell()
+      tell({ size: next })
     },
     dispose: (): void => {
       if (state.disposed) return
-      broadcast("kamin:webview:dispose", { id, owner })
+      broadcast("kamin:webview:dispose", { id, owner }, true)
       finish("disposed")
     },
   }
