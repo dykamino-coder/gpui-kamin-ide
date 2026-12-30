@@ -60233,6 +60233,7 @@ var KNOWN_ENGINES = [
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: true,
+    consoleLogOnly: true,
     saysNoPlanLimits: true,
     pricing: "openai"
   },
@@ -78115,6 +78116,7 @@ function frameOfChat(frame, page, isChat) {
     case "codex-models":
       return chat && typeof first === "string" && (first === chat || page.sameAccount?.(chat, first)) ? frame : void 0;
     // Which chat the window has in front is no matter of this page.
+    case "pty-output":
     case "editor-selection":
       return first === chat ? frame : void 0;
     case "tab:switched":
@@ -78271,9 +78273,23 @@ var AttachedViews = class {
     const page = this.attached.get(view);
     if (page) page.packs = true;
   }
+  /** Запоздалые команды после перепривязки не должны попасть в другой PTY. */
+  acceptsTerminal(view, channel, args) {
+    const page = this.attached.get(view);
+    if (!page?.one) return true;
+    const [id, mark] = args;
+    if (channel === "pty-drawn" && mark === null) {
+      if (page.terminal === id) page.terminal = void 0;
+      return true;
+    }
+    if (channel !== "pty-attach" && channel !== "pty-input" && channel !== "pty-resize" && channel !== "pty-drawn") return true;
+    if (typeof id !== "string" || id !== page.one.chat()) return false;
+    if (channel === "pty-attach") page.terminal = id;
+    return channel !== "pty-drawn" || page.terminal === id;
+  }
   drawsConsole(view) {
     const page = this.attached.get(view);
-    return !!page?.console || !!page?.shell;
+    return !!page?.console || !!page?.shell || !!page?.terminal && page.terminal === page.one?.chat();
   }
   /** The pages by the one chat they show; undefined: whichever is active. */
   byChat(views) {
@@ -79951,6 +79967,7 @@ var PageHost = class {
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true });
   }
   onSend(msg, args, source) {
+    if (!this.views.acceptsTerminal(source, msg.channel, args)) return;
     if (msg.channel === "pty-drawn" && args[1] !== null && !this.feed.takesOutput(source)) return;
     if (msg.channel === "jsonl:request-replay" && !this.needsTranscript(source)) return;
     const hasChat = (tabId) => !!this.tabManager.getConnection(tabId);
