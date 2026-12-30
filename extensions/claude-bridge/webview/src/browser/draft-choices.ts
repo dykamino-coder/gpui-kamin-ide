@@ -64,8 +64,6 @@ function replace(id: string, copy: Copy, raw: string | null): void {
 function handOver(id: string, copy: Copy): void {
   if (scope !== prefix || !copy.raw || copy.key === prefix + id) return
   try {
-    const { early, unsaved } = JSON.parse(copy.raw)
-    if (!early && !unsaved) return
     if (sessionStorage.getItem(copy.key) !== copy.raw || localStorage.getItem(copy.key) !== null) return
     localStorage.setItem(copy.key, copy.raw)
     sessionStorage.removeItem(copy.key)

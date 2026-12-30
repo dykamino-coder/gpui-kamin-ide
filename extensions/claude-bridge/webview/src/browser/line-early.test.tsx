@@ -146,6 +146,31 @@ for (const native of [false, true]) {
     b.end()
   })
 
+  it.each(['', 'different'])(name + ' keeps the next draft through two closes with host text "%s"', async other => {
+    const server = host()
+    const a = await page(native)
+    await settle()
+    const reply = server.delayReceipt()
+    a.type('saved abc')
+    await settle()
+    expect(server.state.value.text).toBe('saved abc')
+    ;(await import('../lib/draft-owner')).resetOwnedDraft('tab')
+    // A restarted host has the revision on disk, without the in-memory clear marker.
+    server.state.revision++
+    server.state.value.text = other
+    a.type('new')
+    a.end()
+    reply()
+    for (const id of ['next', 'again']) {
+      sessionStorage.clear()
+      const back = await page(native, id)
+      await settle()
+      expect(back.el.value).toBe('new')
+      expect(server.state.value.text).toBe(other || 'new')
+      back.end()
+    }
+  })
+
   it.each([false, true])(name + ' keeps typing once, first read finished before exit = %s', async arrive => {
     const { delay, writes, state } = host()
     const release = delay()
