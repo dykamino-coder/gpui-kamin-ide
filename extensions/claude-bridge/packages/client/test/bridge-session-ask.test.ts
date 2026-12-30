@@ -37,6 +37,48 @@ const assistant = (id: string, text: string) => ({ type: 'assistant', uuid: `u-$
 const activity = (sessionId: string, isWorking: boolean) => ({ type: 'session:activity', sessionId, isWorking })
 const conversationId = (sessionId: string, id: string, revision = 1) => ({ type: 'session:conversation-id', sessionId, conversationId: id, revision })
 
+it.each(['aborted', 'timeout', 'escape'])('a held ask never goes out after %s', async reason => {
+  const { chat, server, net, submitted } = session()
+  server(conversationId('s1', 'c1'))
+  net.latest().drop()
+  const controller = new AbortController()
+  const answer = code(chat.ask('withdraw', { id: 'q', signal: controller.signal, timeoutMs: 10 }))
+  chat.submit('keep', { id: 'other' })
+  const later = reason === 'escape' ? code(chat.ask('also withdraw')) : undefined
+  if (reason === 'aborted') controller.abort()
+  if (reason === 'timeout') vi.advanceTimersByTime(10)
+  if (reason === 'escape') chat.escape()
+  // No promise tick between giving up and the socket returning.
+  chat.connect()
+  net.latest().open()
+  server({ type: 'session:created', sessionId: 's1' })
+  server(conversationId('s1', 'c1', 2))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(submitted().map(frame => frame.data)).toEqual(later ? [] : ['keep'])
+  expect(await answer).toBe(later ? 'returned' : reason)
+  if (later) expect(await later).toBe('returned')
+  expect(await chat.settled('q')).toMatchObject({ state: 'cancelled' })
+  chat.close()
+})
+
+it('aborting a queued ask ends it immediately without letting the third overtake the first', async () => {
+  const { chat, server, submitted } = session()
+  const first = chat.ask('first', { id: 'one' })
+  const controller = new AbortController()
+  const second = code(chat.ask('second', { signal: controller.signal }))
+  const third = code(chat.ask('third', { timeoutMs: 10 }))
+  controller.abort()
+  await vi.advanceTimersByTimeAsync(50)
+  expect(await Promise.race([second, 'still waiting'])).toBe('aborted')
+  expect(submitted().map(frame => frame.data)).toEqual(['first'])
+  server({ type: 'session:submission', id: 'one', state: 'read', localResponse: 'ok' })
+  await first
+  await vi.advanceTimersByTimeAsync(0)
+  expect(submitted().map(frame => frame.data)).toEqual(['first', 'third'])
+  chat.close()
+  expect(await third).toBe('closed')
+})
+
 it('an ask() of a conversation the session left fails with `changed`, never with the next one\'s reply', async () => {
   const { chat, server } = session()
   server(conversationId('s1', 'c1'))
