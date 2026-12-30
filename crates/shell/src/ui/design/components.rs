@@ -94,8 +94,8 @@ pub(crate) fn components_section(
     example!(
         "Navigation",
         "Status bar",
-        "Compact indicators of the current workspace. Values update immediately.",
-        sample_status_items(p)
+        "Hover between indicators. Press the extension count to see a sample notification.",
+        sample_status_items(tx, p)
     );
     example!(
         "Feedback",
