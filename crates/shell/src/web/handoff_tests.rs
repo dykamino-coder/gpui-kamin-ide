@@ -239,3 +239,18 @@ fn webview_chat_resume_keeps_renderer_and_input_order_across_host_replacement() 
     super::super::browsers::dispose_owner_now(id, id);
     pages::drop_html(id);
 }
+
+#[test]
+fn shown_chat_bypasses_pending_posts_only_for_the_delivered_switch() {
+    let id = crate::host::webview_documents::CHAT_VIEW_ID;
+    let receipt = renderer(json!({
+        "id":id,"choice":true,
+        "bootstrap": "window.__kaminDocument=17;window.__kaminTarget={owner:'claudeBridgeChat',document:'child'}",
+        "transport":include_str!("../host/webview_transport.js")
+    }));
+    assert_eq!(
+        receipt,
+        json!([{"__view":id, "owner":id, "document":17, "page":"child",
+        "__kaminShown":{"session":"session-A", "choice":29}}])
+    );
+}

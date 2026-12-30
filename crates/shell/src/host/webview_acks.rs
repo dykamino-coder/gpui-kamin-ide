@@ -37,6 +37,14 @@ pub(crate) fn forward(value: &Value) -> &'static str {
 /// a chat not named is waited for only so long.
 pub(super) fn place(value: &Value) -> Option<&'static str> {
     let view = value["__view"].as_str()?;
+    if let Some(shown) = value.get("__kaminShown") {
+        if let Some(proof) = super::shown::Confirmation::from_page(view, value, shown)
+            && let Some(tx) = crate::host_link::event_tx()
+        {
+            let _ = tx.try_send(crate::events::ShellEvent::ChatBound(proof));
+        }
+        return Some("ok");
+    }
     if let Some(handled) = value["__kaminEscape"].as_bool() {
         let owner = value["owner"].as_str()?;
         if super::webview_page::editor_owner(view).as_deref() == Some(owner)

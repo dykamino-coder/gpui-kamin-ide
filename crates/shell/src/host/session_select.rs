@@ -70,11 +70,12 @@ fn send_all() {
             Some(client) => client
                 .request(
                     "kamin:sessions:setActive",
-                    if again {
-                        vec![json!(id), json!("active-only"), json!("again")]
-                    } else {
-                        vec![json!(id), json!("active-only")]
-                    },
+                    vec![
+                        json!(id),
+                        json!("active-only"),
+                        json!(again.then_some("again")),
+                        json!(generation),
+                    ],
                 )
                 .map(|snapshot| active_of(&snapshot)),
             None => Err("kamin-host is not connected".to_string()),
@@ -100,6 +101,7 @@ pub(crate) fn ask_page() {
         let (began, mut pause) = (Instant::now(), Duration::from_millis(100));
         while held::awaits(choice) {
             let args = vec![json!("claude-bridge.showsSession"), json!(chat)];
+            let proof = super::shown::Confirmation::query(&chat);
             let shows = crate::host_link::client()
                 .is_some_and(|it| it.request("kamin:command:execute", args) == Ok(json!(true)));
             if shows {
@@ -108,8 +110,10 @@ pub(crate) fn ask_page() {
                 };
                 let ms = began.elapsed().as_millis();
                 crate::web::startup_log(format!("[keys] {keys} let into a chat after {ms} ms"));
-                if let Some(tx) = crate::host_link::event_tx() {
-                    let _ = tx.try_send(ShellEvent::ChatBound(chat));
+                if let Some(proof) = proof
+                    && let Some(tx) = crate::host_link::event_tx()
+                {
+                    let _ = tx.try_send(ShellEvent::ChatBound(proof));
                 }
                 return;
             }

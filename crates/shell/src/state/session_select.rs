@@ -8,7 +8,8 @@
 #[derive(Debug, Default)]
 pub(crate) struct SessionSelection {
     pub(super) store: super::session_store::Store,
-    generation: u64,
+    pub(super) generation: u64,
+    selected_at: Option<std::time::Instant>,
     /// The last one the host has answered.
     answered: u64,
     /// The latest click the host has not confirmed yet.
@@ -23,8 +24,17 @@ impl SessionSelection {
     /// A click on `id`: its generation, to send with the request.
     pub(crate) fn begin(&mut self, id: &str) -> u64 {
         self.generation += 1;
+        self.selected_at = Some(std::time::Instant::now());
         self.intent = Some((self.generation, id.to_string()));
         self.generation
+    }
+
+    /// Leaving Zen can start another cover without a click. Only its
+    /// own query can confirm it, even if the last click was this chat.
+    pub(super) fn choice_since(&self, cover: std::time::Instant) -> Option<u64> {
+        self.selected_at
+            .filter(|at| *at >= cover)
+            .map(|_| self.generation)
     }
 
     /// A host snapshot named `host_active`; returns the session to show.

@@ -223,6 +223,19 @@ describe("sessions service", () => {
     off.dispose()
   })
 
+  it("keeps the shell choice on the activation alone, including a retry", () => {
+    const a = sessions.newSession()
+    const b = sessions.newSession()
+    const onActive = vi.fn()
+    const off = sessions.onActiveSessionChange(onActive)
+    for (const [id, choice] of [[a.id, 1], [b.id, 2], [a.id, 3], [a.id, 4]] as const) {
+      sessions.setActiveSession(id, "active-only", "again", choice)
+      expect(onActive).toHaveBeenLastCalledWith(expect.objectContaining({ id, shellChoice: choice }))
+      expect(sessions.getActiveSession()).not.toHaveProperty("shellChoice")
+    }
+    off.dispose()
+  })
+
   it("setActiveSession reactivates an inactive session", () => {
     const s = sessions.newSession()
     sessions.deactivateSession(s.id)

@@ -67,7 +67,11 @@ impl RootView {
                 self.pending_view_resolve = true;
                 self.schedule_loader_tick(cx);
                 let generation = self.session_select.begin(&id);
-                crate::host::session_select::select(generation, id, false);
+                // A second click while waiting invalidates the earlier receipt.
+                // Ask for a fresh one even if the host has taken the first click.
+                let again =
+                    prev.as_ref() == Some(&id) && matches!(self.chat_cover, Some((_, None)));
+                crate::host::session_select::select(generation, id, again);
             }
             ShellEvent::SessionSelectSettled(generation, answer) => {
                 if answer.is_err() {
@@ -97,8 +101,17 @@ impl RootView {
             // Чат нарисовал свой активный таб — шторку можно снимать сразу.
             // IPC может задержаться за следующим выбором: чужой tab не
             // подтверждает текущий переход даже при том же владельце webview.
-            ShellEvent::ChatBound(tab) => {
-                if self.cover_target.as_deref() != Some(tab.as_str()) {
+            ShellEvent::ChatBound(proof) => {
+                let Some((began, None)) = self.chat_cover else {
+                    return;
+                };
+                if !proof.matches(
+                    self.cover_target.as_deref(),
+                    self.session_select.choice_since(began),
+                    began,
+                ) || !proof.current_document()
+                    || crate::state::chat_switch_retry::switch_signal(true).is_none()
+                {
                     return;
                 }
                 self.cover_expect_fresh = false;
