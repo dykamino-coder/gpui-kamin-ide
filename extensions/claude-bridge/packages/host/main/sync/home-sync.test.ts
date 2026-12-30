@@ -165,3 +165,28 @@ it('a failed upload or removal is shown as a warning, once per message', async (
   expect(view.error).toBe('the server did not remove its copy: 500')
   await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledTimes(2))
 })
+
+it.skipIf(process.platform !== 'win32')('waits for the actual upload choices instead of removing snapshots on a short lock', async () => {
+  const file = path.join(root, 'home-sync.json')
+  fs.writeFileSync(file, JSON.stringify({ homeSync: { enabled: true, off: ['agents'], noticeShown: true } }))
+  bindHomeSync({ configStore: store, storageDir: root, getProjectPaths: () => [] })
+  const read = fs.readFileSync
+  let attempts = 0
+  vi.spyOn(fs, 'readFileSync').mockImplementation((name, options) => {
+    if (name === file && ++attempts <= 2) throw Object.assign(new Error('busy'), { code: 'EACCES' })
+    return read(name, options)
+  })
+  const result = await syncUserData('wss://bridge.example:8443', 'secret')
+  expect(result.ok).toBe(true)
+  expect(requests.map(r => r.method)).toEqual(['POST'])
+  expect(requests[0]?.body.agents).toEqual({})
+  expect(notices.showWarningMessage).not.toHaveBeenCalled()
+})
+
+it('does not remove or replace server data when the local choice cannot be read', async () => {
+  bindHomeSync({ configStore: store, storageDir: root, getProjectPaths: () => [] })
+  fs.mkdirSync(path.join(root, 'home-sync.json'))
+  expect((await syncUserData('wss://bridge.example:8443', 'secret')).ok).toBe(false)
+  expect(requests).toEqual([])
+  await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledOnce())
+})

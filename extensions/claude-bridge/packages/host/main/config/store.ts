@@ -60,17 +60,28 @@ export class ConfigStore {
     token: () => this.currentKey(),
   })
 
-  constructor(storageDir: string, private readonly persistToken = true) {
-    this.file = new SettingsFile(path.join(storageDir, "open-claude-bridge-config.json"),
+  private static settings(storageDir: string) {
+    return new SettingsFile(path.join(storageDir, "open-claude-bridge-config.json"),
       "Enter the server address and the token again in Customize → Settings.")
-    this.data = this.load()
+  }
+
+  static async open(storageDir: string, persistToken = true) {
+    const file = this.settings(storageDir)
+    const raw = await file.readWhenFree()
+    return new ConfigStore(storageDir, persistToken, { file, raw })
+  }
+
+  constructor(storageDir: string, private readonly persistToken = true,
+    opened?: { file: SettingsFile; raw: ReturnType<SettingsFile['read']> }) {
+    this.file = opened?.file ?? ConfigStore.settings(storageDir)
+    this.data = this.load(opened ? opened.raw : this.file.read())
     const { config, savedSessions, savedSessionsByToken } = this.data
     this.firstUse = !this.file.blocked && !config.token && !savedSessions.length && !Object.values(savedSessionsByToken).some(({ length }) => length > 0)
     // Container credentials come from process configuration, never this file.
     if (!persistToken) this.data.config = { ...this.data.config, token: "" }
   }
 
-  private load(): StoreData {
+  private load(raw: ReturnType<SettingsFile['read']>): StoreData {
     const base: StoreData = {
       config: { ...defaults },
       savedSessions: [],
@@ -79,7 +90,6 @@ export class ConfigStore {
       layout: {},
       notifications: { ...notificationsDefaults },
     }
-    const raw = this.file.read()
     return raw === 'unreadable' ? base : { ...base, ...(raw as Partial<StoreData> | undefined) }
   }
 

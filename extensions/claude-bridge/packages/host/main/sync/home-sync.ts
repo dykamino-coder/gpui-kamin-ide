@@ -31,6 +31,7 @@ export interface HomeSyncSettings {
 /** Where the choice is kept. */
 export interface HomeSyncStore {
   section(key: string): unknown
+  whenFree?(): HomeSyncSettings | Promise<HomeSyncSettings | undefined>
   setSection(key: string, value: unknown): void | Promise<boolean>
 }
 
@@ -40,8 +41,7 @@ export function fileHomeSyncStore(storageDir: string): HomeSyncStore {
     'Nothing is uploaded until you choose again in Customize → Synced data.')
   // The user may have switched the upload off: a choice that cannot be read is
   // never the default (all on).
-  const read = (): Record<string, unknown> => {
-    const stored = file.read()
+  const read = (stored = file.read()): Record<string, unknown> => {
     if (stored !== 'unreadable') return stored ?? {}
     const off = { [KEY]: { enabled: false } }
     if (!file.blocked) void file.write(off)
@@ -49,6 +49,13 @@ export function fileHomeSyncStore(storageDir: string): HomeSyncStore {
   }
   return {
     section: key => read()[key],
+    whenFree() {
+      const stored = file.readWhenFree()
+      const decode = (value: ReturnType<SettingsFile['read']>) => settings(read(value ?? {})[KEY])
+      return stored instanceof Promise
+        ? stored.then(value => value === 'unreadable' && file.blocked ? undefined : decode(value))
+        : decode(stored)
+    },
     setSection: (key, value) => file.write({ ...read(), [key]: value }),
   }
 }
@@ -63,7 +70,16 @@ export function bindHomeSyncStore(next: HomeSyncStore | null): void {
 
 /** The stored choice; without one everything is on. */
 export function homeSyncSettings(): HomeSyncSettings {
-  const raw = (store?.section(KEY) ?? {}) as Partial<Record<keyof HomeSyncSettings, unknown>>
+  return settings(store?.section(KEY))
+}
+
+/** A lock is neither consent to upload nor a request to remove the server copy. */
+export function readHomeSync() {
+  return store?.whenFree ? store.whenFree() : homeSyncSettings()
+}
+
+function settings(value: unknown): HomeSyncSettings {
+  const raw = (value ?? {}) as Partial<Record<keyof HomeSyncSettings, unknown>>
   const off = Array.isArray(raw.off) ? raw.off.filter((id): id is HomeSyncCategory => IDS.has(id as string)) : []
   return { enabled: raw.enabled !== false, off: [...new Set(off)], noticeShown: raw.noticeShown === true }
 }

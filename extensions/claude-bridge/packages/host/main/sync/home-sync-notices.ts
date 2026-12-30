@@ -28,8 +28,7 @@ async function notices() {
 }
 
 /** Shown once per client, before the first upload; never blocks the upload. */
-export function explainHomeSyncOnce(base: string): void {
-  const settings = homeSyncSettings()
+export function explainHomeSyncOnce(base: string, settings = homeSyncSettings()): void {
   if (settings.noticeShown || !bound) return
   saveHomeSyncSettings({ ...settings, noticeShown: true })
   const categories = HOME_SYNC_CATEGORIES.map(category => category.label).join(', ')

@@ -3,7 +3,7 @@ import { BridgeHttp, bridgeHttpBase } from '@kamin/bridge-client/http'
 import { PublicationBudget } from './publication-budget'
 import { tokenHash } from '../../sync-namespace'
 import type { SyncUserData, SyncProjectData } from '@kamin/bridge-contracts/sync-types'
-import { homeSyncSettings, withoutDisabled } from './home-sync'
+import { readHomeSync, withoutDisabled } from './home-sync'
 import { pluginStateChanged } from '../plugins/plugin-state'
 import { explainHomeSyncOnce, reportSyncFailure, reportSyncWarning } from './home-sync-notices'
 
@@ -103,18 +103,25 @@ export function publishSync(
     }
     const last = published.get(key)
     if (!force && last !== undefined && now - last < DEBOUNCE_MS) return { ok: true, skipped: true }
-    if (!homeSyncSettings().enabled) return kept(target, user, key, now)
+    const current = readHomeSync()
+    const settings = current instanceof Promise ? await current : current
+    const unavailable = () => ({ ok: false as const, error: 'Could not read sync settings' })
+    if (!settings) return unavailable()
+    if (!settings.enabled) return kept(target, user, key, now)
 
     // If this update fails, an older success must not suppress the retry.
     published.delete(key)
-    explainHomeSyncOnce(target.base)
+    explainHomeSyncOnce(target.base, settings)
     const gather = async (everything = false) => {
       const budget = new PublicationBudget()
       const collected = await collect(budget, everything)
-      const { enabled, off } = homeSyncSettings() // it may have changed while collecting
-      return enabled ? { budget, data: withoutDisabled(collected, off) } : undefined
+      const choice = readHomeSync() // it may have changed while collecting
+      const latest = choice instanceof Promise ? await choice : choice
+      if (!latest) return null
+      return latest.enabled ? { budget, data: withoutDisabled(collected, latest.off) } : undefined
     }
     let ready = await gather()
+    if (ready === null) return unavailable()
     if (!ready) return kept(target, user, key, now)
     const scope = user ? 'User' : 'Project'
     try {
@@ -123,6 +130,7 @@ export function publishSync(
       const there = refers || body.length >= ASK_FROM_CHARS ? await alreadyPublished(target, body, projectPath) : false
       if (refers && there === undefined) {
         ready = await gather(true)
+        if (ready === null) return unavailable()
         if (!ready) return kept(target, user, key, now)
         body = ready.budget.serialize(ready.data)
       }

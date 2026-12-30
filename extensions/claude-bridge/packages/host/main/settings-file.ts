@@ -90,26 +90,37 @@ export class SettingsFile {
 
   /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
   read(): Record<string, unknown> | 'unreadable' | undefined {
-    if (this.pending) return this.pending()
-    try {
-      return this.object(readJsonFile(this.file))
-    } catch (error) {
-      if (!(error instanceof UnreadableStateError)) throw error
-      this.failed = error
-      if (!error.damaged) {
-        this.say(`KBridge could not open ${path.basename(this.file)}. It will stay unchanged. Reopen the window when the file is available.`)
-        return 'unreadable'
-      }
-      // A file that is only locked or forbidden for now is whole.
-      const restored = this.restore?.()
-      if (!this.told) console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`)
-      if (restored?.value) {
-        this.rebuild(restored.value, restored.text)
-        return restored.value
-      }
-      this.say(`Bridge could not read ${path.basename(this.file)}. ${restored?.text ?? this.lost}${this.replaceable ? ' The next change keeps the old file beside the new one.' : ''}`)
+    try { return this.readNow() } catch (error) { return this.unreadable(error) }
+  }
+
+  /** Wait before exposing a snapshot. Never publish defaults between attempts. */
+  readWhenFree() {
+    try { return this.readNow() }
+    catch (error) {
+      if (!(error instanceof UnreadableStateError) || error.damaged) return this.unreadable(error)
+      return retryHeld(async () => this.readNow()).catch(failure => this.unreadable(failure))
+    }
+  }
+
+  private readNow() {
+    return this.pending ? this.pending() : this.object(readJsonFile(this.file))
+  }
+
+  private unreadable(error: unknown): Record<string, unknown> | 'unreadable' {
+    if (!(error instanceof UnreadableStateError)) throw error
+    this.failed = error
+    if (!error.damaged) {
+      this.say(`KBridge could not open ${path.basename(this.file)}. It will stay unchanged. Reopen the window when the file is available.`)
       return 'unreadable'
     }
+    const restored = this.restore?.()
+    if (!this.told) console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`)
+    if (restored?.value) {
+      this.rebuild(restored.value, restored.text)
+      return restored.value
+    }
+    this.say(`Bridge could not read ${path.basename(this.file)}. ${restored?.text ?? this.lost}${this.replaceable ? ' The next change keeps the old file beside the new one.' : ''}`)
+    return 'unreadable'
   }
 
   /** Once, until the file is read again. */

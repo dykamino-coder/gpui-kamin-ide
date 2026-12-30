@@ -8,8 +8,10 @@ export class UnreadableStateError extends Error {
   /** `damaged`: it was read, and what is in it is no state. */
   constructor(readonly file: string, cause: unknown, readonly damaged = false) {
     super(`${path.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`)
+    this.code = (cause as NodeJS.ErrnoException | null)?.code
     this.name = 'UnreadableStateError'
   }
+  readonly code?: string
 }
 
 /** The parsed file, or undefined when it does not exist. Any other failure
