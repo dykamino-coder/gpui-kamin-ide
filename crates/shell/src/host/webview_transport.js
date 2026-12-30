@@ -188,6 +188,13 @@
   window.acquireVsCodeApi=function(){return api};
   // Many chats stand on one canvas: they open together, and one with nothing to
   // scroll gives the wheel back.
+  if(window.__kaminCanFade){
+    var edgeSequence=0;
+    window.__kaminFeedEdges=function(edges){
+      var body=JSON.stringify({__kaminFeedEdges:edges,__view:V,document:d,sequence:++edgeSequence});
+      fetch('/__ipc',{method:'POST',body:body}).catch(function(){});
+    };
+  }
   if(V.indexOf('claudeBridgeChat.')===0)window.__kaminStands=function(){
     fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminStands:true,__view:V,document:d})}).catch(function(){});
   };

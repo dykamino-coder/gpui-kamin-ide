@@ -100,7 +100,12 @@ pub(super) fn paint(
             bottom_left: unless(bottom_gap, corners.bottom_left),
             bottom_right: unless(right_gap || bottom_gap, corners.bottom_right),
         };
-        window.paint_external_texture_px(draw_px, c, &shown);
+        let fade = if mismatched || ground.is_none() || super::menu_open() {
+            None
+        } else {
+            crate::host::webview_state::feed_edges::interval(id, crop_h)
+        };
+        window.paint_external_texture_px_with_fade(draw_px, c, &shown, fade);
         if right_gap {
             let strip = shown.region(crop_w - 1, 0, 1, crop_h);
             let rect = gpui::Bounds {

@@ -5,6 +5,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+#[path = "webview_feed_edges.rs"]
+pub(crate) mod feed_edges;
 #[path = "webview_state_storage.rs"]
 pub(super) mod storage;
 #[path = "webview_state_sync.rs"]
@@ -18,6 +20,7 @@ pub(crate) struct Snapshot {
     document: u64,
     sequence: u64,
     state: Option<Arc<Value>>,
+    edges: feed_edges::Edges,
     dirty: bool,
     /// The host has no such page now: asking again changes nothing until the
     /// page speaks or its view is named anew, and a resolve takes it along.
@@ -87,6 +90,7 @@ pub(crate) fn begin_document(id: &str) {
     let snapshot = states.entry(id.into()).or_default();
     snapshot.document = DOCUMENTS.fetch_add(1, Ordering::Relaxed);
     snapshot.sequence = 0;
+    snapshot.edges = Default::default();
 }
 
 pub(crate) fn bootstrap(id: &str) -> String {

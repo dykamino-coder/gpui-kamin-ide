@@ -73,10 +73,11 @@ fn html_reply(
     );
     let head = super::page_head::block(view_id);
     let motion = super::gpu_mode::reduced_motion_block();
+    let fade = crate::host::webview_state::feed_edges::enabled(view_id);
     reply(
         "text/html",
         format!(
-            "<script>window.__kaminIncarnation={incarnation};</script>{theme}{head}{motion}{html}"
+            "<script>window.__kaminIncarnation={incarnation};window.__kaminCanFade={fade};</script>{theme}{head}{motion}{html}"
         )
         .into_bytes(),
     )
