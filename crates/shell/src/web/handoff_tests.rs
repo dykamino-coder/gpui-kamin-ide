@@ -218,11 +218,20 @@ fn webview_chat_resume_keeps_renderer_and_input_order_across_host_replacement() 
     pages::stage_html(id, html.into());
     assert_eq!(pages::html_rev(id), Some(rev));
     let batch = super::super::documents::pull(id, id, incarnation, epoch).unwrap();
-    let resume: Value = serde_json::from_str(&batch).unwrap();
+    // A failed pull and an acknowledgement for the previous target must
+    // both leave the control available. The next pull repeats only it.
+    super::super::confirm_resume(id, id, epoch, "first");
+    assert!(super::super::outbox::waits(id));
+    let repeated = super::super::documents::pull(id, id, incarnation, epoch).unwrap();
+    assert_eq!(repeated, batch);
+    let resume: Value = serde_json::from_str(&repeated).unwrap();
     let seen = renderer(json!({"id":id,"bootstrap":bootstrap,"resume":resume,
         "transport":include_str!("../host/webview_transport.js")}));
     assert_eq!(seen["events"], json!(["old", "kamin-host-replaced", "new"]));
     assert_eq!(seen["serial"], json!([1, 2]));
+    assert_eq!(seen["confirmed"], "second");
+    super::super::confirm_resume(id, id, epoch, "second");
+    assert!(!super::super::outbox::waits(id));
     assert_eq!(
         seen["sent"],
         json!(["before", "0123456789".repeat(12) + "done"])

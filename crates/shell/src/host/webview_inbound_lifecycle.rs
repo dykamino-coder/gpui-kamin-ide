@@ -79,6 +79,9 @@ pub(super) fn alive(value: &Value) -> &'static str {
     if super::super::webview_owner::active(&owner)
         && super::super::webview_state::accepts_document(&owner, document)
     {
+        if let Some(target) = value["__kaminResumed"].as_str() {
+            crate::web::confirm_resume(id, &owner, document, target);
+        }
         "ok"
     } else {
         "cancelled"

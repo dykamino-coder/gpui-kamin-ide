@@ -28,10 +28,11 @@ const { readFileSync } = require('node:fs');
     window.__kaminDeliver([...input.resume,
       {owner:id,document:'first',sequence:6,msg:'late'},
       {owner:id,document:'second',sequence:1,msg:'new'}]);
+    window.__kaminDeliver([...input.resume, {owner:id,document:'second',sequence:1,msg:'duplicate'}]);
     for (const c of message.slice(57)) api.setState({ text: api.getState().text + c });
     api.postMessage(api.getState().text);
     await new Promise(done => setImmediate(done));
-    process.stdout.write(JSON.stringify({events, sent:requests.filter(r => r.body.msg).map(r => r.body.msg), serial:requests.filter(r => r.body.msg).map(r => r.body.transportSequence)}));
+    process.stdout.write(JSON.stringify({events, confirmed: requests.find(r => r.body.__kaminResumed)?.body.__kaminResumed, sent:requests.filter(r => r.body.msg).map(r => r.body.msg), serial:requests.filter(r => r.body.msg).map(r => r.body.transportSequence)}));
   } else if (input.teardown) {
     api.setState({ text: 'first outstanding POST' });
     await Promise.resolve();
