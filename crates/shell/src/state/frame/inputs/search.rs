@@ -124,4 +124,38 @@ mod tests {
         assert_eq!(Search::Symbols.begin(&mut state, ""), None);
         assert_eq!((state.qo_gen, state.ws_gen, state.fif_gen), (1, 2, 2));
     }
+
+    #[gpui::test]
+    fn reopening_symbol_search_retires_the_timer_and_late_reply(cx: &mut gpui::TestAppContext) {
+        use crate::ui::workspace_symbols::SymbolHit;
+
+        cx.update(gpui_component::init);
+        let (tx, _rx) = smol::channel::unbounded();
+        let root = cx.new(|cx| RootView::initial_state(tx, cx));
+        root.update(cx, |r, cx| {
+            r.apply(ShellEvent::ToggleWorkspaceSymbols, cx);
+            let (old, _) = Search::Symbols.begin(&mut r.sov, "日本").unwrap();
+            r.apply(ShellEvent::CloseWorkspaceSymbols, cx);
+            r.apply(ShellEvent::ToggleWorkspaceSymbols, cx);
+            assert!(r.sov.ws_open);
+            assert_eq!(r.sov.ws_query_len, 0);
+            assert_ne!(r.sov.ws_gen, old);
+
+            let hit = SymbolHit {
+                name: "日本".into(),
+                kind: 11,
+                container: None,
+                uri: "a.txt".into(),
+                line: None,
+            };
+            r.apply(
+                ShellEvent::WorkspaceSymbolsResults(old, vec![hit.clone()]),
+                cx,
+            );
+            assert!(r.sov.ws_results.is_empty());
+            let (new, _) = Search::Symbols.begin(&mut r.sov, "日本").unwrap();
+            r.apply(ShellEvent::WorkspaceSymbolsResults(new, vec![hit]), cx);
+            assert_eq!(r.sov.ws_results.len(), 1);
+        });
+    }
 }
