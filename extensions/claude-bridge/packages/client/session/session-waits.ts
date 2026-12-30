@@ -32,7 +32,7 @@ export function untilReady(
  *  to another). `send` sends the message. */
 export interface AnswerEvents {
   onReceipt(listener: (update: SubmissionUpdate) => void): Unsubscribe
-  onLeave(listener: () => void): Unsubscribe
+  conversation: Lifetime
   replies: SessionReplies
   conversationId(): string | null
   send(): void
@@ -51,6 +51,12 @@ export interface AnswerEvents {
  *  a wait that ended first. */
 export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, options: WaitOptions): Promise<AssistantReply> {
   return wait('answer', life, options, ASK_WAIT_MS, (resolve, fail) => {
+    // The question may have waited behind another one across a change of chat.
+    const changed = (reason: string) => fail(new SessionError('changed', reason))
+    if (events.conversation.ended) {
+      changed(events.conversation.reason())
+      return () => {}
+    }
     // Claude may create the initial transcript only after it takes the first
     // prompt. Its answer then arrives inside the file's initial replay.
     const fresh = !events.conversationId()
@@ -92,7 +98,7 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
       }
       finish()
     })
-    const offLeave = events.onLeave(() => fail(new SessionError('changed', 'The session left the conversation before the answer came')))
+    const offLeave = events.conversation.onEnd(changed)
     events.send()
     return () => {
       offReceipt()

@@ -128,12 +128,32 @@ it('an ask() after close() fails with `closed` and sends nothing', async () => {
   expect(receipts).toEqual([])
 })
 
-it('two ask() calls go one after the other, each with its own turn\'s answer', async () => {
+it.each(['server', 'startNew', 'away and back'])('a queued ask belongs to its original conversation (%s)', async change => {
   const { chat, server, submitted } = session()
   server(conversationId('s1', 'c1'))
+  const first = code(chat.ask('one', { id: 'q1' }))
+  const second = code(chat.ask('two', { id: 'q2' }))
+  if (change === 'startNew') {
+    chat.conversation.startNew()
+    server({ type: 'session:created', sessionId: 's2' })
+    server(conversationId('s2', 'c2'))
+  } else {
+    server(conversationId('s1', 'c2', 2))
+    if (change === 'away and back') server(conversationId('s1', 'c1', 3))
+  }
+  await vi.advanceTimersByTimeAsync(0)
+  expect(submitted().map(frame => frame.submissionId)).toEqual(['q1'])
+  expect(await Promise.all([first, second])).toEqual(['changed', 'changed'])
+  chat.close()
+})
+
+it.each([true, false])('two ask() calls get separate answers (conversation already named = %s)', async named => {
+  const { chat, server, submitted } = session()
+  if (named) server(conversationId('s1', 'c1'))
   server({ type: 'jsonl:status', status: 'watching', replayComplete: true })
   const first = chat.ask('one', { id: 'q1' })
   const second = chat.ask('two', { id: 'q2' })
+  if (!named) server(conversationId('s1', 'c1'))
   await vi.advanceTimersByTimeAsync(0)
   // The second waits for the first: one turn cannot take both and give them one answer.
   expect(submitted().map((frame) => frame.submissionId)).toEqual(['q1'])
