@@ -1,6 +1,7 @@
 //! Служебное событие без карточки автора. Исходник монтируется только по явному запросу.
 import { useState } from 'preact/hooks'
 import { serviceFailure, serviceLabel } from '@kamin/bridge-client/chat-view'
+import { Button } from '../ui/Button'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 export function NoticeLine({ entry }: { entry: JsonlEntryData }) {
@@ -13,8 +14,8 @@ export function NoticeLine({ entry }: { entry: JsonlEntryData }) {
       <div class={'service-line' + (failed ? ' turn-steps-failed' : '')}>
         <i class={failed ? 'fas fa-triangle-exclamation' : 'fas fa-circle-info'} aria-hidden="true" />
         <span>{label}</span>
-        {details && <button type="button" class="service-data-toggle" aria-expanded={open}
-          onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details'}</button>}
+        {details && <Button size="bare" class="service-data-toggle" aria-expanded={open}
+          onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details'}</Button>}
       </div>
       {open && <pre>{JSON.stringify(entry.attachment ?? entry, null, 2)}</pre>}
     </div>
