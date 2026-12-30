@@ -14,7 +14,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 
 import { pageHostOf, settle, type TestFrame } from './bridge-host.test-support'
-import { tellChat } from './one-chat'
+import { answerOfChat, tellChat } from './one-chat'
 
 const ONE = { chat: () => 'a', name: () => 'Harbour' }
 const LISTED = { id: 'a', name: 'Harbour' }
@@ -49,6 +49,20 @@ it('passes account replies on a neighbouring socket without its session events',
   f.host.broadcast('session-restarted', 'b', {})
   await settle()
   expect(told(f.own)).toEqual([['engine-models', 'b'], ['agent-preferences', 'b']])
+})
+
+it('keeps the editor snapshot and its changes in the page of their own chat', async () => {
+  const f = pages()
+  const own = { tabId: 'a', selection: null }
+  const other = { tabId: 'b', selection: { path: 'private.ts' } }
+  expect(answerOfChat({ one: ONE }, 'get-editor-selection', own)).toBe(own)
+  expect(answerOfChat({ one: ONE }, 'get-editor-selection', other)).toBeNull()
+  expect(answerOfChat({ one: ONE }, 'get-editor-selection', other.selection)).toBeNull()
+  f.host.broadcast('editor-selection', 'a', null)
+  f.host.broadcast('editor-selection', 'b', other.selection)
+  f.host.broadcast('editor-selection', 'closed', other.selection)
+  await settle()
+  expect(told(f.own)).toEqual([['editor-selection', 'a']])
 })
 
 it('starts such a page on its chat, whichever is in front', async () => {

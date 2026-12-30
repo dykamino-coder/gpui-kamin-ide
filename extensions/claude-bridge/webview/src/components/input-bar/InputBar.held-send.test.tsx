@@ -100,10 +100,10 @@ describe('Enter while the chat still loads', () => {
     try {
       await type('review this')
       attachActiveFile.value = true
-      hostEditorSelection.value = { path: '/first', startLine: 1, endLine: 2, text: 'original selection' }
+      hostEditorSelection.value = { tabId: id, selection: { path: '/first', startLine: 1, endLine: 2, text: 'original selection' } }
       await act(() => setReplayProgress(id, 10))
       await enter()
-      hostEditorSelection.value = { path: '/later', startLine: 3, endLine: 4, text: 'later selection' }
+      hostEditorSelection.value = { tabId: id, selection: { path: '/later', startLine: 3, endLine: 4, text: 'later selection' } }
       await act(() => setReplayProgress(id, null))
       await tick()
       expect(f.sent).toHaveBeenCalledOnce()

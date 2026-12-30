@@ -22,6 +22,7 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
     case 'engine-models':
     case 'codex-models': return frame
     // Which chat the window has in front is no matter of this page.
+    case 'editor-selection': return first === chat ? frame : undefined
     case 'tab:switched': return undefined
     case 'tab:list-changed': return { ...frame, args: [only(first, page), ...args.slice(1)] } as HostFrame
     case 'tab:created': return (first as Listed | undefined)?.id === chat ? frame : undefined
@@ -50,6 +51,7 @@ export function answerOfChat(page: Page, channel: string, result: unknown): unkn
     }
     case 'tab:list': return only(result, one)
     case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }
+    case 'get-editor-selection': return chat && (result as { tabId?: string } | null)?.tabId === chat ? result : null
     case 'tab:get-active': return chat ?? null
     // The pins and the order are the window's, as in `view:start`.
     case 'tabs:restore-state': return []

@@ -1,3 +1,4 @@
+import type { FilePanelSelection } from './file-panel-state.js'
 import type { SubmissionAction, SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { McpActivity } from './mcp-types.js'
 import type { SessionUsage } from './engine-types.js'
@@ -71,26 +72,9 @@ export interface ChatApi extends SubmissionApi {
    *  null: it no longer draws that console. */
   reportTerminalDrawn(tabId: string, mark: number | null): void
   onExit(callback: (tabId: string, code: number) => void): () => void
-  // KaminIDE host Monaco editor's active file + selection, for the composer's
-  // "attach file" toggle. null when no text editor is active.
-  onEditorSelection(
-    callback: (
-      sel: {
-        path: string
-        startLine: number
-        endLine: number
-        text: string
-      } | null,
-    ) => void,
-  ): () => void
-  // Pull the current host-editor selection on mount (seeds before the first
-  // onEditorSelection event fires).
-  getEditorSelection(): Promise<{
-    path: string
-    startLine: number
-    endLine: number
-    text: string
-  } | null>
+  /** Снимок редактора привязан к чату и при чтении, и при обновлении. */
+  onEditorSelection(callback: (tabId: string, selection: FilePanelSelection | null) => void): () => void
+  getEditorSelection(tabId: string): Promise<{ tabId: string; selection: FilePanelSelection | null } | null>
   // ─── MCP activity (per-tab) ───────────────────────────
   onMcpActivity(callback: (tabId: string, call: McpActivity) => void): () => void
   // ─── Session Title ─────────────────────────────────

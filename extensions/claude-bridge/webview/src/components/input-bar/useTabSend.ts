@@ -6,7 +6,7 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { pendingAttachments as attachSignal } from '../../signals/ui'
 import { hasSubmissionContent } from '@kamin/bridge-submissions'
-import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
+import { attachActiveFile, selectionFor } from '../../signals/file-viewer'
 import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
 import { showChatEnd } from '../../lib/open-segment'
@@ -22,7 +22,7 @@ export interface TabSendHandle {
 
 export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
   function captureContext(tabId: string): string {
-    const selection = hostEditorSelection.peek() ?? activeSelectionByTab.peek().get(tabId)
+    const selection = selectionFor(tabId)
     // When the auto-attach switch is on, append a single fenced JSON
     // block describing the editor context. The semantics of the
     // `editor-context` tag — what each field means and how the agent
