@@ -37,6 +37,10 @@ impl RootView {
                 page.escaping = false;
                 webview_editor::view_state(old, false, false, 1);
             }
+            if self.web_menu.as_ref().is_some_and(|m| m.view == *old) {
+                self.web_menu = None;
+                web::set_menu_open(false);
+            }
             state.active = None;
             state.escape = None;
             if let Some(back) = state.back.take() {
@@ -87,6 +91,9 @@ impl RootView {
             .pending_keyboard_view
             .take()
             .or_else(web::modal::keyboard_view);
+        if self.web_menu.take().is_some() {
+            web::set_menu_open(false);
+        }
         state.active = Some(id.clone());
         self.pending_keyboard_view = Some(id.clone());
         self.pending_focus_step = None;
@@ -106,14 +113,21 @@ impl RootView {
         let Some(page) = state.queue.pages.get(id) else {
             return layer;
         };
-        layer.child(crate::ui::page_modal::dialog(
+        let layer = layer.child(crate::ui::page_modal::dialog(
             id.clone(),
             page.owner.clone(),
             page.fit(w, h),
             page.force,
             self.theme.on_glass(),
             self.tx.clone(),
-        ))
+        ));
+        // Меню самой страницы (например, по выделению команды) стоит
+        // над ней и забирает первое Escape, как в обычной странице.
+        if let Some(menu) = self.web_menu.as_ref().filter(|m| m.view == *id) {
+            layer.child(crate::ui::web_menu::web_menu(menu, &self.tx))
+        } else {
+            layer
+        }
     }
 
     pub(super) fn page_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
@@ -122,6 +136,7 @@ impl RootView {
             return false;
         };
         if key == "escape"
+            && !web::menu_open()
             && let Some(page) = state.queue.pages.get_mut(id)
             && !page.escaping
         {

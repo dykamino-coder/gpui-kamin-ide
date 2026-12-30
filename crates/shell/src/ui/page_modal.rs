@@ -5,7 +5,7 @@ use super::popover::{
     sheet::{RADIUS, Sheet},
 };
 use crate::events::ShellEvent;
-use gpui::{Corners, MouseButton, div, prelude::*, px};
+use gpui::{Corners, div, prelude::*, px};
 use smol::channel::Sender;
 
 pub(crate) fn dialog(
@@ -35,37 +35,28 @@ pub(crate) fn dialog(
         .child(page);
     let dismiss = tx.clone();
     let close_owner = owner.clone();
-    div()
-        .absolute()
-        .inset_0()
-        .child(
+    let frame = super::modal::frame("page-scrim", sheet, true, move |_, _| {
+        let _ = dismiss.try_send(ShellEvent::PageDismiss(close_owner.clone(), false));
+    });
+    div().absolute().inset_0().child(frame).when(force, |el| {
+        el.child(
             div()
                 .absolute()
-                .inset_0()
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _ = dismiss.try_send(ShellEvent::PageDismiss(close_owner.clone(), false));
-                }),
+                .top(gpui::relative(0.5))
+                .mt(px(h * 0.5 + 8.))
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(button(
+                    "force-page-close",
+                    "Close anyway",
+                    Kind::Quiet,
+                    false,
+                    p,
+                    move |_, _| {
+                        let _ = tx.try_send(ShellEvent::PageDismiss(owner.clone(), true));
+                    },
+                )),
         )
-        .child(sheet)
-        .when(force, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .bottom(px(8.))
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .child(button(
-                        "force-page-close",
-                        "Close anyway",
-                        Kind::Quiet,
-                        false,
-                        p,
-                        move |_, _| {
-                            let _ = tx.try_send(ShellEvent::PageDismiss(owner.clone(), true));
-                        },
-                    )),
-            )
-        })
+    })
 }
