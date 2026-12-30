@@ -30,7 +30,8 @@ export interface HttpRequest {
   credentials?: 'same-origin'
   cache?: 'no-store'
 }
-export type HttpFetch = (url: string, init: HttpRequest) => Promise<HttpResponse>
+/** A streaming transport can renew the deadline as it drains the request body. */
+export type HttpFetch = (url: string, init: HttpRequest, progress?: () => void) => Promise<HttpResponse>
 /** A request this client sends: a multipart form reaches only a fetch that takes one (the runtime's). */
 export type HttpInit = Omit<HttpRequest, 'body'> & { body?: string | HttpForm }
 
@@ -58,11 +59,16 @@ export function bridgeHttpBase(serverUrl: string): string {
  *  the caller's); it bounds the body read too. `timedOut` tells a late answer
  *  from a cancel; `clear` ends it: the timer and every listener go. It ends by
  *  itself when it fires. The timer never keeps a process alive. */
-export function deadline(ms: number, ...signals: Array<Signal | undefined>): { signal: Signal; timedOut(): boolean; clear(): void } {
+export function deadline(ms: number, ...signals: Array<Signal | undefined>): {
+  signal: Signal; timedOut(): boolean; clear(): void; progress(): void
+} {
   const controller = new AbortController()
   const sources = signals.filter((signal): signal is Signal => signal !== undefined)
   let expired = false
+  let closed = false
+  let timer: ReturnType<typeof setTimeout>
   const clear = () => {
+    closed = true
     clearTimeout(timer)
     for (const signal of sources) signal.removeEventListener('abort', abort)
   }
@@ -70,14 +76,19 @@ export function deadline(ms: number, ...signals: Array<Signal | undefined>): { s
     clear()
     controller.abort()
   }
-  const timer = setTimeout(() => {
-    expired = true
-    abort()
-  }, ms)
-  ;(timer as { unref?: () => void }).unref?.()
+  const progress = () => {
+    if (closed) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      expired = true
+      abort()
+    }, ms)
+    ;(timer as { unref?: () => void }).unref?.()
+  }
+  progress()
   if (sources.some((signal) => signal.aborted)) abort()
   else for (const signal of sources) signal.addEventListener('abort', abort, { once: true })
-  return { signal: controller.signal, timedOut: () => expired, clear }
+  return { signal: controller.signal, timedOut: () => expired, clear, progress }
 }
 
 /** `response` whose deadline ends with its body: at its end, an error, a

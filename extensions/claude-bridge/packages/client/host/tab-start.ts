@@ -3,7 +3,7 @@
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { AgentEngine } from '@kamin/bridge-contracts/types'
 import { isChatStoredEntry } from '../session/chat-stored-entries.js'
-import { ConfigHandshake } from '../session/config-handshake.js'
+import { ConfigHandshake, type PrepareSnapshot } from '../session/config-handshake.js'
 import { historyStart } from '../session/history.js'
 import { sessionStartFrame } from '../session/start.js'
 import { needsReplayPage } from '../session/tools-projection.js'
@@ -15,7 +15,7 @@ import type { TabSession } from './tab-session.js'
 
 export class TabStart<S extends TabSocket> {
   /** Uploads this machine's hooks for the session; false: the upload failed. */
-  upload: (() => Promise<boolean>) | undefined
+  upload: PrepareSnapshot | undefined
   /** The hook upload of a session start (@kamin/bridge-client). */
   readonly hooks: ConfigHandshake<S>
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
@@ -29,8 +29,12 @@ export class TabStart<S extends TabSocket> {
 
   constructor(private readonly tab: TabSession<S>) {
     this.hooks = new ConfigHandshake<S>({
-      prepare: () => this.upload!(),
-      changed: () => tab.connection.changed(),
+      prepare: (explain) => this.upload?.(explain) ?? Promise.resolve(false),
+      changed: () => {
+        tab.connection.changed()
+        if (!this.hooks.pending && tab.connection.authenticated && !tab.identity.hold)
+          tab.core.desk.flush(tab.identity.conversationId)
+      },
       socket: () => tab.ws,
       current: (sock) => this.live(sock),
       send: (frame) => tab.core.sendRaw(frame),
@@ -55,11 +59,7 @@ export class TabStart<S extends TabSocket> {
     if (configPending) hooks.await(sock)
     // Warm tabs and reconnects can enter here without TabManager's initial
     // upload. Its successful sync is debounced; a failed upload gets a retry.
-    else if (this.upload) {
-      const ready = await this.upload().catch(() => false)
-      if (!this.live(sock)) return
-      hooks.synced(ready)
-    }
+    else if (this.upload && !(await hooks.prepare(sock))) return
     const host = catalog?.current
     const cold = history.cachedJsonlEntries.length === 0
     const resume = stored && !(cold && tab.ports.respawned)
@@ -147,9 +147,11 @@ export class TabStart<S extends TabSocket> {
     const basePrompt = this.basePrompt()
     const host = tab.tools.catalog ??= tab.tabHooks.hostTools?.current
     const { token, cwd, engine } = tab.config
+    const pending = this.upload && tab.ws
+    if (pending) this.hooks.await(pending)
     tab.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...(engine ? { engine } : {}),
-      ...this.hookFields(),
+      ...(pending ? { configPending: true as const, configOnAttach: true as const } : this.hookFields()),
       ...(basePrompt ? { basePrompt } : {}),
       ...(host ? { host } : {}),
     } }))
@@ -176,7 +178,7 @@ export class TabStart<S extends TabSocket> {
   }
 
   private live(sock: S): boolean {
-    return this.tab.ws === sock && sock.readyState === SOCKET_OPEN
+    return !this.tab.disposed && this.tab.ws === sock && sock.readyState === SOCKET_OPEN
   }
 
   private basePrompt(): string {

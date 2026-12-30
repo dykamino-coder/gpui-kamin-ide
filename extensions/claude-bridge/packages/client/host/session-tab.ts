@@ -53,7 +53,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   getTabId(): string { return this.session.tabId }
   getSessionId(): string | undefined { return this.session.connection.state.sessionId }
-  canSubmit(): boolean { return this.session.connection.authenticated && this.session.core.link.open }
+  canSubmit(): boolean { return this.session.connection.authenticated && this.session.core.link.open && !this.session.start.hooks.pending }
   getSettingsDir(): string | null { return this.session.settingsDir }
   /** The CLI conversation id, also the name of the transcript on the server. */
   getConversationId(): string | null { return this.session.identity.conversationId }
@@ -64,8 +64,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   // ── Connection ──────────────────────────────────────────
 
   /** Uploads this machine's hooks for a session start; unset: nothing to upload. */
-  get prepareHookSnapshot(): (() => Promise<boolean>) | undefined { return this.session.start.upload }
-  set prepareHookSnapshot(upload: (() => Promise<boolean>) | undefined) { this.session.start.upload = upload }
+  get prepareHookSnapshot() { return this.session.start.upload }
+  set prepareHookSnapshot(upload: import('../session/config-handshake.js').PrepareSnapshot | undefined) { this.session.start.upload = upload }
 
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   get openToRead(): boolean { return this.session.start.toRead }

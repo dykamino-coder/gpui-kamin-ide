@@ -63,9 +63,7 @@ describe('agent engine on the client connection', () => {
     const { m, internal, frames, socket } = manager({engine:'codex'})
     m.prepareHookSnapshot = vi.fn().mockRejectedValueOnce(new Error('fixture')).mockResolvedValueOnce(true)
     await internal.session.start.begin(socket)
-    await internal.session.start.begin(socket)
     expect(frames.map(f => [f.type, f.codexHookProtocol, f.hookSyncFailed])).toEqual([
-      ['session:create', 1, true],
       ['session:create', 1, false],
     ])
   })
