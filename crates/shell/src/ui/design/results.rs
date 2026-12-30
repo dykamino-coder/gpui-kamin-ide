@@ -61,16 +61,16 @@ pub(super) fn references(design: &DesignState, p: &Palette) -> Option<AnyElement
         .flex_col()
         .gap(px(m::SPACE_3))
         .child(note().child(
-            "29–30 Dec 2026 · Core i9-13900H · 2560 × 1380 · 125% · Windows · Iris Xe or WARP. Native runs identify the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
+            "29–30 Dec 2026 · Core i9-13900H · 2560 × 1380 unless specified · 125% · Windows · Iris Xe or WARP. Native runs identify the renderer and executable SHA-256 prefix. These reference builds can differ from this installation.",
         ))
         .child(note().child(
-            "Absolute medians require AC power and a clock of at least 90%. First frame measures event to render planning. Tab timing ends before the delayed tooltip. Cost includes it. Native host cost excludes browser subprocesses. Rest is the largest frame count in the next 550 ms.",
+            "On AC, a clock of 90% or more qualifies for speed scores. At 60–89% a pass still counts. Slower results at that clock are observations only. First frame runs from input to render planning. Tab timing ends before the delayed tooltip. Cost includes it. Native host cost excludes browser subprocesses. Rest covers 550 ms after the action settles.",
         ))
         .child(note().child(
             "Page runs identify the page build and CEF host or Chromium. Style samples track CSS changes before presentation. Process costs come from separate runs. Fewer than three accepted samples are indicative only. A child control never represents the cost of the entire page.",
         ))
         .child(note().child(
-            "Speed starts at 10. The largest penalty wins. First frame and gap each allow two frame intervals. Duration allows one interval plus 10% of the target. Exceeding a limit by a factor of two halves the score.",
+            "Speed starts at 10. The largest penalty wins. First frame and gap each allow two intervals of 10 ms on GPU or 33 ms on WARP for native controls. Duration allows one interval plus 10% of the target. Exceeding a limit by a factor of two halves the score.",
         ));
     let stack = stack.child(note().child(
         "Load compares total CPU and GPU time to 1.1.10 on hardware and 1.1.11 in software. Paired within a minute on AC at 60% clock or above, within 10% of each other. The largest median increase counts. Double the cost scores 5. Extra frames at rest score 0, except for the active caret.",

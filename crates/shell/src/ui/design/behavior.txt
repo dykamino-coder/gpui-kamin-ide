@@ -34,3 +34,6 @@ prompt|static|Immediate prompt|New actions and information appear immediately so
 substrip|shared|Selection inside the view|The strip moves its highlight and selection. The rest of the view has no transition of its own. The measurement applies only to the strip.
 subpopup|shared|Uses the shared overlay|The menu or dialog handles the entrance and focus. The content adds no second transition. Closing restores focus immediately.
 quantity|shared|Change in usage|The shared bar follows changes in the fraction used. The value itself updates without interpolation.
+zen|motion|Zen brush stroke|Draw the circle in 460 ms on entry. Restore the icon immediately when leaving Zen. Reduced motion shows the complete circle at once.
+divider|motion|Direct resize|Follow the pointer or keyboard without easing. Fade just the grip on hover or focus. Reduced motion skips the fade.
+hint|direct|Live hint|Show the current text immediately. Update a countdown on the next time boundary. Hide on Escape, click, scroll or loss of focus.
