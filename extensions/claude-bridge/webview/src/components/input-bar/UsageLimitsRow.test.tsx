@@ -45,7 +45,9 @@ describe('status row under the chat input', () => {
     show('claude')
     const before = row().getAttribute('style')!
     expect(before.replace(/\s+/g, '')).toContain(`min-height:${ROW_HEIGHT}px`)
-    expect(row().textContent).toBe('')
+    expect(row().textContent).toContain('plan —')
+    expect(row().textContent).toContain('Context')
+    expect(before).not.toContain('flex-wrap:wrap')
     act(() => { setTabUsage('t1', claudeUsage()) })
     expect(row().textContent).toContain('7d')
     expect(row().getAttribute('style')).toBe(before)
@@ -74,12 +76,8 @@ describe('status row under the chat input', () => {
     expect(container.querySelector('[data-testid="usage-plan-no-data"]')).toBeNull()
   })
 
-  it('drops meters when wrapped children need more space than a 390px console', () => {
-    // A wrapping row's scrollWidth is only its viewport width. Measure each
-    // pill so meters still yield space to the cost and reset time.
-    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 240 } as DOMRect))
+  it('drops meters in a 390px panel while keeping both limit values', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390)
-    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(390)
     try {
       setTabUsage('t1', { ...claudeUsage(), windows: [
         ...claudeUsage().windows,
@@ -90,7 +88,7 @@ describe('status row under the chat input', () => {
       expect(row().textContent).toContain('34%')
       expect(row().textContent).toContain('20%')
     } finally {
-      rect.mockRestore(); width.mockRestore(); scroll.mockRestore()
+      width.mockRestore()
     }
   })
 })

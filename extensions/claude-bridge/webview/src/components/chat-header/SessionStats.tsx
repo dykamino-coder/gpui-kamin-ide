@@ -88,7 +88,10 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   })
 
   const s = stats.value
-  if (!s) return null
+  if (!s) return variant === 'pills' && activeTabId.value ? <>
+    <span class="usage-context" style={CHIP_STYLE} title="Waiting for context usage"><span>Context</span> —</span>
+    <span title="Waiting for session cost">—</span>
+  </> : null
 
   // Reverse replay loads newer reports before the usage they cover. A page
   // summing its own records shows a placeholder until history has settled.
@@ -148,7 +151,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     const costText = costSettling ? '…' : cost.text
     return (
       <>
-        <span data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
+        <span class="usage-context" data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
           <span style={CHIP_LABEL_STYLE}>Context</span>
           {meters && (s.pct !== null || switching) && (
             <span aria-hidden="true" style={METER_TRACK_STYLE}>
@@ -164,7 +167,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
           title={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
-          style={`${CHIP_STYLE}max-width:100%;height:auto;min-height:18px`}
+          style={CHIP_STYLE}
         >
           {costSettling
             ? <span>{costText}</span>
@@ -204,7 +207,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
 export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: string }): JSX.Element {
   if (!parts.length) return <span data-cost-empty>{NO_COST_DATA}</span>
   return (
-    <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
+    <span style="display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}

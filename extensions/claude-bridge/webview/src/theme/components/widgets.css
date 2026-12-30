@@ -12,6 +12,28 @@
   margin: 0 auto;
   box-sizing: border-box;
 }
+.usage-plan {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 30em;
+}
+.usage-context { min-width: 14em; }
+@container usage (width < 648px) {
+  .usage-plan { min-width: 21em; }
+  .usage-context { min-width: 10em; }
+}
+@container usage (width < 468px) {
+  .usage-plan { min-width: 10em; }
+  .usage-reset { display: none; }
+}
+@container usage (width < 315px) {
+  .usage-plan { min-width: 8.5em; }
+  .usage-context { min-width: 5em; }
+  .usage-context > :first-child { display: none; }
+}
+
 .input-wrapper {
   container: composer / inline-size;
   display: flex;
