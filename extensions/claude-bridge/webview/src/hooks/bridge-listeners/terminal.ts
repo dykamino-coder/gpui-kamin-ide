@@ -1,3 +1,4 @@
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { ConsoleContext } from './console-context'
 import { tabs } from '../../signals/tabs'
 import { engineInfo } from '../../signals/agent'
@@ -106,6 +107,7 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   const unsubExit = bridge.onExit((tabId: string, code: number) => {
     if (isClosedTab(tabId)) return
     contexts.delete(tabId)
+    pauseStreamingForTab(tabId)
     forgetActivitySource(tabId)
     const entry = terminalRegistry.get(tabId)
     if (entry) {

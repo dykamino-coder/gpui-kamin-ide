@@ -14,6 +14,8 @@ import type { PtySession } from '../types/pty'
 import { lastUuidIn } from '../conversation/log-read'
 import { warnLog } from '../logging'
 import { readHistoryPage } from './jsonl-page'
+import { displayedNotice, saveWords } from './interrupted-preview'
+import { interruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
 import { latestTurnMessage } from './submission-receipts'
@@ -53,7 +55,12 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
   if (!notices.length) return [...entries]
   const out: JsonlEntry[] = []
   for (const entry of entries) {
-    out.push(entry, ...notices.filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid))
+    out.push(
+      entry,
+      ...notices
+        .filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid)
+        .map((row) => displayedNotice(transcript, row)),
+    )
   }
   return out
 }
@@ -64,7 +71,9 @@ export async function noticesBefore(transcript: string, pos: number): Promise<Js
   const notices = noticesOf(transcript)
   if (!notices.length) return []
   const held = new Set((await readHistoryPage(transcript, pos)).records.map((row) => row.uuid))
-  return notices.filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
+  return notices
+    .filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
+    .map((row) => displayedNotice(transcript, row))
 }
 
 /** Called before a session is stopped. For one in a turn (or one whose agents work in the background): the
@@ -76,6 +85,7 @@ export function interruptedTurn(
 ): (() => void) | undefined {
   if (!works) return undefined
   const retry = latestTurnMessage(session)
+  const held = interruptedWords(session)
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
     if (!transcript) return
@@ -91,8 +101,10 @@ export function interruptedTurn(
       timestamp: new Date().toISOString(),
       sessionId: session.id,
     } as unknown as JsonlEntry
+    const extra = saveWords(transcript, entry.parentUuid ?? null, held)
+    if (extra) Object.assign(entry, { interruptedPreview: extra.interruptedPreview })
     try {
-      appendRecord(transcript + SUFFIX, entry)
+      appendRecord(transcript + SUFFIX, extra ? { ...entry, proof: extra.proof } : entry)
     } catch (error) {
       warnLog('The interrupted-turn notice was not saved', { sessionId: session.id, error: String(error) })
     }

@@ -14,6 +14,7 @@ import { clearAgentTabState } from '../../signals/agents'
 import { terminalSnapshots } from '../../signals/terminal-snapshots'
 import { dropColdOutput } from '../../signals/terminal-cold'
 import { forgetTabSignals } from '../../signals/tab-lifetime'
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { forgetJsonlTab } from '../../signals/jsonl'
 import { touchTab, sweepTabMemory, forgetTabRecency } from '../../signals/jsonl-eviction'
 import { restLeftTabs } from '../../signals/resting-tail'
@@ -110,6 +111,9 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     const held = new Set(reconciled.map(t => t.id))
     const dropped = tabs.value.filter(t => !held.has(t.id))
     tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
+    for (const tab of reconciled) {
+      if (tab.status === 'disconnected' || tab.status === 'error') pauseStreamingForTab(tab.id)
+    }
     for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
     // A chat may return to the list with no new status or rows.
     for (const tab of returning) askHost(() => bridge.requestBoundaries?.(tab.id))
@@ -172,6 +176,7 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     // A scheduled retry says that too: the connection it follows is gone.
     if (applied.accepted && (state.status === 'disconnected' || state.status === 'error' || state.nextRetryAt !== undefined)) {
       cancelPrompt(tabId)
+      pauseStreamingForTab(tabId)
       forgetCompaction(tabId)
       clearStreamRetry(tabId)
       dropReplay(tabId)
