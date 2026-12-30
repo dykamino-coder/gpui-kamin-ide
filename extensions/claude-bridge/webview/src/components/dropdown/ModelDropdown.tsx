@@ -8,7 +8,6 @@ import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
 import { useEngineCatalogs } from './useEngineCatalogs'
 import { SubmenuRow } from './SubmenuRow'
-import { submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
 import { currentEffort, currentModel, modelMenuRequest, pickedEffortByTab, pickedEffortFor } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
@@ -184,7 +183,6 @@ export function ModelDropdown(): JSX.Element {
       : tabEngine !== info.id ? `A pick continues this chat on ${info.name}.`
         : null
 
-  const inline = submenuInline()
   const toggleRow = (key: string) => setExpanded(expanded === key ? null : key)
 
   return (
@@ -231,7 +229,6 @@ export function ModelDropdown(): JSX.Element {
               detail={reason}
               current={isTabEngine && !retired ? current.name : null}
               expanded={expanded === info.id}
-              inline={inline}
               onExpand={() => setExpanded(info.id)}
               onToggle={() => toggleRow(info.id)}
             >
@@ -264,7 +261,6 @@ export function ModelDropdown(): JSX.Element {
             detail={null}
             current={effortCurrent.name}
             expanded={expanded === EFFORT_ROW}
-            inline={inline}
             onExpand={() => setExpanded(EFFORT_ROW)}
             onToggle={() => toggleRow(EFFORT_ROW)}
           >
@@ -291,7 +287,6 @@ export function ModelDropdown(): JSX.Element {
           detail={null}
           current={engineInfo(defaultEngine.value, engines).name}
           expanded={expanded === MAIN_AGENT}
-          inline={inline}
           onExpand={() => setExpanded(MAIN_AGENT)}
           onToggle={() => toggleRow(MAIN_AGENT)}
         >

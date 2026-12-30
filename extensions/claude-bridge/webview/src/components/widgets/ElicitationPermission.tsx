@@ -1,6 +1,6 @@
 import { Button } from '../ui/Button'
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
-import { submitQuestion } from '../../signals/widgets'
+import { answerCard } from './answer-card'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -21,7 +21,7 @@ export function ElicitationPermission({ tabId, request, answered }: ElicitationP
   // Sent once; the card stays, disabled, until the tab's host confirms it.
   function answer(action: 'accept' | 'deny', content?: Record<string, unknown>) {
     if (answered) return
-    submitQuestion(tabId, 'elicitation', request.requestId, () =>
+    answerCard(tabId, 'elicitation', request.requestId, () =>
       bridge.respondElicitation(request.requestId, action, content, tabId))
   }
   return (

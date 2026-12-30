@@ -16,7 +16,23 @@ const THUMB: f32 = 16.0;
 const LINE: f32 = 4.0;
 
 thread_local! {
-    static HELD: Cell<Option<&'static str>> = const { Cell::new(None) };
+    static HELD: Cell<Option<Drag>> = const { Cell::new(None) };
+}
+
+/// Keep the physical span grabbed on press even if the slider itself changes
+/// the scale of the window. Recomputing it on every frame feeds the previous
+/// value back into the next pointer event, including a stationary release.
+#[derive(Clone, Copy)]
+struct Drag {
+    id: &'static str,
+    bounds: Bounds<Pixels>,
+    scale: f32,
+}
+
+impl Drag {
+    fn point(self, pointer: Point<Pixels>, scale: f32) -> Point<Pixels> {
+        pointer.map(|v| v * (scale / self.scale))
+    }
 }
 
 /// `changed` is told the value and whether the person let go of it.
@@ -33,7 +49,7 @@ pub(crate) fn slider(
         |_, _, _| {},
         move |at, (), window, _| {
             paint(at, share, p, window);
-            follow(id, at, window, move |pointer, done, cx| {
+            follow(id, at, window, move |at, pointer, done, cx| {
                 changed(low + (high - low) * share_at(at, pointer.x), done, cx);
             });
         },
@@ -55,32 +71,41 @@ pub(crate) fn follow(
     id: &'static str,
     at: Bounds<Pixels>,
     window: &mut Window,
-    moved: impl Fn(Point<Pixels>, bool, &mut App) + 'static,
+    moved: impl Fn(Bounds<Pixels>, Point<Pixels>, bool, &mut App) + 'static,
 ) {
     let shown = window.content_mask().bounds;
+    let scale = window.scale_factor();
     let moved = Rc::new(moved);
     let (press, release) = (moved.clone(), moved.clone());
     window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
         let here = at.contains(&e.position) && shown.contains(&e.position);
         if phase.bubble() && e.button == MouseButton::Left && here {
-            HELD.set(Some(id));
-            press(e.position, false, cx);
+            HELD.set(Some(Drag {
+                id,
+                bounds: at,
+                scale,
+            }));
+            press(at, e.position, false, cx);
         }
     });
     window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-        if phase.capture() && HELD.get() == Some(id) {
+        if phase.capture()
+            && let Some(drag) = HELD.get().filter(|drag| drag.id == id)
+        {
             // The button may have gone up outside of the window.
             let gone = e.pressed_button != Some(MouseButton::Left);
             if gone {
                 HELD.set(None);
             }
-            moved(e.position, gone, cx);
+            moved(drag.bounds, drag.point(e.position, scale), gone, cx);
         }
     });
     window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-        if phase.capture() && HELD.get() == Some(id) {
+        if phase.capture()
+            && let Some(drag) = HELD.get().filter(|drag| drag.id == id)
+        {
             HELD.set(None);
-            release(e.position, true, cx);
+            release(drag.bounds, drag.point(e.position, scale), true, cx);
         }
     });
 }
@@ -129,6 +154,22 @@ pub(crate) fn thumb(at: Point<Pixels>, fill: impl Into<gpui::Background>, window
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragging_a_scale_slider_uses_the_original_physical_track() {
+        let bounds = Bounds::new(point(px(100.0), px(0.0)), size(px(216.0), px(20.0)));
+        let drag = Drag {
+            id: "scale",
+            bounds,
+            scale: 1.25,
+        };
+        for step in 85..=150 {
+            let scale = 1.25 * step as f32 / 100.0;
+            let pointer = point(px(260.0 / scale), px(3.0));
+            let mapped = drag.point(pointer, scale);
+            assert!((share_at(drag.bounds, mapped.x) - 0.5).abs() < 0.0001);
+        }
+    }
 
     #[test]
     fn the_thumb_stays_under_the_pointer_and_inside_the_line() {

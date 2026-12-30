@@ -48,6 +48,16 @@ pub(super) struct Cell {
 }
 
 impl Cell {
+    /// Intersecting and rebuilding a fractional width can lose a bit at
+    /// larger origins. A fully visible choice must still glide from there.
+    /// Flush edges count as visible, including the last item of a strip.
+    pub(super) fn uncut(item: Bounds<Pixels>, view: Bounds<Pixels>) -> bool {
+        view.left() <= item.left()
+            && view.top() <= item.top()
+            && view.right() >= item.right()
+            && view.bottom() >= item.bottom()
+    }
+
     pub(super) fn hover(&self) -> Option<Rgba> {
         match self.ground {
             Ground::Hover(color) => Some(color),

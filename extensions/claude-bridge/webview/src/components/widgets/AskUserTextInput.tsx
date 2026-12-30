@@ -1,3 +1,5 @@
+import { focusUnclaimed } from '../../lib/chat-focus'
+import styles from './AskUserWidget.module.css'
 import { TextArea } from '../ui/Field'
 import { useRef, useEffect } from 'preact/hooks'
 
@@ -12,7 +14,7 @@ export function AskUserTextInput({ placeholder, value, onChange }: AskUserTextIn
 
   useEffect(() => {
     // A plan above the field is read from its start.
-    ref.current?.focus({ preventScroll: true })
+    focusUnclaimed(ref.current)
   }, [])
 
   return (
@@ -22,7 +24,7 @@ export function AskUserTextInput({ placeholder, value, onChange }: AskUserTextIn
       value={value}
       onInput={e => onChange((e.target as HTMLTextAreaElement).value)}
       aria-label={placeholder}
-      style="margin-top:var(--space-2);min-height:40px;max-height:120px"
+      class={styles.answer}
     />
   )
 }

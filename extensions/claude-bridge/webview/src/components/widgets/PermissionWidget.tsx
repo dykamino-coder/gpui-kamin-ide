@@ -1,6 +1,6 @@
 import { Button } from '../ui/Button'
 import type { PermissionDecision, PermissionRequest } from '@kamin/bridge-contracts/types'
-import { submitQuestion } from '../../signals/widgets'
+import { answerCard } from './answer-card'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -36,7 +36,7 @@ export function PermissionWidget({ tabId, request, answered }: PermissionWidgetP
   // (permission-resolved); a lost answer is not a vanished request.
   function answer(decision: PermissionDecision) {
     if (answered) return
-    submitQuestion(tabId, 'permission', request.requestId, () =>
+    answerCard(tabId, 'permission', request.requestId, () =>
       bridge.respondPermission(request.requestId, decision, tabId))
   }
   const handleAllowOnce = () => answer('allow_once')

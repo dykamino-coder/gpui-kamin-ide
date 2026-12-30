@@ -1,7 +1,6 @@
 //! The strip with the session tabs at the top of the window.
 
 use crate::host_link::ShellEvent;
-use crate::state::consts::CHIP_W_RESERVE;
 use crate::state::model::RootView;
 use crate::ui::session_tabs::session_tabs;
 use crate::ui::titlebar::{TitlebarState, titlebar};
@@ -16,11 +15,17 @@ impl RootView {
         viewport_w: f32,
     ) -> AnyElement {
         let zen = self.zen_shown();
+        let sidebar_shown = !zen && (self.layout.sidebar_visible || self.cz.customize_open);
+        let room = crate::ui::titlebar::Room::new(
+            viewport_w,
+            sidebar_shown.then(|| self.panel_widths().0),
+        );
         titlebar(
             p,
             TitlebarState {
                 sidebar_visible: self.layout.sidebar_visible,
-                sidebar_shown: !zen && (self.layout.sidebar_visible || self.cz.customize_open),
+                sidebar_shown,
+                room,
                 zen,
                 layout_popover_open: self.layout_popover,
                 style_open: self.style_window,
@@ -38,7 +43,7 @@ impl RootView {
                     let slot_w = crate::probe::registry::bounds_of("tabs-slot")
                         .map(|[_, _, w, _]| w - 16.0 - 38.0 - 24.0)
                         .unwrap_or(viewport_w - 780.0);
-                    let tabs_w = slot_w.max(CHIP_W_RESERVE);
+                    let tabs_w = if room.full() { slot_w } else { 0.0 };
                     let tx = self.tx.clone();
                     session_tabs(
                         snap,

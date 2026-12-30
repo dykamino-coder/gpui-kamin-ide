@@ -112,6 +112,13 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
         "islands" => ShellEvent::Style(StyleEvent::Islands(
             req.get("dir").and_then(Value::as_bool).unwrap_or(true),
         )),
+        // Missing x restores the system size. Probe previews never write settings.
+        "interfaceSize" => ShellEvent::Style(StyleEvent::InterfaceSize(
+            req.get("x")
+                .and_then(Value::as_u64)
+                .and_then(|v| u16::try_from(v).ok()),
+            false,
+        )),
         // {"cmd":"emit","kind":"panelOpacity","x":60}
         "panelOpacity" => ShellEvent::Style(StyleEvent::Panels(
             req.get("x").and_then(Value::as_f64).unwrap_or(90.0) as f32,

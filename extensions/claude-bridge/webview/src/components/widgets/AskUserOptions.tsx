@@ -1,3 +1,4 @@
+import styles from './AskUserWidget.module.css'
 import { AskUserOption } from './AskUserOption'
 
 interface AskUserOptionsProps {
@@ -12,7 +13,7 @@ interface AskUserOptionsProps {
 
 export function AskUserOptions({ options, requestId, selectedIndex, multiSelect, pickedIndexes, onChange }: AskUserOptionsProps) {
   return (
-    <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+    <div class={styles.choices}>
       {options.map((opt, idx) => (
         <AskUserOption
           key={idx}

@@ -23,7 +23,7 @@ pub(crate) fn right_strip() -> Strip {
     Strip::new("top-right", Axis::Across, m::RADIUS_ITEM)
 }
 
-const CONTROL_W: f32 = 42.0;
+pub(super) const CONTROL_W: f32 = 42.0;
 
 /// The three buttons of the window. Their signs are drawn by `control_signs`.
 pub(crate) fn controls(maximized: bool, p: &Palette) -> gpui::Div {

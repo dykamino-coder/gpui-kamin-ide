@@ -144,7 +144,7 @@ pub(super) fn panels(pen: Pen) -> impl IntoElement {
     row("Panels", switch.into_any_element(), pen)
 }
 
-fn row(name: &'static str, control: AnyElement, pen: Pen) -> gpui::Div {
+pub(super) fn row(name: &'static str, control: AnyElement, pen: Pen) -> gpui::Div {
     div()
         .flex_shrink_0()
         .min_h(px(38.0))

@@ -22,9 +22,10 @@ const ICON: f32 = 18.0;
 const DRAWN_IN: f32 = 0.46;
 
 /// One of the row at the right of the strip; `strip` is their common highlight.
-/// The mode is on: the button is filled.
+/// The mode is on: the button is filled. `named`: there is room for the word.
 pub(crate) fn zen_button(
     on: bool,
+    named: bool,
     tx: &Sender<ShellEvent>,
     strip: Strip,
     p: &Palette,
@@ -45,7 +46,7 @@ pub(crate) fn zen_button(
         let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
     };
     let filled = on.then(|| rgba(p.pill));
-    let button = strip_button(ID, tip, true, filled, Some(strip), p, toggle)
+    let button = strip_button(ID, tip, named, filled, Some(strip), p, toggle)
         .child(if on {
             // Drawn stroke by stroke when the mode begins.
             let begin = move || Enso {
@@ -63,13 +64,15 @@ pub(crate) fn zen_button(
                 .group_hover(ID, move |s| s.text_color(bright))
                 .into_any_element()
         })
-        .child(
-            div()
-                .text_size(px(m::FS_LINE))
-                .text_color(ink)
-                .follow("name", SharedString::from(ID), bright)
-                .child("Zen"),
-        );
+        .when(named, |button| {
+            button.child(
+                div()
+                    .text_size(px(m::FS_LINE))
+                    .text_color(ink)
+                    .follow("name", SharedString::from(ID), bright)
+                    .child("Zen"),
+            )
+        });
     crate::ui::focus_ring::focusable(button, "tb:zen", m::RADIUS_ITEM, rgba(p.accent_primary))
         .into_any_element()
 }

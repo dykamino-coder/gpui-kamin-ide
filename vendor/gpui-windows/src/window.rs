@@ -53,7 +53,7 @@ pub struct WindowsWindowState {
     pub border_offset: WindowBorderOffset,
     pub appearance: Cell<WindowAppearance>,
     pub background_appearance: Cell<WindowBackgroundAppearance>,
-    pub scale_factor: Cell<f32>,
+    pub(crate) scale_factor: crate::events::zoom::Scale, // KaminIDE patch: monitor and UI scales.
     pub restore_from_minimized: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
     /// KaminIDE patch: до этого момента каждый WM_PAINT рисует принудительно.
     /// Презент, сделанный во время системной анимации разворота, DWM теряет,
@@ -158,7 +158,7 @@ impl WindowsWindowState {
             calculate_client_rect(
                 placement.rcNormalPosition,
                 &self.border_offset,
-                self.scale_factor.get(),
+                self.scale_factor.monitor(), // KaminIDE patch: save desktop coordinates.
             ),
             placement.showCmd == SW_SHOWMAXIMIZED.0 as u32,
         )

@@ -5,7 +5,6 @@ import { Dropdown } from "./Dropdown";
 import { DropdownTrigger } from "./DropdownTrigger";
 import { DropdownOption } from "./DropdownOption";
 import { MenuKeys } from "./MenuKeys";
-import { submenuInline } from "./SubmenuPanel";
 import { SubmenuRow } from "./SubmenuRow";
 import { useBridge } from "../../hooks/useBridge";
 import { activeTabId, tabs } from "../../signals/tabs";
@@ -47,7 +46,6 @@ export function PermissionsDropdown(): JSX.Element {
     toolsPolicy,
     pendingPolicy,
   );
-  const inline = submenuInline();
 
   const close = (): void => {
     setOpenedFor(null);
@@ -82,7 +80,6 @@ export function PermissionsDropdown(): JSX.Element {
           name="Console (CLI)"
           current={permissionShortName(consolePolicy)}
           expanded={expanded === "console"}
-          inline={inline}
           onExpand={() => setExpanded("console")}
           onToggle={() => toggleRow("console")}
         >
@@ -165,7 +162,6 @@ export function PermissionsDropdown(): JSX.Element {
           name="Bridge tools"
           current={permissionShortName(toolsPolicy)}
           expanded={expanded === "bridge-tools"}
-          inline={inline}
           onExpand={() => setExpanded("bridge-tools")}
           onToggle={() => toggleRow("bridge-tools")}
         >

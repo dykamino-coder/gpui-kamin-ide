@@ -1,7 +1,7 @@
 import { Button } from '../ui/Button'
 import { questionTitle } from './question-title'
 import { choiceDraft } from './question-draft'
-import { submitQuestion } from '../../signals/widgets'
+import { answerCard } from './answer-card'
 import { returnTyped, useQuestionLeave } from '../../lib/question-leave'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
@@ -51,13 +51,14 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
   const icon = isPlan ? 'fas fa-clipboard-list' : 'fas fa-circle-question'
   const title = questionTitle(tabId, isPlan)
   // The title says plan or question; only a count of several adds something.
-  const typeBadge = !isPlan && isMulti ? `${items.length} questions` : undefined
+  const count = items[activeTab.value]?.options?.length ?? 0
+  const typeBadge = !isPlan && isMulti ? `${items.length} questions` : !isPlan && count > 1 ? count + ' choices' : undefined
 
   // Sent once; the card stays, disabled, until the host confirms the answer
   // reached its tab (ask-user-resolved).
   function respond(answer: string) {
     if (answered) return
-    submitQuestion(tabId, 'askUser', data.requestId, () =>
+    answerCard(tabId, 'askUser', data.requestId, () =>
       bridge.respondAskUser(data.requestId, answer, tabId))
   }
 

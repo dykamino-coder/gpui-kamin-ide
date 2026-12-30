@@ -95,7 +95,12 @@ export function listHtml(list: Tokens.List, items: string, nested: boolean): str
   const margin = nested ? '4px 0' : '10px 0'
   if (!list.ordered) return `<ul style="margin:${margin};padding-left:20px;">${items}</ul>`
   const start = typeof list.start === 'number' && list.start !== 1 ? ` start="${list.start}"` : ''
-  return `<ol${start} style="margin:${margin};padding-left:24px;">${items}</ol>`
+  // Measure in digits of the actual font. Leave room for the period and
+  // space, including when a list crosses a power of ten or is nested.
+  const first = typeof list.start === 'number' ? list.start : 1
+  const digits = String(first + list.items.length - 1).length
+  const indent = digits === 1 ? '24px' : 'calc(' + digits + 'ch + 1em)'
+  return `<ol${start} style="margin:${margin};padding-inline-start:${indent};">${items}</ol>`
 }
 
 export function itemHtml(item: Tokens.ListItem, body: string): string {

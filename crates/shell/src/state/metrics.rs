@@ -23,6 +23,9 @@ pub(crate) struct Metrics {
 
 impl RootView {
     pub(crate) fn frame_metrics(&mut self, window: &mut Window) -> Metrics {
+        self.style.size.apply(window);
+        #[cfg(windows)]
+        crate::probe::input::record_scale(window.scale_factor());
         let viewport_w = f32::from(window.viewport_size().width);
         let viewport_h = f32::from(window.viewport_size().height);
         self.main_viewport = (viewport_w, viewport_h);
@@ -103,6 +106,7 @@ impl RootView {
             })
             .round();
         let (sidebar_w, right_w) = self.panel_widths();
+        let sidebar_w = crate::ui::titlebar::sidebar_width(viewport_w, sidebar_w);
         let main_split =
             (self.layout.main_split as f32).clamp(m::MAIN_SPLIT_MIN, m::MAIN_SPLIT_MAX);
         let bottom_ratio = (self.layout.file_panel_bottom_height_ratio as f32)

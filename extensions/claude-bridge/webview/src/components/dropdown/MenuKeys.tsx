@@ -69,7 +69,7 @@ export function MenuKeys({ open, expanded = false, onExpand, children }: Props):
     // The submenu renders on the next frame.
     setTimeout(() => {
       const panel = row.nextElementSibling as HTMLElement | null
-      panel?.querySelector<HTMLElement>(ITEM)?.focus({ preventScroll: true })
+      panel?.querySelector<HTMLElement>(ITEM)?.focus()
     }, 0)
   }
 

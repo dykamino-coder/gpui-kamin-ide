@@ -1,0 +1,1 @@
+Compose monitor DPI with per-window interface scale for rendering, input and accessibility while preserving desktop placement and the swap chain.
