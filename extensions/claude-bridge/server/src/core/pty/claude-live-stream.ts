@@ -14,7 +14,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
 import { noteToolContext } from './claude-call-context'
-import { streamDelta, streamEntry } from './stream-delivery'
+import { streamDelta, streamEntry as deliver } from './stream-delivery'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
 
@@ -22,6 +22,11 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.claude-live-stre
 /** Between two whole copies of one answer for an old client. */
 const OLD_CLIENT_PAUSE_MS = 100
 const LOG_EVERY = 25
+
+// The proxy can show words the native journal has not written yet.
+function streamEntry(session: PtySession, entry: SynthAssistantEntry, defer = false) {
+  deliver(session, entry, defer, true)
+}
 
 export type LiveStream = Awaited<ReturnType<typeof startClaudeNetworkProxy>>
 

@@ -81,6 +81,7 @@ export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile' | 'attachmentKind
   level?: string
   /** A turn cut by a server restart: what Retry sends again. */
   retry?: TurnRetry
+  interruptedPreview?: { id: string; text: string; question: string; engine?: string }
   /** For assistant entries */
   model?: string
   usage?: MessageUsage
