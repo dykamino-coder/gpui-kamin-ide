@@ -3,6 +3,7 @@
 // height only while pinned. Scrolling up releases the pin.
 
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
+import type { EdgeScroll } from './useFeedEdges'
 import { listenForScrollInput } from './scroll-input'
 import { watchOpenedRow } from './opened-row'
 import { createScrollMotion, ownScroll, scrollCounters } from './scroll-motion'
@@ -19,6 +20,7 @@ const USER_INTENT_MS = 600
 export const NEAR_TOP_PX = 400
 
 export interface ScrollPinHandle {
+  edges: { current: EdgeScroll | null }
   reader: { current: ScrollReader | null }
   containerRef: { current: HTMLDivElement | null }
 }
@@ -30,6 +32,7 @@ export function useChatScrollPin(
   /** Which conversation segment of the tab is shown; '' when the caller has none. */
   viewKey = '',
 ): ScrollPinHandle {
+  const edges = useRef<EdgeScroll | null>(null)
   const reader = useRef<ScrollReader | null>(null)
   const onNearTopRef = useRef(onNearTop)
   onNearTopRef.current = onNearTop
@@ -144,6 +147,7 @@ export function useChatScrollPin(
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
       const gap = distFromBottom(h)
+      edges.current?.(top, gap)
       const movedDown = top > prevTopRef.current + 1 && gap < lastGap - 1
       const atBottom = gap < AT_BOTTOM_PX
       // Chromium can shift the anchor by a whole row when a streaming turn
@@ -235,5 +239,5 @@ export function useChatScrollPin(
   // Mirror the active tab onto the ref each render.
   useEffect(() => { tabRef.current = activeTabId.value ?? null })
 
-  return { containerRef, reader }
+  return { containerRef, reader, edges }
 }

@@ -34,6 +34,7 @@ import { ChatRowCache } from './prepare-chat-window'
 import { useReachedPlace } from './reach-place'
 import { useRowWindow, useWindowOfTab } from './row-window'
 import { useShrinkWindow } from './shrink-window'
+import { useFeedEdges } from './useFeedEdges'
 import { useChatScrollPin } from './useChatScrollPin'
 import { useFilledViewport } from './useFilledViewport'
 import { useNearRows } from './useNearRows'
@@ -91,7 +92,7 @@ export function JsonlViewer(): JSX.Element {
     (shownRange == null ? 'live' : 'archived:' + shownRange.fromTs + ':' + shownRange.toTs) +
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
-  const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, onScreen, onNearTop, shownSegment)
+  const { containerRef, reader, edges } = useChatScrollPin(currentTabId ?? undefined, onScreen, onNearTop, shownSegment)
   useRestingTail({
     tab: currentTabId, atBottom, held, drawn: rows.cap, delay: CAP_SHRINK_DELAY_MS, container: containerRef,
     busy: () => older.loading() || rows.growing.current,
@@ -149,6 +150,7 @@ export function JsonlViewer(): JSX.Element {
   const showCover = empty && !missing && (loadingUnderway || first.preparing || (unread && !load.reason))
   first.note(showCover, timeline.rows, viewport)
   const silentTopUpPct = held > 0 ? replayPct : undefined
+  useFeedEdges(containerRef, edges, currentTabId, empty || working || silentTopUpPct !== undefined)
   // A stuck cover is read from outside through the shell's wvjs probe.
   window.__coverDiag = {
     showCover,
