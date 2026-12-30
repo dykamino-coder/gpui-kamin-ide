@@ -130,6 +130,7 @@ export type ServerMessage =
       type: 'session:error'
       sessionId?: string
       error: string
+      engineRefusal?: import('./engine-types.js').EngineRefusalKind
       fatal?: boolean
       configurationRejected?: boolean
       /** The client's session wire is one this server cannot read (with retry: false). */

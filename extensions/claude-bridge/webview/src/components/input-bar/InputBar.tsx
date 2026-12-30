@@ -93,6 +93,8 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const isNotReady = isSwitching || isLoading || !draftReady
   // A restored chat that is not connected yet: its first keystroke wakes it.
   const waking = tab?.dormant === true
+  const manual = tab?.manuallyDisconnected === true
+  const gate = sendGate(connStatus, isNotReady, waking || manual)
   const wake = useMemo(() => ({ requested: false }), [tabId, waking])
   function wakeDormant() {
     if (!waking || !tabId || wake.requested) return
@@ -123,7 +125,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
       }[preparationType]
 
   const { held, hold, cancel, changed, matches } = useHeldSend(
-    tabId, sendGate(connStatus, isNotReady, waking), sendMode === 'stop', textareaRef, handleButtonClick,
+    tabId, gate, sendMode === 'stop', textareaRef, handleButtonClick,
   )
   function handleButtonClick(steer = false, original?: HeldSend): void {
     if (!tabId) return
@@ -152,11 +154,11 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         showToast({ type: 'error', title: 'Message delivery', message: tooLarge })
         return
       }
-      const gate = sendGate(connStatus, isNotReady, waking)
       if (gate === 'wait') {
         // Not silently: the send is held and goes once the chat has loaded.
         // A restored chat is woken by it too (text set without typing).
-        wakeDormant()
+        if (manual) bridge.reconnectTab(tabId)
+        else wakeDormant()
         hold(tabId, message, steer)
         return
       }
@@ -261,7 +263,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
     const typed = !!value.trim()
     setHasText(typed)
     // A synchronized draft resizes the prompt but only its author wakes the CLI.
-    if (restored || !tabId || !typed || refusal) return
+    if (restored || !tabId || !typed || refusal || manual) return
     if (waking) wakeDormant()
     else if (tabHibernation.peek().get(tabId) === 'asleep') {
       setTabHibernation(tabId, 'waking')
@@ -280,7 +282,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
 
   return (
     <div
-      class={`input-bar${sendGate(connStatus, isNotReady, waking) !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
+      class={`input-bar${gate !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
       id="input-bar"
       title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
     >
@@ -362,7 +364,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
               />
               <SendButton
                 mode={sendMode}
-                hint={refusal?.message ?? sendHint(isBusy, canSteer)}
+                hint={manual ? 'Reconnect and send' : refusal?.message ?? sendHint(isBusy, canSteer)}
                 queueCount={qCount}
                 disabled={sendMode !== 'stop' && (!!refusal || currentOperations.length > 0)}
                 onClick={() => handleButtonClick()}

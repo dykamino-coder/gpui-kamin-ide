@@ -23,6 +23,7 @@ import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.engine.engine-auth')
 export interface EngineAuth {
+  engineRefusal?: import('@kamin/bridge-contracts/types').EngineRefusalKind
   loggedIn: boolean | null
   /** Why the engine cannot run chats; null when it can (or is unknown). */
   reason: string | null
@@ -241,7 +242,7 @@ export function claudeEngineAuth(loggedIn: boolean | null): EngineAuth {
 export async function codexEngineAuth(runtime: CodexRuntime, probe: boolean): Promise<EngineAuth> {
   const availability = await runtime.availability()
   if (!availability.available) {
-    return { loggedIn: false, reason: `ChatGPT is unavailable: ${availability.reason ?? 'codex does not start'}` }
+    return { loggedIn: false, engineRefusal: 'unavailable', reason: `ChatGPT is unavailable: ${availability.reason ?? 'codex does not start'}` }
   }
   const account = probe ? await runtime.account.status() : runtime.account.known()
   if (!account) return { loggedIn: null, reason: null }
@@ -260,7 +261,7 @@ export interface EngineAuthDeps {
 function disabledEngine(engine: AgentEngineId): EngineAuth | null {
   return engineEnabled(engine)
     ? null
-    : { loggedIn: false, reason: `${engineDisplayName(engine)} is disabled by the administrator.` }
+    : { loggedIn: false, engineRefusal: 'disabled', reason: `${engineDisplayName(engine)} is disabled by the administrator.` }
 }
 
 /** Both engines; `probe` asks codex (see codexEngineAuth), Claude is waited for briefly. */
@@ -277,7 +278,7 @@ export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitM
     antigravity,
   }
   return Object.fromEntries(
-    AGENT_ENGINES.map((engine) => [engine, disabledEngine(engine) ?? states[engine]]),
+    AGENT_ENGINES.map((engine) => [engine, disabledEngine(engine) ?? (states[engine].loggedIn === false ? { engineRefusal: 'sign-in', ...states[engine] } : states[engine])]),
   ) as EngineAuthState
 }
 

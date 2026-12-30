@@ -134,6 +134,11 @@ export class CodexAccount {
     }
   }
 
+  /** Последние окна этого аккаунта без запуска app-server. Смена входа очищает lastLimits. */
+  knownLimits(): EngineRateLimits | undefined {
+    return this.lastLimits
+  }
+
   /** ChatGPT plan windows of the signed-in account (cached for the account TTL). */
   async limits(options: { fresh?: boolean } = {}): Promise<EngineRateLimits> {
     if (!options.fresh && this.lastLimits && Date.now() - this.lastLimits.readAt < this.ttlMs) return this.lastLimits

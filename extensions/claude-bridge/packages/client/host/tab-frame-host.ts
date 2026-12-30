@@ -33,7 +33,7 @@ function coreCtx<S extends TabSocket>(tab: TabSession<S>): CoreCtx {
   const { core, link, start, connection } = tab
   return {
     setState: (state) => tab.setState(state as typeof connection.state),
-    terminateSessionWithError: (error, awaitClosed) => tab.failSession(error, awaitClosed),
+    terminateSessionWithError: (error, awaitClosed, reason) => tab.failSession(error, awaitClosed, reason),
     holdRefusal: (error) => {
       core.heldRefusal = error
     },

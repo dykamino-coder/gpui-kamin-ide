@@ -1,7 +1,7 @@
 //! Одно решение для меню и поля ввода. Отказ запуска может прийти без
 //! agent:preferences. Ошибка отдельного ответа не закрывает весь чат.
 import { computed } from '@preact/signals'
-import { LEGACY_ENGINE, type AgentEngine, type TabInfo } from '@kamin/bridge-contracts/types'
+import { LEGACY_ENGINE, type AgentEngine, type EngineRefusalKind, type TabInfo } from '@kamin/bridge-contracts/types'
 import { engineAuth, engineBlock, engineCatalogs, engineInfo } from './agent'
 import { activeTabId, tabs } from './tabs'
 import { tabHibernation } from './ui'
@@ -12,7 +12,45 @@ export interface EngineRefusal {
   reason: string
   message: string
   next: string
-  kind: 'sign-in' | 'disabled' | 'limit' | 'unavailable'
+  kind: EngineRefusalKind
+}
+
+export const shortReason: Record<EngineRefusalKind, string> = {
+  'sign-in': 'Signed out', disabled: 'Disabled', limit: 'Limit reached', unavailable: 'Unavailable',
+}
+
+// Совместимость с сервером до появления engineRefusal.
+function legacyKind(reason: string, name: string): EngineRefusalKind | undefined {
+  if (/not (?:signed|logged) in|signed out|sign[- ]in (?:required|expired)|rejected the .*sign[- ]in/i.test(reason))
+    return 'sign-in'
+  if (/disabled by (?:the |an )?administrator|disabled on (?:this |the )?server/i.test(reason)) return 'disabled'
+  if (/(?:usage|rate|quota|credit|request|weekly|daily)[_ -]limit|quota (?:exceeded|exhausted)|out of credits|hit your limit/i.test(reason))
+    return 'limit'
+  if (reason.includes(name) && /unavailable|not installed|cannot start|did not finish starting|could not check its sign-in/i.test(reason))
+    return 'unavailable'
+}
+
+function refusal(engine: AgentEngine, kind: EngineRefusalKind, reason: string): EngineRefusal {
+  const name = engineInfo(engine).name
+  const refused = { engine, reason, kind }
+  switch (kind) {
+    case 'sign-in': return { ...refused, message: `${name} is signed out.`, next: 'Sign in on Bridge' }
+    case 'disabled': return { ...refused, message: `${name} is disabled.`, next: 'Ask an admin to enable it.' }
+    case 'limit': return { ...refused, message: `${name} reached its limit.`, next: 'Retry when the limit resets.' }
+    default: return { ...refused, message: `${name} is unavailable.`, next: 'Retry when it’s back online.' }
+  }
+}
+
+export function catalogRefusal(engine: AgentEngine): EngineRefusal | null {
+  const catalog = engineCatalogs.value[engine]
+  const auth = engineAuth.value
+  const reason = engineBlock(engine, auth, catalog)
+  if (!reason) return null
+  const state = auth?.[engine]
+  const kind = state?.loggedIn === false && state.engineRefusal
+  if (kind) return refusal(engine, kind, state.reason ?? reason)
+  if (catalog?.unavailable) return refusal(engine, 'unavailable', reason)
+  return refusal(engine, legacyKind(reason, engineInfo(engine).name) ?? 'sign-in', reason)
 }
 
 export function engineRefusal(tab: TabInfo | undefined): EngineRefusal | null {
@@ -20,22 +58,14 @@ export function engineRefusal(tab: TabInfo | undefined): EngineRefusal | null {
   const failed = tab.status === 'error'
   if (!failed && !tab.dormant && tabHibernation.value.get(tab.id) !== 'asleep' && tab.status !== 'connecting') return null
   const engine = tab.engine ?? LEGACY_ENGINE
-  const name = engineInfo(engine).name
-  const block = engineBlock(engine, engineAuth.value, engineCatalogs.value[engine])
-  const error = failed ? tab.error : undefined
-  // Старый сервер даёт при остановке только текст session:error.
-  const reason = error || block
-  if (!reason) return null
-  const refused = { engine, reason }
-  if (/not (?:signed|logged) in|signed out|sign[- ]in (?:required|expired)|rejected the .*sign[- ]in/i.test(reason))
-    return { ...refused, kind: 'sign-in', message: `${name} is signed out.`, next: 'Sign in on Bridge' }
-  if (/disabled by (?:the |an )?administrator|disabled on (?:this |the )?server/i.test(reason))
-    return { ...refused, kind: 'disabled', message: `${name} is disabled.`, next: 'Ask an admin to enable it.' }
-  if (failed && /(?:usage|rate|quota|credit|request|weekly|daily)[_ -]limit|quota (?:exceeded|exhausted)|out of credits|hit your limit/i.test(reason))
-    return { ...refused, kind: 'limit', message: `${name} reached its limit.`, next: 'Retry when the limit resets.' }
-  if (reason === block || (reason.includes(name) && /unavailable|not installed|cannot start|did not finish starting|could not check its sign-in/i.test(reason)))
-    return { ...refused, kind: 'unavailable', message: `${name} is unavailable.`, next: 'Retry when it’s back online.' }
-  return null
+  if (failed && tab.engineRefusal) return refusal(engine, tab.engineRefusal, tab.error || shortReason[tab.engineRefusal])
+  if (failed && tab.error) {
+    const kind = legacyKind(tab.error, engineInfo(engine).name)
+    if (kind) return refusal(engine, kind, tab.error)
+    const block = catalogRefusal(engine)
+    return block?.reason === tab.error ? block : null
+  }
+  return catalogRefusal(engine)
 }
 
 export const activeEngineRefusal = computed(() => engineRefusal(tabs.value.find(tab => tab.id === activeTabId.value)))

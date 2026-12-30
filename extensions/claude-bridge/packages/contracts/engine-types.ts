@@ -41,7 +41,7 @@ export interface SessionUsage {
  *  Antigravity CLI — the server's registered engines (engine/engines.ts). */
 import type { AgentEngine, AgentEngineInfo } from '@kamin/bridge-client/protocol'
 export { AGENT_ENGINES, LEGACY_ENGINE } from '@kamin/bridge-client/protocol'
-export type { AgentEngine, AgentEngineInfo, EngineModelInfo as CodexModelInfo, KnownAgentEngine } from '@kamin/bridge-client/protocol'
+export type { AgentEngine, AgentEngineInfo, EngineModelInfo as CodexModelInfo, EngineRefusalKind, KnownAgentEngine } from '@kamin/bridge-client/protocol'
 
 /** What the client says of an engine it has no description of (the registry
  *  has not arrived, or the engine is newer than this build): its id and no

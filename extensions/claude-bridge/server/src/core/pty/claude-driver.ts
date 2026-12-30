@@ -10,6 +10,7 @@ import { claudeModelSwitch } from './claude-model-switch'
 import { forgetClaudeMode, retainClaudeMode } from './claude-permissions'
 import { claudeResumeSettings } from './claude-resume-settings'
 import { changeClaudeSettings } from './claude-turn'
+import { currentAccountLimits } from './account-limits'
 import type { EngineDriver } from './engine-driver'
 import { claudeReattached } from './engine-reattached'
 import { interruptSessionToolCalls } from './mcp-foreground-calls'
@@ -85,6 +86,14 @@ export const claudeDriver: EngineDriver = {
   fileCaller: claudeFileCaller,
   callContext: claudeCallContext,
   listModels: listClaudeModels,
+  sleepingUsage({ model, effort }) {
+    const limits = currentAccountLimits()
+    if (!limits) return
+    return {
+      ...limits, engine: 'claude', model: model ?? null, effort: effort ?? null, limitsObservedAt: limits.observedAt,
+      contextPercent: null, contextWindowSize: null, autoCompactAt: null,
+    }
+  },
   nativeCapacity: async (model) => claudeNativeCapacity(model),
   prepareNativeResume: repairTranscriptForResume,
   resumeSettings: claudeResumeSettings,

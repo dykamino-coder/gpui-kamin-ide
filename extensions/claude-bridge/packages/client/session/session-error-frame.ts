@@ -11,7 +11,7 @@
 export type SessionErrorClass =
   | { kind: 'configuration'; error: string }
   | { kind: 'action'; error: string }
-  | { kind: 'terminal'; error: string; retry: boolean; awaitClosed: boolean }
+  | { kind: 'terminal'; error: string; retry: boolean; awaitClosed: boolean; engineRefusal?: import('./engine-description.js').EngineRefusalKind }
 
 export const SESSION_ERROR_FALLBACK = 'Session error'
 
@@ -21,5 +21,8 @@ export function classifySessionError(received: object): SessionErrorClass {
   const error = typeof frame.error === 'string' ? frame.error : SESSION_ERROR_FALLBACK
   if (frame.configurationRejected === true) return { kind: 'configuration', error }
   if (frame.fatal === false) return { kind: 'action', error }
-  return { kind: 'terminal', error, retry: frame.retry !== false, awaitClosed: frame.awaitClosed === true }
+  const reason = 'engineRefusal' in frame ? frame.engineRefusal : undefined
+  const terminal = { kind: 'terminal' as const, error, retry: frame.retry !== false, awaitClosed: frame.awaitClosed === true }
+  return reason === 'sign-in' || reason === 'disabled' || reason === 'limit' || reason === 'unavailable'
+    ? { ...terminal, engineRefusal: reason } : terminal
 }

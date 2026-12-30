@@ -12,7 +12,7 @@ export interface CoreCtx {
   noteSessionExit(code?: number): void
   noteIdentityConfirmed(): void
   adoptConversationId(id: string, revision?: number, sessionId?: string): boolean
-  terminateSessionWithError(error: string, awaitClosed?: boolean): void
+  terminateSessionWithError(error: string, awaitClosed?: boolean, reason?: ExtendedConnectionState['engineRefusal']): void
   holdRefusal(error: string): void
   noteRefusal(error: string, retry: boolean): void
   rejectConfiguration(error: string): void
@@ -49,7 +49,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     tabId: port.tabId(),
     batcher: history.batcher,
     setState: (state) => core.setState(state),
-    terminateSessionWithError: (error, awaitClosed) => core.terminateSessionWithError(error, awaitClosed),
+    terminateSessionWithError: (error, awaitClosed, reason) => core.terminateSessionWithError(error, awaitClosed, reason),
     holdRefusal: (error) => core.holdRefusal(error),
     noteRefusal: (error, retry) => core.noteRefusal(error, retry),
     rejectConfiguration: (error) => core.rejectConfiguration(error),

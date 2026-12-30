@@ -249,7 +249,7 @@ describe('two-level model selector built from the engine registry', () => {
     tab('antigravity', 'old', { status: 'error', error: 'Antigravity is not signed in on this Bridge server.' })
     receiveEngineModels({ engine: 'codex', models: [gpt] })
     const menu = render()
-    expect(row(menu, 'Antigravity').detail).toContain('signed out')
+    expect(row(menu, 'Antigravity').detail).toBe('Signed out')
     submenu(menu, 'ChatGPT')[0]!.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: [] }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
@@ -275,7 +275,7 @@ describe('two-level model selector built from the engine registry', () => {
     expect(text(node)).toContain('No Antigravity models reported by the server.')
     // A signed-out account comes through the old reply too.
     receiveLegacyModels({ models: [], account: { loggedIn: false } })
-    expect(row(render(), 'ChatGPT').detail).toContain('not signed in')
+    expect(row(render(), 'ChatGPT').detail).toBe('Signed out')
   })
 
   it('says the list is loading, then that the server reported none', () => {
@@ -343,7 +343,7 @@ describe('two-level model selector built from the engine registry', () => {
   it('says why GPT chats cannot answer when ChatGPT is not signed in', () => {
     tab('claude', 'claude-opus-5-6')
     receiveEngineModels({ engine: 'codex', models: [gpt], signedOut: 'ChatGPT is not signed in.' })
-    expect(row(render(), 'ChatGPT').detail).toMatch(/not signed in/)
+    expect(row(render(), 'ChatGPT').detail).toBe('Signed out')
   })
 
   it('shows an engine the server cannot run as unavailable without letting it be chosen', () => {
@@ -351,8 +351,8 @@ describe('two-level model selector built from the engine registry', () => {
     receiveEngineModels({ engine: 'codex', models: [], unavailable: 'codex is not installed on this Bridge server' })
     const node = render()
     const reason = 'ChatGPT is unavailable: codex is not installed on this Bridge server'
-    expect(row(node, 'ChatGPT').detail).toBe(reason)
-    expect(submenu(node, 'Main agent for new chats').find(o => o.name === 'ChatGPT')).toMatchObject({ disabled: true, description: reason })
+    expect(row(node, 'ChatGPT')).toMatchObject({ detail: 'Unavailable', disabledReason: reason })
+    expect(submenu(node, 'Main agent for new chats').find(o => o.name === 'ChatGPT')).toMatchObject({ disabled: true, description: 'Unavailable', disabledReason: reason })
     expect(submenu(node, 'ChatGPT')).toEqual([])
   })
 })
@@ -386,25 +386,26 @@ describe('model selector follows which engines the server is signed in to', () =
     const node = render()
     expect(claudeModels(node).every(o => !o.disabled)).toBe(true)
     expect(gptModel(node).disabled).toBe(true)
-    expect(row(node, 'ChatGPT').detail).toBe('ChatGPT is not signed in on this Bridge server.')
-    expect(mainAgent(node, 'ChatGPT')).toMatchObject({ disabled: true, description: 'ChatGPT is not signed in on this Bridge server.' })
+    expect(row(node, 'ChatGPT').detail).toBe('Signed out')
+    expect(mainAgent(node, 'ChatGPT')).toMatchObject({ disabled: true, description: 'Signed out', disabledReason: 'ChatGPT is not signed in on this Bridge server.' })
     gptModel(node).onClick()
     mainAgent(render(), 'ChatGPT').onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
     expect(f.bridge.setDefaultEngine).not.toHaveBeenCalled()
   })
 
-  it('only ChatGPT signed in: Claude models are inert and a Claude main agent explains where new chats go', () => {
+  it('only ChatGPT signed in: Claude models and the selected main agent are inert', () => {
     signedIn(false, true)
     const node = render()
     expect(claudeModels(node).every(o => o.disabled)).toBe(true)
-    expect(row(node, 'Claude').detail).toBe('Claude is not signed in on this Bridge server.')
+    expect(row(node, 'Claude').detail).toBe('Signed out')
     expect(gptModel(node).disabled).toBe(false)
-    // Claude is already the main agent: it stays selected and says what happens.
+    // Claude is already the main agent: it stays selected while disabled.
     expect(mainAgent(node, 'Claude')).toMatchObject({
       selected: true,
-      disabled: false,
-      description: 'Claude is not signed in on this Bridge server. New chats open on ChatGPT.',
+      disabled: true,
+      description: 'Signed out',
+      disabledReason: 'Claude is not signed in on this Bridge server.',
     })
     claudeModels(node)[1]!.onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
@@ -497,7 +498,7 @@ describe('model selector with a family-variant engine', () => {
     const node = render()
     expect(submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')?.disabled).toBe(true)
     expect(submenu(node, 'Main agent for new chats').find(o => o.name === 'Antigravity'))
-      .toMatchObject({ disabled: true, description: 'Antigravity is not signed in.' })
+      .toMatchObject({ disabled: true, description: 'Signed out', disabledReason: 'Antigravity is not signed in.' })
   })
 })
 

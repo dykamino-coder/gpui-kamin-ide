@@ -1,3 +1,4 @@
+import { rememberCost } from '../../lib/recent-cost'
 import { forgetModCapability } from '../../signals/submissions'
 import { dropQueueOnEngineSwitch } from '../../signals/queue'
 import { forgetOtherEngineUsage, setTabCost, setTabUsage } from '../../signals/session-usage'
@@ -68,7 +69,11 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
   // Live 5h / 7d limits + context fill from the CLI status line; the conversation's cost (server).
   const unsubSessionUsage = bridge.onSessionUsage((tabId: string, usage) => { if (!isClosedTab(tabId)) setTabUsage(tabId, usage) })
 
-  const unsubSessionCost = bridge.onSessionCost?.((tabId: string, cost) => { if (!isClosedTab(tabId)) setTabCost(tabId, cost) }) ?? (() => {})
+  const unsubSessionCost = bridge.onSessionCost?.((tabId: string, cost) => {
+    if (isClosedTab(tabId)) return
+    setTabCost(tabId, cost)
+    rememberCost(tabs.peek().find(t => t.id === tabId), cost)
+  }) ?? (() => {})
 
   return () => {
     unsubSessionRestarted()

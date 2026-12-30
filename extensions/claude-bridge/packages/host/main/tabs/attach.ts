@@ -28,6 +28,7 @@ export async function syncConfiguration(config: ConnectionConfig, fresh = true):
 /** Connects a `syncing` tab. The sync takes seconds. A tab closed meanwhile (by the user, or by a token
  *  swap) must not connect: it would start a CLI that nothing ever closes. */
 export function connectAfterSync(open: OpenTabs, tab: Tab): void {
+  if (tab.waits !== 'syncing') return
   const connectIfAlive = () => {
     if (open.byId.get(tab.id) !== tab || tab.waits !== 'syncing') return
     tab.waits = undefined

@@ -77,9 +77,10 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
 /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as
  * a safeguard even when connected to an older server that only sent the
  * frame but forgot to close; the normal close path schedules reattach. */
-export function failTabSession<S extends TabSocket>(tab: TabSession<S>, error: string, awaitClosed: boolean): void {
+export function failTabSession<S extends TabSocket>(tab: TabSession<S>, error: string, awaitClosed: boolean,
+  engineRefusal?: import('../session/engine-description.js').EngineRefusalKind): void {
   const { link, ws } = tab
-  tab.setState({ ...tab.connection.state, status: 'error', error })
+  tab.setState({ ...tab.connection.state, status: 'error', error, engineRefusal })
   // The server stops the CLI after this error and still relays its SessionEnd
   // here; it ends with session:closed. Only a server that announced the
   // protocol promises that message; any other keeps the immediate close.

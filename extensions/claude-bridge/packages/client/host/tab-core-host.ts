@@ -49,7 +49,10 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
     mayRedial: () => !!tab.config.token,
     terminal: terminalClose,
     tick: () => tab.tools.mcp.announce(),
-    showHeld: (error) => tab.setState({ status: 'error', error, closeCode: connection.state.closeCode }),
+    showHeld: (error, code) => tab.setState({
+      status: 'error', error, closeCode: code ?? connection.state.closeCode,
+      engineRefusal: code === undefined ? connection.state.engineRefusal : undefined,
+    }),
     showParked: (identityHeld) =>
       tab.setState({ status: 'error', resumeNotFound: identityHeld, error: 'Resume keeps failing — choose Retry or Start new conversation' }),
     showNotFound: () => tab.setState({ status: 'error', resumeNotFound: true, error: RESUME_NOT_FOUND }),

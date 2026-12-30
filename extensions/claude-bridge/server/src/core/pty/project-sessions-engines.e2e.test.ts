@@ -380,7 +380,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     })
     try {
       const reply = await resumed.next((f) => f.type === 'session:error' || f.type === 'session:created')
-      expect(reply).toMatchObject({ type: 'session:error', fatal: true })
+      expect(reply).toMatchObject({ type: 'session:error', fatal: true, engineRefusal: 'disabled' })
       expect(reply.error).toBe(
         'ChatGPT is disabled by the administrator. Ask an administrator to enable ChatGPT and retry. Your chat is saved.',
       )
