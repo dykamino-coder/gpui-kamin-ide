@@ -141,7 +141,8 @@ pub(crate) fn flush(limit: Duration) {
 }
 
 fn has_dirty() -> bool {
-    STATES.lock().unwrap().values().any(|s| s.dirty)
+    let states = STATES.lock().unwrap();
+    states.values().any(|s| s.dirty && !s.refused)
 }
 
 fn persist_dirty() -> bool {
@@ -152,7 +153,7 @@ fn persist_dirty() -> bool {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(_, s)| s.dirty)
+        .filter(|(_, s)| s.dirty && !s.refused)
         .map(|(id, s)| {
             (
                 id.clone(),
@@ -165,7 +166,19 @@ fn persist_dirty() -> bool {
         })
         .collect();
     for (id, provider, document, sequence, state, project) in dirty {
+        let settle = |how: fn(&mut super::Snapshot)| {
+            if let Some(s) = STATES.lock().unwrap().get_mut(&id)
+                && s.provider == provider
+                && s.document == document
+                && s.sequence == sequence
+                && s.project == project
+            {
+                how(s);
+            }
+        };
         if !crate::host::webview_owner::active(&id) {
+            // A page of another folder: it is named anew with its folder.
+            settle(|s| s.refused = true);
             continue;
         }
         let result = client.request(
@@ -180,19 +193,13 @@ fn persist_dirty() -> bool {
             ],
         );
         match result {
-            Ok(Value::Bool(true)) => {
-                if let Some(s) = STATES.lock().unwrap().get_mut(&id)
-                    && s.provider == provider
-                    && s.document == document
-                    && s.sequence == sequence
-                    && s.project == project
-                {
-                    s.dirty = false;
-                }
+            Ok(Value::Bool(true)) => settle(|s| s.dirty = false),
+            Ok(_) => {
+                settle(|s| s.refused = true);
+                crate::web::startup_log(format!(
+                    "[wv:state-not-accepted] view={id:?} snapshot retained for resolve"
+                ));
             }
-            Ok(_) => crate::web::startup_log(format!(
-                "[wv:state-not-accepted] view={id:?} snapshot retained; retrying"
-            )),
             Err(error) => crate::web::startup_log(format!(
                 "[wv:state-persist-failed] view={id:?} retrying: {error}"
             )),
