@@ -3019,7 +3019,7 @@ impl Interactivity {
                 .record_debug_bounds(debug_selector.clone(), bounds);
         }
 
-        self.paint_hover_group_handler(window, cx);
+        self.paint_hover_group_handler(element_state.as_deref(), window, cx);
 
         if style.visibility == Visibility::Hidden {
             return;
@@ -3342,35 +3342,6 @@ impl Interactivity {
                     if phase == DispatchPhase::Capture && hovered != was_hovered {
                         hover_state.borrow_mut().element = hovered;
                         window.notify_hover(current_view, cx);
-                    }
-                });
-            }
-        }
-
-        if let Some(group_hover) = self.rare.as_deref().and_then(|rare| rare.group_hover_style.as_ref()) {
-            if let Some(group_hitbox_id) = GroupHitboxes::get(&group_hover.group, cx) {
-                let hover_state = element_state
-                    .as_ref()
-                    .and_then(|element| element.hover_state.as_ref())
-                    .cloned();
-                let current_view = window.current_view();
-
-                if let Some(hover_state) = &hover_state
-                    && !cx.has_active_drag()
-                {
-                    let hovered = group_hitbox_id.is_hovered(window);
-                    settle_hover(hover_state, |state| &mut state.group, hovered, window, cx);
-                }
-                window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
-                    let group_hovered = group_hitbox_id.is_hovered(window);
-                    let was_group_hovered = hover_state
-                        .as_ref()
-                        .is_some_and(|state| state.borrow().group);
-                    if phase == DispatchPhase::Capture && group_hovered != was_group_hovered {
-                        if let Some(hover_state) = &hover_state {
-                            hover_state.borrow_mut().group = group_hovered;
-                            window.notify_hover(current_view, cx);
-                        }
                     }
                 });
             }
@@ -3821,22 +3792,48 @@ impl Interactivity {
         });
     }
 
-    fn paint_hover_group_handler(&self, window: &mut Window, cx: &mut App) {
-        let group_hitbox = self
+    // KaminIDE patch: layout reads the group's last hover before hitboxes exist.
+    // Even invisible members must track it, both on entry and when an overlay
+    // takes the pointer without a mouse move. Register just once, before Hidden.
+    fn paint_hover_group_handler(
+        &self,
+        element: Option<&InteractiveElementState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(group) = self
             .rare()
             .and_then(|rare| rare.group_hover_style.as_ref())
-            .and_then(|group_hover| GroupHitboxes::get(&group_hover.group, cx));
-
-        if let Some(group_hitbox) = group_hitbox {
-            let was_hovered = group_hitbox.is_hovered(window);
-            let current_view = window.current_view();
-            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
-                let hovered = group_hitbox.is_hovered(window);
-                if phase == DispatchPhase::Capture && hovered != was_hovered {
-                    cx.notify(current_view);
-                }
-            });
+            .and_then(|style| GroupHitboxes::get(&style.group, cx))
+        else {
+            return;
+        };
+        let state = element.and_then(|element| element.hover_state.clone());
+        let painted = group.is_hovered(window);
+        if let Some(state) = &state
+            && !cx.has_active_drag()
+        {
+            settle_hover(state, |s| &mut s.group, painted, window, cx);
         }
+
+        let view = window.current_view();
+        window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
+            let hovered = group.is_hovered(window);
+            if let Some(state) = &state {
+                let mut state = state.borrow_mut();
+                if state.group == hovered {
+                    return;
+                }
+                state.group = hovered;
+            } else if hovered == painted {
+                return;
+            }
+            // A group's style may affect layout inside a retained subtree.
+            cx.notify(view);
+        });
     }
 
     fn paint_scroll_listener(
@@ -5234,6 +5231,9 @@ mod tests {
         // An offset outside a range not measured yet is left to the clamp.
         assert!((p(-40.4, 0.0, 1.25) + 51.0).abs() < 1e-4);
     }
+
+    // KaminIDE patch: group state must follow hit testing even when hidden.
+    include!("hidden_group_tests.rs");
 
     struct GroupHoverTestView {
         render_count: Rc<Cell<usize>>,
