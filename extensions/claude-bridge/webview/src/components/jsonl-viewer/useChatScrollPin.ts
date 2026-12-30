@@ -62,6 +62,7 @@ export function useChatScrollPin(
   /** Pinned: the motion keeps the view at the end. Not pinned: the browser keeps the reader's place. */
   function pin(on: boolean, el = host()): void {
     stickRef.current = chatAtBottom.value = on
+    if (el) edges.current?.(el.scrollTop, distFromBottom(el), on)
     if (el) ownScroll(el, on)
   }
 
@@ -147,7 +148,6 @@ export function useChatScrollPin(
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
       const gap = distFromBottom(h)
-      edges.current?.(top, gap)
       const movedDown = top > prevTopRef.current + 1 && gap < lastGap - 1
       const atBottom = gap < AT_BOTTOM_PX
       // Chromium can shift the anchor by a whole row when a streaming turn

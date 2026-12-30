@@ -1,76 +1,60 @@
 import { useLayoutEffect } from 'preact/hooks'
-
-interface FeedEdges {
-  height: number
-  top: number
-  bottom: number
-  above: number
-  below: number
-}
+import { edgeStrip, watchObstacles } from './feed-strip'
 
 declare global {
-  interface Window { __kaminFeedEdges?: (edges: FeedEdges) => void }
+  interface Window { __kaminCanFade?: boolean }
 }
 
-export type EdgeScroll = (top: number, gap: number) => void
+export type EdgeScroll = (top: number, gap: number, pinned: boolean) => void
 type Listener = { current: EdgeScroll | null }
-const clear = { height: 0, top: 0, bottom: 0, above: 0, below: 0 }
 
-/** Only the Windows compositor can fade the page after recovering the ink.
- * Reuse the scroll pin's measurements. A scroll inside the feed reads no
- * layout here and sends nothing outside the two narrow end zones. */
+// The strip lives inside the same clipping rectangle as the feed, separate
+// from its scrolling contents. It cannot outlive or move ahead of the frame.
 export function watchFeedEdges(
-  panel: HTMLElement, content: HTMLElement, listener: Listener, send: (state: FeedEdges) => void,
+  panel: HTMLElement, content: HTMLElement, listener: Listener,
 ): () => void {
+  const area = panel.parentElement!
   const contrast = matchMedia('(forced-colors: active), (prefers-contrast: more)')
-  let last = clear
-  let geometry = clear
-  let band = 0
+  const above = edgeStrip(area, 'top')
+  const below = edgeStrip(area, 'bottom')
+  let depth = 0
   let scale = 1
   let previousTop = 0
-  function extent(distance: number): number {
-    return Math.max(0, Math.min(band, Math.round(distance * scale)))
-  }
-  function scroll(top: number, gap: number): void {
-    const above = extent(top)
-    // ownScroll disables browser anchoring while following the tail. A resize
-    // can precede the pin's write, or that write can take several frames. The
-    // temporary gap is not a scroll away from the end. A reader moving up
-    // releases this guard even within the pin threshold.
-    const following = last.height > 0 && !last.below && top >= previousTop &&
-      panel.style.overflowAnchor === 'none'
+  let pinned = panel.style.overflowAnchor === 'none'
+  let atEnd = false
+  const extent = (distance: number) => Math.max(0, Math.min(depth, Math.round(distance * scale)))
+
+  function scroll(top: number, gap: number, following: boolean): void {
+    // Easing a new line into view while pinned is not a scroll away from it.
+    atEnd = gap <= 1 || (following && atEnd && top >= previousTop)
     previousTop = top
-    // Chromium rounds both heights to CSS pixels, but scrollTop is fractional.
-    // Use the pin's one-pixel landing tolerance, including after a row shrinks.
-    const below = following || gap <= 1 ? 0 : extent(gap)
-    const next = above || below ? geometry : clear
-    if (last.above === above && last.below === below && last.height === next.height &&
-      last.top === next.top && last.bottom === next.bottom) return
-    last = { ...next, above, below }
-    send(last)
-  }
-  function refresh(): void {
-    const top = panel.scrollTop
-    scroll(top, panel.scrollHeight - top - panel.clientHeight)
+    pinned = following
+    above.show(extent(top))
+    below.show(atEnd ? 0 : extent(gap))
   }
   function measure(): void {
     const rect = panel.getBoundingClientRect()
     scale = window.devicePixelRatio
-    const px = (n: number): number => Math.round(n * scale)
-    const height = px(innerHeight)
-    band = contrast.matches || rect.height <= 420 ? 0 : Math.min(32, Math.ceil(height * .035))
-    geometry = { height, top: px(rect.top), bottom: px(rect.bottom), above: 0, below: 0 }
-    // Scroll padding affects reveal operations (keyboard and find), never layout.
-    const inset = band ? String(Math.ceil(band / scale) + 3) + 'px' : ''
-    panel.style.scrollPaddingBlock = inset
-    panel.style.setProperty('--feed-inset', inset)
-    refresh()
+    const height = Math.round(innerHeight * scale)
+    const room = rect.height > 420 && rect.left === 0 && area.getBoundingClientRect().left === 0
+    const range = panel.scrollHeight - panel.clientHeight
+    depth = !room || range <= 1 || contrast.matches ? 0 : Math.min(32, Math.ceil(height * .035))
+    const inset = depth ? Math.ceil(depth / scale) + 3 + 'px' : ''
+    if (panel.style.scrollPaddingBlock !== inset) {
+      panel.style.scrollPaddingBlock = inset
+      area.style.setProperty('--feed-inset', inset)
+    }
+    overlays.measure()
+    above.place(rect, depth, scale)
+    below.place(rect, depth, scale)
+    scroll(panel.scrollTop, range - panel.scrollTop, pinned)
   }
   function reveal(e: FocusEvent): void {
     const target = e.target
-    if (band && target instanceof HTMLElement && target !== panel && target.matches(':focus-visible'))
+    if (depth && target instanceof HTMLElement && target !== panel && target.matches(':focus-visible'))
       target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
+
   listener.current = scroll
   const events = new AbortController()
   const options = { signal: events.signal }
@@ -80,25 +64,30 @@ export function watchFeedEdges(
   const bounds = new ResizeObserver(measure)
   bounds.observe(panel)
   bounds.observe(content)
+  const overlays = watchObstacles((boxes) => {
+    above.protect(boxes)
+    below.protect(boxes)
+  })
   measure()
   return () => {
     events.abort()
-    panel.style.scrollPaddingBlock = ''
-    panel.style.removeProperty('--feed-inset')
+    overlays.stop()
     bounds.disconnect()
     listener.current = null
-    if (last.height) send(clear)
+    panel.style.scrollPaddingBlock = ''
+    area.style.removeProperty('--feed-inset')
+    above.remove()
+    below.remove()
   }
 }
 
 export function useFeedEdges(
   ref: { current: HTMLElement | null }, listener: Listener, tab: string | null, empty: boolean,
 ): void {
-  const send = window.__kaminFeedEdges
-  const suspended = empty || !tab
   useLayoutEffect(() => {
     const content = ref.current
     const panel = content?.closest<HTMLElement>('.chat-panel')
-    if (send && !suspended && panel && content) return watchFeedEdges(panel, content, listener, send)
-  }, [tab, suspended, send])
+    if (window.__kaminCanFade && tab && !empty && panel?.parentElement && content)
+      return watchFeedEdges(panel, content, listener)
+  }, [tab, empty])
 }

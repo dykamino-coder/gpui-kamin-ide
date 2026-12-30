@@ -17,27 +17,15 @@ export function useChatPopup(open: boolean, popup: RefObject<HTMLElement | null>
 
     const header = edge === 'composer' ? composerHeader(anchor) : null
     const input = edge === 'composer' ? anchor.querySelector('.input-wrapper') : null
-    const feed = window.__kaminFeedEdges ? column.querySelector<HTMLElement>('.chat-panel') : null
     const place = () => {
       const bounds = column.getBoundingClientRect()
       const bar = anchor.getBoundingClientRect()
       // Notices above the input may be covered, the field and its caret may not.
       const top = input?.getBoundingClientRect().top ?? bar.top
       if (input) element.style.bottom = (bar.bottom - top) + 'px'
-      let room = edge === 'header'
+      const room = edge === 'header'
         ? Math.min(window.innerHeight, bounds.bottom) - bar.bottom
         : top - Math.max(0, bounds.top, header?.getBoundingClientRect().bottom ?? 0)
-      // The native fade applies to the composited page. Place the popup
-      // inside the safe part of the feed even when scrolled to either end.
-      if (feed) {
-        const inset = parseFloat(feed.style.scrollPaddingBlock) || 0
-        const rect = feed.getBoundingClientRect()
-        const from = Math.max(edge === 'header' ? bar.bottom : top - room, rect.top + inset)
-        const to = Math.min(edge === 'header' ? bar.bottom + room : top, rect.bottom - inset)
-        if (edge === 'header') element.style.marginTop = String(from - bar.bottom) + 'px'
-        else element.style.marginBottom = String(top - to) + 'px'
-        room = to - from
-      }
       element.style.setProperty('--chat-popup-room', Math.max(0, Math.floor(room)) + 'px')
     }
     place()
@@ -45,7 +33,6 @@ export function useChatPopup(open: boolean, popup: RefObject<HTMLElement | null>
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
     observer?.observe(anchor)
     observer?.observe(column)
-    if (feed) observer?.observe(feed)
     if (header) observer?.observe(header)
     if (input) observer?.observe(input)
     window.addEventListener('resize', place)
