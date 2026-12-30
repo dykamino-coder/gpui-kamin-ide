@@ -3,6 +3,7 @@ import { markOpen } from '../../signals/open-timeline'
 import { mcpLoading } from '../../signals/connection'
 import { mcpServers } from '../../signals/customize'
 import { applyEditorSelection } from '../../signals/file-viewer'
+import { hasToken, onePage } from '../../signals/ui'
 import type { ListenerPage } from './page'
 
 /** MCP servers, the editor's selection and the host's own requests. */
@@ -34,10 +35,10 @@ export function listenToHost({ bridge }: ListenerPage): () => void {
 
   void bridge.getMcpStatus().then(initialStatus, () => initialStatus(null))
 
-  // Config ready — no-op. First-run UX is handled by NoTokenGateModal, not
-  // by auto-navigation. Jumping into Settings on every config-ready signal
-  // kicked the user out of the chat view.
-  const unsubConfigReady = bridge.onConfigReady((_hasConfig: boolean) => { /* intentionally blank */ })
+  // Another page has set the token up, or it is gone. It moves nobody: jumping
+  // into Settings here kicked the user out of the chat view.
+  const unsubConfigReady = bridge.onConfigReady((ready: boolean) => { hasToken.value = ready })
+  const unsubOnePage = bridge.onOnePage?.((one) => { onePage.value = one }) ?? (() => {})
 
   // CWD changed -- main process handles new tab creation
   const unsubCwdChanged = bridge.onCwdChanged((_cwd: string) => {
@@ -67,6 +68,7 @@ export function listenToHost({ bridge }: ListenerPage): () => void {
     unsubMcpLoading()
     unsubMcpReady()
     unsubConfigReady()
+    unsubOnePage()
     unsubCwdChanged()
     unsubToastRoute()
     unsubEditorSel()

@@ -1,4 +1,5 @@
 import type { AgentEngine, ConnectionConfig, TabInfo } from '../../shared/types'
+import { workspaceScope } from '../../workspace-credentials'
 import type { ConnectionManager } from '../ws/kaminide-tab'
 
 type Projection = { chatKey: string; continuedFrom?: string[] }
@@ -28,6 +29,13 @@ export interface Tab {
   asks?: boolean
 }
 
+const accounts = new WeakMap<ConnectionConfig, string>()
+function accountOf(config: ConnectionConfig): string {
+  let digest = accounts.get(config)
+  if (!digest) accounts.set(config, digest = workspaceScope('account', config.serverUrl ?? '', config.token ?? '').slice(0, 16))
+  return digest
+}
+
 /** What the views are told of a tab. */
 export function tabInfo(tab: Tab): TabInfo {
   // One atomic read: status/sessionId/retry metadata must describe the same
@@ -42,6 +50,7 @@ export function tabInfo(tab: Tab): TabInfo {
     createdAt: tab.createdAt,
     status: connection.status,
     connectionAuthority: connection.authority,
+    account: accountOf(tab.config),
     connectionAuthorityGeneration: connection.authorityGeneration,
     connectionAuthoritySequence: connection.authoritySequence,
     connectionRevision: connection.revision,

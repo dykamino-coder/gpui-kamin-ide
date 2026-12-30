@@ -2,7 +2,7 @@
 //! and how much of it the panels hide.
 
 use super::picker::picker;
-use super::tiles::{photos, ready_tiles};
+use super::tiles::{ROOM, photos, ready_tiles};
 use super::{PAD, Pen, View};
 use crate::backdrop::{Kind, Look, MOST_BLUR};
 use crate::colors::rgba;
@@ -91,7 +91,8 @@ fn kinds(view: &View, pen: Pen) -> impl IntoElement {
         .child(item("kind-corners", "Corners", Kind::Corners))
         .child(item("kind-color", "Color", Kind::Colour))
         .child(WAYS.layer());
-    div().flex_shrink_0().px(px(PAD)).pb(px(10.0)).child(switch)
+    let below = px(12.0 - ROOM); // the tiles bring the rest
+    div().flex_shrink_0().px(px(PAD)).pb(below).child(switch)
 }
 
 fn look_slider(

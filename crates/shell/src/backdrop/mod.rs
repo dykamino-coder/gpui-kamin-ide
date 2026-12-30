@@ -14,7 +14,7 @@ pub(crate) mod thumbs;
 mod tint;
 
 pub(crate) use look::{Kind, Look, MOST_BLUR};
-pub(crate) use paint::{layer, paint_cut, panel_ground, panel_wash, set_panels, surface};
+pub(crate) use paint::{layer, moving, paint_cut, panel_ground, panel_wash, set_panels, surface};
 pub(crate) use tint::{Hsv, Tint};
 
 use crate::events::StyleEvent;

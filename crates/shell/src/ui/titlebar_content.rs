@@ -33,15 +33,17 @@ pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
         .items_center()
         .gap(px(m::SPACE_1))
         .child(probe_area("left-cluster"))
-        .child(action_button(
-            "toggle-sidebar",
-            tip,
-            p,
-            false,
-            send(ShellEvent::ToggleSidebar),
-            (ui_icon("panel-left", 16.0), None),
-            Some(crate::ui::tabs::chip_style::TABS),
-        ))
+        .when(!state.zen, |left| {
+            left.child(action_button(
+                "toggle-sidebar",
+                tip,
+                p,
+                false,
+                send(ShellEvent::ToggleSidebar),
+                (ui_icon("panel-left", 16.0), None),
+                Some(crate::ui::tabs::chip_style::TABS),
+            ))
+        })
         .when(!state.sidebar_shown, |el| {
             el.child(action_button(
                 "command-search",

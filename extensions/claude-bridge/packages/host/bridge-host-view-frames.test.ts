@@ -45,6 +45,32 @@ it('keeps the standalone console off the history path on startup, reveal and liv
   expect(of(plan, 'jsonl-status')).toHaveLength(1)
 })
 
+it('a page shown again gets the newest draft of each chat before anything is typed in it, once', async () => {
+  const f = host()
+  const chat = f.attach('chat')
+  const show = async (on: boolean) => { f.bridge.setWebviewVisible(chat.view as never, on); await settle() }
+  const draft = (tab: string, revision: number, text: string) =>
+    f.bridge.broadcast('workspace:draft:state', tab, { revision, manifest: 'm', value: { text, attachments: [{ name: 'big' }] } })
+  await show(true)
+  await show(false)
+  draft('a', 1, 'usual')
+  draft('a', 2, 'usual first')
+  draft('b', 5, 'other')
+  draft('gone', 1, 'closed since')
+  f.bridge.broadcast('tab:closed', 'gone')
+  f.bridge.broadcast('config-ready', false)
+  f.bridge.broadcast('config-ready', true)
+  await settle()
+  expect(of(chat, 'workspace:draft:state')).toEqual([])
+  await show(true)
+  expect(of(chat, 'config-ready'), 'another page has set the token up').toEqual([[true]])
+  const missed = [['a', { revision: 2, manifest: 'm', value: { text: 'usual first' } }], ['b', { revision: 5, manifest: 'm', value: { text: 'other' } }]]
+  expect(of(chat, 'workspace:draft:state')).toEqual(missed)
+  await show(false)
+  await show(true)
+  expect(of(chat, 'workspace:draft:state')).toEqual(missed)
+})
+
 it('a chat with hooks sends its console output whole and in order to the Console panel and the browser page only', async () => {
   const f = host()
   const chat = f.attach('chat'), consoleView = f.attach('tools', { console: true })

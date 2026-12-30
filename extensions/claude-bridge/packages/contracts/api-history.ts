@@ -10,6 +10,10 @@ export interface HistoryApi {
   onMessageDisplay?(cb: (tabId: string, messageId: string, displayContent: string) => void): () => void
   onJsonlEntries(cb: (tabId: string, entries: any[]) => void): () => void
   onJsonlStatus(cb: (tabId: string, status: JsonlStatus & { historyId?: string }) => void): () => void
+  /** Rows of these chats did not reach this page (it was hidden, or refused
+   *  them): what it holds of them is old. It asks for one when it shows it.
+   *  due: the one it shows comes by itself. */
+  onRowsMissed?(cb: (tabIds: string[], due?: boolean) => void): () => void
   onJsonlSubagentEntries(cb: (tabId: string, agentName: string, entries: any[], agentId?: string) => void): () => void
   // ─── Live MITM streaming (replaces by message.id) ────
   onStreamingEntry?(cb: (tabId: string, entry: any) => void): () => void

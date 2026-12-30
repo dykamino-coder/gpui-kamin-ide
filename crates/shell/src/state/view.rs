@@ -18,6 +18,7 @@ impl Render for RootView {
         crate::web::drawn();
         #[cfg(all(debug_assertions, windows))]
         crate::native_acceptance::device::observe(window);
+        let _held = crate::web::diag_held::event("window/build");
         let _draw_started = std::time::Instant::now();
         let _ctx_started = std::time::Instant::now();
         let crate::state::frame_ctx::FrameCtx {
@@ -42,51 +43,57 @@ impl Render for RootView {
             self.last_frame_viewport = (viewport_w, viewport_h);
             cx.notify();
         }
-        // Welcome (~30 элементов) нужен только ветке «нет активной сессии»:
-        // при живой сессии строить его и выбрасывать — работа в мусор.
-        let welcome_el: AnyElement = if has_active {
-            gpui::Empty.into_any_element()
+        let zen = self.zen_shown();
+        let body = if zen {
+            self.zen_body(p, window, cx)
         } else {
-            self.welcome(p)
+            // Welcome (~30 элементов) нужен только ветке «нет активной сессии»:
+            // при живой сессии строить его и выбрасывать — работа в мусор.
+            let welcome_el: AnyElement = if has_active {
+                gpui::Empty.into_any_element()
+            } else {
+                self.welcome(p)
+            };
+            let chat_content: AnyElement = self.chat_content(window, cx, p, has_active, welcome_el);
+
+            // ── Колонка чата: chat + mainBottom drawer (по mainBottomVisible)
+            let main_column: AnyElement =
+                self.main_column(window, cx, p, no_sessions, main_split, chat_content);
+
+            // ── Файловая колонка: [modeHeader Files|Web] + контент + drawer
+            let file_column: AnyElement = self.file_column(window, cx, p, file_bottom_px);
+
+            // ── Правая колонка: [card+rail] / handle(pr 48) / [card+rail]
+            let right_column_el: AnyElement = self.right_column(window, cx, p);
+
+            // Панельные элементы (сиблинги в body-flex) — вынесены, т.к. body
+            // условно показывает либо колонки, либо welcome на всю область.
+            let crate::state::columns::wraps::Wraps {
+                main_wrap,
+                file_wrap,
+                right_wrap,
+            } = self.column_wraps(
+                cx,
+                main_column,
+                file_column,
+                right_column_el,
+                file_w,
+                right_w,
+            );
+            self.body_row(
+                p,
+                main_wrap,
+                file_wrap,
+                right_wrap,
+                log_filter_focused,
+                design_input_focused,
+                no_sessions,
+            )
         };
-        let chat_content: AnyElement = self.chat_content(window, cx, p, has_active, welcome_el);
-
-        // ── Колонка чата: chat + mainBottom drawer (по mainBottomVisible)
-        let main_column: AnyElement =
-            self.main_column(window, cx, p, no_sessions, main_split, chat_content);
-
-        // ── Файловая колонка: [modeHeader Files|Web] + контент + drawer
-        let file_column: AnyElement = self.file_column(window, cx, p, file_bottom_px);
-
-        // ── Правая колонка: [card+rail] / handle(pr 48) / [card+rail]
-        let right_column_el: AnyElement = self.right_column(window, cx, p);
-
-        // Панельные элементы (сиблинги в body-flex) — вынесены, т.к. body
-        // условно показывает либо колонки, либо welcome на всю область.
-        let crate::state::columns::wraps::Wraps {
-            main_wrap,
-            file_wrap,
-            right_wrap,
-        } = self.column_wraps(
-            cx,
-            main_column,
-            file_column,
-            right_column_el,
-            file_w,
-            right_w,
-        );
-        let left = self.left_side(window, cx, p, sidebar_w);
-        let sidebar_handle = self.sidebar_handle(cx);
+        // The chats have the whole width under the strip.
+        let left = (!zen).then(|| self.left_side(window, cx, p, sidebar_w));
+        let sidebar_handle = (!zen).then(|| self.sidebar_handle(cx)).flatten();
         let top = self.top_strip(p, window, viewport_w);
-        let body = self.body_row(
-            p,
-            main_wrap,
-            file_wrap,
-            right_wrap,
-            log_filter_focused,
-            design_input_focused,
-            no_sessions,
-        );
         let status = crate::ui::status_bar::status_bar(
             self.status_counts,
             self.update_available.as_ref().map(|u| u.version.clone()),
@@ -162,7 +169,7 @@ impl Render for RootView {
             .text_color(rgba(p.text_primary))
             .line_height(gpui::relative(1.25))
             .map(|root| self.with_canvas_layers(root, p, cx))
-            .child(left)
+            .children(left)
             .child(
                 div()
                     .relative()
@@ -174,7 +181,7 @@ impl Render for RootView {
                     .children(crate::ui::card::sheet(p))
                     .child(top)
                     .child(body)
-                    .child(status)
+                    .when(!zen, |column| column.child(status))
                     .children(sidebar_handle),
             )
             // Скрим под инпутными оверлеями затемняет фон только в main.

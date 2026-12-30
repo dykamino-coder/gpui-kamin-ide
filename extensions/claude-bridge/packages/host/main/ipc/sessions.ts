@@ -6,6 +6,8 @@ import type { ConfigStore } from '../config/store'
 import { savedOpening } from '../config/saved-chat'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
+import { CHAT_CLOSED_UNCONFIRMED } from '../../delivery-returns'
+import type { RecoverChat } from '../../message-ledgers'
 import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
 import { isAgentEngine, type ConnectionConfig, type ConnectionState, type PersistedTabState, type StartState } from '../../shared/types'
 import { loadTabsState } from '../tabs-state-store'
@@ -21,6 +23,8 @@ export interface SessionsIpcContext {
   getMainWindow: () => BrowserWindow | null
   getUserCwd: () => string | null
   afterOpening?: () => Promise<void>
+  /** `tab:create` for the draft of a closed chat. */
+  recover: RecoverChat
   claimedRestore?: (tabId: string, id: string) => void
   forgetDeliverySessions?: () => void
 }
@@ -76,10 +80,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (problem) throw new Error(`tab:create: ${problem}`)
     const { tabId: requested, backgroundDraft, ...tabConfig } = config
     const id = requestedTabId(requested)
-    const created = requireTabs().createTab(prepareNew(tabConfig), {
-      ...(id && { id }), ...(backgroundDraft === true && { background: true, dormant: true }),
-    })
-    return opened(created)
+    if (backgroundDraft === true) return ctx.recover(prepareNew(tabConfig), CHAT_CLOSED_UNCONFIRMED, id ?? undefined).then(opened)
+    return opened(requireTabs().createTab(prepareNew(tabConfig), { ...(id && { id }) }))
   })
 
   ipcMain.on('tab:close', (_event: IpcMainEvent, tabId: string) => {

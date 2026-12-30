@@ -49,6 +49,9 @@ pub struct TitlebarState {
     /// Something stands at the left now: the sidebar or the menu of Customize.
     pub sidebar_shown: bool,
     pub layout_popover_open: bool,
+    pub style_open: bool,
+    /// The chats stand where the panels are otherwise.
+    pub zen: bool,
     pub tx: smol::channel::Sender<crate::host_link::ShellEvent>,
 }
 
@@ -95,14 +98,14 @@ pub fn titlebar(
         .relative()
         .flex_shrink_0()
         .h(px(m::TITLEBAR_HEIGHT))
-        .ml(px(m::gap()))
+        .ml(px(if state.zen { 0.0 } else { m::gap() }))
         .pl(px(10.0))
         .pr(px(m::SPACE_2))
         .flex()
         .items_center()
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_muted))
-        .child(bar(p, Bar::Top))
+        .child(bar(p, if state.zen { Bar::Across } else { Bar::Top }))
         .child(probe_area("titlebar"))
         .child(crate::ui::tabs::chip_style::TABS.ground())
         .child(crate::ui::titlebar_content::left_cluster(p, &state))

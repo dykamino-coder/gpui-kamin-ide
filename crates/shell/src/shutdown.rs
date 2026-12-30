@@ -2,9 +2,10 @@
 //! the browsers, then the host, then the CEF runtime on its original thread.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kamin_sidecar::HostState;
+use kamin_sidecar::{HostState, Leaving};
 
 // The host allows seven seconds to drain its writers. The child exit
 // signal wakes HostState::stop early on a normal shutdown.
@@ -15,6 +16,7 @@ pub(crate) fn prepare_exit() {
     relaunch::prepare_exit();
 }
 const STATE_LIMIT: Duration = Duration::from_secs(1);
+const FRAMES_LIMIT: Duration = Duration::from_millis(500);
 const LOG_LIMIT: Duration = Duration::from_millis(500);
 
 /// The background host of this process.
@@ -23,9 +25,15 @@ pub fn host() -> &'static HostState {
     HOST.get_or_init(HostState::default)
 }
 
+static UPDATING: AtomicBool = AtomicBool::new(false);
+/// The window closes for the update that starts the app again.
+pub(crate) fn for_update() {
+    UPDATING.store(true, Ordering::Relaxed);
+}
+
 pub fn run() {
     closing();
-    let layout = timed("layout", crate::layout_store::flush_now);
+    let layout = timed("layout", crate::file_writer::flush_now);
     timed("web runtime", || {
         crate::web::shutdown(|| save_and_stop_host() && layout)
     });
@@ -39,9 +47,17 @@ fn save_and_stop_host() -> bool {
     // Archive the final renderer snapshots, including any that arrived on
     // the retry. Both the local writer and the host must still be available.
     let archived = timed("page worker", crate::host::webview_html::shutdown);
-    let ended = timed("host", || host().stop(HOST_LIMIT));
+    let framed = timed("page frames", || {
+        crate::host::webview_journal::finish(FRAMES_LIMIT)
+    });
+    let why = if UPDATING.load(Ordering::Relaxed) {
+        Leaving::Update
+    } else {
+        Leaving::Closed
+    };
+    let ended = timed("host", || host().stop(HOST_LIMIT, why));
     crate::web::startup_log(format!("[exit] host ended: {ended}"));
-    ended && saved && archived
+    ended && saved && archived && framed
 }
 
 fn timed<T>(label: &str, action: impl FnOnce() -> T) -> T {
@@ -65,7 +81,7 @@ mod tests {
     fn host_grace_does_not_delay_an_idle_host() {
         let host = HostState::default();
         let start = std::time::Instant::now();
-        assert!(host.stop(HOST_LIMIT));
+        assert!(host.stop(HOST_LIMIT, Leaving::Closed));
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

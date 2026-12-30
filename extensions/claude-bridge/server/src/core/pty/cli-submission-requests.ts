@@ -35,7 +35,7 @@ export function requestAction(queue: SubmissionQueue, turn: TurnControl, id: str
     queue.emit(item)
   } else if (action === 'cancel' && (item.state === 'queued' || withdrawn(queue, item))) {
     releasePrepared(item)
-    queue.refuse(item, RETURNED_BY_CANCEL)
+    queue.refuse(item, RETURNED_BY_CANCEL, true)
     if (!queue.onWay().includes(item)) return
     queue.letGo(item)
     queue.stopAwaiting(item)
@@ -79,14 +79,14 @@ function notTaken(queue: SubmissionQueue, item: Submission, action: string): voi
   queue.emit(item)
 }
 
-/** Escape: every message no engine has taken comes back once, as a refusal its sending view
- *  returns to its draft. One handed to the CLI (sending, native, fallback) keeps its receipt. */
-export function returnQueued(queue: SubmissionQueue, warning: string): string[] {
+/** Every message no engine has taken comes back once, as a refusal its sending view
+ *  returns to its draft. Without a `warning` the person took them back with Escape. One handed to the CLI (sending, native, fallback) keeps its receipt. */
+export function returnQueued(queue: SubmissionQueue, warning?: string): string[] {
   const returned: string[] = []
   for (const item of queue.items.values()) {
     if (item.state !== 'queued' || final(item)) continue
     releasePrepared(item)
-    queue.refuse(item, warning)
+    queue.refuse(item, warning ?? RETURNED_BY_ESCAPE, warning === undefined)
     returned.push(item.id)
   }
   return returned

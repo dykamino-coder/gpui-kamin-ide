@@ -55,11 +55,11 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   })
 
   ipcMain.handle("open-workspace-location", async (_e, tabId: string, destination: string) => {
-    if (!tabId || tabs.getActiveTabId() !== tabId) return false
+    if (!tabId || !tabs.acts.isDrawn(tabId)) return false
     const root = tabs.getTab(tabId)?.config.cwd
     if (!root) return false
     const location = await workspaceLocation(root, destination)
-    if (!location || tabs.getActiveTabId() !== tabId || tabs.getTab(tabId)?.config.cwd !== root) return false
+    if (!location || !tabs.acts.isDrawn(tabId) || tabs.getTab(tabId)?.config.cwd !== root) return false
     return await vscode.commands.executeCommand("kaminide.openTextLocation", location)
   })
 

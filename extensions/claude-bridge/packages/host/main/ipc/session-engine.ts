@@ -9,7 +9,7 @@ export function registerSessionEngineIpc(ctx: Pick<SessionsIpcContext, 'getTabMa
   // ─── Permission mode / effort / model ─────────────
   function activeMenuConnection(tabId: string) {
     const manager = tm()
-    return manager && manager.getActiveTabId() === tabId ? manager.getConnection(tabId) : undefined
+    return manager?.acts.isDrawn(tabId) ? manager.getConnection(tabId) : undefined
   }
 
   ipcMain.on(

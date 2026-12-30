@@ -1,10 +1,13 @@
-// Each browser page owns the typing beside a returned message or a workspace
-// conflict, and text the host could not save yet. sessionStorage survives a reload without making two pages share B.
+// Each browser page owns the typing beside a workspace conflict, and text the host could not save yet. sessionStorage survives a reload without making two pages share B.
+// A page of KaminIDE is one of its kind, and the program may give it a new
+// browser at any time: there the text stands in localStorage (`keepChoicesIn`).
 import { signal } from '@preact/signals'
 import type { DraftEvents } from '@kamin/bridge-client/composer'
 import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
 
 const prefix = 'bridge-draft-choice:' + encodeURIComponent(globalThis.location?.pathname ?? '') + ':'
+let store = (): Storage => sessionStorage
+export function keepChoicesIn(storage: () => Storage): void { store = storage }
 const saved = new Set<string>()
 const failures = signal<ReadonlySet<string>>(new Set())
 
@@ -23,20 +26,19 @@ export function choiceWarning(id: string): string {
 export const draftChoices: NonNullable<DraftEvents['choices']> = {
   read(id) {
     try {
-      const raw = sessionStorage.getItem(prefix + id)
+      const raw = store().getItem(prefix + id)
       if (!raw) return
-      const { revision, local, returned, unsaved } = JSON.parse(raw)
+      const { revision, local, unsaved, over, sent } = JSON.parse(raw)
       const input = draftOf(local)
-      const offer = draftOf(returned)
       if (
         !Number.isSafeInteger(revision) ||
         !input ||
         input.unrestored.length ||
-        (returned && (!offer || offer.unrestored.length))
+        (over !== undefined && !Number.isSafeInteger(over))
       )
         throw new Error('Invalid draft choice')
       saved.add(id)
-      return { revision, local: input.draft, returned: offer?.draft, ...(unsaved === true && { unsaved }) }
+      return { revision, local: input.draft, ...(unsaved === true && { unsaved, over, sent: draftOf(sent)?.draft }) }
     } catch {
       failed(id, true)
       return undefined
@@ -46,9 +48,9 @@ export const draftChoices: NonNullable<DraftEvents['choices']> = {
     try {
       if (choice) {
         saved.add(id)
-        sessionStorage.setItem(prefix + id, JSON.stringify(choice))
+        store().setItem(prefix + id, JSON.stringify(choice))
       } else if (saved.has(id)) {
-        sessionStorage.removeItem(prefix + id)
+        store().removeItem(prefix + id)
         saved.delete(id)
       } else return
       failed(id, false)

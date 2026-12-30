@@ -7,7 +7,7 @@ import { jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
 import { isClosedTab, mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
-  hasToken,
+  hasToken, onePage,
   filePanelVisible,
   filePanelBottomVisible,
   filePanelSplit,
@@ -19,6 +19,7 @@ import { hydrateTurnSteps } from '../signals/turn-steps'
 import { hydrateAttachActiveFile } from '../signals/file-viewer'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
+import { savedTabsRead } from '../lib/tabs-read'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
 import { askHost } from '../lib/page-shown'
@@ -140,6 +141,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         persisted = start.persisted
         startActive = start.activeTabId
         startSwitch = start.activeSwitch
+        onePage.value ??= start.one
         noteStartReplay(start.replayingTabId)
       } catch (error) {
         if (error instanceof ReadTimeoutError) throw error
@@ -173,9 +175,8 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => ownErrors(bridge).restoreTabsState())
         persisted = undefined
         if (saved === null) throw new Error('the saved tabs could not be read')
-        if (Array.isArray(saved) && saved.length > 0) {
-          applyRestoredState(saved)
-        }
+        if (Array.isArray(saved) && saved.length > 0) applyRestoredState(saved)
+        else savedTabsRead()
       } catch (error) {
         // The sessions still open; what could not be read is the saved pins and
         // order — said so, not passed off as "nothing was pinned".
@@ -204,9 +205,8 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       }
       // No chat to draw: nothing the page asks waits for one.
       if (existingTabs.length === 0) firstScreenShown()
-      // First launch with no token: the NoTokenGateModal covers the whole UI,
-      // so we leave navigation on the default sessions view — after the user
-      // creates a token the gate drops and they land in the chat immediately.
+      // First launch with no token: the NoTokenGateModal covers the whole UI, and the
+      // navigation stays on the sessions view: with a token the person lands in the chat.
     }
     // `shown`: the page already shows sessions, so a re-read keeps them on screen
     // instead of the start-up loader.

@@ -4,6 +4,7 @@ import { reconnectNonce } from '../signals/connection'
 import { seedEditorSelection } from '../signals/file-viewer'
 import { createActivity, listenToActivity } from './bridge-listeners/activity'
 import { listenToHost } from './bridge-listeners/host'
+import { listenToMissedRows } from './bridge-listeners/missed-rows'
 import type { ListenerPage } from './bridge-listeners/page'
 import { listenToQuestions } from './bridge-listeners/questions'
 import { listenToSession } from './bridge-listeners/session'
@@ -49,6 +50,7 @@ export function useBridgeListeners(
       listenToTerminal(page, activity),
       listenToSession(page, activity),
       listenToTranscript(page, replays),
+      listenToMissedRows(page),
       listenToStreaming(page),
       listenToQuestions(page),
       listenToSubmissions(page),

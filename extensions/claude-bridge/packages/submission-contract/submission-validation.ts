@@ -103,6 +103,7 @@ const receiptSchema = {
   createdAt: optional(timestamp),
   known: optional(strings),
   receiptWindow: optional(string),
+  turnInterrupted: optional(boolean),
   navigation: optional(navigation),
   actionRejected: optional(boolean),
   localResponse: optional(string),
@@ -116,6 +117,7 @@ const receiptSchema = {
   snapshot: optional(boolean),
   committed: optional(boolean),
   cutIn: optional(boolean),
+  takenBack: optional(boolean),
 } satisfies Schema<SubmissionReceipt>
 
 export function parseSubmissionRequest(value: unknown): SubmissionRequest {

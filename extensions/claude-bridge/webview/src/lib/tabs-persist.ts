@@ -3,6 +3,7 @@ import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
 import { showToast } from '../signals/toasts'
 import { ownErrors } from './own-errors'
+import { readBeforeSave, savedTabsRead, savedTabsWereRead } from './tabs-read'
 
 const SAVE_DEBOUNCE_MS = 200
 // A refused save is written again after these delays (the last one repeats)
@@ -35,6 +36,7 @@ async function saveNow(): Promise<void> {
   const version = tabsPersistState.peek().dirty
   let error: string | null = null
   try {
+    await readBeforeSave(bridge, applyRestoredState)
     const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
     const result = await ownErrors(bridge).saveTabsState(snapshot) as { ok?: boolean; error?: string } | undefined
     if (result && result.ok === false) error = result.error || 'the host did not save it'
@@ -48,7 +50,7 @@ async function saveNow(): Promise<void> {
     return
   }
   // One notice per failure episode; the state carries it until a save succeeds.
-  if (state.saveError === null) {
+  if (state.saveError === null && (state.restoreError === null || savedTabsWereRead())) {
     showToast({ type: 'error', title: 'Pinned sessions and order are not saved', message: error, duration: 0 })
   }
   update({ saveError: error })
@@ -133,20 +135,24 @@ export function scheduleSaveTabsState(): void {
  *  it. Tabs the host restored meanwhile keep their row and get their pin. */
 export function applyRestoredState(persisted: PersistedTabState[]): void {
   const tabList = tabs.peek()
+  // Pinned before the list was read: the person's too.
+  const early = savedTabsWereRead() ? [] : [...pinnedTabs.peek()]
+  savedTabsRead()
   const colors = new Map<string, string>()
-  const pinned = new Set<string>()
+  const pinned = new Set<string>(early)
   const byConv = new Map<string, TabInfo>()
   const byFallback = new Map<string, TabInfo>()
   for (const t of tabList) {
     if (t.conversationId) byConv.set(t.conversationId, t)
     byFallback.set(matchKey(t), t)
   }
+  const find = (p: PersistedTabState): TabInfo | undefined =>
+    (p.conversationId ? byConv.get(p.conversationId) : undefined)
+    ?? byFallback.get(matchKey({ conversationId: p.conversationId, cwd: p.cwd, sessionTitle: p.title }))
   // Folder ordering groups by cwd (lowercased) like SidebarTree grouping.
   const orderByFolder = new Map<string, Array<{ id: string; order: number }>>()
   for (const p of persisted) {
-    let match: TabInfo | undefined
-    if (p.conversationId) match = byConv.get(p.conversationId)
-    if (!match) match = byFallback.get(matchKey({ conversationId: p.conversationId, cwd: p.cwd, sessionTitle: p.title }))
+    const match = find(p)
     if (!match) continue
     if (p.color && !match.color) colors.set(match.id, p.color)
     if (p.pinned) pinned.add(match.id)
@@ -163,13 +169,8 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   tabOrder.value = orderMap
   const topEntries: Array<{ id: string; topOrder: number }> = []
   for (const p of persisted) {
-    const topOrder = p.topOrder
-    if (typeof topOrder !== 'number' || topOrder < 0) continue
-    let match: TabInfo | undefined
-    if (p.conversationId) match = byConv.get(p.conversationId)
-    if (!match) match = byFallback.get(matchKey({ conversationId: p.conversationId, cwd: p.cwd, sessionTitle: p.title }))
-    if (!match) continue
-    topEntries.push({ id: match.id, topOrder })
+    const match = find(p)
+    if (match && typeof p.topOrder === 'number' && p.topOrder >= 0) topEntries.push({ id: match.id, topOrder: p.topOrder })
   }
   topEntries.sort((a, b) => a.topOrder - b.topOrder)
   topTabsOrder.value = topEntries.map(e => e.id)
@@ -177,9 +178,7 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   const ghosts: PersistedTabState[] = []
   for (const p of persisted) {
     if (!p.pinned) continue
-    let match: TabInfo | undefined
-    if (p.conversationId) match = byConv.get(p.conversationId)
-    if (!match) match = byFallback.get(matchKey({ conversationId: p.conversationId, cwd: p.cwd, sessionTitle: p.title }))
+    const match = find(p)
     if (match) continue
     ghosts.push(p)
   }

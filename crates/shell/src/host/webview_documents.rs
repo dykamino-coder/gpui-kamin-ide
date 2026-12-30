@@ -9,6 +9,11 @@ use serde_json::Value;
 
 pub const CHAT_VIEW_ID: &str = "claudeBridgeChat";
 
+/// The view that shows the chat of this session for good (the Zen mode).
+pub(crate) fn chat_view_of(session: &str) -> String {
+    format!("{CHAT_VIEW_ID}.{session}")
+}
+
 /// HTML вью по viewId — отдаётся custom-протоколом `kamin://`.
 /// (file:// и вставка строкой не годятся: предел в 2МБ и разбор адреса
 /// на source-URI без authority; kamin → http://kamin.localhost — валидный.)

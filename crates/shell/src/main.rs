@@ -30,6 +30,7 @@ mod colors;
 #[cfg(windows)]
 mod contrib_keys;
 mod dead_key;
+mod disk;
 mod disk_entry;
 mod disk_error;
 mod drag_flag;
@@ -39,6 +40,7 @@ mod environment;
 mod events;
 mod file_names;
 mod file_undo;
+mod file_writer;
 mod fs_watch;
 mod host;
 mod host_link;
@@ -145,6 +147,7 @@ fn main() {
     native_acceptance::startup();
     startup::run(move |cx| {
         startup::configure(cx);
+        web::diag_held::start();
 
         // Насос CEF: очередь событий и перерисовка по приходу кадра.
         web::start_pump(cx);
@@ -210,6 +213,7 @@ fn main() {
                         // Имя — до `apply`, который забирает событие: в `[why]`
                         // видно, какое событие хоста заказало кадр окна.
                         let event_name = crate::web::diag_event_name::name(&event);
+                        let _held = crate::web::diag_held::event(event_name);
                         let output = matches!(
                             &event,
                             crate::host_link::ShellEvent::Term(

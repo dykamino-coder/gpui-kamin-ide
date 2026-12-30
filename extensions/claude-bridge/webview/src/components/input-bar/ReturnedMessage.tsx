@@ -4,8 +4,7 @@ import type { JSX } from 'preact'
 const PREVIEW_CHARS = 80
 
 /** A message that was not sent while the input holds what was typed after it.
- *  One card and one pair of actions, whether this page or the host holds the
- *  message: where it is kept is nothing the person has to know. */
+ *  The host holds the message. */
 export function ReturnedMessage({ message, files, reason, onSettle }: {
   message: string
   files: number

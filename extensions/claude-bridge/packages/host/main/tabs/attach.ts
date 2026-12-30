@@ -48,7 +48,7 @@ export function wakeTab(open: OpenTabs, tabId: string, toRead = false): boolean 
   if (tab?.waits !== 'dormant') return false
   tab.waits = 'syncing'
   tab.connection.openToRead = toRead
-  tab.connection.setRendererMuted(tabId !== open.activeId)
+  tab.connection.setRendererMuted(!open.isDrawn(tabId))
   connectAfterSync(open, tab)
   open.tellListChanged()
   return true

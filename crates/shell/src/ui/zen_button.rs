@@ -1,0 +1,136 @@
+//! The button of the Zen mode: an enso, the circle of one brush stroke. The
+//! stroke is drawn when the mode is switched on.
+
+use crate::colors::rgba;
+use crate::events::ZenEvent;
+use crate::host_link::ShellEvent;
+use crate::ui::follow::Follow;
+use crate::ui::icon::ui_icon;
+use crate::ui::motion::glide::Strip;
+use crate::ui::titlebar_buttons::strip_button;
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, App, Bounds, Context, PathBuilder, Pixels, Point, Rgba, SharedString, Window,
+    canvas, div, point, px,
+};
+use kamin_metrics as m;
+use kamin_theme::Palette;
+use smol::channel::Sender;
+use std::time::Instant;
+
+const ICON: f32 = 18.0;
+const DRAWN_IN: f32 = 0.46;
+
+/// One of the row at the right of the strip; `strip` is their common highlight.
+/// The mode is on: the button is filled. `named`: there is room for the word.
+pub(crate) fn zen_button(
+    on: bool,
+    named: bool,
+    tx: &Sender<ShellEvent>,
+    strip: Strip,
+    p: &Palette,
+) -> AnyElement {
+    const ID: &str = "zen-toggle";
+    let (ink, bright) = if on {
+        (rgba(p.pill_ink), rgba(p.pill_ink))
+    } else {
+        (rgba(p.text_secondary), rgba(p.text_primary))
+    };
+    let tip = if on {
+        "Back to the panels"
+    } else {
+        "All open chats side by side"
+    };
+    let tx = tx.clone();
+    let toggle = move |_: &mut Window, _: &mut App| {
+        let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
+    };
+    let filled = on.then(|| rgba(p.pill));
+    let button = strip_button(ID, tip, named, filled, Some(strip), p, toggle)
+        .child(if on {
+            // Drawn stroke by stroke when the mode begins.
+            let begin = move || Enso {
+                ink,
+                since: (!crate::ui::motion::at_once()).then(Instant::now),
+            };
+            let same = move |enso: &mut Enso| enso.ink = ink;
+            crate::ui::ticking::alone("zen-enso", begin, same)
+                .size(px(ICON))
+                .flex_shrink_0()
+                .into_any_element()
+        } else {
+            ui_icon("enso", ICON)
+                .text_color(ink)
+                .group_hover(ID, move |s| s.text_color(bright))
+                .into_any_element()
+        })
+        .when(named, |button| {
+            button.child(
+                div()
+                    .text_size(px(m::FS_LINE))
+                    .text_color(ink)
+                    .follow("name", SharedString::from(ID), bright)
+                    .child("Zen"),
+            )
+        });
+    crate::ui::focus_ring::focusable(button, "tb:zen", m::RADIUS_ITEM, rgba(p.accent_primary))
+        .into_any_element()
+}
+
+struct Enso {
+    ink: Rgba,
+    /// Being drawn since then.
+    since: Option<Instant>,
+}
+
+impl Render for Enso {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = (self.since).map_or(1.0, |since| since.elapsed().as_secs_f32() / DRAWN_IN);
+        if t >= 1.0 {
+            self.since = None;
+            return ui_icon("enso", ICON)
+                .text_color(self.ink)
+                .into_any_element();
+        }
+        crate::ui::motion::next_frame(window, cx);
+        let ink = self.ink;
+        // Fast at first, like a brush.
+        let share = 1.0 - (1.0 - t).powi(3);
+        canvas(
+            |_, _, _| {},
+            move |area, (), window, _| {
+                if let Some(path) = stroke(area, share) {
+                    window.paint_path(path, ink);
+                }
+            },
+        )
+        .size_full()
+        .into_any_element()
+    }
+}
+
+/// The first `share` of the stroke of `enso.svg`: along a circle that grows a
+/// little, thick at first and thin at the end.
+fn stroke(area: Bounds<Pixels>, share: f32) -> Option<gpui::Path<Pixels>> {
+    const STEPS: usize = 48;
+    let at = |s: f32, side: f32| -> Point<Pixels> {
+        let angle = (-52.0 + 322.0 * s).to_radians();
+        let width = 3.5 - 2.8 * s.powf(1.4);
+        let radius = 8.3 + 0.35 * s + side * width / 2.0;
+        let scale = area.size.width / 24.0;
+        area.origin
+            + point(
+                scale * (12.0 + radius * angle.cos()),
+                scale * (12.0 + radius * angle.sin()),
+            )
+    };
+    let along = |side: f32| (0..=STEPS).map(move |i| at(share * i as f32 / STEPS as f32, side));
+    let mut path = PathBuilder::fill();
+    path.move_to(at(0.0, 1.0));
+    let (outer, inner): (Vec<_>, Vec<_>) = (along(1.0).collect(), along(-1.0).collect());
+    for to in outer.into_iter().skip(1).chain(inner.into_iter().rev()) {
+        path.line_to(to);
+    }
+    path.close();
+    path.build().ok()
+}

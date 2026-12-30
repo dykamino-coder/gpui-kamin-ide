@@ -3,8 +3,8 @@ const { runInNewContext } = require('node:vm');
 const { readFileSync } = require('node:fs');
 (async () => {
   const input = JSON.parse(readFileSync(0, 'utf8'));
-  const requests = [], window = {};
-  const context = { window, document: { readyState: 'complete' }, TextEncoder,
+  const requests = [], window = { addEventListener() {} };
+  const context = { window, document: { readyState: 'complete', addEventListener() {} }, TextEncoder,
     AbortController, console, setTimeout, clearTimeout,
     fetch: (url, request) => {
       const body = JSON.parse(request.body);

@@ -1,4 +1,5 @@
-import { endSubmission, LOST_RECEIPT_WARNING, lostAfterSnapshot, reconcileReturn, type QueueEntry } from '@kamin/bridge-submissions'
+import { delivered, endSubmission, LOST_RECEIPT_WARNING, lostAfterSnapshot, reconcileReturn, type QueueEntry } from '@kamin/bridge-submissions'
+import { ConnectedSessions } from './connected-sessions.js'
 import { acceptObserved } from './submission-lifetime.js'
 import type { SubmissionJournal } from './submission-journal.js'
 import type { DurableSubmission } from './submission-state.js'
@@ -26,8 +27,11 @@ export class RestoredSubmissions {
   /** Earliest entry on disk. Older messages cannot be ruled out. */
   private diskFrom = new Map<string, number>()
   private bindings = new Map<string, string>()
+  private sessions: ConnectedSessions
 
-  constructor(private journal: SubmissionJournal, private receipts: TranscriptReceipts) {}
+  constructor(private journal: SubmissionJournal, private receipts: TranscriptReceipts) {
+    this.sessions = new ConnectedSessions(journal, this.unsettled, this.serverKnown, (tab, sessionId) => this.serverTracks(tab, new Set(), { sessionId }))
+  }
 
   /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
   load(tabIds: Set<string>, options?: { awaitDisk?: boolean }): Array<{ tabId: string; draft: DraftRef }> {
@@ -83,8 +87,8 @@ export class RestoredSubmissions {
       if (!item.delivery?.chatKey && item.delivery?.conversation === '') item.delivery.returning = true
       if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
       acceptObserved(this.journal, item)
-      const receipt = { ...item.receipt, cancelable: false }
-      if (item.delivery) receipt.requireSubmissionId = true
+      // Older hosts filed a delivered message with its doubt still on it.
+      const receipt = { ...item.receipt, ...(item.receipt.committed ? delivered(item.receipt) : {}), cancelable: false, ...(item.delivery ? { requireSubmissionId: true } : {}) }
       const returned = this.journal.returns.get(item.tabId)?.lookup(receipt.id)
       reconcileReturn(receipt, returned)
       if (item.delivery && returned === 'queue') Object.assign(receipt, endSubmission(receipt, { end: 'withdrawn' }))
@@ -136,9 +140,7 @@ export class RestoredSubmissions {
     return !this.serverKnown.has(tabId) && this.unsettled.has(tabId)
   }
 
-  awaitsDisk(tabId: string): boolean {
-    return this.awaitingDisk.has(tabId)
-  }
+  awaitsDisk(tabId: string): boolean { return this.awaitingDisk.has(tabId) }
 
   /** Only receipts absent from the local transcript remain uncertain. */
   settle(tabId: string, entries: readonly QueueEntry[], readable = true): void {
@@ -163,8 +165,7 @@ export class RestoredSubmissions {
   observe(channel: string, args: any[], settle: (id: string) => void, awaitDisk: boolean) {
     if (!this.journal.delivery) return
     const [id, state] = args
-    if (channel === 'connection-state-changed' && ['disconnected', 'connecting', 'error'].includes(state?.status))
-      this.disconnected(id)
+    if (this.sessions.lost(channel, id, state)) this.disconnected(id)
     const bind = (tab: string) => { if (tab && this.rebind(tab, awaitDisk)) settle(tab) }
     if (channel === 'tab:created') bind(id?.id)
     if (channel === 'tab:list-changed' && Array.isArray(id)) for (const tab of id) bind(tab.id)
@@ -190,8 +191,7 @@ export class RestoredSubmissions {
     return true
   }
   disconnected(tabId: string): void {
-    this.serverKnown.delete(tabId)
-    this.proof.delete(tabId)
+    for (const tabs of [this.sessions, this.serverKnown, this.proof]) tabs.delete(tabId)
     for (const held of this.journal.submissions.of(tabId)) {
       const attempt = held.delivery?.attempt
       if (!attempt?.sent || attempt.answered || held.receipt.committed || held.receipt.state === 'cancelled') continue
@@ -208,7 +208,7 @@ export class RestoredSubmissions {
     this.proof.set(tabId, { ...proof, known: [...known] })
     const lost = this.journal.receipts(tabId).filter(receipt => {
       const route = this.journal.submissions.get(tabId, receipt.id)?.delivery
-      if (route?.attempt && known.has(receipt.id)) route.attempt.answered = true
+      if (route?.attempt && known.has(receipt.id)) this.journal.delivery?.arrived(this.journal.submissions.get(tabId, receipt.id)!)
       const pending = route?.attempt?.sent && (route.attempt.answered || this.unsettled.get(tabId)?.has(receipt.id))
       return (!route || pending) && lostAfterSnapshot(receipt, known)
     })
@@ -245,6 +245,6 @@ export class RestoredSubmissions {
   }
 
   private all(): Array<Map<string, unknown>> {
-    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom, this.proof, this.bindings]
+    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom, this.proof, this.bindings, this.sessions]
   }
 }

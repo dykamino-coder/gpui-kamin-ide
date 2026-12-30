@@ -4,6 +4,7 @@
 // renderer link) over the fork-IPC RpcEndpoint; runs config/storage/documents/
 // editors in-process (they only back extensions) seeded from the parent.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
+import { noteExit } from "../../exthost/exit-reason.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
 import { settleWithin } from "../../exthost/loader-lifetime.js"
@@ -33,7 +34,8 @@ const MAX_EARLY_REJECTIONS = 512
 
 export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const lifetime: { shutdown?: () => Promise<void>; stopping?: boolean } = {}
-  endpoint.handle(CHILD_STOP, async () => {
+  endpoint.handle(CHILD_STOP, async (why) => {
+    noteExit(why)
     lifetime.stopping = true
     if (lifetime.shutdown && !await settleWithin(lifetime.shutdown(), CHILD_STOP_MS)) console.warn("Extension shutdown timed out")
     JsonStore.flushAllSync()

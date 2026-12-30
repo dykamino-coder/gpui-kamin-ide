@@ -11,6 +11,7 @@ import { flushStateWrites } from "@kamin/bridge-host/state-writer"
 import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
+import { sessionEnds, type Leaving } from "@kamin/bridge-client/host"
 import { loadWebviewHtml, PAGES_DIR } from "./webview-html"
 import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
@@ -24,6 +25,7 @@ import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-h
 import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
 import { CUSTOMIZE_VIEW_IDS } from "./customize-views"
+import { ChatViews } from "./chat-views"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
 // Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
@@ -93,14 +95,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const clipboardChannel: typeof INVOKE.readClipboardFiles = 'read-clipboard-files'
   ipcMain.handle(clipboardChannel, async () => await kWindow?.readClipboardFiles?.() ?? [])
   let disposed = false
-  const dispose = () => {
+  const dispose = (leaving?: Leaving) => {
     if (disposed) return
     disposed = true
     sessionsBridge.dispose()
-    host.dispose()
+    host.dispose(leaving)
   }
   stopHost = dispose
-  context.subscriptions.push({ dispose })
+  context.subscriptions.push({ dispose: () => dispose() })
   // Push the host Monaco editor's active file + selection to the composer's
   // "attach file" toggle (editor-context on send).
   context.subscriptions.push(installEditorContext(host))
@@ -129,7 +131,7 @@ export function activate(context: vscode.ExtensionContext): void {
       panel.warned = false
     }
   })
-  const registerView = (viewId: string, htmlFile: string, role: WebviewRole): void => {
+  const registerView = (viewId: string, htmlFile: string, role: WebviewRole, sessionId?: string): vscode.Disposable => {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`)
@@ -152,6 +154,7 @@ export function activate(context: vscode.ExtensionContext): void {
         // Only the Console panel draws a chat's terminal; the others get no output of a chat with hooks.
         const attached = host.attach(view.webview, role, {
           untilReady: true, agents: viewId === "claudeBridgeAgentsView", console: viewId === "claudeBridgeConsoleView",
+          ...(sessionId ? { one: chatViews.of(sessionId) } : {}),
         })
         if (viewId === 'claudeBridgeConsoleView') permissionConsole.attach(view)
         // Tie the fan-out registration to THIS view's lifetime, not the
@@ -163,23 +166,23 @@ export function activate(context: vscode.ExtensionContext): void {
         // Customize also receives replayable tab events. Showing a page
         // flushes deferred replies and recovers any missed state once.
         const visibility = () => host.setWebviewVisible(view.webview, view.visible)
+        if (sessionId) owned.push(chatViews.show(sessionId, view))
         visibility()
         owned.push(view.onDidChangeVisibility(visibility))
         viewLifetimes.bind(view, ...owned)
       },
     }
-    context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } }),
-    )
+    return vscode.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
   }
+  const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId))
   host.setResyncHandler(views => sessionsBridge.resyncActive(views))
-  registerView(CHAT_VIEW_ID, "chat.html", "chat")
+  context.subscriptions.push(chatViews, registerView(CHAT_VIEW_ID, "chat.html", "chat"))
   // Tools panels consume the session stream too and also drop posts while hidden,
   // so each gets the same resync-on-reveal as chat.
-  for (const id of TOOLS_VIEWS.keys()) registerView(id, "tools.html", "tools")
+  for (const id of TOOLS_VIEWS.keys()) context.subscriptions.push(registerView(id, "tools.html", "tools"))
   // Bridge's Settings/Skills/MCP/… pages, hosted inside KaminIDE's Customize as a
   // tree of separate pages. Each selects its section from the iframe URL.
-  for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize")
+  for (const id of CUSTOMIZE_VIEW_IDS) context.subscriptions.push(registerView(id, "customize.html", "customize"))
 
   context.subscriptions.push(
     vscode.commands.registerCommand("claude-bridge.openChat", openChat),
@@ -222,11 +225,16 @@ export function activate(context: vscode.ExtensionContext): void {
   )
 }
 
-let stopHost: (() => void) | undefined
+let stopHost: ((leaving?: Leaving) => void) | undefined
+/** The window is gone by then; only its process waits for the server. */
+const END_MS = 2000
 
 export async function deactivate(): Promise<void> {
-  stopHost?.()
+  // Undefined for a reload, and in a program that does not say: the server gives the chats a minute to come back.
+  stopHost?.((kaminide as Partial<typeof kaminide>).exitReason?.())
   stopHost = undefined
   disposeShellTools()
-  await flushStateWrites(5000)
+  const deadline = Date.now() + 5000
+  await sessionEnds(END_MS)
+  await flushStateWrites(deadline - Date.now())
 }

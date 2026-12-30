@@ -93,7 +93,10 @@ impl WindowsDispatcher {
         let location = runnable.metadata().location;
         let spawned = runnable.metadata().spawned;
         gpui::profiler::update_running_task(spawned, location);
+        // KaminIDE patch: a task that holds the window thread is named.
+        let hold = gpui::foreground_hold::hold("task", 0, Some(location));
         runnable.run();
+        drop(hold);
         gpui::profiler::save_task_timing();
     }
 }

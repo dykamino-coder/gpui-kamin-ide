@@ -35,6 +35,7 @@ pub(crate) fn panel_overlay() -> gpui::Div {
     div()
         .absolute()
         .inset_0()
+        .overflow_hidden()
         .rounded_b(px(kamin_metrics::panel_body_radius()))
 }
 

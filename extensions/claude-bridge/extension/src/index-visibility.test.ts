@@ -16,7 +16,7 @@ vi.mock('vscode', () => ({
   commands: { registerCommand: vi.fn() },
   Uri: { joinPath: vi.fn() },
 }))
-vi.mock('kaminide', () => ({ window: undefined }))
+vi.mock('kaminide', () => ({ window: undefined, sessions: { all: [], onDidChangeSessions: () => ({ dispose() {} }), onDidChangeActiveSession: () => ({ dispose() {} }) } }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/tools/shell-prewarm', () => ({}))
 vi.mock('@kamin/bridge-host/main/mcp/tools/shell-output', () => ({ sweepOutputDirectory: vi.fn() }))
@@ -27,6 +27,7 @@ vi.mock('./bridge-host', () => ({
   BridgeHost: class {
     attach() { return { dispose: vi.fn() } }
     getMcpManager() {}
+    getConfigStore() { return { get: () => ({}), onDidChange: () => () => {} } }
     setResyncStalledHandler = stalled
     isResyncStalled = recovering
     setResyncHandler() {}

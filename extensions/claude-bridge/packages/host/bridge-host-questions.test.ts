@@ -5,6 +5,7 @@ vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 
 import { pageHostOf, settle, submissionsFor } from './bridge-host.test-support'
+import { catchUp, resyncParts } from './catch-up'
 
 it('reconstructs the approval and mode from the first durable write on a replacement tab', async () => {
   const { submitCard, restoreCard } = await import('./chat-questions')
@@ -122,6 +123,22 @@ it('a reloaded chat gets back every question still waiting for its answer', asyn
   f.host.broadcast('tab:closed', 'tab')
   await f.reload()
   expect(f.questions(), 'a closed tab has no questions left').toEqual([])
+})
+
+it('a page that was hidden while its question was answered is told which cards still stand', async () => {
+  const f = await chatHost()
+  f.host.setResyncHandler(views => f.host.runResync(views, send => catchUp(f.host as never, views, resyncParts('tab'), send)))
+  f.host.setWebviewVisible(f.view, true)
+  f.host.broadcast('ask-user-question', 'tab', { requestId: 'q', question: '?' })
+  f.host.broadcast('permission-request', 'tab', { requestId: 'p', toolName: 'Bash', input: {} })
+  await settle()
+  f.host.setWebviewVisible(f.view, false)
+  f.host.broadcast('ask-user-resolved', 'tab', { requestId: 'q' })
+  f.seen.length = 0
+  f.host.setWebviewVisible(f.view, true)
+  await settle()
+  expect(f.seen.filter(frame => frame.channel === 'questions:standing').map(frame => frame.args))
+    .toEqual([[[['permission-request', 'tab', 'p']]]])
 })
 
 it('an answer on its way keeps the card away, and an undelivered answer brings it back', async () => {

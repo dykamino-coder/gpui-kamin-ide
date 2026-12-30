@@ -22,7 +22,9 @@
   color: var(--text-muted);
   font-weight: 400;
 }
-.header button { margin-left: auto; }
+.header button {
+  margin-left: auto;
+}
 
 /* Empty state */
 .empty {

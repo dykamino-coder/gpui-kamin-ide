@@ -1,5 +1,5 @@
 import { computed, signal } from '@preact/signals'
-import type { AskUserQuestionCard } from '@kamin/bridge-contracts/api-prompts'
+import type { AskUserQuestionCard, StandingQuestion } from '@kamin/bridge-contracts/api-prompts'
 import type { ElicitationRequest, KaminBridgeApi, PermissionRequest } from '@kamin/bridge-contracts/types'
 import { clearStreamRetry } from './stream-retry'
 
@@ -54,6 +54,16 @@ export function endQuestionSnapshot(leaving: (card: ActiveWidget) => void): void
   const kept = list.filter(widget => !stale.has(widget.data))
   for (const widget of list) if (stale.has(widget.data)) leaving(widget)
   if (kept.length !== list.length) activeWidgets.value = kept
+}
+
+/** What the host still has. A card it does not name was settled while this page was hidden. */
+export function keepStanding(standing: StandingQuestion[], leaving: (card: ActiveWidget) => void): void {
+  const known = new Set(standing.map(([channel, tabId, requestId]) => JSON.stringify([QUESTION_KINDS[channel], tabId ?? '', requestId])))
+  const list = activeWidgets.peek()
+  const kept = list.filter(card => card.closed || known.has(JSON.stringify([card.type, cardTab(card), card.requestId])))
+  if (kept.length === list.length) return
+  for (const card of list) if (!kept.includes(card)) leaving(card)
+  activeWidgets.value = kept
 }
 
 // A question card is identified by its tab, its kind and its request id:

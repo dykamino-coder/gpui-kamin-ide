@@ -36,9 +36,13 @@ const WIDTH: f32 = 404.0;
 /// Between the edge of the window and what stands in it.
 const PAD: f32 = 16.0;
 const NAME: &str = "style-window";
+/// Opens the window where there is no sidebar.
+pub(crate) const STRIP_BUTTON: &str = "style-strip";
 
 /// What the window shows.
 pub(crate) struct View<'a> {
+    /// Opened from the strip at the top.
+    pub(crate) from_strip: bool,
     pub(crate) themes: &'a [Theme],
     /// The ids on the first page.
     pub(crate) recent: &'a [String],
@@ -88,7 +92,11 @@ pub(crate) fn style_window(view: &View, tx: &Sender<ShellEvent>) -> AnyElement {
     } else {
         first_page(view, pen)
     };
-    let place = Place::by("style", [0.0, 900.0, 300.0, 42.0], Side::Right, 10.0);
+    let place = if view.from_strip {
+        Place::below(STRIP_BUTTON, [900.0, 14.0, 36.0, 36.0])
+    } else {
+        Place::by("style", [0.0, 900.0, 300.0, 42.0], Side::Right, 10.0)
+    };
     Sheet::new(NAME, place, Width::Of(WIDTH), p)
         .child(turning("style-page", usize::from(view.all), RADIUS, page))
         .into_any_element()
@@ -225,12 +233,17 @@ fn more(text: &'static str, pen: Pen) -> gpui::Div {
         .mt(px(8.0))
 }
 
+/// How far the line around what is chosen reaches out when it is `gap` away.
+const fn line_reach(gap: f32) -> f32 {
+    gap + 2.0
+}
+
 /// The line around what is chosen, `gap` away from it.
 fn chosen_line(radius: f32, gap: f32, pen: Pen) -> impl IntoElement {
     div()
         .absolute()
-        .inset(px(-gap - 2.0))
-        .rounded(px(radius + gap + 2.0))
+        .inset(px(-line_reach(gap)))
+        .rounded(px(radius + line_reach(gap)))
         .border_2()
         .border_color(rgba(pen.p.glass.ink))
 }

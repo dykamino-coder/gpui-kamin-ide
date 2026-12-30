@@ -29,7 +29,7 @@ export function newTab(
   connection.prepareHookSnapshot = () => syncConfiguration(config, false)
   const tab: Tab = {
     id: tabId,
-    restoredKey: (opts.restored as { chatKey?: string } | undefined)?.chatKey,
+    restoredKey: opts.chatKey,
     chatRecord: () => chatReaders.get(host.hooks)?.(tabId),
     config,
     connection,

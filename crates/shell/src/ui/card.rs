@@ -17,15 +17,6 @@ fn no_lines() -> Edges<Pixels> {
     Edges::all(px(0.0))
 }
 
-/// The lines of a joined panel.
-fn joined_lines() -> Edges<Pixels> {
-    Edges {
-        left: LINE,
-        top: LINE,
-        ..no_lines()
-    }
-}
-
 /// Ground and outline of a surface; they lie under what the parent holds.
 fn backing(p: &'static Palette, corners: Corners<Pixels>, sides: Edges<Pixels>) -> AnyElement {
     let ring = super::motion::blend(rgba(p.line), rgba(p.ring), m::separation());
@@ -59,44 +50,95 @@ pub(crate) fn sheet(p: &'static Palette) -> Option<AnyElement> {
     (m::separation() == 0.0).then(|| backing(p, Corners::default(), no_lines()))
 }
 
+/// The lines of a panel: joined it has the two that divide it from others.
+fn panel_lines() -> Edges<Pixels> {
+    let rim = LINE * m::separation();
+    Edges {
+        left: LINE,
+        top: LINE,
+        right: rim,
+        bottom: rim,
+    }
+}
+
 /// A panel.
 pub(crate) fn card(p: &'static Palette, content: AnyElement) -> AnyElement {
-    let (corners, all) = (Corners::all(px(m::card_radius())), Edges::all(LINE));
-    if m::separation() > 0.0 {
-        let rim = LINE * m::separation();
-        let edges = Edges {
-            bottom: rim,
-            right: rim,
-            ..all
-        };
-        return framed(backing(p, corners, edges), edges, content);
-    }
-    framed(lines(p, joined_lines()), joined_lines(), content)
+    let edges = panel_lines();
+    let ground = if m::separation() > 0.0 {
+        backing(p, Corners::all(px(m::card_radius())), edges)
+    } else {
+        lines(p, edges)
+    };
+    framed(ground, edges, content).into_any_element()
+}
+
+/// A chat of the Zen mode: a panel that may have an outline of its own, `ring`
+/// with its width. It lies inside of the chat, so two that touch show both.
+/// `loose` it moves over the others and has its own ground and outline; `beside`
+/// another panel it has the line between them.
+pub(crate) fn chat(
+    p: &'static Palette,
+    ring: Option<(gpui::Rgba, f32)>,
+    (loose, beside): (bool, bool),
+    content: AnyElement,
+) -> AnyElement {
+    let (edges, joined) = (panel_lines(), m::separation() == 0.0);
+    let Some((ring, wide)) = ring.or(loose.then(|| (rgba(p.ring), m::PANEL_EDGE))) else {
+        if joined && !beside {
+            let left = px(0.0);
+            return framed(lines(p, Edges { left, ..edges }), edges, content).into_any_element();
+        }
+        return card(p, content);
+    };
+    let corners = Corners::all(px(m::card_radius()));
+    let ground = div().absolute().inset_0().map(|ground| match loose {
+        true => ground.children(backdrop::moving(corners, p)),
+        false if joined => ground,
+        false => ground.children(backdrop::surface(corners, p)),
+    });
+    let ring = outline(corners, Edges::all(px(wide)), ring);
+    // Over the content: a wide outline goes into it.
+    framed(ground.into_any_element(), edges, content)
+        .child(ring.absolute().inset_0())
+        .into_any_element()
+}
+
+/// Where joined chats are scrolled under the strip above them, up to `right`.
+pub(crate) fn cut(p: &'static Palette, right: f32) -> AnyElement {
+    let top = if m::separation() == 0.0 {
+        LINE
+    } else {
+        px(0.0)
+    };
+    let line = lines(p, Edges { top, ..no_lines() });
+    div()
+        .absolute()
+        .inset_0()
+        .right(px(right))
+        .child(line)
+        .into_any_element()
 }
 
 /// `content` inside the lines of its ground.
-fn framed(ground: AnyElement, inside: Edges<Pixels>, content: AnyElement) -> AnyElement {
-    div()
-        .size_full()
-        .relative()
-        .child(ground)
-        .child(
-            div()
-                .size_full()
-                .rounded(px(m::card_radius()))
-                .pl(inside.left)
-                .pt(inside.top)
-                .pr(inside.right)
-                .pb(inside.bottom)
-                .child(content),
-        )
-        .into_any_element()
+fn framed(ground: AnyElement, inside: Edges<Pixels>, content: AnyElement) -> gpui::Div {
+    div().size_full().relative().child(ground).child(
+        div()
+            .size_full()
+            .rounded(px(m::card_radius()))
+            .pl(inside.left)
+            .pt(inside.top)
+            .pr(inside.right)
+            .pb(inside.bottom)
+            .child(content),
+    )
 }
 
 /// Which bar of the window: its outer sides are the sides of the window.
 #[derive(Clone, Copy)]
 pub(crate) enum Bar {
     Top,
+    /// The same from one side of the window to the other.
+    Across,
     Right,
     Status,
 }
@@ -105,15 +147,17 @@ pub(crate) enum Bar {
 /// sides have a line.
 pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
     if m::separation() == 0.0 {
-        let top = match which {
-            Bar::Top => px(0.0),
-            Bar::Right | Bar::Status => LINE,
+        let (left, top) = match which {
+            Bar::Top => (LINE, px(0.0)),
+            Bar::Across => (px(0.0), px(0.0)),
+            Bar::Right | Bar::Status => (LINE, LINE),
         };
         return lines(
             p,
             Edges {
+                left,
                 top,
-                ..joined_lines()
+                ..no_lines()
             },
         );
     }
@@ -132,6 +176,13 @@ pub(crate) fn bar(p: &'static Palette, which: Bar) -> AnyElement {
             Edges {
                 bottom: LINE * m::separation(),
                 ..sides
+            },
+        ),
+        Bar::Across => (
+            corners,
+            Edges {
+                bottom: LINE * m::separation(),
+                ..no_lines()
             },
         ),
         Bar::Right => (

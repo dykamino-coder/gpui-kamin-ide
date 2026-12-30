@@ -3,6 +3,7 @@ import { shownHistory, type SleepingChat } from './session-wake'
 import { attachLiveSession, type LiveAttach } from './session-ws-live'
 import { codexBinding } from './codex-bindings'
 import { sendFrameNow } from './session-wire'
+import { endSleepWindow } from './sleep-window'
 
 export function bindWokenSession(
   binding: Omit<LiveAttach, 'live' | 'tokenId' | 'msg'>,
@@ -10,6 +11,7 @@ export function bindWokenSession(
   old: SleepingChat,
   reused: boolean,
 ): void {
+  endSleepWindow(old)
   // The watcher sends only what follows this place, so the client has to keep
   // the records it shows: a client without a copy on disk lost the chat here.
   const history = shownHistory(old)

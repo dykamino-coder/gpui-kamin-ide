@@ -5,7 +5,9 @@ pub use crate::ui::ctxmenu::colors::resolve_session_color;
 use crate::ui::ctxmenu::items::{colors, rpc_then_close};
 use crate::ui::popover::menu::Menu;
 use crate::ui::popover::place::Place;
+use crate::ui::sessions::status_dot::working;
 use gpui::{AnyElement, prelude::*};
+use kamin_model::Session;
 use serde_json::json;
 use smol::channel::Sender;
 
@@ -30,7 +32,41 @@ pub struct SessionMenu {
     pub y: f32,
 }
 
-pub fn session_menu(menu: &SessionMenu, has_unpinned: bool, tx: &Sender<ShellEvent>) -> AnyElement {
+/// What "Close all unpinned" closes: how many chats, and how many of them work.
+#[derive(Clone, Copy, Default)]
+pub struct Unpinned {
+    chats: usize,
+    working: usize,
+}
+
+impl Unpinned {
+    pub(crate) fn of(sessions: &[Session]) -> Self {
+        let closes = || sessions.iter().filter(|s| s.open && !s.pinned);
+        Self {
+            chats: closes().count(),
+            working: closes().filter(|s| working(s)).count(),
+        }
+    }
+
+    /// Asked before many are closed; one chat is closed at once.
+    fn question(self) -> Option<Modal> {
+        let Self { chats, working } = self;
+        let work = match working {
+            0 => "No agent is working in them.".to_owned(),
+            1 => "An agent is working in one of them, and its work ends.".to_owned(),
+            _ => format!("Agents are working in {working} of them, and their work ends."),
+        };
+        (chats > 1).then(|| Modal {
+            title: format!("Close {chats} chats?").into(),
+            body: format!("{work} Pinned chats stay open.").into(),
+            confirm_label: "Close all".into(),
+            danger: working > 0,
+            ..Modal::of(ModalAction::CloseUnpinned)
+        })
+    }
+}
+
+pub fn session_menu(menu: &SessionMenu, closes: Unpinned, tx: &Sender<ShellEvent>) -> AnyElement {
     let s = &menu.data;
     let list = Menu::new("session-menu");
     let call = |method: &'static str, args: Vec<serde_json::Value>| {
@@ -70,8 +106,15 @@ pub fn session_menu(menu: &SessionMenu, has_unpinned: bool, tx: &Sender<ShellEve
         let row = list
             .item("mi-close-unpinned", "Close all unpinned")
             .icon("x")
-            .off(!has_unpinned);
-        rows.push(row.press(call("kamin:sessions:closeUnpinned", vec![])));
+            .off(closes.chats == 0);
+        let (tx, at_once) = (tx.clone(), call("kamin:sessions:closeUnpinned", vec![]));
+        rows.push(row.press(move |window, cx| match closes.question() {
+            Some(question) => {
+                let _ = tx.try_send(ShellEvent::CloseSessionMenu);
+                let _ = tx.try_send(ShellEvent::OpenModal(question));
+            }
+            None => at_once(window, cx),
+        }));
     }
     rows.push(list.rule());
     let row = list.item("mi-del", "Delete").red().icon("trash-2");
@@ -92,4 +135,33 @@ pub fn session_menu(menu: &SessionMenu, has_unpinned: bool, tx: &Sender<ShellEve
     }));
     let place = Place::pointer(menu.x, menu.y);
     list.sheet(place, 270.0, rows).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_chats_are_closed_after_a_question_and_one_at_once() {
+        let chat = |id: &str, open: bool, pinned: bool, works: bool| -> Session {
+            serde_json::from_value(json!({
+                "id": id, "name": id, "projectId": "p", "open": open, "pinned": pinned,
+                "createdAt": 1, "lastOpened": 1,
+                "metadata": { "bridgeWorking": works },
+            }))
+            .expect("a session")
+        };
+        let mut all = vec![
+            chat("pinned", true, true, true),
+            chat("asleep", false, false, false),
+        ];
+        assert_eq!(Unpinned::of(&all).chats, 0);
+        all.push(chat("one", true, false, true));
+        assert!(Unpinned::of(&all).question().is_none());
+        all.push(chat("two", true, false, false));
+        let asked = Unpinned::of(&all).question().expect("two chats");
+        assert_eq!(asked.title, "Close 2 chats?");
+        assert!(asked.body.starts_with("An agent is working in one of them"));
+        assert!(asked.danger && asked.default_button() == "modal-confirm");
+    }
 }

@@ -17,6 +17,16 @@ pub(super) const GAP: f32 = 9.0;
 /// Extra width charged to an open tab whose action remains visible.
 pub(crate) const RESERVED: f32 = SIDE + GAP;
 
+/// The chat leaves the open ones and the memory.
+pub(crate) fn put_to_sleep(tx: &Tx, id: &str) {
+    let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.to_owned()));
+    let _ = tx.try_send(ShellEvent::HostRpc(
+        "kamin:sessions:deactivate",
+        vec![serde_json::json!(id)],
+        None,
+    ));
+}
+
 /// A tab and its overflow row perform the exact same operation. For an
 /// action revealed on hover, collapse its gap while the button is hidden.
 pub(super) fn disconnect(
@@ -57,11 +67,7 @@ pub(super) fn disconnect(
         })
         .hover(move |s| s.bg(hover_bg))
         .tooltip(crate::ui::tooltip::tooltip("Disconnect (free from memory)"))
-        .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::LocalSessionClosed(session.clone()));
-            let args = vec![serde_json::json!(session)];
-            let _ = tx.try_send(ShellEvent::HostRpc("kamin:sessions:deactivate", args, None));
-        })
+        .on_press(move |_, _| put_to_sleep(&tx, &session))
         .child(icon)
         .into_any_element()
 }

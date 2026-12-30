@@ -139,3 +139,17 @@ it("a frame replayed after a restart reaches only an extension that declares kam
     expect(declared.messages).toEqual([replayed])
   } finally { declared.views.dispose() }
 })
+
+it("a frame of a page that is gone reaches its extension without showing the page as loaded", () => {
+  const f = sidebar()
+  try {
+    f.views.updateViewState(f.id, true, true)
+    f.views.deliverMessage(f.id, { __kaminClosing: true, document: f.page.document }, f.page.owner)
+    const left = (msg: unknown) => ({ __kaminLeft: true, msg })
+    expect(f.views.deliverMessages(f.id, [left("a string"), left({ kind: "send", n: 2 })], f.page.owner)).toEqual([true, true])
+    expect(f.messages).toEqual(["a string", { kind: "send", n: 2 }])
+    expect(f.view().visible).toBe(false)
+    expect(f.views.deliverMessage(f.id, { kind: "send", n: 3 }, f.page.owner)).toBe(true)
+    expect(f.view().visible).toBe(true)
+  } finally { f.views.dispose() }
+})

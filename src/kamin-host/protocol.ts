@@ -46,6 +46,8 @@ export const SLOW_FRAME_MS = 150
 
 export const EVT_READY = "kamin-host:ready"
 export const EVT_FATAL = "kamin-host:fatal"
+/** From the shell, just before it closes the host's stdin: "closed" by the person, or for an "update". */
+export const EVT_LEAVING = "shell:leaving"
 
 /** Methods the shell exposes to the kamin-host (renderer-facing UX). */
 export const SHELL_SHOW_MESSAGE = "shell.showMessage"

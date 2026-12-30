@@ -3,6 +3,7 @@ import type { SubmissionUpdate } from '@kamin/bridge-contracts/types'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { isFinal, obsoleteSubmission } from '@kamin/bridge-submissions'
 import { returnToDraft } from '../lib/draft-owner'
+import { sendAnswered } from '../lib/unanswered-sends'
 import { withoutBridgeContext } from '../utils/bridge-context'
 import { dropKept, noteKept } from './kept-refusals'
 import { settledIds } from './submission-memory'
@@ -41,6 +42,7 @@ function restoreRefusal(tabId: string, data: SubmissionUpdate, existing?: Submis
 }
 
 export function receiptForQueue(tabId: string, data: SubmissionUpdate, existing?: Submission): SubmissionUpdate | undefined {
+  sendAnswered(data.id)
   // A kept-draft decision can outlive the receipt's display window. The host
   // owns this draft, so only the notice changes when the person settles it later.
   const hostHandled = data.kept !== undefined

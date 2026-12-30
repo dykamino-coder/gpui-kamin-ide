@@ -11,7 +11,7 @@ mod tree;
 pub use cz::CzEvent;
 pub use editor::EdEvent;
 use kamin_sidecar::HostEndpoint;
-pub use payloads::{CzContainer, CzPage, FsUndo, HoverPillSource};
+pub use payloads::{CzContainer, CzPage, FsUndo, HoverPillSource, ZenEvent};
 use serde_json::Value;
 pub use style::StyleEvent;
 pub use term::TermEvent;
@@ -203,8 +203,8 @@ pub enum ShellEvent {
     OverlayMove(i32),
     /// Переход фокуса Tab (true) / Shift+Tab (false) — дев-мост probe.
     FocusStep(bool),
-    /// Закрыть просмотрщик файла.
-    /// Тоггл Quick Open (Ctrl+P).
+    /// Every open chat on screen at once.
+    Zen(ZenEvent),
     /// Наведение на строку оверлея переносит активный индекс
     /// (`onMouseEnter` оригинала): «qo» | «fif» | «ws».
     OverlayRowHover(&'static str, usize),

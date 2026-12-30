@@ -43,7 +43,7 @@ it.each([true, false])('returns only withdrawn and local prompts to a new native
     const reopened = restart ? open('reopened') : ledger
     const ordered = ['first', 'last', 'local']
     await vi.waitFor(() => expect(restore).toHaveBeenCalledWith('reopened',
-      ordered.map(text => ({ text, attachments: [attachment] })), ordered))
+      ordered.map(text => ({ text, attachments: [attachment] })), ordered, false))
     expect(reopened.submissionDraft('reopened', 'unknown')).toEqual({ text: 'unknown', attachments: [attachment] })
     await reopened.flush()
     expect(restore).toHaveBeenCalledOnce()
@@ -76,7 +76,7 @@ it.each([
     ledger.observe({ kind: 'event', channel: 'tab:closed', args: ['old'] })
     await ledger.flush()
     if (!chat) {
-      await vi.waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith('other', [source], ['offline']))
+      await vi.waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith('other', [source], ['offline'], false))
       expect(rescue).toHaveBeenCalledExactlyOnceWith({ cwd: '/project', engine: 'original', model: 'chosen', effort: 'low' })
       return
     }
@@ -85,7 +85,7 @@ it.each([
 
     const reopened = restart ? open('reopened') : ledger
     if (!restart) ledger.bound('reopened')
-    await vi.waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith('reopened', [source], ['offline']))
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith('reopened', [source], ['offline'], false))
     await reopened.flush()
     expect(send).not.toHaveBeenCalled()
   } finally {

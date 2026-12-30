@@ -6,6 +6,7 @@ import { tabPromptReady, lastSendAt } from '../signals/connection'
 import { optimisticSubmission, receiveSubmission } from '../signals/submissions'
 import { sentAttachment, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { sendSizeRefusal } from './send-size'
+import { noteSend } from './unanswered-sends'
 import { vscodeApi } from './webview-api'
 
 const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
@@ -37,6 +38,7 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   // Only the browser has an outbox before the host receipt. The first
   // receipt replaces these actions with the ones the host actually offers.
   const submissionId = optimisticSubmission(tabId, message, draft, vscodeApi.onHostMessage ? ['cancel'] : [])
+  if (draft && !vscodeApi.onHostMessage) noteSend(tabId, submissionId, message, draft)
 
   const nextSend = new Map(lastSendAt.value)
   nextSend.set(tabId, Date.now())

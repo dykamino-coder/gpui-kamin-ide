@@ -40,6 +40,11 @@ pub fn raster_svg(
     out
 }
 
+/// What is known of an icon without making it.
+pub fn known(key: &str) -> Option<Option<Arc<RenderImage>>> {
+    CACHE.lock().unwrap().get(key).cloned()
+}
+
 /// Оба варианта всех builtin-иконок: ключ, светлый ли, исходник.
 fn builtin() -> impl Iterator<Item = (String, bool, &'static [u8])> {
     crate::ui::icons::CAT_ICONS

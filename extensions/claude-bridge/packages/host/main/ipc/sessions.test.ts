@@ -38,11 +38,12 @@ function setup(ready = true) {
     disconnectTab: vi.fn(),
     closeTab: vi.fn(),
     disconnectAll: vi.fn(),
-    acts: { changeModel: vi.fn(), requestEngineModels: vi.fn() },
+    acts: { isDrawn: (id: string) => id === 'active', changeModel: vi.fn(), requestEngineModels: vi.fn() },
     getFirstConnection: () => null,
   }
   const forgetDeliverySessions = vi.fn()
   registerSessionsIPC({
+    recover: vi.fn(),
     configStore: configStore as never,
     getTabManager: () => ready ? tabs as never : null,
     getMainWindow: () => null,

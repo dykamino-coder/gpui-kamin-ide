@@ -4,7 +4,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NoTokenGateModal } from './NoTokenGateModal'
-import { hasToken } from '../../signals/ui'
+import { hasToken, onePage } from '../../signals/ui'
 
 const host = vi.hoisted(() => ({
   getMachineId: async () => 'example-host',
@@ -43,4 +43,18 @@ it('connects an existing token through the same form without creating one', asyn
   await act(async () => { submit() })
   expect(host.createToken).not.toHaveBeenCalled()
   expect(host.setConfig).toHaveBeenCalledWith({ serverUrl: 'wss://example.test', token: 'example' })
+})
+
+it('of all chats on the screen the one in front asks, and it keeps what was typed', async () => {
+  const url = () => root.querySelector<HTMLInputElement>('#gate-url')
+  await act(() => { onePage.value = { name: 'Harbour', front: true } })
+  await act(() => { url()!.value = 'typed.test'; url()!.dispatchEvent(new Event('input', { bubbles: true })) })
+  await act(() => { onePage.value = { name: 'Harbour', front: false } })
+  expect(root.querySelector('form')).toBeNull()
+  expect(root.textContent).toBe('HarbourWaiting for the bridge token')
+  await act(() => { onePage.value = { name: 'Harbour', front: true } })
+  expect(url()!.value).toBe('typed.test')
+  await act(() => { hasToken.value = true })
+  expect(root.textContent).toBe('')
+  onePage.value = undefined
 })

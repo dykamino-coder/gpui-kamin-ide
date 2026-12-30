@@ -16,7 +16,7 @@
 // stale ones and fabricate a conversation that never happened, so that case
 // throws the mirror away instead.
 import { transcriptStorage, type FileSink } from './transcript-storage.js'
-import { invalidateTail, readMirrorTail } from './mirror-tail.js'
+import { invalidateTail, readMirrorSince, readMirrorTail } from './mirror-tail.js'
 
 import { MAX_PENDING_BYTES, type MirrorCursor, type MirrorState, type Sidecar } from './mirror-records.js'
 import { MirrorRange } from './mirror-range.js'
@@ -137,6 +137,13 @@ export class TranscriptMirrorIO {
     if (this.resetting) return []
     const epoch = this.resetEpoch
     const rows = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep)
+    return epoch === this.resetEpoch ? rows : []
+  }
+
+  async readSince(since: number, keep: (row: { type?: unknown }) => boolean): Promise<unknown[]> {
+    if (this.resetting) return []
+    const epoch = this.resetEpoch
+    const rows = await readMirrorSince(this.file, since, keep)
     return epoch === this.resetEpoch ? rows : []
   }
 

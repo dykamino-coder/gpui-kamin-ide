@@ -3,6 +3,7 @@
 import type * as vscode from 'vscode'
 import { ipcMain, type BrowserWindow, type WebContents } from '@kaminide/host-compat'
 import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/transcript'
+import type { Leaving } from '@kamin/bridge-client/host'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { AttachedViews, type ViewOptions, type WebviewRole } from './attached-views'
 import { catchUp } from './catch-up'
@@ -10,6 +11,7 @@ import { clearDisplayedTab } from './displayed-tab'
 import { recordBridgeOutbound } from './incident-diagnostics'
 import type { NativeDrafts } from './main/ipc/drafts'
 import type { NativeSubmissions } from './main/native-submissions'
+import { answerOfChat, refusedToChat } from './one-chat'
 import { fileSend, SubmissionOrder } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
 import { PageInvokes, type InboundMessage, type PageInvokesOptions } from './page-invokes'
@@ -40,7 +42,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   /** Each chat's draft and the way a refused message goes back into it. */
   protected drafts?: NativeDrafts
   private readonly event: { sender: WebContents }
-  protected readonly views = new AttachedViews()
+  protected readonly views = new AttachedViews(id => !!this.tabManager.getConnection(id))
   private readonly transport: ViewTransport
   private readonly feed: ViewFeed
   private readonly order = new SubmissionOrder(() => this.submissions?.delivery)
@@ -48,10 +50,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   constructor(tabs: (sink: BrowserWindow) => Tabs, options: PageHostOptions = {}) {
     const webContents: WebContents = {
-      send: (channel, ...args) => {
-        recordBridgeOutbound(channel, args)
-        this.broadcast(channel, ...args)
-      },
+      send: (channel, ...args) => { recordBridgeOutbound(channel, args); this.broadcast(channel, ...args) },
     }
     this.event = { sender: webContents }
     this.sink = { webContents, isDestroyed: () => this.disposed }
@@ -59,13 +58,15 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     this.feed = new ViewFeed(this.views, this.transport, view => this.tabManager.acts.forgetTerminalView(view))
     this.invokes = new PageInvokes({
       send: (view, frame) => this.transport.send(view, frame), event: this.event, record: options.recordInvoke,
-      answer: (view, msg, result) => msg.channel === 'view:start' ? this.starting(view, result as StartState) : { result },
+      instead: (view, msg) => refusedToChat(this.views.get(view), msg.channel),
+      answer: (view, msg, handled) => this.answer(view, msg.channel, answerOfChat(this.views.get(view), msg.channel, handled)),
     })
     this.tabManager = tabs(this.sink)
   }
 
   getTabManager(): Tabs { return this.tabManager }
   getDrafts(): NativeDrafts | undefined { return this.drafts }
+  waitingChats() { return this.submissions ? this.submissions.waitingChats() : [] }
 
   /** Attach a page. Each gets its own message listener; events go to every page
    *  that draws them, invoke replies to the page that asked. */
@@ -89,10 +90,10 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     }
   }
 
-  dispose(): void {
+  dispose(leaving?: Leaving): void {
     if (this.disposed) return
     this.disposed = true
-    this.stopServices()
+    this.stopServices(leaving)
     for (const view of this.views.all()) this.invokes.detach(view)
     this.transport.dispose()
     this.views.clear()
@@ -100,7 +101,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   }
 
   /** What the embedder's host runs behind the pages; they are still attached. */
-  protected stopServices(): void {}
+  protected stopServices(_leaving?: Leaving): void {}
 
   /** A tracked page's visibility changed: what it missed follows a reveal. */
   setWebviewVisible(webview: vscode.Webview, visible: boolean): void {
@@ -146,14 +147,15 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     return this.feed.sink(views, syncId)
   }
 
+  byChat(views: readonly vscode.Webview[]): Map<string | undefined, vscode.Webview[]> { return this.views.byChat(views) }
   needsTranscript(view: vscode.Webview): boolean { return this.views.renders(view, 'jsonl-entries') }
-  takeMissedConsoles(views: readonly vscode.Webview[]): string[] { return this.feed.takeMissedConsoles(views) }
+  readonly takeMissed: ViewFeed['takeMissed'] = views => this.feed.takeMissed(views)
   readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)
   readonly waitedFor: ViewFeed['waitedFor'] = views => this.feed.waitedFor(views)
   /** The question cards still waiting for an answer. */
-  openQuestions(): QuestionFrame[] {
-    return (this.submissions?.openQuestions() ?? []) as QuestionFrame[]
-  }
+  openQuestions(): QuestionFrame[] { return (this.submissions?.openQuestions() ?? []) as QuestionFrame[] }
+  /** Every card without a receipt. */
+  standingQuestions() { return this.submissions?.standingQuestions() }
 
   /** What a page that lost everything gets back besides its transcript: the
    *  questions still waiting, every message's delivery state and the latest
@@ -187,6 +189,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (msg.kind === 'invoke-human-wait' || msg.kind === 'invoke-release' || msg.kind === 'invoke-diagnostic')
       return this.invokes.note(msg, source)
     if (typeof msg.channel !== 'string') return
+    if (msg.kind === 'send' && refusedToChat(this.views.get(source), msg.channel)) return
     const args = Array.isArray(msg.args) ? msg.args : []
     if (msg.kind === 'invoke') return this.invokes.run(msg, args, source, this.order.before(msg.channel, args))
     if (msg.kind === 'send') return this.order.send(msg.channel, args, () => {
@@ -235,7 +238,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
         catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted } }) }
   }
 
-  private starting(view: vscode.Webview, start: StartState): ReturnType<typeof startReply> {
+  private answer(view: vscode.Webview, channel: string | undefined, result: unknown): { result: unknown; after?: () => void } {
+    if (channel !== 'view:start') return { result }
     this.feed.restarted(view)
     const event = this.viewEvent(view)
     return startReply({
@@ -244,6 +248,6 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
       catchUp: parts => catchUp(this, [view], parts),
       requestReplay: (tabId, replay = rest => rest) =>
         ipcMain.emit('jsonl:request-replay', { ...event, replay: replay(event.replay) }, tabId),
-    }, start)
+    }, result as StartState)
   }
 }

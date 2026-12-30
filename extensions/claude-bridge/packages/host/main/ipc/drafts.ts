@@ -2,11 +2,12 @@
 // KaminIDE the chat panel's own document state dies with the panel, so a draft
 // kept there was lost when the panel closed. Same channels, same store (CAS by
 // revision, one file per chat) and the same client in the webview.
-import { createHash } from 'node:crypto'
 import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../draft-state'
 import { WorkspaceRefusalRestores } from '../../refusal-restores'
-import type { Returned } from '../../draft-recovery'
+import type { DraftNotice, Returned } from '../../draft-recovery'
+import { DraftNotices } from './draft-notices'
+import { draftDigest, type SentSource } from './sent-source'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import type { DraftRef } from '../../submission-window'
 import type { CheckedDraft, WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
@@ -26,7 +27,7 @@ export interface DraftsIpcContext {
   /** Every view hears an accepted draft (workspace:draft:state). */
   published: (id: string, state: unknown) => void
   /** Every view hears the tab's draft notice (workspace:draft:notice). */
-  notice?: (tabId: string, text: string) => void
+  notice?: (tabId: string, text: string, recovered?: boolean) => void
   /** The chats that are open: a draft of any other is gone with its chat. */
   tabIds: () => string[]
   /** The scope drafts are filed under besides server and token. */
@@ -77,31 +78,11 @@ export interface NativeDrafts {
    *  before it, so a refusal of it is not kept from that text. */
   sent(tabId: string, id: string): void
   returned: Returned
-  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean | Promise<boolean>
+  /** The draft that comes next to this tab is recovered: `notice` stays with it. */
+  recovering(tabId: string, notice: DraftNotice): void
+  /** `asked`: the person takes them back now, in this chat. */
+  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[], asked?: boolean): boolean | Promise<boolean>
 }
-
-/** What a message was composed from: the input's text and attachments. */
-export interface SentSource {
-  text: string
-  attachments: ReadonlyArray<{ path: string }>
-}
-
-/** What `pty-submit-text` was composed from: its draft argument when the
- *  page sent one (the message differs from the input, send-message.ts), else
- *  the message itself with no attachments. */
-export function sentSource(message: string, draft: unknown): SentSource {
-  if (draft && typeof draft === 'object') {
-    const { text, attachments } = draft as { text?: unknown; attachments?: unknown }
-    if (typeof text === 'string' && Array.isArray(attachments) &&
-        attachments.every((item) => !!item && typeof (item as { path?: unknown }).path === 'string')) {
-      return { text, attachments: attachments as Array<{ path: string }> }
-    }
-  }
-  return { text: message, attachments: [] }
-}
-
-const draftDigest = (draft: SentSource): string =>
-  createHash('sha256').update(JSON.stringify([draft.text, draft.attachments.map((item) => item.path)])).digest('hex')
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */
 const NATIVE_ROOT = 'kaminide-native'
@@ -118,12 +99,18 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     return current.drafts
   }
   let chats: DraftChats = { key: (id) => id, live: () => ctx.tabIds() }
+  const notices = new DraftNotices(drafts, (id) => chats.key(id), (...args) => ctx.notice?.(...args))
+  const published = (id: string, state: unknown) => {
+    ctx.published(id, state)
+    notices.stored(id)
+  }
   const busy = (tab: string) => refusals.busy(tab) ?? current?.drafts.busy(chats.key(tab))
   ipcMain.handle('workspace:draft:get', (_event: unknown, id: unknown) => {
     const tab = String(id), store = drafts(), key = chats.key(tab)
     const read = () => {
       if (store !== drafts() || key !== chats.key(tab)) throw new Error('The chat changed while reading its draft')
-      return store.get(key)
+      void notices.tell(tab)
+      return refusals.tell(key, store.get(key))
     }
     const wait = busy(tab)
     return wait ? wait.then(read, read) : read()
@@ -131,26 +118,28 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   // Messages accepted while the page's save of their text was still on its way
   // (a send right after typing): that save, when it lands, is cleared at once.
   const inFlight = new Map<string, { revision: number; digest: string; until: number }>()
-  ipcMain.handle('workspace:draft:update', async (_event: unknown, id: unknown, revision: unknown, value: unknown) => {
+  ipcMain.handle('workspace:draft:update', async (_event: unknown, id: unknown, revision: unknown, value: unknown, over?: unknown) => {
     const tabId = String(id)
     const store = drafts(), key = chats.key(tabId)
     // A tab that had no session yet keeps its draft under its own id, and the draft moves with it.
     const currentOwner = () => store === drafts() && (key === tabId || key === chats.key(tabId))
-    let result = await store.update(key, revision, value)
+    const write = (beside?: string[]) => store.update(key, revision, value, undefined, { ...(beside && { beside }) })
+    let result = over === undefined ? await write()
+      : await refusals.save(tabId, { revision, over, text: String((value as { text?: unknown } | null)?.text) }, write)
     if (!currentOwner()) throw new Error('The draft belongs to a different chat now')
-    if (result.accepted) ctx.published(tabId, result.state)
+    if (result.accepted) published(tabId, result.state)
     const sent = inFlight.get(tabId)
     if (result.accepted || (sent && sent.until <= Date.now())) inFlight.delete(tabId)
     if (result.accepted && sent && sent.until > Date.now() && revision === sent.revision &&
         draftDigest(store.get(key).value) === sent.digest) {
-      const cleared = await store.update(key, result.state.revision, { text: '', attachments: [] })
+      const cleared = await store.update(key, result.state.revision, { text: '', attachments: [] }, undefined, clearing(key))
       if (!currentOwner()) throw new Error('The draft belongs to a different chat now')
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state)
         result = cleared
       }
     }
-    return result
+    return result.accepted ? result : { accepted: false, state: refusals.tell(key, result.state) }
   })
   // The same store under the tab's chat: what a view sees for this tab.
   const byTab = {
@@ -162,7 +151,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   const refusals = new WorkspaceRefusalRestores(
     byTab,
     (tabId, id) => ctx.claimRestore?.(tabId, id),
-    (tabId, state) => ctx.published(tabId, state),
+    published,
     (tabId, text) => ctx.notice?.(tabId, text),
     // Only a host that can keep a refusal and tell its views may hold one back
     // from the draft; without both it joins the draft instead of being lost.
@@ -176,6 +165,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       throw new Error('Unknown draft or message')
     return refusals.resolve(tabId, id, action)
   })
+  const clearing = (key: string) => ({ saved: (before: number, after: number) => refusals.over.cleared(key, before, after) })
   const boundListeners: Array<(tabId: string) => void> = []
   const guard = (what: string, run: () => void | Promise<void>) => {
     const warn = (error: unknown) => console.warn(`[bridge] Could not ${what}`, error)
@@ -213,8 +203,9 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     },
     observe: (frame) => refusals.observe(frame),
     sent: (tabId, id) => guard('note a sent message', () => refusals.sent(tabId, id)),
+    recovering: (tabId, notice) => notices.expect(tabId, notice),
     returned: (tabId) => drafts().returned(chats.key(tabId)),
-    returnQueue: (tabId, items, ids) => refusals.returnQueue(tabId, items, ids),
+    returnQueue: (...args) => refusals.returnQueue(...args),
     chat: (tabId) => chats.key(tabId),
     onBound: (listener) => {
       boundListeners.push(listener)
@@ -243,7 +234,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       return guard('clear the draft of a sent message', async () => {
         const store = drafts(), key = chats.key(tabId), state = store.get(key)
         if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return
-        const result = await store.update(key, sent.revision, { text: '', attachments: [] })
+        const result = await store.update(key, sent.revision, { text: '', attachments: [] }, undefined, clearing(key))
         if (result.accepted && store === drafts() && key === chats.key(tabId)) ctx.published(tabId, result.state)
       })
     },

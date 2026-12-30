@@ -19,11 +19,11 @@ beforeEach(() => {
 
 /** Chats `open` (in front) and `other` of one host, with its own ledger of cards. */
 function chats() {
-  const state = { active: 'open', visible: true }
+  const state = { active: 'open', visible: true, beside: '' }
   const marks = new Map<string, boolean>()
   const tabs = { hooks: { onAsking: vi.fn() } as unknown as TabManager['hooks'], getActiveTabId: () => state.active,
     getTab: (id: string) => ({ sessionTitle: `Chat ${id}`, label: id }),
-    acts: { markAsking: (id: string, asks: boolean) => { marks.set(id, asks) } } }
+    acts: { isBeside: (id: string) => id === state.beside, markAsking: (id: string, asks: boolean) => { marks.set(id, asks) } } }
   const ledger = new QuestionLedger()
   const notices = chatNotices(tabs as never, () => state.visible, () => ledger.open())
   ledger.onChange = notices.update
@@ -141,6 +141,11 @@ it('a notice goes once its chat is shown', () => {
   plan('open')
   expect(shown).toHaveLength(1)
   go({ active: 'open', visible: true })
+  expect(shown).toEqual([])
+  // A chat with a page of its own is seen beside the active one.
+  plan('third')
+  expect(shown).toHaveLength(1)
+  go({ beside: 'third', visible: false })
   expect(shown).toEqual([])
 })
 

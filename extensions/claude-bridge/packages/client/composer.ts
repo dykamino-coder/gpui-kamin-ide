@@ -1,5 +1,6 @@
 export {
   type WorkspaceDraftUpdate,
+  type ReturnedOver,
   type WorkspaceDraftState,
   type WorkspaceDraftWireState,
   type WorkspaceDraftReply,

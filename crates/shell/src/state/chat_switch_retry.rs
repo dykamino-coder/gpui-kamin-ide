@@ -172,6 +172,24 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn choosing_the_chat_that_is_shown_waits_for_nothing(cx: &mut TestAppContext) {
+        let (tx, _rx) = smol::channel::unbounded();
+        let (fixture, visual) =
+            cx.add_window_view(|_, cx| Fixture(cx.new(|cx| RootView::initial_state(tx, cx))));
+        visual.update(|_, cx| {
+            let root = fixture.read(cx).0.clone();
+            root.update(cx, |root, cx| {
+                root.apply(snapshot("chat-a", true), cx);
+                root.apply(ShellEvent::ActivateSession("chat-a".into()), cx);
+                assert!(!root.cover_expect_fresh);
+                root.apply(ShellEvent::ActivateSession("chat-b".into()), cx);
+                root.apply(ShellEvent::ActivateSession("chat-b".into()), cx);
+                assert!(root.cover_expect_fresh, "the switch to B goes on");
+            });
+        });
+    }
+
     // The stand hook drops the true of the next n switches: a repeated false
     // inside one switch does not start another, and a switch after n passes.
     #[test]

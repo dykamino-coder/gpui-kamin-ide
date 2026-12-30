@@ -17,9 +17,61 @@
         el.style.cssText='position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:6px 10px;font:12px sans-serif;background:#5a1d1d;color:#fff;display:flex;gap:8px;align-items:center';
         document.body.appendChild(el)}
       el.textContent=text;
-      if(reload){var b=document.createElement('button');b.textContent='Reload';b.onclick=function(){location.reload()};el.appendChild(b)}
+      if(reload){var b=document.createElement('button');b.textContent='Reload';b.onclick=function(){leaving();location.reload()};el.appendChild(b)}
     }catch(e){/* no DOM yet: the flag above still reports it */}
   }
+  // The page keeps what the host does not have yet, to its last key: it outlives the page.
+  function leaving(){try{if(window.__kaminLeaving)window.__kaminLeaving()}catch(e){console.error('KaminIDE unsaved text',e)}} window.addEventListener('pagehide',leaving);
+  // The shell has turned this document away: whatever it sends is lost, and it
+  // looks alive on the screen. It loads itself again as soon as the shell has a
+  // page for the view; a page that is turned away again and again stops there.
+  function cancelled(){
+    if(failed)return;
+    failed=true;failedReason='document cancelled';out=[];outBytes=0;q=[];qBytes=0;
+    if(retry){clearTimeout(retry);retry=null}
+    console.warn('KaminIDE document cancelled, loading again',V,d);
+    leaving();
+    var key='kamin-loaded-again',now=Date.now(),times=[],began=now;
+    try{times=JSON.parse(sessionStorage.getItem(key)||'[]').filter(function(t){return now-t<30000})}catch(e){/* none */}
+    if(times.length>=4){banner('Chat view disconnected (document cancelled)',true);return}
+    function again(){
+      if(sealed!==null){setTimeout(again,250);return}
+      fetch(location.href).then(function(r){return r.ok?r.text():''},function(){return ''}).then(function(html){
+        if(sealed!==null||html.indexOf('window.__kaminTarget=')<0){
+          if(Date.now()-began>10000)banner('Chat view disconnected (document cancelled)',true);
+          setTimeout(again,500);return;
+        }
+        try{sessionStorage.setItem(key,JSON.stringify(times.concat(now)))}catch(e){/* only a limit */}
+        try{var a=document.activeElement;if(a&&a.tagName==='TEXTAREA')sessionStorage.setItem('kamin-typing','1')}catch(e){/* keys of a moment */}
+        leaving();location.reload();
+      });
+    }
+    setTimeout(again,200); // a page that is being replaced is gone before this
+  }
+  // Nothing says why a request of the page failed; the shell is asked.
+  function alive(){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminAlive:true,__view:V,document:d})})
+      .then(function(r){return r.text()}).then(function(status){if(status==='cancelled')cancelled()}).catch(function(){});
+  }
+  // The person was typing when the page loaded itself again: the keys of the
+  // moment without an input go into it as soon as it has the focus.
+  (function(){
+    try{if(!sessionStorage.getItem('kamin-typing'))return;sessionStorage.removeItem('kamin-typing')}catch(e){return}
+    var keys='',end=function(){window.removeEventListener('keydown',key,true);document.removeEventListener('focusin',focus,true)};
+    function typing(el){return el&&el.tagName==='TEXTAREA'}
+    function key(e){
+      if(typing(document.activeElement)||e.ctrlKey||e.metaKey||(e.altKey&&!e.getModifierState('AltGraph')))return;
+      if(e.key.length===1)keys+=e.key;else if(e.key==='Backspace')keys=keys.slice(0,-1);else if(e.key==='Escape')window.__kaminEscaped=true;else return;
+      e.preventDefault();
+    }
+    function focus(e){
+      if(!typing(e.target))return;
+      end();if(keys)setTimeout(function(){document.execCommand('insertText',false,keys)},0);
+    }
+    window.addEventListener('keydown',key,true);document.addEventListener('focusin',focus,true);setTimeout(end,5000);
+  })();
+  // Shown again: a page cut off meanwhile comes back before anyone types into it.
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&!failed)alive()});
   function fail(item,reason){
     if(failed)return;
     failed=true;failedReason=reason;out=[];outBytes=0;q=[];qBytes=0;
@@ -46,7 +98,8 @@
     if(document!==d)return;
     // Every item was answered `ok` (durable) before; the host later refused one:
     // this document's FIFO is no longer what the host has, so it ends visibly.
-    if(result==='rejected'||result==='cancelled')fail({sequence:sequence,deadline:null},'delivery refused');
+    if(result==='cancelled')cancelled();
+    else if(result==='rejected')fail({sequence:sequence,deadline:null},'delivery refused');
   };
 
   function send(){
@@ -73,7 +126,7 @@
         clearTimeout(item.deadline);
         out.splice(0,count).forEach(function(sent){outBytes-=sent.bytes});send();return;
       }
-      if(status==='cancelled'){fail(item,'document cancelled');return}
+      if(status==='cancelled'){clearTimeout(item.deadline);cancelled();return}
       // busy: shared capacity is full; it is not this document's fault budget.
       // Only an explicit refusal is terminal.
       if(status==='rejected'&&++item.attempts>=8){fail(item,'delivery refused');return}
@@ -98,10 +151,9 @@
   // Seal on the renderer thread before native may replace the document. This bypasses
   // an outstanding state POST; its higher sequence makes that older POST harmless.
   window.__kaminHandoff=function(token){
-    // A lost final POST may be requested again. Re-send the same sealed
-    // snapshot and sequence, never seal a different request over this one.
+    // A lost final POST is asked for again: the same sealed snapshot, never another.
     if(sealed!==null&&sealed!==token)return;
-    if(sealed===null){sealed=token;++n}
+    if(sealed===null){sealed=token;++n;leaving()}
     if(retry){clearTimeout(retry);retry=null}
     var body=JSON.stringify({token:token,document:d,sequence:n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
     fetch('/__handoff',{method:'POST',body:body}).catch(function(e){console.error('KaminIDE state handoff failed',e)});
@@ -115,9 +167,9 @@
     var o=pending;pending=null;busy=true;
     Promise.resolve().then(function(){return fetch('/__ipc',{method:'POST',body:o})})
       .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
-      .then(function(t){if(t!=='ok')throw new Error('snapshot rejected')})
+      .then(function(t){if(t==='cancelled')alive();if(t!=='ok')throw new Error('snapshot rejected')})
       .then(function(){busy=false;S()},function(e){
-        busy=false;if(sealed!==null)return;
+        busy=false;if(sealed!==null||failed)return;
         console.warn('KaminIDE setState: retrying snapshot',e);
         if(pending){S()}else{
           pending=JSON.stringify({__view:V,__kaminState:true,document:d,sequence:++n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
@@ -134,6 +186,18 @@
       s=v;stateJson=j;if(retry){clearTimeout(retry);retry=null}S();return v;
     }};
   window.acquireVsCodeApi=function(){return api};
+  // Many chats stand on one canvas: they open together, and one with nothing to
+  // scroll gives the wheel back.
+  if(V.indexOf('claudeBridgeChat.')===0)window.__kaminStands=function(){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminStands:true,__view:V,document:d})}).catch(function(){});
+  };
+  if(V.indexOf('claudeBridgeChat.')===0)window.addEventListener('wheel',function(e){
+    if(e.defaultPrevented||e.ctrlKey||!e.deltaY)return;
+    for(var t=e.target;t&&t.nodeType===1;t=t.parentElement){
+      if(t.scrollHeight>t.clientHeight&&/auto|scroll/.test(getComputedStyle(t).overflowY))return;
+    }
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminWheel:e.deltaY,__view:V,document:d})}).catch(function(){});
+  },{passive:true});
   var q=[],qBytes=0,ready=document.readyState!=='loading';
   // ACKs have their own lane: they never wait behind this page's frames, and one
   // request carries every ACK gathered while the previous one was in flight.
@@ -182,5 +246,5 @@
   };
   window.__kaminPull=function(){window.__kaminChain=(window.__kaminChain||Promise.resolve())
     .then(function(){return fetch('/__pull/'+V+'?document='+d).then(function(r){return r.json()})
-      .then(function(batch){window.__kaminDeliver(batch)}).catch(function(e){console.warn('KaminIDE pull failed',e)})})};
+      .then(function(batch){window.__kaminDeliver(batch)}).catch(function(e){console.warn('KaminIDE pull failed',e);alive()})})};
 })();</script>

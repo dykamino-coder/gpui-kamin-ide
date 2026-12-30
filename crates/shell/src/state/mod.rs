@@ -85,6 +85,7 @@ mod editor_panels;
 pub(crate) mod style;
 mod sync_web_visibility;
 mod webview_visibility;
+pub(crate) mod zen;
 
 #[cfg(test)]
 mod focus_keymap_tests;

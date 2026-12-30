@@ -147,7 +147,7 @@ pub(crate) fn face(
 
 /// A small button that acts when it is pressed.
 pub(crate) fn button(
-    id: &'static str,
+    id: impl Into<SharedString>,
     icon: &str,
     tip: impl Into<SharedString>,
     side: f32,
@@ -155,14 +155,14 @@ pub(crate) fn button(
     p: &Palette,
     run: impl Fn(&mut App) + 'static,
 ) -> AnyElement {
-    let tip: SharedString = tip.into();
-    let button = face(id, icon, side, look, p).tooltip(crate::ui::tooltip::tooltip(tip));
+    let (id, tip): (SharedString, SharedString) = (id.into(), tip.into());
+    let button = face(id.clone(), icon, side, look, p).tooltip(crate::ui::tooltip::tooltip(tip));
     if look == Face::Off {
         // Tab goes past a button that does nothing.
         return button.into_any_element();
     }
     let button = button.on_press(move |_, cx| run(cx));
-    crate::ui::focus_ring::focusable(button, id, m::RADIUS_SM, rgba(p.accent_primary))
+    crate::ui::focus_ring::focusable(button, &id, m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }
 

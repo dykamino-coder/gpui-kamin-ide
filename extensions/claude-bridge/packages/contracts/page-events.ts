@@ -14,6 +14,7 @@ export const EVENT = {
   onTabClosed: 'tab:closed',
   onTabSwitched: 'tab:switched',
   onTabListChanged: 'tab:list-changed',
+  onOnePage: 'page:one',
   onLogEntry: 'logs:entry',
   onLogsCleared: 'logs:cleared',
   onConnectionStateChange: 'connection-state-changed',
@@ -29,6 +30,7 @@ export const EVENT = {
   onBoundaries: 'jsonl:boundaries-result',
   onSegmentPage: 'jsonl:segment-page',
   onJsonlStatus: 'jsonl-status',
+  onRowsMissed: 'jsonl-missed',
   onJsonlDownloadProgress: 'jsonl:download-progress',
   onJsonlDownloadAllProgress: 'jsonl:download-all-progress',
   onJsonlSubagentEntries: 'jsonl-subagent-entries',
@@ -44,6 +46,7 @@ export const EVENT = {
   onAskUserResolved: 'ask-user-resolved',
   onElicitationResolved: 'elicitation-resolved',
   onQuestionUndelivered: 'question-undelivered',
+  onQuestionsStanding: 'questions:standing',
   // The open folder changed under a window-scoped page (it was kept, not reloaded).
   onWorkspaceFolderChanged: 'workspace:folder-changed',
   onAgentSpawned: 'agent-spawned',

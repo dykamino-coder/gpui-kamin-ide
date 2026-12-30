@@ -1,7 +1,9 @@
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
-import { hasToken, sidebarMode, activeCustomizePanel } from '../../signals/ui'
+import { hasToken, onePage, sidebarMode, activeCustomizePanel } from '../../signals/ui'
+import { RestoringContent, waitingTextLeft } from '../layout/EmptyState'
+import { firstScreenShown } from '../../lib/first-screen'
 import { ownErrors } from '../../lib/own-errors'
 import { Button } from '../ui/Button'
 
@@ -57,21 +59,43 @@ function httpBaseFromServerUrl(serverUrl: string): string {
 
 export function NoTokenGateModal(): JSX.Element | null {
   const bridge = useBridge()
-  const [serverUrl, setServerUrl] = useState('ws://localhost:3456/ws/session')
+  const [serverUrl, setServerUrl] = useState('ws://localhost:3456')
   const [machineId, setMachineId] = useState('')
+  // The form is shown once, with all it says: nothing in it comes later.
+  const [ready, setReady] = useState(false)
   const [pasteMode, setPasteMode] = useState(false)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    bridge.getConfig().then((cfg) => {
-      if (cfg?.serverUrl) setServerUrl(cfg.serverUrl)
-    }).catch(() => { /* first-launch */ })
-    bridge.getMachineId().then(setMachineId).catch(() => setMachineId('this-machine'))
+    let gone = false, shown: ReturnType<typeof setTimeout> | undefined
+    void Promise.all([
+      bridge.getConfig().catch(() => undefined /* first-launch */),
+      bridge.getMachineId().catch(() => 'this-machine'),
+    ]).then(([config, machine]) => {
+      if (gone) return
+      if (config?.serverUrl) setServerUrl(config.serverUrl)
+      setMachineId(machine)
+      const left = waitingTextLeft()
+      if (left) shown = setTimeout(() => setReady(true), left)
+      else setReady(true)
+    })
+    return () => { gone = true; clearTimeout(shown) }
   }, [])
 
-  if (hasToken.value !== false) return null
+  const asked = hasToken.value === false
+  // The form is the first screen then, and what it says waits for that.
+  useEffect(() => { if (asked) firstScreenShown() }, [asked])
+
+  if (!asked) return null
+  if (!ready) return <div class={styles.page} aria-busy="true"><RestoringContent /></div>
+  // One of all the chats on the screen asks for it.
+  if (onePage.value?.front === false) return (
+    <div class={styles.page}>
+      <div class={styles.waiting}><strong>{onePage.value.name}<span class="session-folder" /></strong><p>Waiting for the bridge token</p></div>
+    </div>
+  )
 
   const canonicalUrl = normalizeServerUrl(serverUrl)
   const httpUrl = httpBaseFromServerUrl(serverUrl)
@@ -127,7 +151,7 @@ export function NoTokenGateModal(): JSX.Element | null {
           <p>{pasteMode ? 'Use a token you already have on this server.'
             : 'Create a token for this computer on your server.'}</p>
         </header>
-        <Field label="Server URL" htmlFor="gate-url" hint={canonicalUrl && canonicalUrl !== serverUrl && <code>{canonicalUrl}</code>}>
+        <Field label="Server URL" htmlFor="gate-url" hint={<code class={styles.address}>{canonicalUrl !== serverUrl && canonicalUrl}</code>}>
           <TextInput id="gate-url" type="text" value={serverUrl} disabled={busy} spellcheck={false}
             onInput={e => setServerUrl(e.currentTarget.value)} placeholder="localhost:3456" />
         </Field>

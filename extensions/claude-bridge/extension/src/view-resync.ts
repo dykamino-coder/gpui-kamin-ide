@@ -31,8 +31,10 @@ export class ViewResync {
       // The tab list (initial connection events may precede view attachment),
       // the last switch, its chat's replay and receipts, and what still waits
       // for an answer. The host judges the frames as one resync per view.
-      const parts = resyncParts(this.host.getTabManager().activeSwitch().tabId)
-      this.host.runResync(targets, (send) => catchUp(this.host, targets, parts, send))
+      for (const [chat, views] of this.host.byChat(targets)) {
+        const parts = resyncParts(chat ?? this.host.getTabManager().activeSwitch().tabId)
+        this.host.runResync(views, (send) => catchUp(this.host, views, parts, send))
+      }
     }, GATHER_MS)
   }
 

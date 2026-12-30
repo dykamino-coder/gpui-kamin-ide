@@ -60,6 +60,8 @@ pub mod dirty_sources {
     }
 }
 
+/// KaminIDE patch: which task or message held the foreground thread.
+pub mod foreground_hold;
 /// KaminIDE patch (INC-2026-0001, диагностика): цена кадра по видам пачек —
 /// число примитивов, площадь в пикселях и GPU-время (пишет рендерер
 /// платформы, читает секундная сводка приложения).

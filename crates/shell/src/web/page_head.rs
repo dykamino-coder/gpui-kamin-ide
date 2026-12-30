@@ -6,10 +6,15 @@ use gpui::{Bounds, Pixels};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-/// What the program takes from the left and from the right.
-type Taken = [i32; 2];
+#[derive(Clone, Default, PartialEq)]
+struct Head {
+    /// What the program takes from the left and from the right.
+    taken: Option<[i32; 2]>,
+    /// What the tab says after the name when another tab has the same name.
+    folder: Option<String>,
+}
 
-static PLACES: LazyLock<Mutex<HashMap<String, Taken>>> = LazyLock::new(Mutex::default);
+static HEADS: LazyLock<Mutex<HashMap<String, Head>>> = LazyLock::new(Mutex::default);
 
 /// `free`: the part of the head for the page `view`, which stands in `panel`.
 pub(crate) fn place(view: &str, panel: Bounds<Pixels>, free: Bounds<Pixels>) {
@@ -18,49 +23,83 @@ pub(crate) fn place(view: &str, panel: Bounds<Pixels>, free: Bounds<Pixels>) {
         side(panel.left(), free.left()),
         side(free.right(), panel.right()),
     ];
-    let before = PLACES.lock().unwrap().insert(view.to_string(), taken);
-    if before != Some(taken) {
-        tell(view, taken);
+    change(view, |head| head.taken = Some(taken));
+}
+
+pub(crate) fn name_folder(view: &str, folder: Option<&str>) {
+    change(view, |head| head.folder = folder.map(str::to_owned));
+}
+
+fn change(view: &str, to: impl FnOnce(&mut Head)) {
+    let mut heads = HEADS.lock().unwrap();
+    let head = heads.entry(view.to_string()).or_default();
+    let before = head.clone();
+    to(head);
+    let now = head.clone();
+    drop(heads);
+    if now != before {
+        tell(view, &now);
     }
 }
 
 /// The same to a new document: its style may be older than the last change.
 pub(crate) fn repeat(view: &str) {
-    let taken = PLACES.lock().unwrap().get(view).copied();
-    if let Some(taken) = taken {
-        tell(view, taken);
+    let head = HEADS.lock().unwrap().get(view).cloned();
+    if let Some(head) = head {
+        tell(view, &head);
     }
 }
 
 /// The style a document of `view` starts with.
 pub(super) fn block(view: &str) -> String {
-    let taken = PLACES.lock().unwrap().get(view).copied();
-    let rules = |taken| {
-        let of = |(name, size)| format!("{name}:{size}px;");
-        sizes(taken).map(of).concat()
+    let head = HEADS.lock().unwrap().get(view).cloned();
+    let rules = head.map(|head| {
+        let of = |(name, value)| format!("{name}:{value};");
+        rules(&head).into_iter().map(of).collect::<String>()
+    });
+    match rules {
+        Some(rules) if !rules.is_empty() => format!("<style>:root{{{rules}}}</style>"),
+        _ => String::new(),
+    }
+}
+
+fn rules(head: &Head) -> Vec<(&'static str, String)> {
+    let mut rules = Vec::new();
+    if let Some([left, right]) = head.taken {
+        let height = kamin_metrics::PANEL_HEAD as i32;
+        rules.push(("--kamin-head", format!("{height}px")));
+        rules.push(("--kamin-head-left", format!("{left}px")));
+        rules.push(("--kamin-head-right", format!("{right}px")));
+    }
+    if let Some(folder) = &head.folder {
+        rules.push(("--kamin-head-folder", css_text(&format!(" · {folder}"))));
+    }
+    rules
+}
+
+/// A text as a value of a style: nothing in it can end the value.
+fn css_text(text: &str) -> String {
+    let safe = |c: char| match c {
+        'a'..='z' | 'A'..='Z' | '0'..='9' => c.to_string(),
+        c => format!("\\{:x} ", c as u32),
     };
-    taken.map_or_else(String::new, |taken| {
-        format!("<style>:root{{{}}}</style>", rules(taken))
-    })
+    format!("\"{}\"", text.chars().map(safe).collect::<String>())
 }
 
-fn sizes([left, right]: Taken) -> [(&'static str, i32); 3] {
-    [
-        ("--kamin-head", kamin_metrics::PANEL_HEAD as i32),
-        ("--kamin-head-left", left),
-        ("--kamin-head-right", right),
-    ]
-}
-
-fn tell(view: &str, taken: Taken) {
-    let set = |(name, size)| format!("s.setProperty('{name}','{size}px');");
-    let set = sizes(taken).map(set).concat();
+fn tell(view: &str, head: &Head) {
+    let mut set = String::new();
+    if head.folder.is_none() {
+        set.push_str("s.removeProperty('--kamin-head-folder');");
+    }
+    for (name, value) in rules(head) {
+        let value = serde_json::Value::from(value);
+        set.push_str(&format!("s.setProperty('{name}',{value});"));
+    }
     super::execute_script(
         view,
         &format!("{{const s=document.documentElement.style;{set}}}"),
     );
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +114,16 @@ mod tests {
             block("head-test"),
             "<style>:root{--kamin-head:56px;--kamin-head-left:130px;--kamin-head-right:50px;}</style>"
         );
+    }
+
+    #[test]
+    fn a_folder_with_quotes_stays_one_value() {
+        name_folder("name-test", Some("a\"}</style>"));
+        assert_eq!(
+            block("name-test"),
+            "<style>:root{--kamin-head-folder:\"\\20 \\b7 \\20 a\\22 \\7d \\3c \\2f style\\3e \";}</style>"
+        );
+        name_folder("name-test", None);
+        assert_eq!(block("name-test"), "");
     }
 }

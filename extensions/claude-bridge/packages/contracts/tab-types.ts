@@ -25,7 +25,10 @@ export interface TabInfo extends PermissionState {
   folderName: string // basename(cwd) for grouping
   createdAt: string // ISO timestamp
   status: ConnectionState['status']
+  /** Its own from the moment the chat is opened: another after a close or a restart. */
   connectionAuthority: string
+  /** A digest of the address and token the chat runs under. */
+  account?: string
   connectionAuthorityGeneration: number
   connectionAuthoritySequence: number
   connectionRevision: number
@@ -47,6 +50,7 @@ export interface TabInfo extends PermissionState {
   /** The person picked this engine, and the chat has not moved to it yet. */
   goesTo?: { engine: AgentEngine; model?: string }
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
+  name?: string // the chat's tab in the program, for the page that shows only this chat
   conversationId?: string // CLI conversation UUID (for resume dedup)
   /** Older ids the server has explicitly continued in this open chat. */
   chatKey?: string
@@ -105,7 +109,12 @@ export interface LayoutState {
 }
 
 /** A page's start in one reply: the reads that gate its first screen. */
+/** What the page of one chat is for, also before the chat has a tab. `front`:
+ *  it is the chat the program is in. */
+export interface OnePage { name: string; front: boolean }
+
 export interface StartState {
+  one?: OnePage
   layout?: LayoutState
   config: ConnectionConfig
   tabs: TabInfo[]

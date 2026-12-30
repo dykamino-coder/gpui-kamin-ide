@@ -89,7 +89,7 @@ fn go(window: &Window, step: impl FnMut(&mut Window) -> bool + 'static) {
 }
 
 /// Ask for the next frame of the view that is being drawn, and of it alone.
-fn next_frame<V: 'static>(window: &Window, cx: &Context<V>) {
+pub(crate) fn next_frame<V: 'static>(window: &Window, cx: &Context<V>) {
     request(window, cx.entity_id());
 }
 

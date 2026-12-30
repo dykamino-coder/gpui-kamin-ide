@@ -26,6 +26,7 @@ impl Render for Fixture {
             1 => layout_popover::layout_popover(&Default::default(), tx),
             2 => style::style_window(
                 &style::View {
+                    from_strip: false,
                     themes: &crate::theme::skins::all(),
                     recent: &crate::theme::catalog::Wardrobe::default().recent,
                     worn: "kamin.dark",
@@ -59,7 +60,7 @@ impl Render for Fixture {
                     x,
                     y,
                 },
-                true,
+                context_menu::Unpinned::default(),
                 tx,
             ),
             4 => web_menu::web_menu(

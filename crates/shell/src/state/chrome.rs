@@ -14,7 +14,8 @@ impl RootView {
         window: &mut Window,
         viewport_w: f32,
     ) -> AnyElement {
-        let sidebar_shown = self.layout.sidebar_visible || self.cz.customize_open;
+        let zen = self.zen_shown();
+        let sidebar_shown = !zen && (self.layout.sidebar_visible || self.cz.customize_open);
         let room = crate::ui::titlebar::Room::new(
             viewport_w,
             sidebar_shown.then(|| self.panel_widths().0),
@@ -25,7 +26,9 @@ impl RootView {
                 sidebar_visible: self.layout.sidebar_visible,
                 sidebar_shown,
                 room,
+                zen,
                 layout_popover_open: self.layout_popover,
+                style_open: self.style_window,
                 tx: self.tx.clone(),
             },
             match &self

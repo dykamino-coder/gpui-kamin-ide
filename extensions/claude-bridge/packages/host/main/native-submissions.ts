@@ -5,7 +5,7 @@ import type { DraftRef } from '../submission-window'
 import { WorkspacePresentation } from '../presentation'
 import { deliveryKey } from '../submission-state'
 import { HostDelivery } from '../host-delivery'
-import { ChatFiledStorage, scopeOf, type NativeSubmissionsContext } from './submission-files'
+import { ChatFiledStorage, scopeOf, type NativeSubmissionsContext, type WaitingChat } from './submission-files'
 export type { NativeSubmissionsContext } from './submission-files'
 
 interface Account {
@@ -87,6 +87,12 @@ export class NativeSubmissions {
     for (const tabId of tabIds) this.settleFromDisk(tabId)
     return sent
   }
+  /** Chats no tab shows whose messages have no outcome; undefined: the journal cannot be read now. */
+  waitingChats(): WaitingChat[] | undefined {
+    this.select()
+    if (!this.storage) return []
+    return this.storage.readable() ? this.storage.waiting() : undefined
+  }
   onRestored?: (tabId: string) => void
   private settleFromDisk(tabId: string): void {
     this.onRestored?.(tabId)
@@ -101,12 +107,16 @@ export class NativeSubmissions {
       // Attach a dormant chat for the server's receipt inventory.
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId)
     }
-    try { void read(tabId).then(settle, () => settle()) } catch { settle() }
+    // Back to the oldest message in doubt, whatever was written after it.
+    const since = Math.min(...this.presentation.journal.receipts(tabId)
+      .filter(({ state, committed }) => state === 'uncertain' && !committed).map(({ createdAt }) => createdAt ?? 0))
+    try { void read(tabId, since).then(settle, () => settle()) } catch { settle() }
   }
 
   keptDraft(tabId: string, id: string) { return this.account.active() ? this.presentation.keptDraft(tabId, id) : undefined }
   keptIds(tabId: string) { return this.account.active() ? this.presentation.keptIds(tabId) : [] }
   openQuestions(): HostFrame[] { return this.account.active() ? this.presentation.openQuestions() : [] }
+  standingQuestions() { return this.account.active() ? this.presentation.standingQuestions() : [] }
   /** Which cards wait for an answer may have changed. */
   onQuestions(changed: () => void): void { this.changed = changed }
   unsettledQuestions(tabId: string) { return this.account.active() ? this.presentation.unsettledQuestions(tabId) : [] }
@@ -120,6 +130,11 @@ export class NativeSubmissions {
     if (frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args))
       this.presentation.restored.observe(frame.channel, frame.args, id => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk)
     return this.presentation.observe(frame, drafts)
+  }
+
+  /** Rows of a chat off screen: no view is sent them. */
+  withheldRows(tabId: string, rows: readonly QueueEntry[]): void {
+    if (this.account.active()) this.presentation.readRows(tabId, rows, true)
   }
 
   /** False stops a duplicate or refused frame before dispatch. */
@@ -182,15 +197,15 @@ export class NativeSubmissions {
     }
   }
 
-  /** Browser-only admission evidence. Reads run behind the original send,
+  /** Has the host taken this message? Reads run behind the original send,
    * including a reservation still waiting for disk. Closed chats have no
    * visible draft but still have an owner or a durable outcome. */
   async admission(tab: string, id: string, address?: Address) {
-    const account = this.account
+    const ready = this.ready(tab), account = this.account
     const journal = account.presentation.journal
     const pending = journal.reservations.busy
     if (pending) await pending
-    if (account.storage || !account.active()) throw new Error('Workspace submission journal unavailable')
+    if (!ready || !account.active()) throw new Error('Workspace submission journal unavailable')
     const key = address && journal.delivery?.key(tab, address)
     const legacy = address?.conversation && deliveryKey({ ...address, chatKey: undefined })
     const known = () => {

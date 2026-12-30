@@ -25,12 +25,14 @@ export function fixture(loading = false, address = { id: 'test', owner: 'owner',
     finish: (ok: boolean) => void
     respond: (status: string, text?: Promise<string>) => void
   }[] = []
+  let reloads = 0
   const synchronousRequests: string[] = []
   const delivered: unknown[] = []
   let domReady = () => {
     /* replaced by the DOM listener when loading */
   }
   const window = {
+    addEventListener: (_name: string, _callback: () => void) => undefined,
     __kaminInitialState: { saved: true },
     __kaminDocument: 1,
     __kaminTarget: { owner: address.owner, document: address.document },
@@ -42,8 +44,8 @@ export function fixture(loading = false, address = { id: 'test', owner: 'owner',
     window,
     document: {
       readyState: loading ? 'loading' : 'complete',
-      addEventListener: (_name: string, callback: () => void) => {
-        domReady = callback
+      addEventListener: (name: string, callback: () => void) => {
+        if (name === 'DOMContentLoaded') domReady = callback
       },
     },
     MessageEvent: class {
@@ -68,7 +70,13 @@ export function fixture(loading = false, address = { id: 'test', owner: 'owner',
         if (!this.async) synchronousRequests.push(body)
       }
     },
-    fetch: (url: string, request: { body: string }) =>
+    location: {
+      href: '/page',
+      reload: () => {
+        reloads++
+      },
+    },
+    fetch: (url: string, request: { body: string } = { body: '{}' }) =>
       new Promise((resolve) => {
         if ((JSON.parse(request.body) as { __kaminReady?: boolean }).__kaminReady) {
           resolve({ ok: true })
@@ -98,6 +106,7 @@ export function fixture(loading = false, address = { id: 'test', owner: 'owner',
     window,
     requests,
     synchronousRequests,
+    reloads: () => reloads,
     delivered,
     domReady: () => {
       domReady()

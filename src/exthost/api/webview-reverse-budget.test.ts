@@ -46,22 +46,45 @@ it('shows the delay banner before native can expire a dispatched item (20 s < 25
   }
 })
 
-it('a cancelled document is terminal with its reason', async () => {
+it('a cancelled document keeps what is typed and loads itself again once the shell has its page', async () => {
   vi.useFakeTimers()
   try {
     const page = fixture()
+    const leaving = vi.fn()
+    page.window.__kaminLeaving = leaving
     page.api.postMessage('first')
     page.requests[0]?.respond('cancelled')
     await vi.advanceTimersByTimeAsync(0)
-    expect(bodyOf(page.requests[1])).toMatchObject({ __kaminTransportFailed: true, reason: 'document cancelled' })
+    expect(leaving).toHaveBeenCalledTimes(1)
     expect(() => {
       page.api.postMessage('later')
     }).toThrow(/document cancelled/)
+    await vi.advanceTimersByTimeAsync(200)
+    page.requests.at(-1)?.respond('no page yet')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(page.reloads()).toBe(0)
+    page.requests.at(-1)?.respond('<script>window.__kaminTarget={}</script>')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.reloads()).toBe(1)
+    expect(leaving).toHaveBeenCalledTimes(2)
   } finally {
     vi.useRealTimers()
   }
 })
 
+it('a page that is asked for its last state is not loaded again beside that', async () => {
+  vi.useFakeTimers()
+  try {
+    const page = fixture()
+    page.handoff(3)
+    page.complete(1, 'cancelled')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(page.requests.map((r) => r.url)).toEqual(['/__handoff'])
+    expect(page.reloads()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
 it('one missed delivery deadline is transient: the same item is retried, then normal traffic flows', async () => {
   vi.useFakeTimers()
   try {

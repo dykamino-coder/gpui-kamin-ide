@@ -19,7 +19,7 @@ import { carryHeldNotices } from './claude-held-notices'
 import { attachClaudeInputControl } from './claude-input-control'
 import { startLiveStream, type LiveStream } from './claude-live-stream'
 import { noteLaunchedClaudeMode } from './claude-permissions'
-import { keepClaudeMode, resolveResumeSettings } from './claude-resume-settings'
+import { keepClaudeChoices, keepClaudeMode, resolveResumeSettings } from './claude-resume-settings'
 import { createCliModTransport } from './cli-mod-start'
 import { CLI_MOD_PLUGIN } from './cli-mod-transport'
 import { devCli, waitForDevCliStartup } from './dev-cli'
@@ -95,6 +95,7 @@ function watchTranscript({ config, host }: EngineLaunch, session: PtySession, us
     },
     onConversationId: (conversationId, separate) => {
       usage.bind(conversationId)
+      keepClaudeChoices(session, conversationId)
       // The first stored turn makes this an ordinary resumable chat; so does /clear.
       if (separate || session.launchConfig?.pristineClaudeId) keepClaudeMode(session)
     },

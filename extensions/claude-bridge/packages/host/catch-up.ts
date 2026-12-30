@@ -7,7 +7,9 @@ import { rowOwnersNeeded, spentReceipt, type SubmissionUpdate } from '@kamin/bri
 import { entryFrames } from './view-outbox'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { pageEventFrame, type PageEventFrame } from '@kamin/bridge-contracts/page-events'
+import type { StandingQuestion } from '@kamin/bridge-contracts/api-prompts'
 import type { TabManager } from './main/tab-manager'
+import type { Missed } from './view-frames'
 
 type Send = (channel: string, ...args: unknown[]) => void
 type Event = PageEventFrame
@@ -16,9 +18,10 @@ export interface CatchUpHost<View = never> {
   getTabManager(): Pick<TabManager, 'tabListSnapshot' | 'activeSwitch' | 'getConnection'>
   catchUpSink(views: View[], syncId?: number): Send
   needsTranscript?(view: View): boolean
-  takeMissedConsoles?(views: readonly View[]): string[]
+  takeMissed?(views: readonly View[]): Missed
   catchUpFrames?(scope?: DeliveryScope): Array<{ channel: string; args: unknown[] }>
   openQuestions?(): Array<{ channel: string; args: unknown[] }>
+  standingQuestions?(): StandingQuestion[] | undefined
   /** Which messages that are over the pages still wait for; undefined: an older
    *  page is told of every one. */
   waitedFor?(views: readonly View[]): ((tabId: string, id: string) => boolean) | undefined
@@ -96,10 +99,13 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
     send('tab:switched', tabId, seq, generation)
   }
   // The server holds the text: the page asks for the consoles it draws.
-  const consoles = host.takeMissedConsoles?.(views) ?? []
-  if (consoles.length) send('pty-missed', consoles)
+  const missed = host.takeMissed?.(views)
+  if (missed?.consoles.length) send('pty-missed', missed.consoles)
   const transcript = parts.transcript && (!host.needsTranscript || views.some(view => host.needsTranscript?.(view)))
     ? parts.transcript : undefined
+  // Of the others the page has old rows: it asks for one when it shows it.
+  const behind = missed?.rows.filter(tabId => tabId !== transcript?.tabId) ?? []
+  if (behind.length) send('jsonl-missed', behind)
   if (transcript?.source === 'replay') {
     tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted })
   }
@@ -115,6 +121,9 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
     const waitedFor = host.waitedFor?.(views)
     for (const frame of waitedFor ? usedReceipts(frames, waitedFor) : frames) send(frame.channel, ...frame.args)
   }
+  // The receipt of a card may have passed the page by. The bracket of a browser says the same.
+  const standing = parts.delivery && !parts.bracket ? host.standingQuestions?.() : undefined
+  if (standing) send('questions:standing', standing)
   if (parts.bracket) send('workspace:snapshot-end')
 }
 

@@ -24,6 +24,7 @@ export async function createOpeningSession(
   const opening = configReady
     ? configPendingOpening({
         ws: ctx.ws,
+        tokenId: resolved.tokenId,
         requestedId,
         config: sessionConfig,
         configReady: () => configReady,

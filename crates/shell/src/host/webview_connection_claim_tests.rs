@@ -71,6 +71,37 @@ fn discovery_does_not_start_unopened_providers_or_forget_open_ones() {
     }
 }
 
+/// A chat was closed and is opened again: its page is asked for a second time.
+#[test]
+fn a_view_that_comes_again_is_asked_for_again() {
+    use super::connect::{forget_dynamic_webview, register_dynamic_webview};
+    let _serial = super::view_resolution::serial_test();
+    let (deliveries, received) = mpsc::channel();
+    let (client, server) = connection("again", deliveries);
+    let (tx, _) = smol::channel::unbounded();
+    let id = "claim-again.one";
+    super::webview_owner::workspace(Some("claim-again".into()), &tx);
+    let seen = json!({"id":id,"extensionId":"claim.again","provider":"again-provider",
+        "project":null,"scope":"window"});
+    super::webview_owner::identity(&seen, true).unwrap();
+    let previous = crate::host_link::client_slot()
+        .lock()
+        .unwrap()
+        .replace((u64::MAX, client.clone()));
+    for _ in 0..2 {
+        register_dynamic_webview(id);
+        super::connect::request_view(&client, id);
+        super::connect::request_view(&client, id);
+        forget_dynamic_webview(id);
+    }
+    *crate::host_link::client_slot().lock().unwrap() = previous;
+    super::webview_owner::revoke("claim.again", "again-provider", id);
+    client.disconnect();
+    server.join().unwrap();
+    let asked = received.into_iter().filter(|(_, view)| view == id).count();
+    assert_eq!(asked, 2);
+}
+
 #[test]
 fn retired_connection_cannot_claim_current_workspace_view() {
     let _serial = super::view_resolution::serial_test();

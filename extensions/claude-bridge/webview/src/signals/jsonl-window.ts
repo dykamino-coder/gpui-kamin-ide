@@ -1,4 +1,5 @@
 // How much of a transcript a tab keeps resident, and which tabs owe a refill.
+import { signal } from '@preact/signals'
 import { tabScrollMemory } from './scroll-memory'
 import { keepReadingPlace, trimGaps } from './history-gaps'
 import { heldRows, getJsonlEntries, replaceRows } from './jsonl-store'
@@ -90,6 +91,20 @@ export function oweRefill(tabId: string): void {
   needsRefill.add(tabId)
 }
 
+/** Chats that show old rows: the newer ones did not reach this page yet. */
+export const behindTabs = signal<ReadonlySet<string>>(new Set())
+
+/** Newer rows of the tab went by this page: it asks for them, and says so. */
+export function missedRows(tabId: string): void {
+  needsRefill.add(tabId)
+  if (!behindTabs.peek().has(tabId)) behindTabs.value = new Set([...behindTabs.peek(), tabId])
+}
+
+function settleRefill(tabId: string): void {
+  needsRefill.delete(tabId)
+  if (behindTabs.peek().has(tabId)) behindTabs.value = new Set([...behindTabs.peek()].filter(id => id !== tabId))
+}
+
 /** Does the tab still owe its conversation? It does when we dropped its store
  *  and no user or assistant row has come back since.
  *
@@ -107,7 +122,7 @@ export function tabOwesHistory(tabId: string): boolean {
 
 /** Called once the tab has been topped up (or proven genuinely empty). */
 export function clearRefillDebt(tabId: string): void {
-  needsRefill.delete(tabId)
+  settleRefill(tabId)
 }
 
 // Bumped each time a tab's held transcript is wiped for a new one (a compact
@@ -127,5 +142,5 @@ export function startGeneration(tabId: string): void {
 
 export function forgetWindow(tabId: string): void {
   generationByTab.delete(tabId)
-  needsRefill.delete(tabId)
+  settleRefill(tabId)
 }

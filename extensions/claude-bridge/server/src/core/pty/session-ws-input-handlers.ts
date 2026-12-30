@@ -2,6 +2,7 @@ import { sessionClosing } from '../hooks/session-end'
 import { debugLog } from '../logging'
 import { interruptClaudeTurn } from './claude-turn'
 import { replayConsole } from './console-replay'
+import { leaveWork } from './session-absence'
 import { cancelPreparation } from './submission-expansion'
 import { cancelEndedSessionTasks } from './mcp-tasks'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
@@ -22,8 +23,14 @@ export async function handleSessionEnd(ctx: SocketContext, msg: SocketMessage<'s
       ? getSession(ctx.authenticatedSessionId)
       : undefined
   const done = ending ? sessionClosing(ending).done : Promise.resolve()
-  const transferable = ending ? (sessionCliControl(ending)?.handoff() ?? []) : []
-  ctx.retireBinding('explicit_end')
+  if (ending && msg.leaving) {
+    // The app closes: nobody is left to hand messages to, and a turn is cut, not finished.
+    void leaveWork(ending, 'app_closed').catch((error) =>
+      debugLog('closed app: the end of its chat was not recorded', { error: (error as Error).message }),
+    )
+  }
+  const transferable = ending && !msg.leaving ? (sessionCliControl(ending)?.handoff() ?? []) : []
+  ctx.retireBinding(msg.leaving ? 'app_closed' : 'explicit_end')
   void done.then(() => {
     if (msg.handoff && ending)
       sendToClient(ctx.ws, {

@@ -1,4 +1,7 @@
 [
+  {"id":"event:jsonl-missed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/catch-up.ts":1,"packages/host/view-frames.ts":1}},
+  {"id":"event:page:one","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE gives each chat of its Zen mode a page of its own; a browser page always shows the whole Bridge","evidence":"extension/src/chat-views.ts","sources":{"packages/contracts/page-events.ts":1}},
+  {"id":"event:questions:standing","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/catch-up.ts":1}},
   {"id":"event:agent-preferences","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:agent-spawned","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:ask-user-question","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/mcp/tools/question-cards.ts":1}},
@@ -10,7 +13,7 @@
   {"id":"event:codex-models","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/info-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:commands:output","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/commands.ts":2,"packages/contracts/page-events.ts":1}},
   {"id":"event:commands:snapshot","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/commands.ts":1,"packages/contracts/page-events.ts":1}},
-  {"id":"event:config-ready","status":"explicitly-not-applicable-with-reason","reason":"Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.","evidence":"webview/src/hooks/bridge-listeners/host.ts","sources":{"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},
+  {"id":"event:config-ready","status":"explicitly-not-applicable-with-reason","reason":"Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.","evidence":"webview/src/hooks/bridge-listeners/host.ts","sources":{"extension/src/chat-views.ts":1,"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},
   {"id":"event:connection-state-changed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/tab-connection.ts":1,"packages/contracts/page-events.ts":1,"packages/host/presentation.ts":1}},
   {"id":"event:cwd-changed","status":"explicitly-not-applicable-with-reason","reason":"Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.","evidence":"webview/src/hooks/bridge-listeners/host.ts","sources":{"packages/contracts/page-events.ts":1}},
   {"id":"event:editor-selection","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE host feature, not Bridge","evidence":"packages/host/core-ipc.ts","sources":{"extension/src/editor-context.ts":1,"packages/contracts/page-events.ts":1}},
@@ -95,5 +98,5 @@
   {"id":"event:workspace:terminal-state","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
   {"id":"event:workspace:shell:state","status":"supported-in-browser-host","provider":"shell","sources":{"webview/src/browser/shell/state.ts":1,"workspace/src/shell-state.ts":2}},
   {"id":"event:workspace:draft:notice","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/host/message-ledgers.ts":1}},
-  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/host/message-ledgers.ts":1}}
+  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"packages/client/composer/workspace.ts":1,"packages/host/message-ledgers.ts":1,"packages/host/view-frames.ts":1}}
 ]

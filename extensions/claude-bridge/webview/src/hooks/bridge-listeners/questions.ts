@@ -1,6 +1,6 @@
 import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 import { showToast } from '../../signals/toasts'
-import { reopenQuestion, settleQuestion, showQuestion } from '../../signals/widgets'
+import { cardTab, keepStanding, reopenQuestion, settleQuestion, showQuestion } from '../../signals/widgets'
 import { returnTyped } from '../../lib/question-leave'
 import type { ListenerPage } from './page'
 
@@ -38,7 +38,11 @@ export function listenToQuestions({ bridge }: ListenerPage): () => void {
       showToast({ type: 'error', title: 'Answer not delivered', message: data.reason })
   }) ?? (() => {})
 
+  const unsubStanding = bridge.onQuestionsStanding?.(standing =>
+    keepStanding(standing, card => returnTyped(cardTab(card), card.type, card.requestId))) ?? (() => {})
+
   return () => {
+    unsubStanding()
     unsubElicitation()
     unsubElicitationResolved()
     unsubPermission()

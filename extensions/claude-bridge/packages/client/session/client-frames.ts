@@ -62,6 +62,8 @@ export interface SessionConsoleRequestFrame {
 export interface SessionEndFrame {
   type: 'session:end'
   handoff?: boolean
+  /** The app closes: a running turn is cut, and what waited goes back to the person (server 6.3.289). */
+  leaving?: boolean
 }
 
 /** Resume a stored conversation. The released client builds it from the same

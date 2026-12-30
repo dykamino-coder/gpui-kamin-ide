@@ -150,6 +150,7 @@ impl crate::root::RootView {
             | ShellEvent::CloseWorkspaceSymbols
             | ShellEvent::WorkspaceSymbolsResults { .. } => self.apply_overlays(event, cx),
             ShellEvent::Style(_) => self.apply_style(event, cx),
+            ShellEvent::Zen(_) => self.apply_zen(event, cx),
             ShellEvent::HoverPill { .. } | ShellEvent::DismissHoverPill => {
                 self.apply_sessions(event, cx)
             }
@@ -165,6 +166,7 @@ impl crate::root::RootView {
             | ShellEvent::ImportPresets
             | ShellEvent::PinTool { .. } => self.apply_layout_panels(event, cx),
             ShellEvent::Cz(CzEvent::ToggleCustomize)
+            | ShellEvent::Cz(CzEvent::LegacyBridge { .. })
             | ShellEvent::Cz(CzEvent::SetCustomizePanel { .. })
             | ShellEvent::Cz(CzEvent::ToggleExtension { .. })
             | ShellEvent::Cz(CzEvent::ToggleProblemsFilter { .. })
@@ -185,10 +187,8 @@ impl crate::root::RootView {
             | ShellEvent::Cz(CzEvent::UpdateAvailable { .. })
             | ShellEvent::Cz(CzEvent::KeybindingsList { .. })
             | ShellEvent::Cz(CzEvent::CustomizePages { .. })
-            | ShellEvent::Tree(TreeEvent::RevealView { .. })
-            | ShellEvent::Cz(CzEvent::SetCustomizeContribPage { .. }) => {
-                self.apply_customize_pages(event)
-            }
+            | ShellEvent::Cz(CzEvent::SetCustomizeContribPage { .. })
+            | ShellEvent::Tree(TreeEvent::RevealView { .. }) => self.apply_customize_pages(event),
             ShellEvent::Cz(CzEvent::ExtensionsLoaded { .. })
             | ShellEvent::Cz(CzEvent::ExtensionsStatus { .. })
             | ShellEvent::Cz(CzEvent::UninstallExtension { .. })

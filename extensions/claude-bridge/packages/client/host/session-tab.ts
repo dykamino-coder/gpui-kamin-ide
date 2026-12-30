@@ -85,8 +85,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   disconnect(opts: DisconnectOptions = {}): void { this.session.disconnect(opts) }
 
-  /** Final teardown. Only an explicit tab close ends the server CLI. */
-  dispose(opts: { endSession?: boolean } = {}): void {
+  /** Final teardown. Only a tab the person closes, alone or with the app, ends the server CLI. */
+  dispose(opts: Pick<DisconnectOptions, 'endSession' | 'leaving'> = {}): void {
     const { session } = this
     const { core } = session
     if (session.disposed) return
@@ -241,7 +241,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.session.history.toolUsageHistory(toolName, max) }
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { this.session.history.resendUsage(to) }
   getMirrorCursor(): Promise<HistoryCursor | null> { return this.session.history.getMirrorCursor() }
-  readMirrorTail(maxRecords: number): Promise<unknown[]> { return this.session.history.readMirrorTail(maxRecords) }
+  readMessagesSince(since: number): Promise<unknown[]> { return this.session.history.readMessagesSince(since) }
   loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> { return this.session.history.loadOlderPage(beforePos, count, range) }
   loadBoundaries(): void { this.session.history.loadBoundaries() }
   loadSegment(fromTs: string, toTs: string): void { this.session.history.loadSegment(fromTs, toTs) }

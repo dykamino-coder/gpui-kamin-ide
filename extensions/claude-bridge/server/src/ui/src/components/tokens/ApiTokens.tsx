@@ -169,9 +169,12 @@ export function ApiTokens() {
         }
       >
         <div class={field.field}>
-          <label class={field.label} for="token-name">Name</label>
+          <label class={field.label} for="token-name">
+            Name
+          </label>
           <input
-            id="token-name" class={field.input}
+            id="token-name"
+            class={field.input}
             type="text"
             placeholder="e.g. My Laptop, John, Work PC"
             value={newName.value}

@@ -100,6 +100,7 @@ pub fn configure(cx: &mut gpui::App) {
         gpui::KeyBinding::new("ctrl-b", actions::ToggleSidebarAction, shell_keys),
         gpui::KeyBinding::new("ctrl-z", actions::UndoFileOp, shell_keys),
         gpui::KeyBinding::new("f2", actions::RenameActiveSession, shell_keys),
+        gpui::KeyBinding::new("f2", actions::RenameActiveSession, Some("Zen > webview")),
     ]);
     // Тема gpui-component: полный сет + оверрайды палитры KaminIDE
     // (общая точка с Appearance-переключателем — theme_sync).

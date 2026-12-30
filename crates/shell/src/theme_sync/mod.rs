@@ -19,9 +19,11 @@ mod tests;
 pub use components::apply;
 pub use syntax::set_contrib_syntax;
 
+use crate::file_writer::{self, Change, Keep};
 use crate::theme::resolve::resolve_palette;
 use gpui::App;
 use kamin_theme::{Color, ThemeKind};
+use std::sync::{Mutex, PoisonError};
 use syntax::token_colors_to_syntax;
 
 // Блендинг отсутствующих ключей (доли пути fg→bg) — как в оригинале
@@ -41,7 +43,7 @@ pub(crate) const WHITE: Color = Color::hex(0xffffff);
 /// Файл-кэш последней применённой contributed-темы: применяется СИНХРОННО на
 /// старте, до загрузки расширения-поставщика — иначе бут шёл на дефолтной
 /// теме до прихода реестра (жалоба юзера).
-pub fn theme_cache_path() -> std::path::PathBuf {
+pub(crate) fn theme_cache_path() -> std::path::PathBuf {
     let (_, cache) = crate::host_link::data_dirs();
     cache.join("theme-cache.json")
 }
@@ -56,11 +58,8 @@ pub(crate) fn kept_theme() -> Option<(String, bool, serde_json::Value)> {
         .unwrap_or(true);
     // Ours may be newer than what was kept of it.
     let ours = crate::theme::skins::document_of(&id);
-    let document = ours.or_else(|| {
-        let kept = std::fs::read_to_string(theme_cache_path()).ok()?;
-        serde_json::from_str(&kept).ok()
-    })?;
-    Some((id, dark, document))
+    let kept = kept_text().and_then(|text| serde_json::from_str(&text).ok());
+    Some((id, dark, ours.or(kept)?))
 }
 
 /// Before the first frame. `false`: the palettes of the program are worn.
@@ -86,16 +85,38 @@ pub(crate) fn palette_of(theme: &serde_json::Value, dark: bool) -> kamin_theme::
     })
 }
 
+/// Текст, который кэш темы держит или скоро получит.
+static CACHED: Mutex<Option<String>> = Mutex::new(None);
+
+/// What is kept for the next start; the file is read once.
+fn kept_text() -> Option<String> {
+    let mut cached = CACHED.lock().unwrap_or_else(PoisonError::into_inner);
+    if cached.is_none() {
+        *cached = std::fs::read_to_string(theme_cache_path()).ok();
+    }
+    cached.clone()
+}
+
 /// Запомнить тему для следующего старта. false — в кэше уже она.
 pub fn cache_contributed(theme: &serde_json::Value) -> bool {
-    let (cache, text) = (theme_cache_path(), theme.to_string());
-    if std::fs::read_to_string(&cache).is_ok_and(|old| old == text) {
+    let text = theme.to_string();
+    let mut cached = CACHED.lock().unwrap_or_else(PoisonError::into_inner);
+    if cached.as_ref() == Some(&text) {
         return false;
     }
-    if let Err(error) = crate::atomic_file::replace(&cache, text.as_bytes()) {
-        eprintln!("[theme] cache {}: {error}", cache.display());
-    }
+    let change = Change::Replace {
+        body: text.clone().into_bytes(),
+        readable: |_| true,
+    };
+    file_writer::queue(theme_cache_path(), change, Keep::Once);
+    *cached = Some(text);
     true
+}
+
+/// Следующий старт идёт на встроенной теме.
+pub(crate) fn forget_cached() {
+    *CACHED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    file_writer::queue(theme_cache_path(), Change::Remove, Keep::Once);
 }
 
 /// Contributed VS Code-тема: JSON colors → Palette через полный resolve-порт.
@@ -122,9 +143,4 @@ pub fn apply_contributed(v: &serde_json::Value, dark_ui: bool, cx: &mut App) {
     // оверлей в highlight-тему.
     set_contrib_syntax(token_colors_to_syntax(v));
     apply(base, cx);
-}
-
-/// Keep invalidation next to publication so a queued writer can order both.
-pub(crate) fn forget_cached() {
-    let _ = std::fs::remove_file(theme_cache_path());
 }

@@ -37,7 +37,9 @@ mod diag;
 mod diag_activity;
 mod diag_clock;
 pub(crate) mod diag_event_name;
+pub(crate) mod diag_held;
 mod diag_log;
+mod diag_machine;
 mod diag_outbox;
 mod diag_sink;
 pub(crate) mod diag_views;
@@ -77,7 +79,7 @@ mod outbox;
 mod page_frame;
 pub(crate) mod page_ground;
 pub(crate) mod page_head;
-mod pointer;
+pub(crate) mod pointer;
 mod pointer_state;
 mod popup;
 mod process;
@@ -186,7 +188,7 @@ pub(crate) fn execute_menu_command(id: &str, cmd: i32) {
     context_menu::execute(id, cmd);
 }
 
-pub(crate) use focus::blur_if_outside;
+pub(crate) use focus::{blur_all, blur_if_outside};
 pub(crate) use occlusion::covered as covered_by_overlay;
 pub(crate) use occlusion::{begin_frame as begin_overlay_frame, cover as cover_overlay};
 

@@ -76,10 +76,10 @@ fn host_audit_answered_documents_do_not_exhaust_admission() {
     );
 }
 
-// These budget tests stop with one undelivered frame per remaining owner.
-// Closing the page alone deliberately keeps its journal for crash recovery.
+// These budget tests stop with one undelivered frame per remaining owner,
+// which the journal would keep for the next run.
 fn finish_single_frame(doc: &Document) {
-    crate::host::webview_journal::done(&doc.owner, doc.document, 1);
+    crate::host::webview_journal::done(&(doc.owner.clone(), doc.document), 1);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn host_audit_notice_preserves_full_sender_document_through_native_rpc() {
 }
 
 #[test]
-fn host_audit_closed_owner_releases_waiting_admission_and_keeps_its_frames_on_disk() {
+fn host_audit_closed_owner_releases_waiting_admission_and_keeps_its_frames() {
     let _serial = view_resolution::serial_test();
     let doc = Document::new("closed-owner-admission");
     let address = (doc.owner.clone(), doc.document);
@@ -156,8 +156,10 @@ fn host_audit_closed_owner_releases_waiting_admission_and_keeps_its_frames_on_di
         .unwrap()
         .waiting
         .push_back((address.clone(), Instant::now(), 7));
-    drop(doc);
+    webview_editor::close(&doc.id);
     let queue = QUEUE.lock().unwrap();
-    assert!(!queue.entries.contains_key(&address));
+    assert_eq!(queue.entries[&address].jobs.len(), 1);
     assert!(!queue.waiting.iter().any(|(key, _, _)| key == &address));
+    drop(queue);
+    finish_single_frame(&doc);
 }

@@ -75,12 +75,12 @@ impl RootView {
             if let Some(command) = items.get(active) {
                 let _ = self.tx.try_send(ShellEvent::RunCommand(command.id.clone()));
             }
-        } else if let Some(id) = &self.renaming_session {
+        } else if let Some(id) = self.renaming_session.clone() {
             // Root keymap потребляет Enter раньше on_key_down строки.
             let _ = self.tx.try_send(ShellEvent::CommitRename);
             // Хэндл инпута умирает вместе с ним: без возврата фокус остаётся
             // на мёртвом id, и Tab/F2 не доходят до Root до первого клика.
-            self.modal_focus_return = Some(format!("srow:{id}"));
+            self.leave_rename(&id);
         } else if self.modal.is_none() {
             // Nothing above the window waits for Enter: the focused control does.
             cx.propagate();
