@@ -4,19 +4,27 @@ use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use gpui::prelude::*;
 use gpui::{
-    App, Context, DispatchPhase, MouseButton, MouseMoveEvent, MouseUpEvent, Window, canvas,
+    App, Context, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window,
+    canvas,
 };
 use kamin_metrics as m;
 
 /// A gesture belongs to the window, not to what is under the pointer: a menu,
 /// a note or a tab over a page would keep its end for itself, and the gesture
 /// would never end. The first child of the root, so the elements hear of the
-/// mouse before it.
+/// mouse before it. A press is heard before any of them: a button takes it for
+/// itself, and what the press closes has to be known by then.
 fn gestures(
+    pressed: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     moved: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
     released: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let listen = move |window: &mut Window| {
+        window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture {
+                pressed(e, window, cx);
+            }
+        });
         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble {
                 moved(e, window, cx);
@@ -37,20 +45,22 @@ impl RootView {
     where
         E: gpui::InteractiveElement + ParentElement,
     {
-        let moved = cx.listener(Self::mouse_moved);
-        let released = cx.listener(Self::mouse_released);
-        root.child(gestures(moved, released))
-            .capture_any_mouse_down(|_, _, _| crate::web::frame_rhythm::input("input/down"))
-            // Раньше адресата нажатия: кнопки и страница забирают его себе.
-            .capture_any_mouse_down(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
-                let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
-                this.last_mouse = (x, y);
-                this.popovers.tooltip_blocked_at = Some((x, y));
-                let hid_tooltip = this.tooltip_live.take().is_some();
-                if this.press_outside(x, y) || hid_tooltip {
-                    cx.notify();
-                }
-            }))
+        root.child(gestures(
+            cx.listener(Self::mouse_pressed),
+            cx.listener(Self::mouse_moved),
+            cx.listener(Self::mouse_released),
+        ))
+    }
+
+    fn mouse_pressed(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        crate::web::frame_rhythm::input("input/down");
+        let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
+        self.last_mouse = (x, y);
+        self.popovers.tooltip_blocked_at = Some((x, y));
+        let hid_tooltip = self.tooltip_live.take().is_some();
+        if self.press_outside(x, y) || hid_tooltip {
+            cx.notify();
+        }
     }
 
     fn mouse_moved(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -162,11 +172,13 @@ mod tests {
     fn a_gesture_goes_on_over_what_covers_the_window(cx: &mut TestAppContext) {
         let cx = cx.add_empty_window();
         let heard = Rc::new(Cell::new((0, 0)));
-        let (moves, ends) = (heard.clone(), heard.clone());
+        let presses = Rc::new(Cell::new(0));
+        let (moves, ends, pressed) = (heard.clone(), heard.clone(), presses.clone());
         cx.draw(point(px(0.), px(0.)), size(px(300.), px(100.)), |_, _| {
             div()
                 .size_full()
                 .child(gestures(
+                    move |_, _, _| pressed.set(pressed.get() + 1),
                     move |_, _, _| moves.set((moves.get().0 + 1, moves.get().1)),
                     move |_, _, _| ends.set((ends.get().0, ends.get().1 + 1)),
                 ))
@@ -176,6 +188,7 @@ mod tests {
         cx.simulate_mouse_move(point(px(20.), px(20.)), Some(MouseButton::Left), none);
         cx.simulate_mouse_up(point(px(20.), px(20.)), MouseButton::Left, none);
         cx.simulate_mouse_up(point(px(20.), px(20.)), MouseButton::Right, none);
-        assert_eq!(heard.get(), (1, 1));
+        cx.simulate_mouse_down(point(px(20.), px(20.)), MouseButton::Left, none);
+        assert_eq!((heard.get(), presses.get()), ((1, 1), 1));
     }
 }

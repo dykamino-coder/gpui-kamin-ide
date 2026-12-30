@@ -11,6 +11,8 @@ impl RootView {
     }
 
     pub(crate) fn release_press(&mut self) {
+        // The click of a button is told before the end of its press.
+        self.forget_press();
         self.commit_chip_drag();
         self.release_file_tab();
         self.release_tool();
