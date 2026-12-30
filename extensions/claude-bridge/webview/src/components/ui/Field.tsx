@@ -38,7 +38,7 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
     target = binding.id
     children = children(binding)
   } else if (isValidElement(children) &&
-      (children.type === TextInput || children.type === TextArea || children.type === Select ||
+      (children.type === ChoiceInput || children.type === TextInput || children.type === TextArea || children.type === Select ||
        children.type === 'input' || children.type === 'select' || children.type === 'textarea')) {
     const control = children as VNode<ControlProps>
     const props = control.props
@@ -74,4 +74,20 @@ export function TextArea(props: JSX.IntrinsicElements['textarea']): JSX.Element 
 /** Native menu and keyboard handling, with the same focus and height as text fields. */
 export function Select({ compact, ...props }: JSX.IntrinsicElements['select'] & { compact?: boolean }): JSX.Element {
   return <select {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')} />
+}
+
+type ChoiceProps = Omit<ControlProps, 'type' | 'role' | 'ref' | 'indeterminate'> & {
+  type?: 'radio' | 'checkbox'
+  mixed?: boolean
+  /** A surrounding label paints a custom mark, e.g. a numbered answer. */
+  customMark?: boolean
+}
+
+/** Preserve native selection, Space and radio-group focus. A partial group is
+ *  a DOM property, independent from the value that is sent on submission. */
+export function ChoiceInput({ type = 'checkbox', mixed, customMark, ...props }: ChoiceProps): JSX.Element {
+  const update = (box: HTMLInputElement | null) => { if (box) box.indeterminate = !!mixed }
+  const choice = type === 'checkbox' ? { type, ref: update } : { type }
+  const classes = customMark ? props.class : [styles.checkbox, props.class].filter(Boolean).join(' ')
+  return <input {...props} {...choice} class={classes} />
 }

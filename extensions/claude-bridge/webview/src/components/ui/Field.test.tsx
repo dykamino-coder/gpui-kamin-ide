@@ -4,7 +4,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SettingsInput } from '../customize/settings/SettingsInput'
-import { Field, Select, TextArea, TextInput } from './Field'
+import { ChoiceInput, Field, Select, TextArea, TextInput } from './Field'
 
 const root = document.createElement('div')
 beforeEach(() => { document.body.append(root) })
@@ -66,4 +66,23 @@ it('clears only the named setting and restores focus without submitting', () => 
   view(true)
   expect(root.querySelector('button')).toBeNull()
   expect(control.readOnly).toBe(true)
+})
+
+it('keeps a partial group distinct from a checked item and preserves its accessible name', () => {
+  const change = vi.fn()
+  function show(checked: boolean, mixed: boolean) {
+    act(() => render(<Field label="All items" hint="Choose a group">
+      <ChoiceInput mixed={mixed} checked={checked} onChange={event => change(event.currentTarget.checked)} />
+    </Field>, root))
+    return root.querySelector('input')!
+  }
+  const input = show(false, true)
+  expect(input.indeterminate).toBe(true)
+  expect(input.checked).toBe(false)
+  expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Choose a group')
+  root.querySelector('label')!.click()
+  expect(change).toHaveBeenCalledExactlyOnceWith(true)
+  expect(show(true, false).indeterminate).toBe(false)
+  expect(show(false, true).indeterminate).toBe(true)
+  expect(show(false, false).indeterminate).toBe(false)
 })
