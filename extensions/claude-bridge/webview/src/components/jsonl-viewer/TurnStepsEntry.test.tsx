@@ -36,6 +36,20 @@ const turn = (working: boolean): TurnStepsEntry => {
 }
 
 describe('TurnStepsEntry', () => {
+  it.each([
+    ['<command-name>/reload-skills</command-name><command-message>reload-skills</command-message>', 'Skill reload requested'],
+    ['<command-name>/reload-skills</command-name><local-command-stdout>Reloaded skills: 45 skills available</local-command-stdout>', 'Skills reloaded'],
+    ['15000000 tokens left', '15,000,000 tokens left'],
+  ])('shows a single status even with steps expanded: %s', (content, title) => {
+    setTurnStepsMode('expanded')
+    const item: JsonlEntryData = { type: 'system', subtype: content.startsWith('<') ? 'local_command' : 'informational', content, uuid: 'status' }
+    const [entry] = foldTurnSteps([item], { working: false }).rows
+    act(() => render(<JsonlEntry entry={entry!} />, root))
+    expect(root.querySelectorAll('.service-line')).toHaveLength(1)
+    expect(root.querySelector('.service-line span')?.textContent).toBe(title)
+    expect(root.textContent).not.toContain(content)
+    expect(root.querySelector('.turn-steps-summary')).toBeNull()
+  })
   it('shows a finished turn folded as one row and unfolds the same rows on click', () => {
     act(() => render(<JsonlEntry entry={turn(false)} />, root))
     const button = root.querySelector<HTMLButtonElement>('.turn-steps-summary')!
