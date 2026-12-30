@@ -79,9 +79,3 @@
   gap: var(--space-3);
   align-items: stretch;
 }
-
-.nativeNote {
-  margin-top: 12px;
-  font-size: var(--fs-xs);
-  color: var(--text-disabled);
-}

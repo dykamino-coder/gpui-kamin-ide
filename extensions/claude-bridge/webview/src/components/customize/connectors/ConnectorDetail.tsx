@@ -10,7 +10,7 @@ import { ConnectorActions } from './ConnectorActions'
 import { ConnectorConsent } from './ConnectorConsent'
 import { ConnectorToolItem } from './ConnectorToolItem'
 import { TestLogPane } from './TestLogPane'
-import { BUILTIN_TOOLS } from '../../../../shared/builtin-tools'
+import { UserTools } from './UserTools'
 import styles from './ConnectorDetail.module.css'
 
 interface Props {
@@ -31,26 +31,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
     setStatusText(null)
   }, [serverId, server === '__builtin' ? undefined : server.status, server === '__builtin' ? undefined : server.onDemand])
 
-  if (server === '__builtin') {
-    return (
-      <div class={styles.container}>
-        <div class={styles.header}>
-          <h2>User Tools (built-in)</h2>
-          <div class={styles.meta}>
-            <span>{BUILTIN_TOOLS.length} tools via MCP</span>
-          </div>
-        </div>
-        <div class={styles.section}>
-          <div class={styles.toolsGrid}>
-            {[...BUILTIN_TOOLS].sort((a, b) => a.localeCompare(b)).map((t) => <ConnectorToolItem key={t} name={t} />)}
-          </div>
-        </div>
-        <div class={styles.nativeNote}>
-          Native CLI tools (not via MCP): Agent, WebSearch, TeamCreate, TaskCreate, Skill, ToolSearch, etc.
-        </div>
-      </div>
-    )
-  }
+  if (server === '__builtin') return <UserTools />
 
   const currentStatusDot = statusDot ?? (server.onDemand ? 'onDemand' : server.status)
   const notAllowed = server.consent?.given === false

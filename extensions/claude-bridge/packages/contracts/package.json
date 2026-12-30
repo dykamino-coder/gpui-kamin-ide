@@ -39,6 +39,7 @@
     "./client-frames-transfer": "./client-frames-transfer.ts",
     "./claude-chat-commands": "./claude-chat-commands.ts",
     "./claude-models": "./claude-models.ts",
+    "./tool-guide": "./tool-guide.ts",
     "./client-tools": "./client-tools.ts",
     "./codex-chat-commands": "./codex-chat-commands.ts",
     "./collaboration": "./collaboration.ts",
