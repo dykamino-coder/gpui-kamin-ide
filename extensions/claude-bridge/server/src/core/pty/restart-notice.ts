@@ -21,6 +21,7 @@ export const TURN_INTERRUPTED = 'turn_interrupted'
 const SUFFIX = '.bridge-notices.jsonl'
 const CAUSES = {
   server_restart: 'The Bridge server restarted, so this turn was interrupted.',
+  chat_closed: 'The chat was closed before the reply finished.',
   app_closed: 'The app was closed, so this turn was interrupted.',
   computer_away: 'Your computer was not connected for over a minute, so this turn was interrupted.',
 }

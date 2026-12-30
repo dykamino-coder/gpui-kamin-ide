@@ -96,6 +96,21 @@ it.each(engines)(
   90_000,
 )
 
+it('closing a writing chat ends it and marks the interrupted turn on reopening', async () => {
+  const { client, conversationId } = await chatInTurn('claude', TURNS.claude)
+  client.send({ type: 'session:end', handoff: true })
+  await client.next((f) => f.type === 'session:closed', 20_000)
+  expect(await running()).toEqual([])
+  client.ws.close()
+  const back = await open(conversationId)
+  await back.next((f) => f.type === 'jsonl:status' && f.replayComplete, 20_000)
+  const notices = back.entries().filter(e => e.subtype === TURN_INTERRUPTED)
+  expect(notices).toHaveLength(1)
+  expect(notices[0]!.content).toContain('chat was closed')
+  expect(await running()).toEqual([])
+  back.ws.close()
+}, 60_000)
+
 it.each(engines)(
   '%s: an app that closes ends its agent at once',
   async (engine, turn) => {
