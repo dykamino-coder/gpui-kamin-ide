@@ -31,7 +31,7 @@ function SourcePage({ from }: { from: SourceInfo }): JSX.Element {
           <h2>Bring from {from.name}</h2>
           <Button icon={slow && !!list ? 'fa-spinner fa-spin' : 'fa-rotate'} disabled={busy} onClick={() => void load()}>Reload</Button>
         </div>
-        <p>What you choose is copied to ~/.kbridge and works here. {from.folder} stays as it is.</p>
+        <p>KBridge copies your selection to ~/.kbridge. Your originals stay in {from.folder}.</p>
       </div>
       {error
         ? <PanelError message={error} onRetry={() => void load()} />

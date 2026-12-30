@@ -32,6 +32,7 @@
 .tools .search { flex: 1 1 180px; min-width: 0; width: auto; height: 36px; border-radius: var(--button-radius); padding-inline: var(--space-3); }
 
 .list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: var(--space-2) 0 var(--space-4); }
+.tools .search::placeholder { color: var(--text-muted); opacity: 1; }
 .list > .warning { margin: var(--space-2) var(--space-5); }
 
 .head {
@@ -49,7 +50,7 @@
 .head > .mark { display: inline; }
 .size { color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 
-.mark { width: var(--space-4); flex-shrink: 0; text-align: center; font-size: var(--fs-xs); color: var(--text-disabled); line-height: var(--space-4); }
+.mark { width: var(--fs-sm); flex-shrink: 0; text-align: center; font-size: var(--fs-xs); color: var(--text-disabled); line-height: var(--space-4); }
 
 /* What Bridge has no place for. */
 .stays { margin: var(--space-4) var(--space-5) 0; color: var(--text-secondary); font-size: var(--fs-xs); line-height: var(--lh-base); overflow-wrap: anywhere; }

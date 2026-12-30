@@ -47,7 +47,7 @@ it('says what bringing it means', () => {
 it('sums up what there is in a few lines, each with its things', () => {
   const lines = summaryOf([item('rule/style'), item('skill/review'), item('hook/1', 'new', { description: 'node guard.mjs' }), item('skill/deploy'), item('agent/tester')])
   expect(lines.map(({ title, about, items: own }) => [title, about, own.length])).toEqual([
-    ['Hooks', 'Commands that run by themselves while an agent works', 1], ['Skills', 'review, deploy', 2], ['And more', 'Agents, Rules', 2],
+    ['Hooks', 'Run commands automatically. Only bring hooks you trust.', 1], ['Skills', 'review, deploy', 2], ['And more', 'Agents, Rules', 2],
   ])
   expect(summaryOf([item('rule/style')]).map(({ title }) => title)).toEqual(['Rules'])
 })
@@ -57,4 +57,10 @@ it('offers a filter only for a list that falls into parts', () => {
   expect(filtersOf([item('skill/a', 'same')])).toEqual([])
   expect(filtersOf([item('skill/a'), item('skill/b', 'same')])).toEqual(['all', 'new'])
   expect(filtersOf([item('skill/a'), item('skill/b', 'both')])).toEqual(['all', 'new', 'changed'])
+})
+
+it('keeps the automatic command warning when hooks come only with a plugin', () => {
+  const plugin = item('plugin/lint', 'new', { hooks: ['Stop'] })
+  expect(summaryOf([plugin])[0]!.about).toContain('Only bring plugins you trust')
+  expect(summaryOf([plugin], false)[0]!.about).toBe('lint')
 })

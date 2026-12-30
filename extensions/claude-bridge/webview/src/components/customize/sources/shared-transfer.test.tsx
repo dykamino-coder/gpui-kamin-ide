@@ -32,7 +32,12 @@ const at: SourceProgress = { source: 'claude', done: 1, total: 2, name: 'b' }
 
 Element.prototype.scrollIntoView = () => {}
 const root = document.createElement('div')
-const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
+async function waitForProgress() {
+  await act(async () => { await vi.advanceTimersByTimeAsync(399) })
+  expect(course()).toBeUndefined()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+}
 const show = async (page: preact.JSX.Element) => { await act(() => render(page, root)); await settle() }
 const button = (name: string) => [...root.querySelectorAll('button')].find(({ textContent }) => textContent!.trim() === name)!
 const click = async (name: string) => { await act(() => button(name).click()); await settle() }
@@ -40,19 +45,21 @@ const say = async (progress: SourceProgress) => { await act(() => bridge.progres
 const course = () => root.querySelector('[role=progressbar]')?.textContent
 
 beforeEach(() => {
+  vi.useFakeTimers()
   document.body.append(root)
   vi.clearAllMocks()
   bridge.takeFromSource.mockReturnValue(new Promise(() => {}))
   hasToken.value = true
   initializing.value = false
 })
-afterEach(() => { render(null, root); root.remove(); onePage.value = undefined })
+afterEach(() => { render(null, root); root.remove(); onePage.value = undefined; vi.useRealTimers() })
 
 it('goes on when its window is closed, is told of at its end, and is not asked about again', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 2, list: listOf(skill('a'), skill('b')) })
   await show(<SourceOfferModal />)
-  await click('Bring everything')
+  await click('Bring 2 items')
   await say(at)
+  await waitForProgress()
   expect(course()).toBe('1 of 2 · b')
   await click('Close')
   expect(root.textContent).toBe('')
@@ -67,6 +74,7 @@ it('goes on when its window is closed, is told of at its end, and is not asked a
 it('is seen by a page opened during it, which cannot begin a second one', async () => {
   bridge.listSource.mockResolvedValue({ ...listOf(skill('a'), skill('b')), running: at })
   await show(<SourcesPanel />)
+  await waitForProgress()
   expect(course()).toBe('1 of 2 · b')
   expect([button('Bring'), button('Select all 2')]).toEqual([undefined, undefined])
   bridge.listSource.mockResolvedValue(listOf(skill('a', 'same'), skill('b', 'same')))
@@ -86,17 +94,18 @@ it('believes the folder and not a lost answer', async () => {
   bridge.takeFromSource.mockRejectedValue(new Error('KBridge did not answer in time'))
   bridge.listSource.mockResolvedValue({ ...listOf(skill('a'), skill('b')), running: at })
   await show(<SourceOfferModal />)
-  await click('Bring everything')
+  await click('Bring 2 items')
+  await waitForProgress()
   expect(course()).toBe('1 of 2 · b')
   expect(root.textContent).not.toContain('not brought')
   bridge.listSource.mockResolvedValue(listOf(skill('a', 'same'), skill('b', 'same')))
   await say({ ...at, done: 2, result: { brought: ['skill/a', 'skill/b'], failed: [] } })
-  expect(root.textContent).toContain('2 items were brought and work here now.')
+  expect(root.textContent).toContain('2 items were copied to KBridge.')
 
   // The end was missed as well: only what is not here is called not brought.
   await show(<SourceOfferModal key="again" />)
   bridge.listSource.mockResolvedValue(listOf(skill('a', 'same'), skill('b')))
-  await click('Bring everything')
+  await click('Bring 2 items')
   expect(root.querySelector('[role=status]')!.textContent).toBe('1 item not brought.b KBridge did not answer in timeRetry')
 })
 it('keeps saying in Settings what was put off, and opens the choice there', async () => {
@@ -104,7 +113,7 @@ it('keeps saying in Settings what was put off, and opens the choice there', asyn
   bridge.listSource.mockResolvedValue(listOf(skill('guard'), skill('review')))
   await show(<SourceLeftNotice />)
   expect(root.textContent).toContain('2 items from Claude Code are not in KBridge')
-  await click('Choose…')
+  await click('Choose items…')
   expect(root.querySelector('[role=dialog]')).not.toBeNull()
   bridge.getSourceOffer.mockResolvedValue({ left: 0 })
   await show(<SourceLeftNotice key="again" />)
@@ -126,14 +135,8 @@ it('shows the result while the directory is still being read after a transfer', 
 it('shows ongoing work in the chosen Zen chat after the quiet interval and removes it on return', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 0, running: at })
   onePage.value = { front: true, name: 'Harbour' }
-  vi.useFakeTimers()
-  try {
-    await act(async () => { render(<SourceOfferModal />, root) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(399) })
-    expect(course()).toBeUndefined()
-    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
-  } finally { vi.useRealTimers() }
+  await show(<SourceOfferModal />)
+  await waitForProgress()
   expect(course()).toBe('1 of 2 · b')
   await act(() => { onePage.value = undefined })
   expect(course()).toBeUndefined()

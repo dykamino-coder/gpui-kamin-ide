@@ -43,7 +43,7 @@ it('does not read before the page knows whether it is the chosen one', async () 
   await settle()
   expect(bridge.getSources).not.toHaveBeenCalled()
   await chosen(true)
-  expect(root.textContent).toContain('Bring everything')
+  expect(root.textContent).toContain('Bring 2 items')
 })
 
 it('goes with the chosen chat, keeps what is selected, and is gone once another page has the answer', async () => {
@@ -73,7 +73,7 @@ it('sees a transfer to its end in the page it was begun in', async () => {
   expect(root.querySelector('[role=dialog]')).not.toBeNull()
   await act(async () => { done({ brought: ['skill/a', 'skill/b'], failed: [] }) })
   await settle()
-  expect(root.textContent).toContain('2 items were brought and work here now.')
+  expect(root.textContent).toContain('2 items were copied to KBridge.')
   await press(/^(Done|Close)$/)
   expect(root.textContent).toBe('')
 })
@@ -89,7 +89,7 @@ it('keeps the local dialog out of the tree until the shell declines a request', 
     expect(frame?.programQuestion).toEqual({ kind: 'source', id: 'claude', requested: false })
     await act(() => { window.dispatchEvent(new MessageEvent('message', { data: { ticket: frame!.ticket, questionEnd: 'local' } })) })
     await settle()
-    expect(root.textContent).toContain('Bring everything')
+    expect(root.textContent).toContain('Bring 2 items')
   } finally {
     delete document.documentElement.dataset.programQuestions
     sent.mockRestore()

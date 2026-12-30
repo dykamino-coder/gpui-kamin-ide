@@ -26,7 +26,7 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
         {canBring(item)
           ? <input
               type="checkbox"
-              class={field.checkbox}
+              class={`${field.checkbox} ${field.compact}`}
               checked={chosen || !!needs}
               disabled={busy || (!!needs && !chosen)}
               onChange={event => onChoose(event.currentTarget.checked)}

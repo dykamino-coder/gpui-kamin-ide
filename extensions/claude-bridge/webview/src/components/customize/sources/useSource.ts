@@ -1,3 +1,4 @@
+import { useLongWait } from '../../../lib/wait-clock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceItem, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
@@ -18,6 +19,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   const [reading, setReading] = useState(false)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(given?.items.filter(before).map(({ key }) => key)))
   const [progress, setProgress] = useState<SourceProgress>()
+  const showProgress = useLongWait(!!progress)
   const [result, setResult] = useState<SourceTransfer>()
   const [refused, setRefused] = useState<{ key: string; error: string }>()
   const [shown, setShown] = useState<{ key: string }>()
@@ -119,7 +121,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   }
 
   const keys = [...new Set([...chosen, ...needed.keys()])]
-  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading: reading, load, chosen, choose, needed, keys, progress, result, refused, take, leave }
+  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading: reading, load, chosen, choose, needed, keys, progress, showProgress, result, refused, take, leave }
 }
 
 export type SourceView = ReturnType<typeof useSource>

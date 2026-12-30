@@ -68,13 +68,18 @@ const NAMED: readonly SourceItemKind[] = ['plugin', 'hook', 'skill', 'connector'
 export interface SummaryLine { title: string; icon: string; about: string; items: SourceItem[] }
 
 /** What there is, in a few lines. */
-export function summaryOf(items: SourceItem[]): SummaryLine[] {
+export function summaryOf(items: SourceItem[], reviewing = true): SummaryLine[] {
   const groups = GROUPS.map(group => ({ ...group, items: items.filter(({ kind }) => kind === group.kind) })).filter(group => group.items.length > 0)
   const named = groups.filter(({ kind }) => NAMED.includes(kind))
   const others = groups.filter(({ kind }) => !NAMED.includes(kind))
+  const names = (rows: SourceItem[]) => rows.slice(0, 3).map(({ name }) => name).join(', ')
+    + (rows.length > 3 ? ` and ${rows.length - 3} more` : '')
   const line = ({ kind, title, icon, items: own }: (typeof groups)[number]): SummaryLine => ({
     title, icon, items: own,
-    about: kind === 'hook' ? 'Commands that run by themselves while an agent works' : own.map(({ name }) => name).join(', '),
+    about: kind === 'hook'
+      ? reviewing ? 'Run commands automatically. Only bring hooks you trust.' : names(own)
+      : reviewing && own.some(runsByItself) && !items.some(item => item.kind === 'hook')
+        ? `${names(own)}. Only bring plugins you trust. They can run commands automatically.` : names(own),
   })
   if (others.length < 2) return [...named, ...others].map(line)
   return [...named.map(line), {
