@@ -7,15 +7,6 @@
   font-size: var(--fs-xs);
 }
 
-.header > i {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  font-size: var(--fs-md);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-}
 
 .info { flex: 1 1 120px; min-width: 0; }
 .info h3 { font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); margin: 0; }

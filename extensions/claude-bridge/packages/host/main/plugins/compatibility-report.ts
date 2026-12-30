@@ -18,6 +18,7 @@ export interface CompatibilitySources {
   waiting: () => Promise<CompatibilityState['waiting']>
   /** A kept report became another one. */
   announce: () => void
+  localIcons?: (report: CompatibilityReport) => void
 }
 
 /** What a read gives; the MCP servers join it at the answer. */
@@ -114,6 +115,7 @@ export class CompatibilityReports {
     })
     if (!answer.ok) return failed(answer.status === 0 ? explainServerError(base, answer.error) : answer.error || `The server answered ${answer.status}.`)
     const report = answer.data as CompatibilityReport | null
+    if (Array.isArray(report?.plugins)) this.sources.localIcons?.(report)
     return report && Array.isArray(report.plugins)
       ? { report, waiting, error: null }
       : failed('The server did not answer with a compatibility report. It may be older than this client.')

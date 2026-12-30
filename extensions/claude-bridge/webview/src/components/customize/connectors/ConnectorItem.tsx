@@ -3,6 +3,7 @@ import type { JSX } from 'preact'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { ConnectorStatusDot } from './ConnectorStatusDot'
 import { ConnectorSourceTag } from './ConnectorSourceTag'
+import { CatalogIcon } from '../shared/CatalogIcon'
 import styles from './ConnectorItem.module.css'
 
 interface Props {
@@ -11,14 +12,7 @@ interface Props {
   onClick: () => void
 }
 
-const iconMap: Record<string, string> = {
-  http: 'fa-globe',
-  sse: 'fa-satellite-dish',
-  stdio: 'fa-terminal',
-}
-
 export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element {
-  const icon = iconMap[server.type] ?? 'fa-plug'
   const waiting = server.onDemand && !server.error && server.status === 'disconnected'
   const shortName = server.name.replace(/^plugin:[^:]+:/, '')
   const dotStatus = waiting ? 'onDemand' : server.status
@@ -37,9 +31,8 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
       class={`${styles.item} ${isActive ? 'selected' : ''}`}
       onClick={onClick}
     >
-      <div class={styles.icon}>
-        <i class={`fas ${icon}`} />
-      </div>
+      <CatalogIcon name={shortName} title={shortName + ' (' + server.type + ')'} iconKey={server.iconKey}
+        pluginIconKey={server.pluginIconKey} pluginName={server.pluginName} />
       <div class={styles.info}>
         <div class={styles.name}>
           <span class={styles.label}>{shortName}</span>

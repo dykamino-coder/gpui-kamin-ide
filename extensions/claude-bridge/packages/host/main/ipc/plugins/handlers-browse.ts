@@ -4,6 +4,7 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'
 import fs from 'fs'
 import { setImmediate as nextTurn } from 'timers/promises'
+import { pluginIcon } from '../../catalog-icons/registry'
 import { knownMarketplaces } from '../../marketplace/known-store'
 import { pluginSource, presentPluginDir, shownText } from '../../plugins/source'
 import { countPluginContents } from './content-scan'
@@ -58,7 +59,7 @@ async function declaredPluginRow(p: any, marketplace: string, baseDir: string, o
   if (Array.isArray(p.commands)) counts.commands = p.commands.length
   if (Array.isArray(p.agents)) counts.agents = p.agents.length
   return {
-    ...row, keywords, counts,
+    ...row, keywords, counts, iconKey: pluginIcon(pluginDir, manifest?.icon),
     author: named(manifest?.author) || named(p.author) || owner,
     hasCommands: !!pluginDir && fs.existsSync(path.join(pluginDir, 'commands')),
     ...(pluginDir ? {} : { isDownloaded: false }),
@@ -142,6 +143,7 @@ export function registerBrowseHandlers(): void {
           marketplace: marketplaceName,
           keywords,
           pluginPath: dir,
+          iconKey: pluginIcon(dir, manifest?.icon),
           isInstalled: installedKeys.has(key),
           ...(isCached ? { installPath } : {}),
           isCached,
@@ -218,6 +220,7 @@ export function registerBrowseHandlers(): void {
           marketplace: nestedName,
           keywords: Array.isArray(p.keywords) ? p.keywords : [],
           pluginPath: childDir || '',
+          iconKey: childDir ? pluginIcon(childDir, findPluginManifest(childDir)?.manifest.icon) : undefined,
           isInstalled: installedKeys.has(key),
           isCached,
           hasCommands: !!childDir && fs.existsSync(path.join(childDir, 'commands')),

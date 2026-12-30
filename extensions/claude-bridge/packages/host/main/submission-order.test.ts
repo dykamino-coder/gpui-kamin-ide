@@ -25,7 +25,7 @@ const independent = new Set([
   'mcp:remove-server', 'mcp:status', 'mcp:test-server', 'mcp:toggle-server', 'mcp:update-server',
   'monitors:get-log', 'monitors:list', 'notifications:get', 'notifications:set', 'open-external',
   'open-file-dialog', 'open-folder', 'open-image-dialog', 'output-styles:list', 'plugins:add-marketplace',
-  'plugins:browse-marketplace', 'plugins:browse-nested-marketplace', 'plugins:compatibility',
+  'plugins:browse-marketplace', 'plugins:browse-nested-marketplace', 'plugins:catalog-icon', 'plugins:compatibility',
   'plugins:get-contents', 'plugins:get-options-schema', 'plugins:get-source-path', 'plugins:install',
   'plugins:install-local', 'plugins:list-installed', 'plugins:list-marketplaces',
   'plugins:refresh-all-marketplaces', 'plugins:remove-marketplace', 'plugins:retry-plugin-source',

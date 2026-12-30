@@ -15,6 +15,7 @@ export interface PluginContentCounts {
 
 /** An installed plugin with what it holds and needs, as a person reads it (`plugins:list-installed`). */
 export interface InstalledPluginInfo {
+  iconKey?: string
   name: string
   marketplace: string
   /** Of its marketplace (MarketplaceInfo.address); empty when it is not known. */
@@ -34,9 +35,11 @@ export interface InstalledPluginInfo {
   dependencies: Array<{ name: string; requested: string; installed: boolean; enabled: boolean }>
 }
 
-export interface PluginContentItem { name: string; description?: string }
+export interface PluginContentItem { iconKey?: string; name: string; description?: string }
 /** What a plugin directory provides (`plugins:get-contents`). */
 export interface PluginContents {
+  iconKey?: string
+  serverIcons?: (string | null | undefined)[]
   skills: PluginContentItem[]
   agents: PluginContentItem[]
   commands: PluginContentItem[]

@@ -2,6 +2,9 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { CompatibilityAsk, CompatibilityState } from '@kamin/bridge-contracts/plugin-compatibility'
 import { extensionsTouched } from '../../extensions/changes'
+import { installedPluginRows } from '../../plugins/installed'
+import { findPluginManifest } from '../../plugins/manifest-file'
+import { pluginIcon } from '../../catalog-icons/registry'
 import { livePages } from '../../live-pages'
 import { CompatibilityReports, type CompatibilitySources } from '../../plugins/compatibility-report'
 import { listPendingHookApprovals } from '../../sync/hook-approvals'
@@ -12,6 +15,13 @@ export function registerCompatibilityIPC(sources: Pick<CompatibilitySources, 'co
   reports?.dispose() // a host started again answers with its own sources
   const current = reports = new CompatibilityReports({
     ...sources,
+    localIcons: report => {
+      const installed = installedPluginRows()
+      for (const plugin of report.plugins) {
+        const dir = installed[plugin.id]?.[0]?.installPath
+        plugin.iconKey = dir ? pluginIcon(dir, findPluginManifest(dir)?.manifest.icon) : undefined
+      }
+    },
     waiting: () => listPendingHookApprovals(true),
     announce: () => {
       for (const page of livePages()) emitPageEvent(page, 'plugins:compatibility-changed')

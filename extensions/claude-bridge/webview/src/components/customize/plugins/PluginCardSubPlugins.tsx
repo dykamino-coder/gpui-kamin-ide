@@ -9,7 +9,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginCard.module.css'
 import { ownErrors } from '../../../lib/own-errors'
 
-type SubPlugin = Pick<MarketplacePlugin, 'name' | 'version' | 'description' | 'marketplace' | 'author' | 'isCached' | 'isInstalled' | 'installPath' | 'pluginPath' | 'counts' | 'isRemoteSource'>
+type SubPlugin = Pick<MarketplacePlugin, 'name' | 'iconKey' | 'version' | 'description' | 'marketplace' | 'author' | 'isCached' | 'isInstalled' | 'installPath' | 'pluginPath' | 'counts' | 'isRemoteSource'>
 
 interface Props {
   installPath?: string
@@ -83,7 +83,7 @@ export function PluginCardSubPlugins({
           {subPlugins && subPlugins.map((sp) => (
             <PluginCardComponent
               key={`${sp.marketplace}/${sp.name}`}
-              name={sp.name}
+              name={sp.name} iconKey={sp.iconKey}
               version={sp.version}
               description={sp.description}
               marketplace={sp.marketplace}

@@ -3,6 +3,8 @@ import type { JSX } from 'preact'
 import type { PluginContents } from '@kamin/bridge-contracts/types'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import type { PluginContentItem } from '@kamin/bridge-contracts/plugin-contents'
+import { CatalogIcon } from '../shared/CatalogIcon'
 import styles from './PluginContentsPreview.module.css'
 import { ownErrors } from '../../../lib/own-errors'
 
@@ -55,7 +57,7 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
             <>
               <Section
                 icon="fa-graduation-cap"
-                label="Skills"
+                label="Skills" pluginName={name} pluginIconKey={contents.iconKey}
                 items={contents.skills}
               />
               <Section
@@ -76,8 +78,11 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
                     MCP servers ({contents.mcpServers.length})
                   </div>
                   <div class={styles.mcpList}>
-                    {contents.mcpServers.map(name => (
-                      <span key={name} class={styles.mcpBadge}>{name}</span>
+                    {contents.mcpServers.map((server, index) => (
+                      <span key={server} class={styles.mcpBadge}>
+                        <CatalogIcon small name={server} iconKey={contents.serverIcons?.[index] ?? undefined}
+                          pluginIconKey={contents.iconKey} pluginName={name} />{server}
+                      </span>
                     ))}
                   </div>
                 </div>
@@ -118,10 +123,12 @@ export function PluginContentsPreview({ dir, name, marketplace }: { dir: string;
 }
 
 function Section({
-  icon, label, items, prefix,
+  icon, label, items, prefix, pluginName, pluginIconKey,
 }: {
   icon: string; label: string
-  items: { name: string; description?: string }[]
+  items: PluginContentItem[]
+  pluginName?: string
+  pluginIconKey?: string
   prefix?: string
 }): JSX.Element | null {
   if (!items.length) return null
@@ -134,7 +141,11 @@ function Section({
       <ul class={styles.itemList}>
         {items.map(it => (
           <li key={it.name} class={styles.item}>
-            <span class={styles.itemName}>{prefix || ''}{it.name}</span>
+            <span class={styles.itemName}>
+              {pluginName && <CatalogIcon small name={it.name} iconKey={it.iconKey}
+                pluginName={pluginName} pluginIconKey={pluginIconKey} />}
+              {prefix || ''}{it.name}
+            </span>
             {it.description && (
               <span class={styles.itemDesc}>{it.description}</span>
             )}

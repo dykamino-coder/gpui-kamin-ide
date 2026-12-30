@@ -28,6 +28,7 @@ interface Dependency {
 }
 
 interface Props {
+  iconKey?: string
   name: string
   version?: string
   description?: string
@@ -60,6 +61,7 @@ interface Props {
 
 export function PluginCard({
   name,
+  iconKey,
   version,
   description,
   marketplace,
@@ -128,7 +130,7 @@ export function PluginCard({
 
   return (
     <div class={styles.slot} data-plugin-slot=""><div class={styles.card}>
-      <PluginCardInfo title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
+      <PluginCardInfo iconKey={iconKey} title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
         source={authorDisplay} needsDependency={dependencies?.some(dep => !dep.installed || !dep.enabled)}
         issue={cloneFailed ? 'Files unavailable' : isBrokenMarketplace ? 'This is a marketplace of plugins'
           : isInstalled && !isCached ? 'Plugin files are not cached locally' : undefined} />
