@@ -37,7 +37,7 @@ beforeEach(() => {
     onElicitationRequest: on('elicitation-request'), onElicitationResolved: on('elicitation'), onPermissionRequest: on('permission-request'),
     onPermissionResolved: on('permission'), onAskUserQuestion: on('ask-request'), onAskUserResolved: on('askUser'),
   })
-  stopListening = listenToQuestions({ bridge: f.bridge } as unknown as ListenerPage)
+  stopListening = listenToQuestions({ bridge: f.bridge, role: 'chat' } as unknown as ListenerPage)
   tabs.value = [{ id: 'a', status: 'connected' }] as typeof tabs.value
   activeTabId.value = 'a'
   working(true)

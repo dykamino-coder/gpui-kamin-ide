@@ -1290,6 +1290,17 @@
     }
   },
   {
+    "id": "api:onQuestionsStanding",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:questions:standing"
+    ],
+    "sources": {
+      "packages/contracts/api-prompts.ts": 1
+    }
+  },
+  {
     "id": "api:onQuestionUndelivered",
     "status": "supported-in-browser-host",
     "provider": "routes",

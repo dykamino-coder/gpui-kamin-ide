@@ -4,7 +4,7 @@ import { installEngineSwitch } from '../../signals/engine-switch'
 import { activeTabId } from '../../signals/tabs'
 import { showToast } from '../../signals/toasts'
 import { beginQuestionSnapshot, cardTab, endQuestionSnapshot, settleQuestion, QUESTION_KINDS } from '../../signals/widgets'
-import { returnTyped } from '../../lib/question-leave'
+import { returnLeft, returnTyped } from '../../lib/question-leave'
 import { replaceTranscript } from '../../signals/jsonl'
 import { endUnanswered } from '../../signals/transcript-replacement'
 import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
@@ -25,7 +25,8 @@ export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
     if (event?.kind !== 'event') return
     if (event.channel === 'workspace:snapshot-end') {
       if (snapshotOf) endUnanswered(snapshotOf)
-      return endQuestionSnapshot(card => returnTyped(cardTab(card), card.type, card.requestId))
+      endQuestionSnapshot(card => returnTyped(cardTab(card), card.type, card.requestId))
+      return returnLeft()
     }
     if (event.channel !== 'workspace:snapshot-start') return
     beginQuestionSnapshot()
