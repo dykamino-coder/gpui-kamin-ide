@@ -2,6 +2,7 @@
 // here, every event in lifecycle-events.ts: the types refuse another one where
 // it is written, and lifecycleRecord checks the values again at run time, so no
 // arbitrary text reaches the file.
+import { conversationRefs } from '@kamin/bridge-contracts/bridge-log'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import os from 'node:os'
 import { CONTINUATION_FALLBACKS } from '../conversation/continuation'
@@ -189,15 +190,7 @@ function failureOf(error: unknown): string {
   return 'other'
 }
 
-/** Stable pseudonym of a CLI conversation id (INC-2026-0070). Unkeyed on
- *  purpose: the same id must map to the same ref across container recreations
- *  (the per-boot HMAC above cannot) and in the KaminIDE client's incident log,
- *  which computes the identical value. 48 bits of a domain-separated digest do
- *  not reveal a random UUID; only a holder of the raw id can confirm a match.
- *  Keep the domain string in sync with the client's copy. */
-export function conversationRef(id: string): string {
-  return createHash('sha256').update(`kamin-conversation-ref-v1:${id}`).digest('hex').slice(0, 12)
-}
+export const conversationRef = conversationRefs(createHash)
 
 /** The part of a journal line these fields may contribute, or undefined for an unlisted event. */
 export function lifecycleRecord(event: LifecycleEvent, fields: LifecycleFields): Record<string, unknown> | undefined {

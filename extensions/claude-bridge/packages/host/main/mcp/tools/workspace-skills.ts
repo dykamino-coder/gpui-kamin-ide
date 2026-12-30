@@ -1,5 +1,6 @@
 // Codex discovers text skills on the same host and in the same project as its Read tool.
 // Only catalog metadata crosses this call. Opening the instructions is a normal Read.
+import { isInside } from '../../utils/within-root'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import YAML from 'yaml'
@@ -19,11 +20,6 @@ interface Entry {
   source: string
   description: string
   file_path: string
-}
-
-function contained(root: string, target: string): boolean {
-  const rel = path.relative(root, target)
-  return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep)
 }
 
 // Bound time spent walking a marketplace package that declares "." as its
@@ -103,9 +99,9 @@ async function skillFiles(root: string, refs: string[], recursive: boolean, meta
     context?.signal?.throwIfAborted()
     if (--budget.remaining <= 0) { budget.incomplete = true; break }
     const location = path.resolve(root, ref)
-    if (!contained(root, location)) continue
+    if (!isInside(root, location)) continue
     const real = await fs.realpath(location).catch(() => null)
-    if (!real || !contained(realRoot, real)) continue
+    if (!real || !isInside(realRoot, real)) continue
     const stat = await fs.lstat(location).catch(() => null)
     if (stat?.isFile() && path.basename(location).toLowerCase() === 'skill.md') files.add(location)
     if (stat?.isDirectory()) {

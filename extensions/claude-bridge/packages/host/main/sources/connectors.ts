@@ -15,6 +15,26 @@ export interface ConnectorFiles {
   notes?: ReadonlyMap<string, string[]>
 }
 
+type Translate = (name: string, server: Json) => { entry: Json; registration?: Json; notes: string[] }
+
+/** Apply sources in order. A later definition replaces the entry and notes.
+ *  A registration is updated only when one was supplied. */
+export function connectorFiles(translate: Translate, sources: unknown[]): ConnectorFiles {
+  const mcpServers: Json = {}
+  const mcpOAuth: Json = {}
+  const notes = new Map<string, string[]>()
+  for (const source of sources) {
+    for (const [name, server] of Object.entries(objectOf(source))) {
+      if (!isObject(server)) continue
+      const connector = translate(name, server)
+      put(mcpServers, name, connector.entry)
+      if (connector.registration) put(mcpOAuth, name, connector.registration)
+      notes.set(name, connector.notes)
+    }
+  }
+  return { settings: {}, connectors: { mcpServers }, credentials: { mcpOAuth }, notes }
+}
+
 /** Of a project: its own connectors aside, what was agreed to. */
 const AGREED = ['enabledMcpjsonServers', 'disabledMcpjsonServers', 'enableAllProjectMcpServers', 'hasTrustDialogAccepted'] as const
 const AGREED_EVERYWHERE = AGREED.slice(0, 3)

@@ -6,11 +6,10 @@
 import { warnLog } from '../logging'
 import { sessionClosing } from '../hooks/session-end'
 import { registeredTimers } from '../utils/registered-timers'
-import { INTERACTIVE_TOOLS } from './interactive-tools'
+import { hasQuestion } from './person-waits'
 import { settleAbandonedTasks } from './mcp-tasks'
 import { interruptedTurn } from './restart-notice'
 import { closeSessionQueues } from './session-exit-queue'
-import { pendingMcpCalls } from './session-mcp-call'
 import { sessions } from './session-registry'
 import { destroySession } from './session-teardown'
 import { sessionWork } from './session-work'
@@ -29,14 +28,6 @@ const CHECK_MS = 5_000
 
 export const awayMs = (): number => Number(process.env.OCB_AWAY_MS || AWAY_MS)
 
-/** A question to the person costs nothing while it waits, and its card is worth keeping. */
-function asksPerson(session: PtySession): boolean {
-  if (session.pendingElicitations.size) return true
-  for (const call of pendingMcpCalls.values())
-    if (call.sessionId === session.id && (call.asked || INTERACTIVE_TOOLS.has(call.toolName))) return true
-  return false
-}
-
 /** A client that declared no tools and brought none has nothing the agent could miss. */
 const hasWorkplace = ({ host, registeredTools }: PtySession): boolean =>
   !host || host.tools.length > 0 || !!registeredTools?.length
@@ -51,7 +42,7 @@ export function watchAbsence(session: PtySession, allowed = awayMs()): void {
     if (!left || session.detachedAt !== left || session.teardown || sessions.get(session.id) !== session) return
     // Agents in the background answer while the chat itself rests.
     const works = !!sessionWork(session) || session.lastActivityAt.getTime() > deadline
-    if (!works || asksPerson(session)) {
+    if (!works || hasQuestion(session, 'pending')) {
       setTimeout(check, Math.min(CHECK_MS, allowed)).unref?.()
       return
     }

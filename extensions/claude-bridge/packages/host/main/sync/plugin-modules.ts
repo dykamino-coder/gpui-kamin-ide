@@ -2,6 +2,7 @@
 // Bridge server must hold their files: unlike command hooks, MCP servers and
 // monitors, the host cannot run them on the CLI's behalf.
 
+import { relativeWithin } from '../utils/within-root'
 import fs from 'fs'
 import path from 'path'
 import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manifest'
@@ -35,9 +36,8 @@ function toPosix(value: string): string {
 }
 
 function relativeInside(root: string, candidate: string): string | null {
-  const rel = path.relative(path.resolve(root), path.resolve(candidate))
-  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null
-  return toPosix(rel)
+  const rel = relativeWithin(root, candidate)
+  return rel ? toPosix(rel) : null
 }
 
 async function declaredModules(pluginRoot: string, manifest: Record<string, unknown>): Promise<string[]> {
