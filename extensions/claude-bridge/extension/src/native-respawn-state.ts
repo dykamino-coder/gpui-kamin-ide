@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { enqueueState, jsonChunks, replaceFile } from '@kamin/bridge-host/state-writer'
 import path from 'path'
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import type { KaminSession } from 'kaminide'
 import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { hostGeneration } from '@kamin/bridge-host/main/host-generation'
@@ -26,6 +26,8 @@ type RestoredTab = Pick<
 > & { nativeId?: string; off?: boolean }
 interface Snapshot {
   parent: number
+  run?: string | undefined
+  lineage?: string
   generation: number
   scope: string
   tabs: RestoredTab[]
@@ -33,10 +35,13 @@ interface Snapshot {
   activeNativeId?: string
 }
 
-/** A child-replacement journal, not cold-start session restoration. The parent
+/** A child-replacement journal, not cold-start session restoration. The shell
  * and credential scope must still match, and only a newer child can consume it.
  * Retained CEF pages therefore keep the same Bridge tab identities. */
 export class NativeRespawnState {
+  // Only a successful restore continues this family of page documents.
+  lineage: string = randomUUID()
+  private readonly run = process.env.KAMIN_SHELL_RUN
   private readonly file: string
   private readonly generation = hostGeneration()
   private lastSaved = ''
@@ -87,11 +92,12 @@ export class NativeRespawnState {
     if (
       !saved ||
       !Array.isArray(saved.tabs) ||
-      saved.parent !== process.ppid ||
+      (this.run ? saved.run !== this.run : saved.parent !== process.ppid) ||
       saved.generation >= this.generation ||
       saved.scope !== this.scope()
     )
       return false
+    if (saved.lineage) this.lineage = saved.lineage
     const nativeSessions = new Map(sessions.map((s) => [s.id, s]))
     const cfg = this.config()
     for (const tab of saved.tabs) {
@@ -131,6 +137,8 @@ export class NativeRespawnState {
     if (this.generation === 0) return // not the supervised native runtime
     const snapshot: Snapshot = {
       parent: process.ppid,
+      run: this.run,
+      lineage: this.lineage,
       generation: this.generation,
       scope: this.scope(),
       tabs: this.tm

@@ -49,8 +49,8 @@
     setTimeout(again,200); // a page that is being replaced is gone before this
   }
   // Nothing says why a request of the page failed; the shell is asked.
-  function alive(){
-    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminAlive:true,__view:V,document:d})})
+  function alive(resumed){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminAlive:true,__kaminResumed:resumed,__view:V,document:d})})
       .then(function(r){return r.text()}).then(function(status){if(status==='cancelled')cancelled()}).catch(function(){});
   }
   // The person was typing when the page loaded itself again: the keys of the
@@ -228,6 +228,16 @@
     // Once reverse delivery has failed, reject BEFORE any extension listener can run.
     // An action dispatched before failure may have an uncertain ACK; it is never replayed here.
     if(failed)return;
+    // Only the shell places this envelope on the ordered pull lane. Keep
+    // the renderer epoch and outgoing serial. Only host posts start at one.
+    if(e.resumeChat===true){
+      if(target&&e.owner===target.owner&&e.document!==target.document){
+        target=window.__kaminTarget={owner:e.owner,document:e.document};delivered=0;
+        window.dispatchEvent(new Event('kamin-host-replaced'));
+      }
+      if(matches(e))alive(e.document);
+      return;
+    }
     if(!matches(e)){ack(e,false);return}
     // An envelope is dispatched at most once per document; a repeat is only
     // confirmed. The host numbers its posts increasingly for a document's life.
@@ -244,8 +254,14 @@
     if(failed)return;
     for(var i=0;i<batch.length;i++){
       var e=batch[i];
-      if(!matches(e)){ack(e,false);continue}
       if(ready){D(e)}else{
+        if(e.resumeChat===true&&target&&e.owner===target.owner){
+          // Keep one control slot even at capacity. A repeated marker can
+          // already be waiting for DOM readiness with newer posts behind it.
+          if(q.some(function(item){return item.resumeChat===true&&item.document===e.document}))continue;
+          for(var j=0;j<q.length;j++)if(q[j].resumeChat!==true)ack(q[j],false);
+          q=[e];qBytes=0;continue;
+        }
         var bytes=size(JSON.stringify(e));
         if(q.length>=COUNT||qBytes+bytes>BYTES){ack(e,false)}else{q.push(e);qBytes+=bytes}
       }

@@ -71,6 +71,12 @@ void inv('get-version')
 sub('transport:undelivered', (channel, args) => {
   onUndelivered(String(channel), Array.isArray(args) ? args : [])
 })
+// The renderer and its editor survived. Ask the replacement for this
+// view's switch, pending questions and receipts as on a reveal.
+window.addEventListener('kamin-host-replaced', () => {
+  snd('chat:resume')
+  reconnectNonce.value++
+})
 sub('bridge:reconnected', () => {
   reconnectNonce.value++
 })
