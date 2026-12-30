@@ -1,7 +1,7 @@
 // Read a contributed color theme file (contributes.themes[].path) for the
 // renderer to apply. Themes are JSONC, may `include` a base theme (merged
 // base→derived), and carry workbench `colors` + TextMate `tokenColors`.
-import { readFileSync } from "node:fs"
+import { readFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { parse as parseJsonc } from "jsonc-parser"
 import { readTmThemeSettings } from "./tmtheme.js"
@@ -36,8 +36,8 @@ const DEFAULT_COLOR_VALUE = "default"
 // per language AND a Monaco that consumes the colours (it doesn't, standalone).
 // TextMate `tokenColors` already cover ~95% of highlighting; full semantic theming
 // is a separate feature (provider pipeline), not a theme-parser gap.
-export function readThemeFile(path: string): ThemeData {
-  const raw = readOne(path, new Set())
+export async function readThemeFile(path: string): Promise<ThemeData> {
+  const raw = await readOne(path, new Set())
   const isLight = raw.type === "light" || raw.type === "vs"
   return { type: isLight ? "light" : "dark", colors: raw.colors, tokenColors: raw.tokenColors }
 }
@@ -74,13 +74,13 @@ function convertLegacySettings(settings: ThemeTokenColor[]): { colors: Record<st
 }
 
 /** Read one theme file, recursively merging its `include` base first. */
-function readOne(path: string, seen: Set<string>): RawTheme {
+async function readOne(path: string, seen: Set<string>): Promise<RawTheme> {
   const abs = resolve(path)
   if (seen.has(abs)) return { type: undefined, colors: {}, tokenColors: [] }
   seen.add(abs)
-  const json = parseJsonc(readFileSync(abs, "utf8")) as Record<string, unknown>
+  const json = parseJsonc(await readFile(abs, "utf8")) as Record<string, unknown>
   const base = typeof json.include === "string"
-    ? readOne(resolve(dirname(abs), json.include), seen)
+    ? await readOne(resolve(dirname(abs), json.include), seen)
     : { type: undefined as unknown, colors: {}, tokenColors: [] as ThemeTokenColor[] }
 
   // Legacy format: a top-level `settings` array carries both colours + tokens.
@@ -97,7 +97,7 @@ function readOne(path: string, seen: Set<string>): RawTheme {
   if (Array.isArray(json.tokenColors)) tokenColors = json.tokenColors as ThemeTokenColor[]
   else if (typeof json.tokenColors === "string") {
     try {
-      const conv = convertLegacySettings(readTmThemeSettings(resolve(dirname(abs), json.tokenColors)))
+      const conv = convertLegacySettings(await readTmThemeSettings(resolve(dirname(abs), json.tokenColors)))
       colors = mergeColors(colors, conv.colors)
       tokenColors = conv.tokenColors
     } catch (err) {

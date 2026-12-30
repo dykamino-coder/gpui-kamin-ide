@@ -13,33 +13,52 @@ const stateBytes = (value: unknown): number => {
 export class WebviewStateCache extends Map<string, unknown> {
   constructor(private readonly store?: WebviewStore) { super() }
 
-  override get(key: string): unknown {
-    if (!super.has(key)) {
-      const state = this.store?.loadViewState?.(key)
-      if (state !== undefined) this.set(key, state)
-    } else {
-      const state = super.get(key)
-      super.delete(key)
-      super.set(key, state)
+  private readonly sizes = new Map<string, number>()
+  private bytes = 0
+
+  restore(key: string, current: () => boolean, resolve: (state: unknown) => void): void {
+    const cached = this.has(key)
+    const state = cached ? this.get(key) : this.store?.loadViewState?.(key)
+    const deliver = (value: unknown) => {
+      if (!current()) return
+      // A renderer snapshot (even an explicit clear) wins over a slow read.
+      if (this.has(key)) value = this.get(key)
+      if (value !== undefined || this.has(key)) this.remember(key, value)
+      resolve(value)
     }
-    return super.get(key)
+    if (state instanceof Promise) {
+      void state.catch((error: unknown) => { console.warn("[webview] cannot restore draft", error) })
+        .then(deliver).catch((error: unknown) => { console.warn("[webview] resolve failed", error) })
+    } else deliver(state)
   }
 
   override set(key: string, state: unknown): this {
+    this.store?.queueViewState?.(key, state)
+    this.remember(key, state)
+    return this
+  }
+
+  private discard(key: string): void {
+    this.bytes -= this.sizes.get(key) ?? 0
+    this.sizes.delete(key)
     super.delete(key)
+  }
+
+  private remember(key: string, state: unknown): void {
+    this.discard(key)
     super.set(key, state)
-    if (!this.store?.saveViewState) return this
-    let bytes = [...this.values()].reduce<number>((sum, value) => sum + stateBytes(value), 0)
+    if (!this.store?.saveViewState && !this.store?.queueViewState) return
+    const size = stateBytes(state)
+    this.bytes += size
+    this.sizes.set(key, size)
     for (const [oldKey, value] of this) {
-      if (this.size <= RECENT_STATES && bytes <= STATE_BYTES) break
+      if (this.size <= RECENT_STATES && this.bytes <= STATE_BYTES) break
       if (oldKey === key) continue
       try {
-        this.store.saveViewState(oldKey, value)
-        bytes -= stateBytes(value)
-        super.delete(oldKey)
+        this.store.saveViewState?.(oldKey, value)
+        this.discard(oldKey)
       } catch (error) { console.warn("[webview] retaining snapshot after failed eviction", error) }
     }
-    return this
   }
 
   /** Clean shutdown archives accepted values, including explicit clears. */
@@ -55,7 +74,7 @@ export class WebviewStateCache extends Map<string, unknown> {
   forgetOwner(extensionId: string, provider: string, viewId: string): void {
     for (const key of this.keys()) {
       const owner = ViewOwnerKey.parse(key)
-      if (owner?.extensionId === extensionId && owner.providerPath === provider && owner.viewId === viewId) super.delete(key)
+      if (owner?.extensionId === extensionId && owner.providerPath === provider && owner.viewId === viewId) this.discard(key)
     }
     this.store?.forgetViewStates?.(extensionId, provider, viewId)
   }

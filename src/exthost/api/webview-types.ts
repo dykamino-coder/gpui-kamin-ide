@@ -27,7 +27,7 @@ export interface PanelControls {
   owner?: string
   /** Logical document currently published by this mounted provider/panel. */
   document?: () => string
-  receiveMessage: (msg: unknown) => void
+  receiveMessage: (msg: unknown) => boolean
   setViewState: (active: boolean, visible: boolean, column?: number) => void
   /** The state the shell last gave the page, kept across its closing notice. */
   viewState?: () => { active: boolean; visible: boolean }
@@ -80,6 +80,7 @@ export interface WebviewStore {
   load: (root?: string | null) => PersistedPanel[]
   save: (panels: PersistedPanel[], root?: string | null) => void
   loadViewState?: (key: string) => unknown
+  queueViewState?: (key: string, state: unknown) => void
   saveViewState?: (key: string, state: unknown) => void
   forgetViewStates?: (extensionId: string, provider: string, viewId: string) => void
 }

@@ -2,11 +2,13 @@
 // index, watcher, workspace, sessions) and the renderer WS link, and
 // forks the ext-host CHILD for native-crash isolation. Split from kamin-host.ts
 // (now a thin role dispatcher) so the child path never statically pulls this.
-import { mkdirSync } from "node:fs"
+import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import type { HostFs } from "../exthost/host-services.js"
 import { exthostMethods } from "./exthost-bridge/parent-methods.js"
 import { forkExtHost } from "./exthost-bridge/parent.js"
+import { HOST_STOP_MS } from "./exthost-bridge/protocol.js"
+import { JsonStore } from "./json-store.js"
 import { EVT_FATAL, EVT_LEAVING, EVT_READY } from "./protocol.js"
 import type { RpcEndpoint } from "./rpc.js"
 import * as fsIo from "./services/file-io.js"
@@ -73,7 +75,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   // and its own globalStorage is roaming.
   process.env.KAMIN_CACHE_DIR = cacheDir
   const userExtDir = join(dataDir, "extensions")
-  mkdirSync(userExtDir, { recursive: true })
+  await mkdir(userExtDir, { recursive: true })
 
   let ws: WsRpcServer | null = null
   const notices: [string, unknown][] = []
@@ -89,6 +91,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const methods = buildServiceMethods({
     dataDir,
     cacheDir,
+    flushChild: () => exthost.flushStorage(),
     legacyWorkspacePath: argValue("legacy-workspace"),
     openFolderPath: argValue("open-folder"),
     broadcast,
@@ -126,7 +129,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   }))
   methods.set("kamin:diag:heapSnapshot", async () => {
     const dir = join(cacheDir, "heap")
-    mkdirSync(dir, { recursive: true })
+    await mkdir(dir, { recursive: true })
     const v8 = await import("node:v8")
     return {
       host: v8.writeHeapSnapshot(join(dir, `host-${process.pid}.heapsnapshot`)),
@@ -144,11 +147,16 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const stop = (): void => {
     if (stopping) return
     stopping = true
-    void exthost.dispose(leaving).then(() => {
-      disposeServices()
+    // One deadline, including extension cleanup. Begin saving parent edits
+    // now and collect any final changes from deactivation before exiting.
+    const child = exthost.dispose(leaving)
+    const deadline = setTimeout(() => { JsonStore.exitAfterDrain(false) }, HOST_STOP_MS)
+    void Promise.all([child, JsonStore.flushAll(true)]).then(async ([childSaved]) => {
+      const saved = await disposeServices()
+      clearTimeout(deadline)
       ws.close()
-      process.exit(0)
-    })
+      JsonStore.exitAfterDrain(saved && childSaved)
+    }).catch(() => { JsonStore.exitAfterDrain(false) })
   }
   // The shell closes this process's stdin when its window is gone, and the
   // system closes it if the shell died.

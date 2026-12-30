@@ -1,6 +1,7 @@
 //! Boot a real fixture extension only after parent and child reads recover.
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
+import type * as Promises from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
 import { JsonStore } from "../json-store.js"
@@ -12,12 +13,19 @@ import { runExtHostChild } from "./child.js"
 import { HOST_SEED, MIRROR_SESSIONS } from "./protocol.js"
 
 vi.mock("node:fs", { spy: true })
+// Drive busy reads with the same virtual clock before and after boot.
+vi.mock("node:fs/promises", async original => {
+  const fs = await original<typeof Promises>()
+  const sync = await import("node:fs")
+  return { ...fs, readFile: async (path: string, encoding?: BufferEncoding) =>
+    encoding ? await fs.readFile(path, encoding) : sync.readFileSync(path) }
+})
 vi.mock("./child-crash.js", () => ({ installChildCrashContainment: () => vi.fn() }))
 vi.mock("./compiled-code.js", () => ({ keepCompiledCode: vi.fn(), flushCompiledCode: vi.fn() }))
 const tmp = testDirectories()
 const fs = await vi.importActual<{ readFileSync: typeof readFileSync }>("node:fs")
-afterEach(() => {
-  disposeServices()
+afterEach(async () => {
+  await disposeServices()
   vi.mocked(readFileSync).mockReset()
   vi.unstubAllEnvs()
   vi.useRealTimers()

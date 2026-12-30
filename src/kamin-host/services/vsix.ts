@@ -5,8 +5,7 @@
 // shell out to it rather than pulling a JS zip dependency — same mechanism the
 // compat-corpus harness uses.
 import { execFile } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs"
-import { readFile, rm, stat } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises"
 import { extname, join, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import { movePath } from "./file-io.js"
@@ -15,8 +14,7 @@ import { movePath } from "./file-io.js"
 // install were done with `spawnSync`/`rmSync` — blocking the WHOLE host event
 // loop for the full extract/delete (arbitrarily long for a big extension), so
 // the entire UI went "Not Responding" during a sideload install. execFile + the
-// promise fs keep the loop responsive; the cheap one-shot fs ops (mkdir/mkdtemp/
-// stat/read) stay sync.
+// promise fs keep the loop responsive, including staging and manifest reads.
 const execFileAsync = promisify(execFile)
 
 const SYS_TAR = process.platform === "win32"
@@ -26,8 +24,8 @@ const SYS_TAR = process.platform === "win32"
 export interface InstalledExtension { dir: string; id: string }
 
 /** `publisher.name` id (+ a filesystem-safe folder name) from a manifest dir. */
-function readManifestId(extDir: string): string {
-  const manifest = JSON.parse(readFileSync(join(extDir, "package.json"), "utf8")) as Record<string, unknown>
+async function readManifestId(extDir: string): Promise<string> {
+  const manifest = JSON.parse(await readFile(join(extDir, "package.json"), "utf8")) as Record<string, unknown>
   const pub = typeof manifest.publisher === "string" ? manifest.publisher : "unknown"
   const name = typeof manifest.name === "string" ? manifest.name : "unnamed"
   return `${pub}.${name}`
@@ -60,9 +58,9 @@ function extractFailure(err: unknown): string {
 /** Extract a .vsix into `<userExtDir>/<id>`, overwriting any existing install of
  *  the same id. Returns the install dir + id. */
 export async function installVsixArchive(vsixPath: string, userExtDir: string): Promise<InstalledExtension> {
-  if (!existsSync(vsixPath)) throw new Error(`VSIX not found: ${vsixPath}`)
-  mkdirSync(userExtDir, { recursive: true })
-  const staging = mkdtempSync(join(userExtDir, ".staging-"))
+  try { await access(vsixPath) } catch { throw new Error(`VSIX not found: ${vsixPath}`) }
+  await mkdir(userExtDir, { recursive: true })
+  const staging = await mkdtemp(join(userExtDir, ".staging-"))
   try {
     // Pull only the `extension/` subtree → <staging>/extension/.
     try {
@@ -71,8 +69,8 @@ export async function installVsixArchive(vsixPath: string, userExtDir: string): 
       throw new Error(extractFailure(err), { cause: err })
     }
     const extracted = join(staging, "extension")
-    if (!existsSync(join(extracted, "package.json"))) throw new Error(NOT_AN_EXTENSION)
-    const id = readManifestId(extracted)
+    try { await access(join(extracted, "package.json")) } catch { throw new Error(NOT_AN_EXTENSION) }
+    const id = await readManifestId(extracted)
     const dir = join(userExtDir, safeFolder(id))
     assertInside(dir, userExtDir)
     // Use the same rollback as workspace moves. Its backup must outlive

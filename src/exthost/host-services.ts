@@ -124,6 +124,7 @@ export interface StorageHost {
   onSecretChange(extId: string, listener: (key: string) => void): () => void
   /** context.globalStorageUri dir (always present). */
   globalStorageDir(extId: string): string
+  prepareStorage?(extId: string): Promise<void>
   /** Host opt-in for importing pre-profile extension state. Unknown hosts opt out. */
   isDefaultProfile?(): boolean
   /** context.logUri dir (always present). */

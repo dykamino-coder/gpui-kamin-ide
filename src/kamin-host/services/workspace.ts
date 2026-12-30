@@ -47,14 +47,18 @@ export function initWorkspace(
 export function onWorkspaceRecovery(fn: () => void): void { store?.onRecovery(fn) }
 export function workspaceAvailable(): boolean { return store?.available ?? true }
 
-export function restoreWorkspace(legacyPath: string | null, openFolder?: string | null): WorkspaceFolderState {
+export function persistedFolder(legacyPath: string | null): string | null {
+  return store?.get().path ?? legacyPath
+}
+
+function restoreWorkspace(legacyPath: string | null, openFolder?: string | null): WorkspaceFolderState {
   if (!store) return current
   if (openFolder && existsSync(openFolder)) {
     current = { path: normalize(openFolder) }
     store.set({ path: current.path })
     return current
   }
-  const persisted = store.get().path ?? legacyPath
+  const persisted = persistedFolder(legacyPath)
   setWorkspaceFolderMirror(persisted && existsSync(persisted) ? normalize(persisted) : null)
   return current
 }
@@ -65,7 +69,7 @@ export function getWorkspaceFolder(): WorkspaceFolderState {
 
 /** Mirror the folder from the parent process (ext-host child) WITHOUT
  *  persisting — the parent owns `workspace.json`. Skips the existsSync gate
- *  (the parent already validated) and just updates state + notifies, so the
+ *  (the parent owns validation) and just updates state + notifies, so the
  *  child's config/storage services follow the open folder like in-process. */
 export function setWorkspaceFolderMirror(path: string | null): void {
   if (path === current.path) return
@@ -73,16 +77,13 @@ export function setWorkspaceFolderMirror(path: string | null): void {
   for (const fn of changeListeners) fn(current.path)
 }
 
-/** Set (or clear with `null`) the open folder. Validation is the
- *  caller's job for dialogs; we still refuse paths that don't exist. */
+/** Publish the selected project immediately. The parent checks for a missing
+ * directory asynchronously, scoped to this selection. */
 export function setWorkspaceFolder(path: string | null): WorkspaceFolderState {
-  if (path !== null && !existsSync(path)) return current
   const next = path === null ? null : normalize(path)
-  const changed = next !== current.path
+  if (next === current.path && store?.available && store.get().path === next) return current
   store?.set({ path: next })
   current = { path: next }
-  if (changed) {
-    for (const fn of changeListeners) fn(current.path)
-  }
+  for (const fn of changeListeners) fn(current.path)
   return current
 }

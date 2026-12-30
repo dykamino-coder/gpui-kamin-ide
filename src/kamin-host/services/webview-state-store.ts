@@ -4,69 +4,76 @@
 // tombstone beside it: it is never read again, and each later read or save of
 // that key retries the delete, so a re-enabled owner does not get the old draft.
 import { createHash, randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { ViewOwnerKey } from "../../exthost/api/webview-key.js"
-import { renameWithRetrySync } from "../rename.js"
+import { renameWithRetry } from "../rename.js"
 
 const directory = (root: string): string => join(root, "webview-view-states")
 const file = (root: string, key: string): string => join(directory(root), `${createHash("sha256").update(key).digest("hex")}.json`)
 const tombstone = (path: string): string => path.replace(/\.json$/, ".forgotten")
 
-/** Delete an archived snapshot; a file that stays behind is tombstoned. Returns whether it is gone. */
-function remove(path: string): boolean {
-  try { unlinkSync(path) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+function missing(error: unknown): boolean { return (error as NodeJS.ErrnoException).code === "ENOENT" }
+
+async function clearMarker(path: string): Promise<void> {
+  try { await unlink(tombstone(path)) }
+  catch (error) { if (!missing(error)) throw error }
+}
+
+async function remove(path: string): Promise<void> {
+  try { await unlink(path) }
+  catch (error) {
+    if (!missing(error)) {
+      await writeFile(tombstone(path), "", { flush: true })
       console.warn("[webview] cannot remove archived state; tombstoned", error)
-      try { writeFileSync(tombstone(path), "") } catch (marker) { console.warn("[webview] cannot tombstone archived state", marker) }
-      return false
+      return
     }
   }
-  try { unlinkSync(tombstone(path)) } catch { /* no tombstone, or retried on the next access */ }
-  return true
+  await clearMarker(path)
 }
 
-export function loadViewState(root: string, key: string): unknown {
-  if (existsSync(tombstone(file(root, key)))) {
-    remove(file(root, key))
-    return undefined
-  }
+export async function loadViewState(root: string, key: string): Promise<unknown> {
+  const path = file(root, key)
   try {
-    const value = JSON.parse(readFileSync(file(root, key), "utf8")) as { key?: string; state?: unknown }
+    await readFile(tombstone(path))
+    await remove(path)
+    return undefined
+  } catch (error) { if (!missing(error)) throw error }
+  try {
+    const value = JSON.parse(await readFile(path, "utf8")) as { key?: string; state?: unknown }
     return value.key === key ? value.state : undefined
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[webview] cannot read archived state", error)
+    if (!missing(error)) throw error
     return undefined
   }
 }
 
-export function saveViewState(root: string, key: string, state: unknown): void {
-  mkdirSync(directory(root), { recursive: true })
+export async function saveViewState(root: string, key: string, state: unknown): Promise<void> {
+  await mkdir(directory(root), { recursive: true })
   const target = file(root, key)
   const temporary = `${target}.${randomUUID()}.tmp`
   try {
-    writeFileSync(temporary, JSON.stringify({ key, state }), "utf8")
-    renameWithRetrySync(temporary, target)
-    try { unlinkSync(tombstone(target)) } catch { /* none: the new snapshot is the owner's */ }
-  } finally {
-    try { unlinkSync(temporary) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[webview] cannot remove temporary state", error)
-    }
+    await writeFile(temporary, JSON.stringify({ key, state }), { flag: "wx", flush: true, mode: 0o600 })
+    await renameWithRetry(temporary, target)
+    await clearMarker(target)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") void unlink(temporary).catch(() => undefined)
+    throw error
   }
 }
 
-export function forgetViewStates(root: string, extensionId: string, provider: string, viewId: string): void {
+export async function forgetViewStates(root: string, extensionId: string, provider: string, viewId: string): Promise<void> {
   let names: string[]
-  try { names = readdirSync(directory(root)) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[webview] cannot enumerate archived states", error)
-    return
-  }
+  try { names = await readdir(directory(root)) }
+  catch (error) { if (!missing(error)) throw error; return }
+  let failure: unknown
   for (const name of names.filter(name => /^[a-f0-9]{64}\.json$/.test(name))) {
     try {
       const path = join(directory(root), name)
-      const value = JSON.parse(readFileSync(path, "utf8")) as { key?: string }
+      const value = JSON.parse(await readFile(path, "utf8")) as { key?: string }
       const owner = value.key ? ViewOwnerKey.parse(value.key) : undefined
-      if (owner?.extensionId === extensionId && owner.providerPath === provider && owner.viewId === viewId) remove(path)
-    } catch (error) { console.warn("[webview] cannot read archived state", error) }
+      if (owner?.extensionId === extensionId && owner.providerPath === provider && owner.viewId === viewId) await remove(path)
+    } catch (error) { if (!missing(error)) failure = error }
   }
+  if (failure) throw new Error("Could not forget all archived states", { cause: failure })
 }

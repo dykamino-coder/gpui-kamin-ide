@@ -41,14 +41,30 @@ export function addEventSink(fn: SinkFn): () => void {
   follow()
   return () => {
     sinks.delete(fn)
+    if (!sinks.size && retiring) {
+      retiring.close()
+      retiring = undefined
+    }
     follow()
   }
+}
+
+// While the parent validates a different project, immediately suppress the old
+// events but retain the handle for the handover. Dropping the last handle
+// here would synchronously spawn a fresh Windows watcher on every switch.
+let retiring: Source | undefined
+export function suspendWorkspace(): void {
+  folder = null
+  retiring ??= retire()
 }
 
 /** The open folder. Null when none is open. */
 export function watchWorkspace(root: string | null): void {
   folder = root
-  follow()
+  try { follow() } finally {
+    retiring?.close()
+    retiring = undefined
+  }
 }
 
 /** Watches the open folder while somebody listens. */

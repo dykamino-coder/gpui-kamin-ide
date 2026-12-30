@@ -2,7 +2,7 @@
 // (VS Code supports both the inline array and a path to a `.tmTheme`). The file
 // is either JSON or an Apple XML plist; both carry a `settings` array in the
 // legacy theme shape ({ scope?, settings: { foreground/background/fontStyle } }).
-import { readFileSync } from "node:fs"
+import { readFile } from "node:fs/promises"
 import { parse as parseJsonc } from "jsonc-parser"
 import type { ThemeTokenColor } from "./theme.js"
 
@@ -71,8 +71,8 @@ function parsePlist(xml: string): PlistValue | undefined {
 }
 
 /** Read a `.tmTheme` (JSON or XML plist) → its `settings` array (legacy shape). */
-export function readTmThemeSettings(path: string): ThemeTokenColor[] {
-  const content = readFileSync(path, "utf8")
+export async function readTmThemeSettings(path: string): Promise<ThemeTokenColor[]> {
+  const content = await readFile(path, "utf8")
   const head = content.trimStart()
   if (head.startsWith("{") || head.startsWith("[")) {
     const j = parseJsonc(content) as unknown

@@ -154,6 +154,7 @@ export class Webviews {
     this.resolvedViews.add(stateKey)
     this.activeViews.set(viewId, stateKey)
     const { resolvedHtml } = this
+    let resolving = true
     let disposed = false
     let cancelResolve = (): void => { /* set once the provider is called */ }
     const isCurrent = (): boolean => !disposed && this.workspace.active() && this.workspace.projectOf(viewId) === identity.project && this.viewProviders.get(viewId) === registration && this.activeViews.get(viewId) === stateKey && this.resolvedViews.has(stateKey)
@@ -211,7 +212,11 @@ export class Webviews {
     }
     this.panels.set(stateKey, {
       document: () => `${identity.generation}:${state.revision}`,
-      receiveMessage: (msg) => { recv.fire(msg) },
+      receiveMessage: msg => {
+        if (resolving) return this.early.keep(stateKey, msg)
+        recv.fire(msg)
+        return true
+      },
       viewState: () => ({ active: state.visible, visible: state.visible }),
       setViewState: (_active, visible) => {
         this.mountedViews.set(viewId, visible)
@@ -224,6 +229,7 @@ export class Webviews {
       fireDispose: () => {
         disposed = true
         cancelResolve()
+        if (resolving) this.early.take(stateKey)
         this.closedPages.delete(stateKey)
         this.posts.purge(stateKey) // renderer already dropped this owner's iframe
         this.panels.delete(stateKey)
@@ -233,10 +239,11 @@ export class Webviews {
         onDispose.fire()
       },
     })
-    cancelResolve = resolveMountedProvider(registration.provider, view, this.viewStates.get(stateKey), () => { if (isCurrent()) this.panels.get(stateKey)?.fireDispose() })
-    // Legacy renderer messages before registration have no owner. They may be
-    // adopted only inside this project; the workspace barrier clears them.
-    for (const msg of [...this.early.take(viewId), ...this.early.take(stateKey)]) recv.fire(msg)
+    this.viewStates.restore(stateKey, isCurrent, saved => {
+      resolving = false
+      cancelResolve = resolveMountedProvider(registration.provider, view, saved, () => { if (isCurrent()) this.panels.get(stateKey)?.fireDispose() })
+      for (const msg of [...this.early.take(viewId), ...this.early.take(stateKey)]) recv.fire(msg)
+    })
   }
 
   createPanel(viewType: string, title: string, showOptions: unknown, options: CreateWebviewOptions, extensionRoot?: string, restoreState?: unknown, ownerExtId?: string) {

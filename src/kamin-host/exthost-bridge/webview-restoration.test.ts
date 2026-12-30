@@ -8,7 +8,7 @@ import type { MessagePortLike } from "../port.js"
 import type { RpcFrame } from "../protocol.js"
 import { RpcEndpoint } from "../rpc.js"
 import { initConfig } from "../services/config.js"
-import { initStorage } from "../services/storage.js"
+import { initStorage, loadWebviewState, saveWebviewState } from "../services/storage.js"
 import { loadViewState, saveViewState } from "../services/webview-state-store.js"
 import { testDirectories } from "../test-directories.js"
 import { buildInvokeTable } from "./child-invoke.js"
@@ -76,7 +76,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused),
     sessionsHost: buildSessionsHost(deps),
     webviewStore: { load: () => [{ ...(activation === "legacy" ? {} : { extensionId: "audit.restoration" }), viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
-      loadViewState: key => loadViewState(root, key), saveViewState: (key, state) => { saveViewState(root, key, state) } },
+      loadViewState: loadWebviewState, queueViewState: saveWebviewState },
   })
   try {
     const [parent, child] = endpoints()
@@ -96,7 +96,12 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     // The one that clicked learns why nothing opened.
     await expect(host.executeCommand("revealFileInOS", { fsPath: "C:\\gone" })).rejects.toThrow("no such file or folder: C:\\gone")
     await call("kamin:webview:restore")
-    if (activation === "startup") await host.executeCommand("audit.register")
+    if (activation === "startup") {
+      // Startup activation runs independently of the RPC table. The command is
+      // registered dynamically, with no onCommand activation in this fixture.
+      await expect.poll(() => host.listExtensions().find(ext => ext.id === "audit.restoration")?.active).toBe(true)
+      await host.executeCommand("audit.register")
+    }
     await expect.poll(() => publications).toContainEqual(expect.objectContaining({ html: "restored-without-command" }))
     expect(choices).toHaveLength(0)
     await call("kamin:webviewView:resolve", "audit.form", { provider: extensionRoot, state: { draft: "from Rust" } })
@@ -115,11 +120,12 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
     })
     // GPUI shutdown drains through RPC while the child is still alive, before dispose.
     const key = new ViewOwnerKey("audit.restoration", extensionRoot, "audit.form", null).storage()
-    saveViewState(root, key, { draft: "old archived form" })
-    expect(await call("kamin:webview:persistState", "audit.form", undefined, extensionRoot, false)).toBe(true)
-    expect(loadViewState(root, key)).toEqual({ draft: "old archived form" })
     expect(await call("kamin:webview:flushState")).toBe(true)
-    expect(loadViewState(root, key)).toBeUndefined()
+    await saveViewState(root, key, { draft: "old archived form" })
+    expect(await loadViewState(root, key)).toEqual({ draft: "old archived form" })
+    expect(await call("kamin:webview:persistState", "audit.form", undefined, extensionRoot, false)).toBe(true)
+    expect(await call("kamin:webview:flushState")).toBe(true)
+    expect(await loadViewState(root, key)).toBeUndefined()
     await host.setExtensionEnabled("audit.restoration", false)
     expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toEqual([{ id: "audit.cold", provider: extensionRoot, extensionId: "audit.restoration" }])
     await host.uninstallExtension("audit.restoration")

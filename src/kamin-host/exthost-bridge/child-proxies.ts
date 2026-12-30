@@ -36,6 +36,12 @@ export interface ChildDeps {
 export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
   const { call, requestRenderer } = deps
   const mutate = async (action: string, path: string, ...args: unknown[]) => {
+    const dir = storage.preparingStorage(path)
+    if (dir) await dir
+    if (action === "rename" || action === "copy") {
+      const target = storage.preparingStorage(args[0] as string)
+      if (target) await target
+    }
     if (action !== "copy") storage.checkStoragePath(path)
     if (action === "rename" || action === "copy") storage.checkStoragePath(args[0] as string)
     await call(HOST_FS, action, path, ...args)
@@ -59,6 +65,8 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       // Create-only publication must stay inside a single filesystem operation.
       recycler: () => recycler(storage.checkStoragePath),
       createExclusive: async (p, data) => {
+        const dir = storage.preparingStorage(p)
+        if (dir) await dir
         storage.checkStoragePath(p)
         await writeBytes(p, data, false);
       },
@@ -108,6 +116,7 @@ export function buildStorageHost(requestRenderer: SecretRelay): StorageHost {
     secretDelete: (extId, key) => { storage.secretDelete(extId, key) },
     secretKeys: (extId) => storage.secretKeys(extId),
     onSecretChange: (extId, fn) => storage.onSecretChange(extId, fn),
+    prepareStorage: storage.prepareStorage,
     globalStorageDir: (extId) => storage.globalStorageDir(extId),
     isDefaultProfile: () => storage.isDefaultProfile(),
     logDir: (extId) => storage.logDir(extId),

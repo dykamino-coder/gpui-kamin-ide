@@ -7,7 +7,7 @@ import { findWarmSearch } from "../../../extensions/claude-bridge/packages/host/
 import type * as treeWatcherModule from "../../../extensions/claude-bridge/packages/host/tree-watcher.js"
 import type { TreeSaid, TreeWanted } from "../../../extensions/claude-bridge/packages/host/tree-watcher.js"
 import { testDirectories } from "../test-directories.js"
-import { addEventSink, type FsEvent, watchWorkspace } from "./watcher.js"
+import { addEventSink, type FsEvent, suspendWorkspace, watchWorkspace } from "./watcher.js"
 
 const mocks = vi.hoisted((): { watcher: unknown } => ({ watcher: null }))
 vi.mock("../../../extensions/claude-bridge/packages/host/tree-watcher.js", async original => ({
@@ -49,6 +49,18 @@ function standIn() {
   tell({ event: "ready" })
   return { tell: (said: TreeSaid) => { tell(said) }, wanted, closed }
 }
+
+it("stops old events but keeps the process across a delayed folder check", () => {
+  const { closed } = standIn()
+  suspendWorkspace()
+  suspendWorkspace()
+  expect(closed).not.toHaveBeenCalled()
+  watchWorkspace(tmp())
+  expect(closed).toHaveBeenCalledOnce()
+  suspendWorkspace()
+  watchWorkspace(null)
+  expect(closed).toHaveBeenCalledTimes(2)
+})
 
 it("takes the paths of the other process as the events of the system", async () => {
   const { tell, wanted, closed } = standIn()

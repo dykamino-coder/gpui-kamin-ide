@@ -1,5 +1,7 @@
 // B9 persistence — globalState/workspaceState Memento semantics, per-folder
 // workspaceState isolation, secrets + change events, and the storage dirs.
+import { existsSync } from "node:fs"
+import { join } from "node:path"
 import { beforeEach, describe, expect, it } from "vitest"
 import { JsonStore } from "../json-store.js"
 import { testDirectories } from "../test-directories.js"
@@ -68,6 +70,24 @@ describe("storage (B9)", () => {
     const folder = tmp()
     setWorkspaceFolder(folder)
     expect(storage.storageDir(EXT)).toMatch(/workspaceStorage/)
+  })
+
+  it("joins pending directory creation for a new workspace only", async () => {
+    await storage.prepareStorage(EXT)
+    const folder = tmp()
+    setWorkspaceFolder(folder)
+    const path = storage.storageDir(EXT)
+    if (!path) throw new Error("Missing workspace path")
+    const pending = storage.preparingStorage(join(path, "draft"))
+    expect(pending).toBeDefined()
+    expect(storage.preparingStorage(join(folder, "unrelated"))).toBeUndefined()
+    setWorkspaceFolder(null)
+    expect(() => { storage.checkStoragePath(path) }).toThrow(/Workspace changed/)
+    setWorkspaceFolder(folder)
+    expect(storage.preparingStorage(path)).toBe(pending)
+    await pending
+    expect(existsSync(path)).toBe(true)
+    expect(storage.preparingStorage(path)).toBeUndefined()
   })
 
   it("globalState survives a re-open of the same data dir", () => {

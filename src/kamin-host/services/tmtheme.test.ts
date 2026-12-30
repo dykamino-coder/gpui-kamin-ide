@@ -40,8 +40,8 @@ const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>`
 
 describe("readTmThemeSettings", () => {
-  it("parses an XML plist .tmTheme into the legacy settings array", () => {
-    const s = readTmThemeSettings(write("a.tmTheme", PLIST))
+  it("parses an XML plist .tmTheme into the legacy settings array", async () => {
+    const s = await readTmThemeSettings(write("a.tmTheme", PLIST))
     expect(s).toHaveLength(2)
     expect(s[0]?.settings.background).toBe("#1e1e1e")
     expect(s[0]?.settings.foreground).toBe("#d4d4d4")
@@ -50,22 +50,22 @@ describe("readTmThemeSettings", () => {
     expect(s[1]?.settings.fontStyle).toBe("italic")
   })
 
-  it("decodes XML entities in values", () => {
+  it("decodes XML entities in values", async () => {
     const xml = PLIST.replace("comment", "string &amp; punctuation")
-    const s = readTmThemeSettings(write("b.tmTheme", xml))
+    const s = await readTmThemeSettings(write("b.tmTheme", xml))
     expect(s[1]?.scope).toBe("string & punctuation")
   })
 
-  it("parses a JSON .tmTheme with a top-level settings array", () => {
+  it("parses a JSON .tmTheme with a top-level settings array", async () => {
     const json = JSON.stringify({ name: "J", settings: [{ settings: { foreground: "#fff" } }, { scope: "keyword", settings: { foreground: "#569cd6" } }] })
-    const s = readTmThemeSettings(write("c.json", json))
+    const s = await readTmThemeSettings(write("c.json", json))
     expect(s).toHaveLength(2)
     expect(s[1]?.scope).toBe("keyword")
   })
 
-  it("parses a JSON file whose root IS the tokenColors array", () => {
+  it("parses a JSON file whose root IS the tokenColors array", async () => {
     const json = JSON.stringify([{ scope: "variable", settings: { foreground: "#9cdcfe" } }])
-    const s = readTmThemeSettings(write("d.json", json))
+    const s = await readTmThemeSettings(write("d.json", json))
     expect(s[0]?.scope).toBe("variable")
   })
 })

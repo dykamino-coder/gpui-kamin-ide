@@ -2,9 +2,11 @@
 // WebSocket link and orchestrates the workspace lifecycle (the watch
 // follows the open folder). Split from `kamin-host.ts` so the entry
 // stays a thin boot file.
-import { existsSync, readFileSync, rm } from "node:fs"
+import { existsSync, rm } from "node:fs"
+import { readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { disposeWarmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
+import { confirmWrites } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { setStoreReporter } from "../store-recovery.js"
@@ -28,7 +30,7 @@ const BRIDGE_EXT_ID = "dykamino-studio.claude-bridge"
  *  to the default localhost server. This lives host-side because only the host
  *  knows the data dir; reading the file directly (rather than via the ext-host)
  *  keeps it available even under crash isolation, where the child owns config. */
-function readBridgeServerUrl(dataDir: string): string | null {
+async function readBridgeServerUrl(dataDir: string): Promise<string | null> {
   try {
     const file = join(dataDir, "globalStorage", BRIDGE_EXT_ID, "open-claude-bridge-config.json")
     // The extension's ConfigStore persists `{ config: { serverUrl, token }, … }` —
@@ -37,7 +39,7 @@ function readBridgeServerUrl(dataDir: string): string | null {
     // http://localhost:3456, so a REMOTE server never got its update check (the
     // bug hid locally, where the fallback happens to be the real server).
     // The flat read stays as a fallback for any legacy/flat file.
-    const raw = JSON.parse(readFileSync(file, "utf8")) as {
+    const raw = JSON.parse(await readFile(file, "utf8")) as {
       config?: { serverUrl?: unknown }
       serverUrl?: unknown
     }
@@ -53,6 +55,7 @@ export interface ServiceBootOptions {
   /** LOCAL app data — rebuildable caches live here, never in the
    *  roaming profile. Falls back to dataDir on an older shell. */
   cacheDir?: string
+  flushChild?: () => Promise<boolean>
   legacyWorkspacePath: string | null
   /** Folder passed by Explorer "Open with KaminIDE" (`--open-folder`). When
    *  set + existing, it overrides the persisted workspace for this launch. */
@@ -89,16 +92,26 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // watch, no matter who triggered it (user picker, folder close, OR a
   // session switch below). The broadcast goes FIRST so the renderer's tree
   // re-roots instantly — the shell lists each folder itself.
+  let selection = 0
   const applyWorkspaceFolder = (path: string | null): void => {
-    // A session can point at a folder that was since deleted/moved. Without this,
-    // setWorkspaceFolder's existsSync guard would silently KEEP the previous
-    // folder and re-broadcast it — leaving the tree showing the PREVIOUS
-    // session's files after switching. Coerce a missing path to null so the tree
-    // clears to the empty state instead of lying with stale contents.
-    const target = path !== null && !existsSync(path) ? null : path
-    const next = workspace.setWorkspaceFolder(target)
-    broadcast("kamin:workspace:changed", next.path)
-    watcher.watchWorkspace(next.path)
+    const ticket = ++selection
+    const previous = workspace.getWorkspaceFolder().path
+    const target = workspace.setWorkspaceFolder(path).path
+    broadcast("kamin:workspace:changed", target)
+    if (!target) { watcher.watchWorkspace(null); return }
+    if (target !== previous) watcher.suspendWorkspace()
+    // Never leave the previous project's tree or storage active while a slow
+    // volume wakes. A late result may only affect its own selection (A-B-A).
+    const checked = (valid: boolean): void => {
+      if (ticket !== selection) return
+      if (valid) watcher.watchWorkspace(target)
+      else applyWorkspaceFolder(null)
+    }
+    void stat(target).then(info => { checked(info.isDirectory()) }, (error: unknown) => {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "ENOENT" || code === "ENOTDIR") checked(false)
+      else if (ticket === selection) watcher.watchWorkspace(target)
+    })
   }
 
   // Explorer "Open with KaminIDE" while the app was closed: a new session in that
@@ -118,9 +131,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     const folder = active ?? launchFolder
     if (folder) applyWorkspaceFolder(folder)
     else {
-      const { path } = workspace.restoreWorkspace(opts.legacyWorkspacePath)
-      broadcast("kamin:workspace:changed", path)
-      watcher.watchWorkspace(path)
+      applyWorkspaceFolder(workspace.persistedFolder(opts.legacyWorkspacePath))
     }
   })
   let awaitingInitial = !sessions.sessionsAvailable()
@@ -173,9 +184,9 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:sessions:reorder", (id, beforeId) => sessions.moveSessionBefore(id as string, beforeId as string | null))
   methods.set("kamin:sessions:setState", (id, st, reply) =>
     sessionWrite(id, reply, () => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1])))
-  // Синхронный сброс JsonStore на диск: шелл зовёт на выходе — Job Object
-  // убивает node раньше 200мс-дебаунса, и последний лейаут сессии терялся.
-  methods.set("kamin:sessions:flush", () => JsonStore.flushAllSync())
+  // The shell awaits this barrier before the Job Object can kill the host.
+  methods.set("kamin:sessions:flush", () =>
+    confirmWrites([JsonStore.flushAll(), opts.flushChild?.() ?? Promise.resolve(true)]))
   // Legacy Electron Bridge cleanup: re-import saved sessions before the shell
   // deletes the old app's config (guarantees nothing is lost).
   methods.set("kamin:bridge:reimportSessions", () => sessions.reimportBridgeSessions())
@@ -189,8 +200,9 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 }
 
 /** App-quit path. */
-export function disposeServices(): void {
-  JsonStore.flushAllSync()
+export async function disposeServices(): Promise<boolean> {
+  const saved = await JsonStore.flushAll(true)
   watcher.watchWorkspace(null)
   disposeWarmSearch()
+  return saved
 }

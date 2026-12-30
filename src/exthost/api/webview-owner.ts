@@ -84,7 +84,7 @@ export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknow
   }
   if (owner !== undefined && owner !== key) return false
   const target = route.panels.get(key)
-  if (target) { target.receiveMessage(msg); return true }
+  if (target) return target.receiveMessage(msg)
   return route.early.keep(key, msg)
 }
 

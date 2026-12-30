@@ -16,13 +16,13 @@
 // ciphertext tied to the current user. Values without that marker are legacy /
 // fallback plaintext (sealed before this landed, or DPAPI unavailable).
 import { createHash } from "node:crypto"
-import { mkdirSync } from "node:fs"
+import { mkdir } from "node:fs/promises"
 import { isAbsolute, join, relative, sep } from "node:path"
 import { JsonStore } from "../json-store.js"
 import { isDefaultDataDir } from "./default-profile.js"
 import { repairFolders, repairGlobal, repairPanels, repairSecrets } from "./store-repairs.js"
-import * as viewStates from "./webview-state-store.js"
-import { getWorkspaceFolder } from "./workspace.js"
+import { ViewArchive } from "./view-archive.js"
+import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
 
 type Kv = Record<string, unknown>
 interface ExtStates { byExt: Record<string, Kv> }
@@ -37,6 +37,18 @@ interface WebviewPanelsState { byFolder: Record<string, PersistedWebviewPanel[]>
 const HASH_LEN = 16
 
 let dataRoot = ""
+let archive: ViewArchive | undefined
+const activated = new Set<string>()
+const preparing = new Map<string, Promise<void>>()
+function prepareDirectory(path: string): Promise<void> {
+  const current = preparing.get(path)
+  if (current) return current
+  const work = mkdir(path, { recursive: true }).then(() => undefined).finally(() => { preparing.delete(path) })
+  preparing.set(path, work)
+  return work
+}
+
+let stopPreparing: (() => void) | undefined
 export function isDefaultProfile(): boolean { return !!dataRoot && isDefaultDataDir(dataRoot) }
 let globalStore: JsonStore<ExtStates> | null = null
 let wsStore: JsonStore<WsStates> | null = null
@@ -49,6 +61,15 @@ const secretListeners = new Map<string, Set<(key: string) => void>>()
 
 export function initStorage(dataDir: string): void {
   dataRoot = dataDir
+  archive = new ViewArchive(dataDir)
+  activated.clear()
+  stopPreparing?.()
+  stopPreparing = onWorkspaceChange(() => {
+    for (const id of activated) {
+      const path = storageDir(id)
+      if (path) void prepareDirectory(path).catch((error: unknown) => { console.warn("Cannot prepare extension storage", error) })
+    }
+  })
   globalStore = new JsonStore<ExtStates>(dataDir, "global-state", { byExt: {} }, repairGlobal)
   wsStore = new JsonStore<WsStates>(dataDir, "workspace-state", { byFolder: {} }, repairFolders)
   secretStore = new JsonStore<SecretStates>(dataDir, "secrets", { byExt: {} }, repairSecrets)
@@ -68,9 +89,10 @@ export function saveWebviewPanels(panels: PersistedWebviewPanel[], root = getWor
   webviewPanelStore?.set({ byFolder: { ...all, [folderKey(root) ?? ""]: panels } })
 }
 
-export const loadWebviewState = (key: string): unknown => viewStates.loadViewState(dataRoot, key)
-export const saveWebviewState = (key: string, state: unknown): void => { viewStates.saveViewState(dataRoot, key, state) }
-export const forgetWebviewStates = (extensionId: string, provider: string, viewId: string): void => { viewStates.forgetViewStates(dataRoot, extensionId, provider, viewId) }
+export const loadWebviewState = (key: string): unknown => archive?.load(key)
+export const saveWebviewState = (key: string, state: unknown): void => { archive?.save(key, state) }
+export const forgetWebviewStates = (extensionId: string, provider: string, viewId: string): void => { archive?.forget(extensionId, provider, viewId) }
+export const flushWebviewStates = (closing = false) => archive?.flush(closing) ?? Promise.resolve(true)
 
 /** Stable short hash of the open folder, or null when no folder is open. */
 function folderKey(p = getWorkspaceFolder().path): string | null {
@@ -155,26 +177,39 @@ function fireSecret(extId: string, key: string): void {
 }
 
 // ── storage directories ──────────────────────────────────────
-function ensureDir(p: string): string {
-  mkdirSync(p, { recursive: true })
-  return p
+/** The context getters are synchronous. Prepare directories before activation,
+ * and start preparing the new workspace as soon as its mirror changes. */
+export async function prepareStorage(extId: string): Promise<void> {
+  activated.add(extId)
+  const paths = [globalStorageDir(extId), logDir(extId), storageDir(extId)]
+  await Promise.all(paths.filter((path): path is string => path !== null).map(prepareDirectory))
 }
 /** context.globalStorageUri — always available. */
 export function globalStorageDir(extId: string): string {
-  return ensureDir(join(dataRoot, "globalStorage", safeId(extId)))
+  return join(dataRoot, "globalStorage", safeId(extId))
 }
 /** context.logUri — always available. */
 export function logDir(extId: string): string {
-  return ensureDir(join(dataRoot, "logs", safeId(extId)))
+  return join(dataRoot, "logs", safeId(extId))
 }
 /** context.storageUri — null when no workspace folder is open (VS Code parity). */
 export function storageDir(extId: string): string | null {
   const fk = folderKey()
-  return fk ? ensureDir(join(dataRoot, "workspaceStorage", fk, safeId(extId))) : null
+  return fk ? join(dataRoot, "workspaceStorage", fk, safeId(extId)) : null
 }
 
 export function pendingStorage() {
   return [globalStore?.whenAvailable(), secretStore?.whenAvailable(), wsStore?.whenAvailable()]
+}
+
+/** A workspace.fs operation can arrive immediately after a folder switch.
+ * Only the directory containing this file can delay its request. */
+export function preparingStorage(path: string): Promise<void> | undefined {
+  if (!dataRoot || !preparing.size) return
+  const root = join(dataRoot, "workspaceStorage")
+  const [folder, extension] = relative(root, path).split(sep)
+  if (!folder || !extension || folder !== folderKey()) return
+  return preparing.get(join(root, folder, extension))
 }
 
 // A retained URI can outlive its workspace. Never mutate another folder's

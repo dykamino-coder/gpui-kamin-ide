@@ -120,7 +120,7 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
   host.panels.set(id, {
     owner,
     document: () => `${owner}:${state.revision}`,
-    receiveMessage: (msg) => { recv.fire(msg) },
+    receiveMessage: (msg) => { recv.fire(msg); return true },
     hostDispose: () => {
       if (state.disposed) return
       // Revocation must free capacity even if normal publication is saturated.

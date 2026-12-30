@@ -1,5 +1,6 @@
 //! A folder from Explorer opens as a session when the app was not running.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import type * as Promises from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
 import { buildServiceMethods, disposeServices } from "./services/index.js"
@@ -8,10 +9,17 @@ import * as workspace from "./services/workspace.js"
 import { testDirectories } from "./test-directories.js"
 
 vi.mock("node:fs", { spy: true })
+// Drive busy reads with the same virtual clock before and after boot.
+vi.mock("node:fs/promises", async original => {
+  const fs = await original<typeof Promises>()
+  const sync = await import("node:fs")
+  return { ...fs, readFile: async (path: string, encoding?: BufferEncoding) =>
+    encoding ? await fs.readFile(path, encoding) : sync.readFileSync(path) }
+})
 const tmp = testDirectories()
 const fs = await vi.importActual<{ readFileSync: typeof readFileSync }>("node:fs")
-afterEach(() => {
-  disposeServices()
+afterEach(async () => {
+  await disposeServices()
   vi.mocked(readFileSync).mockReset()
   vi.useRealTimers()
 })

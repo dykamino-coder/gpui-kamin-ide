@@ -8,7 +8,6 @@ import { noteExit } from "../../exthost/exit-reason.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
 import { settleWithin } from "../../exthost/loader-lifetime.js"
-import { JsonStore } from "../json-store.js"
 import { reviveCommandArg } from "../mcp-uri.js"
 import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_REVEAL_PATH, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
@@ -23,8 +22,9 @@ import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps
 import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import { shareEditorOptions } from "./editor-options.js"
+import { flushChildStorage } from "./flush-storage.js"
 import {
-  CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, CHILD_WATCHES,
+  CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, CHILD_WATCHES,
   type ExtHostSeed,
   HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
@@ -34,11 +34,12 @@ const MAX_EARLY_REJECTIONS = 512
 
 export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const lifetime: { shutdown?: () => Promise<void>; stopping?: boolean } = {}
+  endpoint.handle(CHILD_FLUSH, () => flushChildStorage())
   endpoint.handle(CHILD_STOP, async (why) => {
     noteExit(why)
     lifetime.stopping = true
     if (lifetime.shutdown && !await settleWithin(lifetime.shutdown(), CHILD_STOP_MS)) console.warn("Extension shutdown timed out")
-    JsonStore.flushAllSync()
+    return await flushChildStorage(true)
   })
   keepCompiledCode(process.env.KAMIN_CACHE_DIR)
   const call = <T,>(method: string, ...params: unknown[]): Promise<T> => endpoint.call<T>(method, ...params)
@@ -114,6 +115,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
 
   // Диагностика бюджета старта: сколько занимает подъём exthost до момента,
   // когда становится доступна таблица CHILD_INVOKE (до этого ВСЕ RPC ждут).
+  await config.initialSettings()
   const tStart = Date.now()
   if (lifetime.stopping) return
   const host = await startExtHost({
@@ -151,7 +153,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
       load: (root) => storage.loadWebviewPanels(root),
       save: (panels, root) => { storage.saveWebviewPanels(panels, root) },
       loadViewState: storage.loadWebviewState,
-      saveViewState: storage.saveWebviewState,
+      queueViewState: storage.saveWebviewState,
       forgetViewStates: storage.forgetWebviewStates,
     },
     sessionsHost: buildSessionsHost(deps),

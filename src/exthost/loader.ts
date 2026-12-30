@@ -19,9 +19,7 @@ import type { ExtensionFacade } from "./api/types.js"
 import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
 import { createVscodeApi, type VscodeApi } from "./api.js"
 import { forgetEsmApi, installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
-import {
-  makeContext, makeFacade, facadeSetActive, facadeSetExports,
-} from "./loader-context.js"
+import { makeContext, makeFacade, facadeSetActive, facadeSetExports } from "./loader-context.js"
 import { applyStaticContributions, applyCommandTitles, contributedWebviewIds } from "./loader-contributes.js"
 import {
   discoverExtensions, coerceManifestString, resolveExtensionMain, parseConfigDefaults,
@@ -202,6 +200,8 @@ export class ExtensionLoader {
       // This load runs the files on disk now, not a previous load's modules.
       evictCommonJs(this.requireFromHere.cache, extPath)
       const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p), nextLoad()) as ExtModule
+      if (isRetired(entry)) return
+      await this.opts.storage.prepareStorage?.(id)
       if (isRetired(entry)) return
       entry.module = ext
       const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, id)
