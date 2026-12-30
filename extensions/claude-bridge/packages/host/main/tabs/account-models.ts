@@ -1,7 +1,7 @@
 //! Один короткий запрос списков аккаунта, когда чату отказано и занять сокет не у кого.
 //! Сервер принимает engine:models с токеном до session:create. Чат остаётся на месте.
 import WebSocket from 'ws'
-import { readFrame, sessionEndpoint } from '@kamin/bridge-client/host'
+import { readFrame, sessionEndpoint, writeFrame } from '@kamin/bridge-client/host'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { AgentEngine, AgentPreferencesPayload, EngineModelsPayload } from '../../shared/types'
 import type { OpenTabs } from './open-tabs'
@@ -42,7 +42,7 @@ function start(open: OpenTabs, tab: Tab): Ask {
   }
   function send(engine: AgentEngine, preferences: boolean) {
     if (!current()) return finish()
-    socket.send(JSON.stringify({ type: 'engine:models', token, engine, preferences }))
+    writeFrame(socket, { type: 'engine:models', token, engine, preferences })
   }
   function ask(engine: AgentEngine, preferences: boolean) {
     if (waiting.has(engine) && (!preferences || needsAuth)) return
@@ -57,7 +57,7 @@ function start(open: OpenTabs, tab: Tab): Ask {
   socket.once('close', finish)
   socket.on('message', raw => {
     if (!current() || pending.get(tab) !== ask) return finish()
-    readFrame<Answer>(raw, frame => {
+    const result = readFrame<Answer>(raw, frame => {
       if (frame.type === 'engine:models') {
         const { type, engine, models, ...rest } = frame
         if (!engine || !Array.isArray(models)) return finish()
@@ -69,6 +69,7 @@ function start(open: OpenTabs, tab: Tab): Ask {
       }
       if (!waiting.size && !needsAuth) finish()
     })
+    if (result.kind === 'malformed' || result.kind === 'failed') finish()
   })
   return ask
 }

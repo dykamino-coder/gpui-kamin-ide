@@ -70,7 +70,7 @@ it('refreshes sign-in without an open menu and retries a refused chat just once'
   expect(requestEngineModels).toHaveBeenCalledWith('a', 'codex', true)
   preferences(false)
   act(() => receiveEngineModels({ engine: 'codex', models: [] }))
-  act(() => vi.advanceTimersByTime(30_000))
+  act(() => { vi.advanceTimersByTime(30_000) })
   expect(requestEngineModels).toHaveBeenCalledTimes(2)
   preferences(true)
   preferences(true)

@@ -1,21 +1,10 @@
-//! Проверяем путь через TabActs без запуска сессии или подключения к серверу.
-import { EventEmitter } from 'node:events'
-import { expect, it, vi } from 'vitest'
+//! Запрос к локальному двойнику сервера через TabActs без запуска чата.
+import { once } from 'node:events'
+import { WebSocketServer, type WebSocket } from 'ws'
+import { expect, it, vi, onTestFinished } from 'vitest'
 import { TabActs } from './tab-acts'
 import type { OpenTabs } from './open-tabs'
 
-const sockets = vi.hoisted(() => [] as TestSocket[])
-class TestSocket extends EventEmitter {
-  readyState = 0
-  send = vi.fn()
-  terminate = vi.fn()
-  constructor() { super(); sockets.push(this) }
-  reply(data: object) { this.emit('message', JSON.stringify(data)) }
-}
-vi.mock('ws', () => ({ default: class {
-  static OPEN = 1
-  constructor() { return new TestSocket() }
-} }))
 vi.mock('./attach', () => ({ wakeTab: vi.fn() }))
 
 function fixture() {
@@ -28,28 +17,48 @@ function fixture() {
   return { acts, byId, send, connection }
 }
 
-it('lists models and sign-in state with no live chat or engine start', () => {
-  const { acts, send, connection } = fixture()
+async function peer() {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0, path: '/ws/session' })
+  onTestFinished(() => {
+    for (const client of server.clients) client.terminate()
+    server.close()
+  })
+  await once(server, 'listening')
+  const address = server.address()
+  if (typeof address !== 'object' || !address) throw new Error('No test port')
+  const state = fixture()
+  state.byId.get('a')!.config.serverUrl = `http://127.0.0.1:${address.port}`
+  const frames: unknown[] = []
+  const connected = new Promise<WebSocket>(resolve => server.once('connection', socket => {
+    socket.on('message', raw => frames.push(JSON.parse(raw.toString())))
+    resolve(socket)
+  }))
+  return { ...state, frames, connected }
+}
+
+it('lists models and sign-in state with no live chat or engine start', async () => {
+  const { acts, send, connection, connected, frames } = await peer()
   acts.requestEngineModels('a', 'claude', true)
   acts.requestEngineModels('a', 'codex', false)
-  const socket = sockets.at(-1)!
-  socket.emit('open')
+  const socket = await connected
+  await vi.waitFor(() => expect(frames).toHaveLength(2))
   expect(connection.requestEngineModels).not.toHaveBeenCalled()
-  expect(socket.send.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+  expect(frames).toEqual([
     { type: 'engine:models', engine: 'claude', token: 'fixture', preferences: true },
     { type: 'engine:models', engine: 'codex', token: 'fixture', preferences: false },
   ])
-  socket.reply({ type: 'session:created', sessionId: 'other' })
-  socket.reply({ type: 'engine:models', engine: 'codex', models: [{ id: 'available' }] })
-  socket.reply({ type: 'engine:models', engine: 'claude', models: [] })
-  expect(socket.terminate).not.toHaveBeenCalled()
-  socket.reply({ type: 'agent:preferences', defaultEngine: 'codex' })
+  const closed = once(socket, 'close')
+  const reply = (data: object) => socket.send(JSON.stringify(data))
+  reply({ type: 'session:created', sessionId: 'other' })
+  reply({ type: 'engine:models', engine: 'codex', models: [{ id: 'available' }] })
+  reply({ type: 'engine:models', engine: 'claude', models: [] })
+  reply({ type: 'agent:preferences', defaultEngine: 'codex' })
+  await closed
   expect(send.mock.calls).toEqual([
     ['engine-models', 'a', { engine: 'codex', models: [{ id: 'available' }] }],
     ['engine-models', 'a', { engine: 'claude', models: [] }],
     ['agent-preferences', 'a', { defaultEngine: 'codex' }],
   ])
-  expect(socket.terminate).toHaveBeenCalledOnce()
 })
 
 it('borrows only a connected chat on this account', () => {
@@ -69,10 +78,14 @@ it('borrows only a connected chat on this account', () => {
   expect(own).toHaveBeenCalledWith('codex', true)
 })
 
-it('discards a late reply after the tab is closed', () => {
-  const { acts, byId, send } = fixture()
+it('discards a late reply after the tab is closed', async () => {
+  const { acts, byId, send, connected, frames } = await peer()
   acts.requestEngineModels('a', 'claude', false)
+  const socket = await connected
+  await vi.waitFor(() => expect(frames).toHaveLength(1))
   byId.clear()
-  sockets.at(-1)!.reply({ type: 'engine:models', engine: 'claude', models: [] })
+  const closed = once(socket, 'close')
+  socket.send(JSON.stringify({ type: 'engine:models', engine: 'claude', models: [] }))
+  await closed
   expect(send).not.toHaveBeenCalled()
 })
