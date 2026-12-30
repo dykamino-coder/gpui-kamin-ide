@@ -11,6 +11,7 @@ import type { TabEngine } from '../session/tab-engine.js'
 import type { TabPermissions } from '../session/tab-permissions.js'
 import type { SessionLink } from '../transport/link.js'
 import type { ChatHistoryStore } from './chat-history-store.js'
+import { rememberTail } from './muted-tail.js'
 import { nextState } from './connection-state.js'
 import type { ConversationDeletion } from './deletion.js'
 import { LeftCards } from './left-cards.js'
@@ -72,6 +73,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
   /** The server ends a session with `session:closed`, after its SessionEnd hooks. */
   endsWithReceipt = false
   private shown = false
+  private resumeTail: ReturnType<typeof rememberTail>
   private readonly frames = new FrameIdentity()
   private readonly resync = new ReconnectResync()
   private readonly help: SessionHelpSnapshots<readonly unknown[]>
@@ -120,14 +122,19 @@ export class TabSession<S extends TabSocket = TabSocket> {
   setMuted(muted: boolean): void {
     const { history } = this
     const returning = !muted && this.muted && this.shown
-    const behind = !muted && history.batcher.takeWithheld()
+    if (muted && !this.muted && this.shown) this.resumeTail = rememberTail(history)
     this.muted = muted
     history.batcher.setMuted(muted)
     if (muted) return
+    const resume = this.resumeTail
+    this.resumeTail = undefined
     this.shown = true
+    const count = history.batcher.missedMainRows
+    const behind = history.batcher.takeWithheld()
     const withheld = history.streams.takeWithheld()
-    if (returning && behind) history.replayJsonlToRenderer()
-    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, entry)
+    if (!returning) return
+    if (behind && !resume?.(count)) return history.replayJsonlToRenderer()
+    for (const entry of withheld) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, entry)
   }
 
   socketOpened(sock: S): void {
@@ -139,7 +146,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.idle.armSettle()
     // Only for the chat on screen: another one brings what it missed when it is shown.
     if (this.resync.opened(!this.muted)) {
-      try { emitPageEvent(this.window.webContents, 'bridge:reconnected') } catch { /* window gone */ }
+      try { emitPageEvent(this.window.webContents, 'bridge:reconnected', this.tabId) } catch { /* window gone */ }
     }
     // Defer session:create/resume until the external MCP servers have settled (see whenExternalToolsReady).
     // The gate is bounded and resolves instantly on a warm start / reconnect,
@@ -159,6 +166,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     const { connection, link, history, tools } = this
     const next = nextState(connection.state, state, this.identity.hold !== null, link.intentional)
     if (next.status !== 'authenticated' || next.sessionId !== connection.state.sessionId) {
+      this.resumeTail = undefined
       history.stopImageProgress()
       history.streams.clearCompaction()
     }
