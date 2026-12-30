@@ -633,7 +633,7 @@ pre.hljs-block::-webkit-scrollbar-corner,
   background: none;
   border: 0;
   padding: 0;
-  color: var(--text-link, var(--accent-primary));
+  color: var(--text-primary);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
