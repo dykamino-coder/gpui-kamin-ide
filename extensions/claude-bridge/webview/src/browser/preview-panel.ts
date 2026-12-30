@@ -1,6 +1,7 @@
 // Only the panel chrome lives here. The host owns mount/props and dev-server
 // availability and pushes `workspace:preview-state` over /bridge; the shared
 // preview view (browser-client) follows it and renders the remote.
+import { domButton } from '@kamin/bridge-ui/button'
 import type { HostPort } from '@kamin/bridge-browser-client/socket'
 import type { PreviewState } from '@kamin/bridge-browser-client/types'
 import { createPreviewView } from '@kamin/bridge-browser-client/preview/view'
@@ -36,9 +37,9 @@ export function installPreviewPanel(port: Required<Pick<HostPort, 'onHostMessage
   panel.hidden = separator.hidden = true
   const header = document.createElement('header')
   const title = document.createElement('strong')
-  const retry = document.createElement('button')
+  const retry = domButton(document, 'secondary', 'compact')
   retry.textContent = 'Reload preview'
-  const close = document.createElement('button')
+  const close = domButton(document, 'ghost', 'compact')
   close.textContent = 'Close preview'
   header.append(title, retry, close)
   const status = document.createElement('div')

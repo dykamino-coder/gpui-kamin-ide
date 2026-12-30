@@ -38,12 +38,22 @@ export function violations(path, source) {
       for (const hit of line.matchAll(pattern)) result.push({ kind, value: hit[0], line: i + 1 })
     }
   }
+  // DOM builders bypass JSX. Check whole expressions so a wrapped call cannot hide a control.
+  if (/\.[jt]sx?$/.test(path)) {
+    const code = lines.map(line => /^\s*\/\//.test(line) ? '' : line).join('\n')
+    const nodes = /\bcreateElement(?:<[^>]+>)?\s*\(\s*(['"\x60])(button|input|textarea|select|option|dialog|progress|meter)\1|\bsetAttribute\s*\(\s*['"]role['"]\s*,\s*['"](button|switch|checkbox|tab|menuitem)['"]/g
+    for (const hit of code.matchAll(nodes)) {
+      const value = hit[2] ? 'DOM ' + hit[2] : 'DOM role=' + hit[3]
+      result.push({ kind: 'control', value, line: code.slice(0, hit.index).split('\n').length })
+    }
+  }
   return result
 }
 
 export function audit() {
   const rows = {}
-  for (const dir of roots) for (const path of sources(dir)) {
+  const pages = [...roots.flatMap(dir => [...sources(dir)]), bridge + 'webview/browser.html']
+  for (const path of pages) {
     if (path === bridge + 'packages/ui/design.css') continue
     const found = violations(path, readFileSync(new URL(path, root), 'utf8'))
     if (found.length) rows[path] = found

@@ -39,35 +39,23 @@
 
 .terminal-context-menu {
   position: fixed;
-  background: var(--bg-secondary, var(--bg-raised));
+  background: var(--bg-sidebar, var(--bg-secondary));
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
-  padding: 4px 0;
+  padding: var(--space-1);
   z-index: 99999;
   min-width: 150px;
   box-shadow: var(--shadow-pop);
   font-size: var(--fs-tab);
 }
 .terminal-context-menu button {
-  border: 0;
-  background: transparent;
   width: 100%;
-  padding: 6px 14px;
+  justify-content: flex-start;
+  border-radius: var(--radius-sm);
   color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: inherit;
-  text-align: left;
 }
-.terminal-context-menu button:not(:disabled):hover,
 .terminal-context-menu button:focus-visible {
-  background: var(--bg-hover, var(--bg-surface));
-}
-.terminal-context-menu button:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: default;
+  outline-offset: -2px;
 }
 .terminal-context-menu i {
   width: 16px;

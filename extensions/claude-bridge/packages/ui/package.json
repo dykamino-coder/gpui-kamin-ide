@@ -5,6 +5,7 @@
   "description": "Browser UI pieces the Bridge webview and the server dashboard share: the Escape key router, the terminal console behaviour, base64 and the voice recording encoder. Source only; DOM, no framework.",
   "type": "module",
   "exports": {
+    "./button": "./button.ts",
     "./Button.module.css": "./Button.module.css",
     "./switch": "./switch.ts",
     "./strip": "./strip.ts",

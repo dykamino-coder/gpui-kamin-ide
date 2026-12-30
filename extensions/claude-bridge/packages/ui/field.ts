@@ -1,3 +1,14 @@
+// Native fields and their validation attributes in the browser and embedded pages.
+import styles from './Field.module.css'
+
+export function domInput(page: Document, label: string, type: 'text' | 'file'): HTMLInputElement {
+  const input = page.createElement('input')
+  input.type = type
+  input.className = styles.input
+  input.setAttribute('aria-label', label)
+  return input
+}
+
 // Place validation on the focus target, including custom menu triggers.
 // aria-required describes the field. The caller owns the submit policy.
 export interface FieldBinding {

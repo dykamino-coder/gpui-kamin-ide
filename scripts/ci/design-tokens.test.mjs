@@ -104,3 +104,12 @@ test('an unsaved dashboard field returns its single border to focus', () => {
   assert.match(read('packages/ui/Field.module.css'), /\.input\[data-dirty\]:not\(:focus\)\s*\{\s*border-color:/)
   assert.doesNotMatch(read('server/src/ui/src/components/config/CompactConfig.module.css'), /border-color:[^;]*!important/)
 })
+
+test('DOM actions and the sign-in page are subject to the same guard as JSX', () => {
+  const source = "document.createElement(\n 'button').setAttribute('role', 'menuitem')"
+  assert.deepEqual(violations('action.ts', source).map(({ value, line }) => [value, line]),
+    [['DOM button', 1], ['DOM role=menuitem', 2]])
+  assert.equal(violations('action.ts', "document.createElement('div')").length, 0)
+  assert.equal(violations('action.ts', "page.createElement('input')").length, 1)
+  assert.equal(violations('gate.html', '<button>Sign in</button>').length, 1)
+})
