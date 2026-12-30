@@ -59,7 +59,9 @@ export function bridgeHttpBase(serverUrl: string): string {
  *  the caller's); it bounds the body read too. `timedOut` tells a late answer
  *  from a cancel; `clear` ends it: the timer and every listener go. It ends by
  *  itself when it fires. The timer never keeps a process alive. */
-export function deadline(ms: number, ...signals: Array<Signal | undefined>) {
+export function deadline(ms: number, ...signals: Array<Signal | undefined>): {
+  signal: Signal; timedOut(): boolean; clear(): void; progress(): void
+} {
   const controller = new AbortController()
   const sources = signals.filter((signal): signal is Signal => signal !== undefined)
   let expired = false
