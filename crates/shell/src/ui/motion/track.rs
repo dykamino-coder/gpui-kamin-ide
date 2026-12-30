@@ -1,6 +1,6 @@
 //! One ground on its way: where it is, where it goes and whose it is.
 
-use super::spring::{Drop, steps};
+use super::spring::{Drop, LEADING, Spring, steps};
 use gpui::{Rgba, SharedString};
 
 /// A place along the way of a strip, and across it.
@@ -12,8 +12,22 @@ pub(super) struct Span {
     pub(super) thick: f32,
 }
 
+impl Span {
+    /// Two rows of a wrapping strip can have the very same x coordinates.
+    pub(super) fn overlap(self, other: Self) -> f32 {
+        let along = self.end.min(other.end) - self.start.max(other.start);
+        if along <= 0.0 {
+            return 0.0;
+        }
+        let across =
+            (self.side + self.thick).min(other.side + other.thick) - self.side.max(other.side);
+        along * (across / self.thick.min(other.thick).max(1.0)).clamp(0.0, 1.0)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Track {
+    side: Spring,
     drop: Drop,
     aim: Span,
     pub(super) color: Rgba,
@@ -58,6 +72,10 @@ impl Track {
             if afresh {
                 self.drop_it();
             }
+            self.side.to = span.side;
+            if self.drop.shown.at < 0.02 {
+                self.side.rest();
+            }
             self.drop.aim(span.start, span.end, false);
             self.of = Some(of.clone());
         }
@@ -69,6 +87,8 @@ impl Track {
 
     /// Its item stands at `span` now: the list was scrolled or resized.
     pub(super) fn stay(&mut self, span: Span) {
+        self.side.at += span.side - self.side.to;
+        self.side.to = span.side;
         self.drop.carry(span.start, span.end);
         self.aim = span;
     }
@@ -88,12 +108,26 @@ impl Track {
     pub(super) fn step(&mut self, dt: f32, jump: bool) {
         if jump {
             self.drop.arrive();
+            self.side.rest();
         }
-        steps(dt, |dt| self.drop.step(dt));
+        if self.side.at == self.side.to {
+            steps(dt, |dt| self.drop.step(dt));
+        } else {
+            steps(dt, |dt| {
+                self.drop.step(dt);
+                self.side.glide(LEADING, dt);
+            });
+        }
     }
 
     pub(super) fn moves(&mut self) -> bool {
-        self.drop.moves()
+        let moving = self.drop.moves();
+        if self.side.arrived(0.4, 8.0) {
+            self.side.rest();
+            moving
+        } else {
+            true
+        }
     }
 
     /// The place and the colour of this moment.
@@ -108,7 +142,7 @@ impl Track {
         let span = Span {
             start: self.drop.start.at,
             end: self.drop.end.at,
-            side: self.aim.side + (self.aim.thick - thick) / 2.0,
+            side: self.side.at + (self.aim.thick - thick) / 2.0,
             thick,
         };
         Some((span, color))
@@ -116,84 +150,5 @@ impl Track {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn span(start: f32) -> Span {
-        Span {
-            start,
-            end: start + 40.0,
-            side: 0.0,
-            thick: 30.0,
-        }
-    }
-
-    fn place(track: &Track) -> Option<f32> {
-        track.now().map(|(span, _)| span.start)
-    }
-
-    #[test]
-    fn a_ground_stays_with_its_item_when_the_list_moves() {
-        let mut track = Track::default();
-        let (a, b): (SharedString, SharedString) = ("a".into(), "b".into());
-        track.go(&a, span(0.0), Rgba::default(), true, true);
-        assert_eq!(place(&track), Some(0.0));
-        track.go(&a, span(-30.0), Rgba::default(), false, true);
-        assert_eq!(place(&track), Some(-30.0), "scrolled, not travelled");
-        assert!(!track.moves());
-        track.go(&b, span(50.0), Rgba::default(), false, true);
-        assert_eq!(place(&track), Some(-30.0), "it sets out from the last item");
-        track.step(0.016, false);
-        let before = place(&track).unwrap();
-        track.go(&b, span(60.0), Rgba::default(), false, true);
-        assert!((place(&track).unwrap() - before - 10.0).abs() < 0.01);
-        track.stay(span(80.0));
-        assert!((place(&track).unwrap() - before - 30.0).abs() < 0.01);
-        track.go(&a, span(200.0), Rgba::default(), true, true);
-        assert_eq!(place(&track), Some(200.0), "afresh");
-        track.drop_it();
-        assert_eq!(place(&track), None);
-    }
-
-    #[test]
-    fn no_passenger_frame_when_both_edges_stay_in_the_same_pixels() {
-        for scale in [0.85, 1.0, 1.25, 1.5, 1.875, 2.25] {
-            let mut track = Track::default();
-            let cell = span(300.0 / scale);
-            track.go(&"row".into(), cell, Rgba::default(), true, true);
-            track.drop.start.at -= 0.49 / scale;
-            assert_eq!(track.offset(scale), 0.0);
-            track.drop.start.at -= 0.02 / scale;
-            assert!((track.offset(scale) * scale + 0.5).abs() < 0.001);
-        }
-    }
-
-    #[test]
-    fn invisible_destination_keeps_the_pointer_spring() {
-        let mut track = Track::default();
-        let clear = Rgba::default();
-        track.go(&"selected".into(), span(0.0), clear, true, true);
-        track.go(
-            &"plain".into(),
-            span(50.0),
-            gpui::rgb(0xffffff),
-            false,
-            false,
-        );
-        assert_eq!(track.offset(1.0), -50.0);
-        track.step(0.05, false);
-        let (middle, _) = track.now().unwrap();
-        let center = (middle.start.round() + middle.end.round()) * 0.5;
-        assert!(center > 20.0 && center < 70.0);
-        assert!((track.offset(1.0) + 70.0 - center).abs() < 0.001);
-        track.go(&"selected".into(), span(0.0), clear, false, false);
-        let (reversed, _) = track.now().unwrap();
-        assert_eq!((reversed.start, reversed.end), (middle.start, middle.end));
-        assert!((track.offset(1.0) + 20.0 - center).abs() < 0.001);
-        for _ in 0..90 {
-            track.step(0.016, false);
-        }
-        assert!(!track.moves());
-        assert!(track.offset(1.0).abs() < 0.01);
-    }
-}
+#[path = "track_tests.rs"]
+mod tests;

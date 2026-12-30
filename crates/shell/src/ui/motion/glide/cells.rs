@@ -190,7 +190,7 @@ impl State {
         let mut color = None;
         for cell in self.cells.values() {
             let span = cell.span(axis);
-            let share = span.end.min(now.end) - span.start.max(now.start);
+            let share = now.overlap(span);
             if share > 0.0 {
                 let Some(own) = cell.hover() else {
                     masked += share;
@@ -223,9 +223,7 @@ impl State {
             let Some((now, _)) = track.now() else {
                 return 0.0;
             };
-            ((now.end.min(at.end) - now.start.max(at.start)) / (at.end - at.start).max(1.0))
-                .clamp(0.0, 1.0)
-                * track.opacity()
+            (now.overlap(at) / (at.end - at.start).max(1.0)).clamp(0.0, 1.0) * track.opacity()
         };
         share(&self.hover).max(share(&self.chosen))
     }

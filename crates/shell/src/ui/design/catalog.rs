@@ -38,29 +38,33 @@ pub(crate) fn header(state: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
         "Index",
         "Measurements",
     ];
+    let strip = pane::switch_strip("design-groups");
     let group = |name| {
         let chosen = state.group == name && state.query.is_empty();
-        let variant = if chosen { DsBtn::Primary } else { DsBtn::Ghost };
         let search = state.search.clone();
         let choose = send(CzEvent::DesignSample(DesignAction::Group(name)));
-        ds_btn(variant, name, name, p).on_press(move |window, cx| {
-            if let Some(input) = &search {
-                input.update(cx, |s, cx| s.set_value("", window, cx));
-            }
-            choose(window, cx);
-        })
+        let id = format!("design-group-{name}");
+        pane::switch_item(strip, id.clone(), name, chosen, p)
+            .child(crate::probe::registry::probe_area(id))
+            .on_press(move |window, cx| {
+                if let Some(input) = &search {
+                    input.update(cx, |s, cx| s.set_value("", window, cx));
+                }
+                choose(window, cx);
+            })
     };
     let search = super::samples_input::sample_input(state.search.as_ref(), false, p);
-    let buttons = div()
-        .flex()
+    let buttons = pane::switch(strip, p)
+        .min_w(px(0.0))
         .flex_wrap()
-        .gap(px(m::SPACE_1))
+        .gap(px(pane::TAB_GAP))
         .children(GROUPS.into_iter().map(group))
         .child(
-            ds_btn(DsBtn::Secondary, "design-bridge", "Bridge ↗", p).on_press(send(
+            pane::switch_item(strip, "design-bridge", "Bridge ↗", false, p).on_press(send(
                 CzEvent::SetCustomizeContribPage("claudeBridgeCzDesign".into()),
             )),
-        );
+        )
+        .child(strip.layer());
     div()
         .flex()
         .flex_col()

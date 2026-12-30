@@ -1,14 +1,12 @@
 //! Файловая колонка: блок файлов (редактор или веб-режим) и нижняя карта.
 //! Они скрываются независимо; оставшаяся карта занимает всю высоту.
 
-use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
 use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use crate::ui::pane;
 use crate::ui::webview_body::gap_wrap;
 use gpui::prelude::*;
@@ -138,11 +136,9 @@ impl RootView {
         const MODES: crate::ui::motion::glide::Strip = pane::switch_strip("file-modes");
         let item = |id: &'static str, text: &'static str, mode: &'static str, on: bool| {
             let tx = self.tx.clone();
-            pane::switch_item(MODES, id, text, on, p)
-                .focus_ring(id, 7.0, rgba(p.accent_primary))
-                .on_press(move |_, _| {
-                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode(mode)));
-                })
+            pane::switch_item(MODES, id, text, on, p).on_press(move |_, _| {
+                let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode(mode)));
+            })
         };
         pane::switch(MODES, p)
             .child(probe_area("file-mode-tabs"))

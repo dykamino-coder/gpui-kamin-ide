@@ -1,10 +1,8 @@
 //! Тулбар панели System log: поиск, фильтр уровней, «очистить».
 
-use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use crate::ui::logs::parts::{capitalize, filter_input, tool_btn};
 use crate::ui::pane;
 use gpui::prelude::*;
@@ -37,11 +35,9 @@ pub(crate) fn toolbar(
         let tx = tx.clone();
         let id = SharedString::from(format!("syslog-lvl-{l}"));
         levels = levels.child(
-            pane::switch_item(strip, id.clone(), capitalize(l), level == l, p)
-                .focus_ring(&id, 7.0, rgba(p.accent_primary))
-                .on_press(move |_, _| {
-                    let _ = tx.try_send(ShellEvent::Cz(CzEvent::SetSysLogLevel(l)));
-                }),
+            pane::switch_item(strip, id, capitalize(l), level == l, p).on_press(move |_, _| {
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::SetSysLogLevel(l)));
+            }),
         );
     }
     let tx = tx.clone();
