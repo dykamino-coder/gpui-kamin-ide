@@ -38,6 +38,7 @@ export class SessionsBridge {
   /** Whether the chat page has caught up with the active session. */
   readonly shown: ShownChat
   private recovery: NativeRespawnState | undefined
+  get pageLineage(): string | undefined { return this.recovery?.lineage }
   private disposed = false
   private readonly subs: kaminide.Disposable[] = []
 
@@ -78,6 +79,10 @@ export class SessionsBridge {
   install(): void {
     this.followTabs()
     this.followSessions()
+    this.onIpc('chat:resume', (event) => {
+      const view = (event as { view?: vscode.Webview }).view
+      if (view) this.resyncActive([view])
+    })
     // A model from the other agent's group opens a new chat on that agent.
     this.onIpc('agent:new-session', (_event: unknown, engine: unknown, model: unknown) => {
       void this.openAgentChat(engine, model).catch(() => {})

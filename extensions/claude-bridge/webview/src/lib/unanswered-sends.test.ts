@@ -13,7 +13,7 @@ const chat = { id: 'tab', chatKey: 'chat', connectionAuthority: 'opened-1', acco
 let stored = new Map<string, string>()
 
 /** One page of the chat: its modules are its own, the storage is shared. */
-async function page(tab: Partial<typeof chat> = {}) {
+async function page(tab: Partial<typeof chat> & { createdAt?: string } = {}) {
   vi.resetModules()
   const { tabs } = await import('../signals/tabs')
   tabs.value = [{ ...chat, ...tab } as unknown as TabInfo]
@@ -23,7 +23,10 @@ async function page(tab: Partial<typeof chat> = {}) {
   const calls = { submitText: vi.fn(), submissionAction: vi.fn() }
   const bridge = calls as unknown as KaminBridgeApi
   const id = tab.id ?? chat.id
-  return { ...sends, receiveSubmission, submitText: calls.submitText,
+  return { ...sends, receiveSubmission,
+    replaceHost(authority: string) {
+      tabs.value = tabs.value.map(item => ({ ...item, connectionAuthority: authority }))
+    }, submitText: calls.submitText,
     send() { rememberOriginal(id, wire, draft); return sendMessageToTab(bridge, id, wire) },
     async settle() { sends.settleSends(bridge, id); await new Promise(resolve => setTimeout(resolve, 0)) } }
 }
@@ -39,7 +42,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 it('goes out once more from the next page, under the same id, and is then forgotten', async () => {
   const id = (await page()).send()
-  host.admission.mockResolvedValue({ admitted: true })
+  host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
   const second = await page()
   await second.settle()
   expect(second.submitText.mock.calls).toEqual([['tab', wire, id, draft]])
@@ -150,4 +153,41 @@ it('is still held while it goes out again, so that an Escape reaches it', async 
   answer({ admitted: true })
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(next.settlingSends('tab')).toBe(false)
+})
+
+it('keeps a live page, asks the replacement and retries the whole Enter once under its id', async () => {
+  const first = await page({ createdAt: '2026-01-01' })
+  const id = first.send()
+  first.replaceHost('replacement')
+  host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
+  await first.settle()
+  await first.settle()
+  expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft], ['tab', wire, id, draft]])
+  expect(stored.size).toBe(0)
+})
+
+it('a lost receipt alone never resends an admitted Enter on a live page', async () => {
+  const first = await page({ createdAt: '2026-01-01' })
+  first.send()
+  first.replaceHost('replacement')
+  host.admission.mockResolvedValue({ admitted: true })
+  await first.settle()
+  expect(first.submitText).toHaveBeenCalledTimes(1)
+  expect(stored.size).toBe(0)
+})
+
+it('Escape during the admission check wins, even with a new draft already in the input', async () => {
+  const first = await page({ createdAt: '2026-01-01' })
+  first.send()
+  first.replaceHost('replacement')
+  host.input = { text: 'next', attachments: [] }
+  const gate = Promise.withResolvers<{ admitted: boolean }>()
+  host.admission.mockReturnValueOnce(gate.promise)
+  await first.settle()
+  first.takeBackSends('tab')
+  gate.resolve({ admitted: false })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(first.submitText).toHaveBeenCalledTimes(1)
+  expect(host.input.text).toBe('hello\nnext')
+  expect(stored.size).toBe(0)
 })

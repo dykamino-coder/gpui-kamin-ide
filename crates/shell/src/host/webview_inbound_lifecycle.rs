@@ -5,6 +5,26 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// The child can die while the parent WS lives on. An unanswered flight
+/// must then be allowed to move again even on the same link.
+pub(in crate::host) fn resumed(owner: &str) {
+    let Some(epoch) = super::super::webview_state::document(owner) else { return };
+    let mut queue = QUEUE.lock().unwrap();
+    if let Some(entry) = queue.entries.get_mut(&(owner.into(), epoch)) {
+        entry.sent_on = None;
+        if let Some(flight) = entry.flight.as_mut() {
+            flight.replaced = true;
+        }
+        if entry.jobs.front().is_some_and(|job| job.notice) {
+            entry.flight = None;
+            entry.jobs.pop_front();
+        }
+        entry.loaded = false;
+    }
+    drop(queue);
+    wake();
+}
+
 /// An answered frame leaves the journal; a refused one ends its document.
 pub(super) fn complete(address: &Address, job: Job, result: &'static str) {
     if job.notice {

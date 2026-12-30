@@ -228,6 +228,15 @@
     // Once reverse delivery has failed, reject BEFORE any extension listener can run.
     // An action dispatched before failure may have an uncertain ACK; it is never replayed here.
     if(failed)return;
+    // Only the shell places this envelope on the ordered pull lane. Keep
+    // the renderer epoch and outgoing serial. Only host posts start at one.
+    if(e.resumeChat===true){
+      if(target&&e.owner===target.owner&&e.document!==target.document&&sealed===null){
+        target=window.__kaminTarget={owner:e.owner,document:e.document};delivered=0;
+        window.dispatchEvent(new Event('kamin-host-replaced'));
+      }
+      return;
+    }
     if(!matches(e)){ack(e,false);return}
     // An envelope is dispatched at most once per document; a repeat is only
     // confirmed. The host numbers its posts increasingly for a document's life.
@@ -244,7 +253,7 @@
     if(failed)return;
     for(var i=0;i<batch.length;i++){
       var e=batch[i];
-      if(!matches(e)){ack(e,false);continue}
+      if(e.resumeChat!==true&&!matches(e)&&ready){ack(e,false);continue}
       if(ready){D(e)}else{
         var bytes=size(JSON.stringify(e));
         if(q.length>=COUNT||qBytes+bytes>BYTES){ack(e,false)}else{q.push(e);qBytes+=bytes}

@@ -231,16 +231,17 @@ pub(crate) fn forget_messages(view_id: &str) {
     pull::came(view_id);
 }
 
-pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) {
+pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) -> bool {
     diag_why::post(view_id);
     let id = view_id;
     if !documents::enqueue(id, owner, document, json) {
-        return;
+        return false;
     }
     // Страница заберёт ВСЁ накопленное для себя: пачки идут быстрее, чем она
     // успевает приходить, и нумеровать их незачем.
     diag_outbox::marked(id);
     pull::request(id);
+    true
 }
 
 /// Все живые вью (для рассылок вроде смены темы `webview_theme::push_live`).
