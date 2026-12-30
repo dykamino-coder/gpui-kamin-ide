@@ -35,7 +35,7 @@ const EMPTY_SELECTION = new Set<string>()
  *  reviewed in turn (hook-approval-queue.ts); `requestedOnly` opens one only
  *  when asked by name. */
 export function PluginHookApprovalModal({ requestedOnly = false, initial }: { requestedOnly?: boolean; initial?: PendingApproval } = {}): JSX.Element | null {
-  const { pending, known, saving, save, notNow } = useHookReview(requestedOnly, initial)
+  const { pending, known, saving, save, notNow, checking, verify, checkStatus } = useHookReview(requestedOnly, initial)
   const showSaving = useLongWait(saving)
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
@@ -168,11 +168,12 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
           </div>
         </div>
         <div data-hook-actions class={`${q.footer} ${styles.actions}`}>
-          <Button variant="ghost" class={q.start} onClick={rejectAll} disabled={saving}>Reject all</Button>
+          <Button variant="ghost" class={q.start} onClick={rejectAll} disabled={saving || verify || checking}>Reject all</Button>
           <Button onClick={notNow} disabled={saving}>Not now</Button>
-          <Button variant="primary" onClick={approveSelected} disabled={saving || !selected.size}>
-            {showSaving ? 'Saving…' : selected.size ? `Allow ${amount(selected.size)}` : 'Allow selected'}
-          </Button>
+          {verify ? <Button variant="primary" disabled={checking} onClick={() => checkStatus()}>Check status</Button>
+            : <Button variant="primary" onClick={approveSelected} disabled={saving || checking || !selected.size}>
+                {showSaving ? 'Saving…' : selected.size ? `Allow ${amount(selected.size)}` : 'Allow selected'}
+              </Button>}
         </div>
       </div>
     </div>

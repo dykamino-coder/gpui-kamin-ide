@@ -3,7 +3,7 @@ import { tellDialog, useProgramQuestion } from '../../../lib/program-question'
 import { type PendingApproval, hookSet, versionOf, hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import { tellUploaded } from './review-notices'
-import { withSaveTimeout } from './save-timeout'
+import { SaveTimeout, withSaveTimeout } from './save-timeout'
 import { showToast } from '../../../signals/toasts'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
@@ -14,6 +14,8 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
   const bridge = useBridge()
   const { queue, setQueue, reread, known, decideLater } = useHookApprovalQueue(requestedOnly, initial)
   const [savingId, setSavingId] = useState<string | null>(null)
+  const [verify, setVerify] = useState(false)
+  const [checking, setChecking] = useState(false)
   // Keep the last review visible while its decision is being acknowledged.
   const head = queue[0] ?? (savingId && initial ? initial : null)
   const pending = head && { ...head, hooks: [...new Map(head.hooks.map(row => [row.hash, row])).values()] }
@@ -34,28 +36,42 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
     if (initial && !pending && !savingId) tellDialog('done')
   }, [!!pending, savingId])
   useEffect(() => { if (initial) tellDialog('saving', { busy: !!savingId }) }, [!!savingId])
+
+  // The first recovery read may race the write. After a timeout a second
+  // press can only read the decision, never submit the same command again.
+  async function checkStatus(automatic = false): Promise<void> {
+    if (!initial || checking) return
+    setChecking(true)
+    try {
+      const [current] = await withSaveTimeout(ownErrors(bridge).hooksListPendingPluginApprovals(initial.pluginId))
+      if (!current || hookSet(current) !== revision) setQueue([])
+      else if (!automatic) setVerify(false)
+    } catch (error) {
+      setVerify(true)
+      if (!automatic) showToast({ type: 'error', title: hookOwner(initial.pluginId).name, message: errorText(error) })
+    } finally { setChecking(false) }
+  }
+
   async function save(hashes: string[], failure: string): Promise<void> {
-    if (!pending) return
+    if (!pending || saving || verify || checking) return
     const { pluginId } = pending
     const saved = () => setSavingId(id => (id === pluginId ? null : id))
     setSavingId(pluginId)
     try {
-      const result = await withSaveTimeout(ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { ...versionOf(pending), ...(initial && { program: true }) }))
-      if (!result?.ok) throw new Error(result?.error || failure)
-      if (!initial) void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), hookOwner(pending.pluginId).name, hashes.length)
-      setQueue(current => current.filter(item => item.pluginId !== pluginId || hookSet(item) !== revision))
+      const answer = ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { ...versionOf(pending), ...(initial && { program: true }) })
+      // Keep listening to the original reply even after the UI stops waiting.
+      await withSaveTimeout(answer.then(result => {
+        if (!result?.ok) throw new Error(result?.error || failure)
+        if (!initial) void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), hookOwner(pluginId).name, hashes.length)
+        setQueue(current => current.filter(item => item.pluginId !== pluginId || hookSet(item) !== revision))
+      }))
       saved()
     } catch (err) {
-      saved() // not after the recovery read below: it may take a second timeout
-      showToast({ type: 'error', title: hookOwner(pending.pluginId).name, message: errorText(err) })
-      // The host may have written the store even though we never saw the reply.
-      // Re-read the pending set so a save that did land still closes the modal
-      // instead of asking the user to redo a decision the bridge already has.
+      saved()
+      showToast({ type: 'error', title: hookOwner(pluginId).name, message: errorText(err) })
       if (initial) {
-        // A changed declaration needs a fresh page, never reuse the old checks.
-        const current = await withSaveTimeout(bridge.hooksListPendingPluginApprovals(pluginId)).catch(() => null)
-        if (current && (!current[0] || hookSet(current[0]) !== revision)) tellDialog('done')
-        return
+        setVerify(err instanceof SaveTimeout)
+        return checkStatus(true)
       }
       try {
         await withSaveTimeout(reread())
@@ -72,5 +88,5 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
   }
 
 
-  return { pending, known: !remote && (!!initial || known), saving, save, notNow }
+  return { pending, known: !remote && (!!initial || known), saving, save, notNow, checking, verify, checkStatus }
 }

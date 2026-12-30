@@ -306,3 +306,35 @@ it('sends Not now without blocking on a page write or reading the initial review
   expect(window.kaminBridge.hooksPutOffReview).not.toHaveBeenCalled()
   expect(window.kaminBridge.hooksListPendingPluginApprovals).not.toHaveBeenCalled()
 })
+
+it.each(['late reply', 'fresh read'])('checks a timed-out decision without submitting it twice: %s', async outcome => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  let answer!: (result: { ok: boolean }) => void
+  const save = vi.fn(() => new Promise<{ ok: boolean }>(resolve => { answer = resolve }))
+  window.kaminBridge.hooksSetPluginApproval = save
+  send.mockClear()
+  act(() => render(<PluginHookApprovalModal requestedOnly initial={listed[0]!} />, container))
+  await settle()
+  act(() => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+  vi.useFakeTimers()
+  try {
+    await act(async () => { button('Allow 1 command').click() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(16_000) })
+    expect(window.kaminBridge.hooksListPendingPluginApprovals).toHaveBeenCalledTimes(1)
+    expect(button('Check status').disabled).toBe(false)
+    expect(button('Not now').disabled).toBe(false)
+    expect(button('Reject all').disabled).toBe(true)
+    if (outcome === 'late reply') await act(async () => answer({ ok: true }))
+    else {
+      listed = []
+      await act(async () => {
+        button('Check status').click()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(window.kaminBridge.hooksListPendingPluginApprovals).toHaveBeenCalledTimes(2)
+    }
+    expect(title()).toBeNull()
+    expect(send.mock.calls.filter(([message]) => message.programDialog === 'done')).toHaveLength(1)
+    expect(save).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
+})
