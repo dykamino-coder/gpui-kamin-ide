@@ -34,7 +34,7 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
     opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
     start: (sock) => void tab.start.begin(sock),
     dispatch: (msg) => tab.dispatchMessage(msg),
-    socketClosed: () => (tab.turn.dropped(), history.download.dispose()),
+    socketClosed: () => (tab.start.hooks.cancel(), tab.turn.dropped(), history.download.dispose()),
     disconnected: () => tab.setState({ status: 'disconnected' }),
     peerClosed: (code, reason) => {
       if (code === SESSION_TAKEN_CLOSE_CODE) {
@@ -101,7 +101,7 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
         ),
       resubmit: (text, id, original) => void tab.submitText(text, id, original),
       closed: () => tab.disposed,
-      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN,
+      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN && !tab.start.hooks.pending,
     },
   }
 }

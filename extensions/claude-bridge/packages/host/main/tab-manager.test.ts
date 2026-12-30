@@ -135,7 +135,7 @@ describe('initial connection ownership', () => {
     expect(syncProjectData).toHaveBeenLastCalledWith(cfg.serverUrl, cfg.token, cfg.cwd, { force: false })
   })
 
-  it('collects both hook scopes concurrently and waits for both before starting a new chat', async () => {
+  it('opens the socket while collecting both hook scopes and leaves create to the handshake', async () => {
     let finish!: () => void
     vi.mocked(syncUserData).mockRejectedValueOnce(new Error('unreadable user configuration'))
     vi.mocked(syncProjectData).mockImplementationOnce(() => new Promise<SyncResult>(resolve => {
@@ -146,9 +146,10 @@ describe('initial connection ownership', () => {
     const connection = tabs.getConnection(id)!
     expect(syncProjectData).toHaveBeenCalledExactlyOnceWith('http://synthetic.invalid', 'synthetic-token', config.cwd, { force: true })
     await new Promise(resolve => setImmediate(resolve))
-    expect(connection.connect).not.toHaveBeenCalled()
+    expect(connection.connect).toHaveBeenCalledTimes(1)
     finish()
-    await vi.waitFor(() => expect(connection.connect).toHaveBeenCalledTimes(1))
+    await new Promise(resolve => setImmediate(resolve))
+    expect(connection.connect).toHaveBeenCalledTimes(1)
   })
 
   for (const resume of [false, true]) {
@@ -164,8 +165,7 @@ describe('initial connection ownership', () => {
         tabs.switchTab(id)
         tabs.switchTab(id)
         expect(tabs.getActiveTabId()).toBe(id)
-        // A reopened chat connects at once (its CLI waits on the server).
-        expect(connection.connect).toHaveBeenCalledTimes(resume ? 1 : 0)
+        expect(connection.connect).toHaveBeenCalledTimes(1)
         finish()
         await vi.waitFor(() => expect(connection.connect).toHaveBeenCalledTimes(1))
         tabs.switchTab(id)
@@ -189,7 +189,7 @@ describe('initial connection ownership', () => {
         finish()
         // Flush both sync stages and their completion callback.
         await new Promise(resolve => setTimeout(resolve, 0))
-        expect(connection.connect).toHaveBeenCalledTimes((resume ? 1 : 0) + (action === 'reconnect' ? 1 : 0))
+        expect(connection.connect).toHaveBeenCalledTimes(action === 'reconnect' ? 2 : 1)
       })
     }
   }
@@ -269,14 +269,14 @@ describe('tab labels', () => {
 // The hook upload no longer holds a reopened chat's socket: the resume goes
 // out with configPending and the upload result follows (connection-manager).
 describe('connecting around the hook upload', () => {
-  it('a reopened chat connects before the upload ends; a new one after it', async () => {
+  it('connects both sockets before the upload ends and never reconnects on completion', async () => {
     let finish!: (result: SyncResult) => void
     vi.mocked(syncUserData).mockReturnValue(new Promise<SyncResult>((resolve) => (finish = resolve)))
     const tabs = manager()
     const reopened = tabs.resumeSession({ ...config, conversationId: 'known' })
     const fresh = tabs.createTab(config)
     expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)
-    expect(tabs.getConnection(fresh)!.connect).not.toHaveBeenCalled()
+    expect(tabs.getConnection(fresh)!.connect).toHaveBeenCalledTimes(1)
     finish({ ok: true })
     await vi.waitFor(() => expect(tabs.getConnection(fresh)!.connect).toHaveBeenCalledTimes(1))
     expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)

@@ -46,6 +46,7 @@ export interface TabInfo extends PermissionState {
   transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
   workspaceSyncFailed?: boolean
+  workspaceSyncWait?: string
   effort?: string // current effort level (high, low, medium, default)
   model?: string // current model (opus, sonnet, haiku)
   /** The chat's agent (absent from older hosts → Claude). */

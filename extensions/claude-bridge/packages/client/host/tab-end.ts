@@ -20,6 +20,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
   const terminal = opts.endSession || tab.disposed
   let waitingForClose = false
   link.halt()
+  tab.start.hooks.cancel()
   tab.hibernating = false
 
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
@@ -80,6 +81,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
 export function failTabSession<S extends TabSocket>(tab: TabSession<S>, error: string, awaitClosed: boolean,
   engineRefusal?: import('../session/engine-description.js').EngineRefusalKind): void {
   const { link, ws } = tab
+  tab.start.hooks.cancel()
   tab.setState({ ...tab.connection.state, status: 'error', error, engineRefusal })
   // The server stops the CLI after this error and still relays its SessionEnd
   // here; it ends with session:closed. Only a server that announced the
