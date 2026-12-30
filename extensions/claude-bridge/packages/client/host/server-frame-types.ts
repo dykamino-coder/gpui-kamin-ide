@@ -110,7 +110,7 @@ export interface HandlerCtx {
   notifyAgentPreferences?: (engine: AgentEngine) => void
   /** The server's registry of engines (agent:preferences `engines`). */
   noteEngines?: (engines: readonly AgentEngineInfo[]) => void
-  trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
+  trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean, consoleSnapshot: boolean) => void
   /** The replay closed: end the idle tracker's settle window (C17), and settle the left cards. */
   noteReplayComplete: () => void
   /** Rows the chat has just written: the ends of its turns, the messages past its left cards. */

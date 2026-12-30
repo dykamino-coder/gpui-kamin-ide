@@ -5,7 +5,7 @@
 import type { PtySession } from '../types/pty'
 import { ComposerView } from './composer-view'
 import { HeldKeys } from './held-keys'
-import { InputMaintenance, type PromptUse } from './input-maintenance'
+import { InputMaintenance, type MaintenanceJob } from './input-maintenance'
 import { InputTransaction, preparedSubmission, type InputSubmission } from './input-transaction'
 import { signalPrompt } from './prompt-wait'
 import { deferUntilConfigured } from './session-configuration-gate'
@@ -45,11 +45,16 @@ export class SessionInput {
       },
     })
     this.maintenance = new InputMaintenance(session, {
-      promptUse: () => this.promptUse(),
-      free: () => !this.promptUse() && !this.preparation.pending,
+      input: () => this.snapshot(),
+      preparing: () => this.preparation.pending,
       lastKeyAt: () => this.composer.lastKeyAt,
       start: (job) => this.begin({ text: job.text, maintenance: job }),
     })
+  }
+
+  bridgeCommand(turnOpen: boolean): boolean {
+    if (turnOpen) this.maintenance.ownsLine = false
+    return !turnOpen && (this.active instanceof PreparationRun || this.maintenance.ownsLine)
   }
 
   snapshot() {
@@ -161,13 +166,10 @@ export class SessionInput {
     return !!this.active || this.preparation.holdsKeys
   }
 
-  private promptUse(): PromptUse | undefined {
-    if (this.session.state !== 'running') return 'not-running'
-    if (this.session.detachedAt) return 'detached'
-    if (!this.promptReady) return 'prompt-not-ready'
-    if (this.composer.draft) return 'raw-input'
-    if (this.active) return 'submission-active'
-    return this.queue.length ? 'user-queue' : undefined
+  /** The same boundary for a typed line and a submission. */
+  private entered(job?: MaintenanceJob): void {
+    this.promptReady = false
+    this.maintenance.entered(job)
   }
 
   private waitsForConfiguration(): boolean {
@@ -194,10 +196,7 @@ export class SessionInput {
     }
     const transaction = new InputTransaction(this.session, ready, {
       surface: () => this.composer.surface,
-      entered: ({ maintenance }) => {
-        this.promptReady = false
-        if (maintenance) this.maintenance.entered(maintenance)
-      },
+      entered: ({ maintenance }) => this.entered(maintenance),
       finished: (finished, submitted) => {
         this.active = null
         if (!submitted && finished.maintenance) this.maintenance.holdOff()
@@ -232,7 +231,7 @@ export class SessionInput {
   private writeKeys(data: string): void {
     this.maintenance.stop()
     this.session.pty.write(data)
-    if (this.composer.typed(data)) this.promptReady = false
+    if (this.composer.typed(data)) this.entered()
     this.maintenance.schedule('raw-input-cleared')
   }
 

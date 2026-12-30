@@ -19,7 +19,7 @@
 
 import type { HookMatcher, HookSource, HookInputPayload } from './types'
 import { sendToClient } from '../pty/session-io'
-import { setSessionPromptReady } from '../pty/session-input-coordinator'
+import { maintenanceLine, setSessionPromptReady } from '../pty/session-input-coordinator'
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from '../pty/session-cli-control'
 import { sessionPolicyChanged } from '../pty/session-use'
@@ -91,7 +91,7 @@ export function applyDeterministicStatus(session: PtySession, event: string, pay
   const base = { type: 'session:activity' as const, sessionId: session.id, hookDriven: true as const }
   switch (event) {
     case 'UserPromptSubmit':
-      sendToClient(ws, { ...base, isWorking: true, promptReady: false, waiting: false })
+      sendToClient(ws, { ...base, isWorking: !maintenanceLine(session), promptReady: false, waiting: false })
       break
     case 'Stop':
     case 'StopFailure': {
