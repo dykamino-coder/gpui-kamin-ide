@@ -15,6 +15,23 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
+it('releases only previews no longer needed by either version', () => {
+  const picture = (data: string) => ({ text: data, attachments: [
+    { path: '/x.png', name: 'x.png', ext: 'png', dataUri: 'data:image/png;base64,' + data },
+  ] })
+  const first = picture('AAAA')
+  const next = picture('BBBB')
+  const edit = { revision: 1, unsaved: true, local: next }
+  draftChoices.write('chat', { ...edit, sent: first })
+  expect(sessionStorage.length).toBe(3)
+  expect(draftChoices.read('chat')).toMatchObject({ local: next, sent: first })
+  draftChoices.write('chat', edit)
+  expect(sessionStorage.length).toBe(2)
+  expect(draftChoices.read('chat')?.local).toEqual(next)
+  draftChoices.write('chat', undefined)
+  expect(sessionStorage.length).toBe(0)
+})
+
 it('protects a newer workspace revision from the text kept over a reload', async () => {
   draftChoices.write('chat', choice)
   const update = vi.fn()

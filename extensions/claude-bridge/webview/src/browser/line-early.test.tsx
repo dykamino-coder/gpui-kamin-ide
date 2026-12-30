@@ -146,6 +146,28 @@ for (const native of [false, true]) {
     b.end()
   })
 
+  it(name + ' writes a preview once during typing and restores it after window close', async () => {
+    const server = host()
+    const dataUri = 'data:image/png;base64,' + 'A'.repeat(65536)
+    const file = { path: '/demo.png', name: 'demo.png', ext: 'png', dataUri }
+    server.state.value.attachments.push(file)
+    server.dropWrites(true)
+    const a = await page(native)
+    await settle()
+    const writes = vi.spyOn(Storage.prototype, 'setItem')
+    for (const edit of ['a', 'ab', 'abc']) a.type(edit)
+    expect(writes.mock.calls.filter(([, value]) => value.includes(dataUri))).toHaveLength(1)
+    a.end()
+    sessionStorage.clear()
+    server.dropWrites(false)
+    const b = await page(native, 'again')
+    await settle()
+    expect(b.el.value).toBe('abc')
+    expect(server.state.value).toEqual({ text: 'abc', attachments: [file] })
+    expect(localStorage.length + sessionStorage.length).toBe(0)
+    b.end()
+  })
+
   it.each(['', 'different'])(name + ' keeps the next draft through two closes with host text "%s"', async other => {
     const server = host()
     const a = await page(native)
