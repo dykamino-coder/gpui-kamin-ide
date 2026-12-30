@@ -79,9 +79,12 @@ export class HostDelivery {
 
   retry(held: Held, inventory: Parameters<typeof canReplay>[1]): void {
     const route = held.delivery, target = this.target(held.tabId)
-    if (!route || !target || target.session !== inventory.sessionId || !matches(follow(route, target), target) ||
+    // Inventory can arrive before sync lets us send. Prove replay now and
+    // return to the local queue. Only pump may send, once target.session is ready.
+    const session = target?.receiptSession ?? target?.session
+    if (!route || !target || !session || session !== inventory.sessionId || !matches(follow(route, target), target) ||
         !canReplay(route.attempt, inventory, held.id, route.chatKey ?? route.conversation, target.chatKey ?? target.conversation)) return
-    this.windows.set(held.tabId, { session: target.session!, generation: inventory.receiptWindow! })
+    this.windows.set(held.tabId, { session, generation: inventory.receiptWindow! })
     delete Object.assign(route, follow(route, target)).attempt
     Object.assign(held.receipt, { state: 'queued', actions: ['cancel'], cancelable: true, warning: undefined })
     this.journal.changed(held)
