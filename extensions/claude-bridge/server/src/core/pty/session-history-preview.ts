@@ -90,9 +90,10 @@ export function previewHistory(options: {
   )
   // Индекс сбрасывает счётчики в начале чтения. Долю помощников добавляем
   // после этого сброса и до первой суммы, даже если база ответила раньше.
-  const agents = options.index?.() && options.stillAsleep
-    ? previewAgentsCost(transcript, options.conversation ? options.settingsDir : undefined)
-    : undefined
+  const agents =
+    options.index?.() && options.stillAsleep
+      ? previewAgentsCost(transcript, options.conversation ? options.settingsDir : undefined)
+      : undefined
   watcher.onStatsReady = (file) => {
     if (!agents) {
       if (options.index?.()) cost.finishReplay(file)
@@ -109,7 +110,10 @@ export function previewHistory(options: {
     done,
     reader: watcher,
     continuation: () => continueFrom(watcher.historyEnd()),
-    stop: () => { cost.dispose(); finish() },
+    stop: () => {
+      cost.dispose()
+      finish()
+    },
   }
 }
 

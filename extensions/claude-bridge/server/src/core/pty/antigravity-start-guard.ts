@@ -95,7 +95,12 @@ export class AntigravityStartGuard {
 
   /** Ends the chat with `error`. A fatal error detaches the client: its unsent
    *  messages return with `unsent` while its socket still receives receipts. */
-  stop(error: string, unsent = error, extra: { retry?: false; engineRefusal?: 'sign-in' | 'unavailable' } = {}, beforeError = () => {}): void {
+  stop(
+    error: string,
+    unsent = error,
+    extra: { retry?: false; engineRefusal?: 'sign-in' | 'unavailable' } = {},
+    beforeError = () => {},
+  ): void {
     const { chat } = this
     const { session } = chat
     if (!session) return

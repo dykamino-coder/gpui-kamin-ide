@@ -59,36 +59,61 @@ const uuids = (frames: any[]) =>
 it('publishes the full sleeping chat cost even when its only priced answer precedes the page', async () => {
   const file = transcript()
   const answer = JSON.parse(record('priced', 'assistant'))
-  Object.assign(answer.message, { id: 'answer', model: 'claude-haiku-4-5', usage: { input_tokens: 1000, output_tokens: 100 } })
-  fs.appendFileSync(file, JSON.stringify(answer) + '\n' + Array.from({ length: 210 }, (_, i) => record('u' + i, 'user')).join(''))
+  Object.assign(answer.message, {
+    id: 'answer',
+    model: 'claude-haiku-4-5',
+    usage: { input_tokens: 1000, output_tokens: 100 },
+  })
+  fs.appendFileSync(
+    file,
+    JSON.stringify(answer) + '\n' + Array.from({ length: 210 }, (_, i) => record('u' + i, 'user')).join(''),
+  )
   const before = fs.readFileSync(file)
   const { ws, frames } = client()
   const preview = previewHistory({
-    ws, sessionId: 'asleep', engine: 'claude', conversation: false, transcript: file, history: { mode: 'paged' },
+    ws,
+    sessionId: 'asleep',
+    engine: 'claude',
+    conversation: false,
+    transcript: file,
+    history: { mode: 'paged' },
     index: () => true,
   })
   try {
     await preview.done
-    await until(() => frames.some(f => f.segmentIndex))
+    await until(() => frames.some((f) => f.segmentIndex))
     expect(uuids(frames)).not.toContain('priced')
-    expect(frames.some(f => f.segmentIndex)).toBe(true)
-    expect(frames.find(f => f.type === 'session:cost')?.cost.cost).toBeCloseTo(0.0015, 6)
+    expect(frames.some((f) => f.segmentIndex)).toBe(true)
+    expect(frames.find((f) => f.type === 'session:cost')?.cost.cost).toBeCloseTo(0.0015, 6)
     expect(fs.readFileSync(file)).toEqual(before)
-  } finally { preview.stop() }
+  } finally {
+    preview.stop()
+  }
 })
 
 it('includes an early agent rollup in the first sleeping total', async () => {
   const { ws, frames } = client()
-  const read = vi.spyOn(agents, 'previewAgentsCost').mockResolvedValue([{ engine: 'claude', usd: 0.26, unpricedTokens: 0 }])
+  const read = vi
+    .spyOn(agents, 'previewAgentsCost')
+    .mockResolvedValue([{ engine: 'claude', usd: 0.26, unpricedTokens: 0 }])
   const preview = previewHistory({
-    ws, sessionId: 'sleep', engine: 'claude', conversation: false, transcript: transcript(),
-    history: { mode: 'paged' }, index: () => true, stillAsleep: () => true,
+    ws,
+    sessionId: 'sleep',
+    engine: 'claude',
+    conversation: false,
+    transcript: transcript(),
+    history: { mode: 'paged' },
+    index: () => true,
+    stillAsleep: () => true,
   })
   try {
     await preview.done
-    await until(() => frames.some(f => f.type === 'session:cost'))
-    expect(frames.find(f => f.type === 'session:cost')?.cost.cost).toBe(0.26)
-  } finally { preview.stop(); read.mockRestore() }
+    await until(() => frames.some((f) => f.type === 'session:cost'))
+    expect(frames.find((f) => f.type === 'session:cost')?.cost.cost).toBe(0.26)
+  } finally {
+    preview.stop()
+    read.mockRestore()
+  }
 })
 
 it('sends the paged history at once and hands the session watcher where it ended', async () => {
