@@ -163,23 +163,25 @@ fn persist_dirty() -> bool {
                 s.sequence,
                 s.state.clone(),
                 s.project.clone(),
+                s.named,
             )
         })
         .collect();
-    for (id, provider, document, sequence, state, project) in dirty {
-        let settle = |how: fn(&mut super::Snapshot)| {
+    for (id, provider, document, sequence, state, project, named) in dirty {
+        let settle = |taken: bool| {
             if let Some(s) = STATES.lock().unwrap().get_mut(&id)
                 && s.provider == provider
                 && s.document == document
                 && s.sequence == sequence
                 && s.project == project
             {
-                how(s);
+                s.dirty = !taken;
+                s.refused = !taken && s.named == named;
             }
         };
         if !crate::host::webview_owner::active(&id) {
             // A page of another folder: it is named anew with its folder.
-            settle(|s| s.refused = true);
+            settle(false);
             continue;
         }
         let result = client.request(
@@ -194,9 +196,9 @@ fn persist_dirty() -> bool {
             ],
         );
         match result {
-            Ok(Value::Bool(true)) => settle(|s| s.dirty = false),
+            Ok(Value::Bool(true)) => settle(true),
             Ok(_) => {
-                settle(|s| s.refused = true);
+                settle(false);
                 crate::web::startup_log(format!(
                     "[wv:state-not-accepted] view={id:?} snapshot retained for resolve"
                 ));
