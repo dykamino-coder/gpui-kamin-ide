@@ -17,7 +17,7 @@ import { preparationWorkspaceAttachments, withWorkspaceAttachments } from './con
 import { engineDriver } from './engine-drivers'
 import { EngineConfigurationError, EngineResumeUnsupportedError } from './engine-driver'
 import { SessionAdmission } from './session-admission'
-import { assertConversationAvailable, withConversationOwner } from './session-conversation-owner'
+import { assertConversationAvailable, waitForHandover, withConversationOwner } from './session-conversation-owner'
 import { isDisposableUnattached } from './session-disposable'
 import { makeRoomForOneMore } from './session-hibernation'
 import type { SessionOpening } from './session-opening'
@@ -73,12 +73,6 @@ export async function createSession(
   let registered: PtySession | undefined
   // The opening mark is held from here: a refused admission takes it back too.
   try {
-    assertConversationAvailable(
-      sessions.values(),
-      tokenId,
-      [config.resumeConversationId, config.conversation?.id].filter((id): id is string => !!id),
-      replacing ? predecessor : undefined,
-    )
     signal?.throwIfAborted()
     return await withSessionStartup(signal, (scoped) =>
       createAdmittedSession(
@@ -120,6 +114,9 @@ async function createAdmittedSession(
 ): Promise<PtySession> {
   await startupStep(signal, 'Loading conversation links', loadCompactLinks)
   signal?.throwIfAborted()
+  const names = [config.resumeConversationId, config.conversation?.id].filter((id): id is string => !!id)
+  if (names.length) await waitForHandover(tokenId, names, signal, config)
+  assertConversationAvailable(sessions.values(), tokenId, names, config.replaces)
   const sessionId = randomUUID()
   // The joining engine's start set waits with the chat's held summary.
   if (config.replaces) continueHookNotices(sessionId, config.replaces.id)
@@ -136,7 +133,7 @@ async function createAdmittedSession(
       current?.nativeId ?? undefined,
       config.conversation?.id,
     ],
-    config.replaces,
+    config,
     signal,
     async () => {
       admit()

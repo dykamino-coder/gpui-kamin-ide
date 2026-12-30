@@ -8,7 +8,8 @@ import type { PtySession } from '../types/pty'
 import { codexBinding } from './codex-bindings'
 import { engineDriver } from './engine-drivers'
 import { createSession } from './session-create'
-import { sessions } from './session-registry'
+import { ConversationAlreadyOwnedError, pendingHandover } from './session-conversation-owner'
+import { findSessionByConversation, sessions } from './session-registry'
 
 const events: string[] = []
 const opened = new Map<string, PtySession>()
@@ -155,7 +156,20 @@ it.each(PAIRS)(
     const client = await chat(from)
     const [old] = opened.values()
     const id = old!.id
+    const alias = 'earlier-' + id
+    old!.conversationAliases = [alias]
+    let protectedAtExit = false
+    let competing: Promise<unknown> | undefined
+    old!.pty.onExit(() => {
+      protectedAtExit = !!pendingHandover('tid-a', [alias]) && !findSessionByConversation('tid-a', alias)
+      competing = createSession(client.ws, 'alice', 'tid-a', { resumeConversationId: alias }).catch((error) => error)
+    })
     const next = await switchTo(client, to)
+    expect(protectedAtExit).toBe(true)
+    const conflict = await competing
+    expect(conflict).toBeInstanceOf(ConversationAlreadyOwnedError)
+    expect((conflict as ConversationAlreadyOwnedError).session).toBe(sessions.get(next))
+    expect(findSessionByConversation('tid-a', alias)).toBe(sessions.get(next))
     expect(old!.isRestarting).toBe(true)
     expect(old!.state).toBe(from === 'codex' ? 'exited' : 'running')
     expect([...sessions.keys()]).toEqual([next])
