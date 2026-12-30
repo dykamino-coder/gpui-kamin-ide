@@ -187,6 +187,6 @@ it('sizes the next portion by the time the last one took', () => {
 
 it('names a theme colour without reading computed styles', () => {
   const read = vi.spyOn(window, 'getComputedStyle')
-  expect(getAgentColor('Session')).toMatch(/^var\(--[a-z0-9-]+, #[0-9a-f]{6}\)$/)
+  expect(getAgentColor('Session')).toMatch(/^var\(--[a-z0-9-]+\)$/)
   expect(read).not.toHaveBeenCalled()
 })
