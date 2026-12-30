@@ -43,10 +43,8 @@ pub(crate) use paths::state_path;
 mod worker;
 use worker::{Queue, start_worker};
 static OWNER: OnceLock<(Arc<Pages>, Queue)> = OnceLock::new();
-pub(crate) fn shutdown() {
-    if let Some((_, jobs)) = OWNER.get() {
-        jobs.shutdown();
-    }
+pub(crate) fn shutdown() -> bool {
+    OWNER.get().is_none_or(|(_, jobs)| jobs.shutdown())
 }
 fn owner() -> &'static (Arc<Pages>, Queue) {
     OWNER.get_or_init(|| {

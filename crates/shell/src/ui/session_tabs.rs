@@ -2,9 +2,7 @@
 
 use crate::ui::tabs::chip::CHIP_GAP;
 use crate::ui::tabs::chip::CHIP_MIN_W;
-use crate::ui::tabs::chip::CHIP_W;
 use crate::ui::tabs::chip::chip;
-use crate::ui::tabs::chip_action::RESERVED;
 pub(crate) use crate::ui::tabs::names::TabNames;
 use crate::ui::tabs::overflow::overflow_button;
 pub(crate) use crate::ui::tabs::overflow::{overflow_hidden_ids, tabs_overflow_menu};
@@ -43,24 +41,6 @@ pub fn ordered_chips<'a>(sessions: &'a [Session], order: &[String]) -> Vec<&'a S
     });
     open.sort_by_key(|s| s.open); // sleeping (false) слева, активные справа
     open
-}
-
-/// Share room for text. A persistent plug uses the same space as it does on
-/// hover, but must not take it out of the chosen name. Keep the overflow
-/// threshold independent of selection. At most half a button comes from
-/// any single neighbour on very narrow strips.
-fn tab_widths(row: f32, count: usize, has_plug: bool) -> (f32, f32) {
-    let n = count.max(1) as f32;
-    let budget = row - CHIP_GAP * n;
-    if !has_plug || count < 2 {
-        let equal = (budget / n).clamp(CHIP_MIN_W, CHIP_W).floor();
-        return (equal, equal);
-    }
-    let plain = ((budget - RESERVED) / n)
-        .clamp(CHIP_MIN_W - RESERVED / 2.0, CHIP_W)
-        .floor();
-    let chosen = (budget - plain * (n - 1.0)).min(plain + RESERVED);
-    (plain, chosen)
 }
 
 /// A strip too narrow for a single chip keeps the entire list in the menu.
@@ -124,11 +104,14 @@ pub fn session_tabs(
         .h_full()
         .overflow_hidden();
     let row_w = available_w - if fit_all { 0.0 } else { OVERFLOW_W };
-    let has_plug = visible
-        .iter()
-        .any(|s| s.open && active_id == Some(s.id.as_str()));
-    let (plain, chosen) = tab_widths(row_w, visible.len(), has_plug);
-    for (i, s) in visible.into_iter().enumerate() {
+    let widths = crate::ui::tabs::widths::fit(
+        row_w,
+        visible
+            .iter()
+            .map(|s| (names.title(s), s.open && active_id == Some(s.id.as_str()))),
+        window,
+    );
+    for (i, (s, size)) in visible.into_iter().zip(widths).enumerate() {
         // .dropBar: отдельная полоса 2×22 r1 accent + glow ПЕРЕД целью
         // вставки
         if drag_over == Some(s.id.as_str()) {
@@ -156,14 +139,9 @@ pub fn session_tabs(
             active_id == Some(s.id.as_str()),
             dragging == Some(s.id.as_str()),
             switching == Some(s.id.as_str()),
-            if active_id == Some(s.id.as_str()) {
-                chosen
-            } else {
-                plain
-            },
+            size,
             tx,
             p,
-            window,
         ));
     }
     // Публикуем скрытых для overlay-меню (рисуется в overlay-окне —
@@ -193,21 +171,6 @@ mod tests {
             assert_eq!(slots(count, 0.0), 0);
             assert_eq!(slots(count, OVERFLOW_W), 0);
             assert_eq!(slots(count, OVERFLOW_W + CHIP_MIN_W + CHIP_GAP), 1);
-        }
-    }
-
-    #[test]
-    fn selected_chat_keeps_room_for_its_title_without_hiding_a_neighbour() {
-        for count in 2..=20 {
-            let n = count as f32;
-            for extra in [0.0, 1.5, 50.0, 999.0] {
-                let row = n * (CHIP_MIN_W + CHIP_GAP) + extra;
-                let (other, active) = tab_widths(row, count, true);
-                assert_eq!(active - RESERVED, other);
-                assert!(other * (n - 1.0) + active + CHIP_GAP * n <= row);
-                let (a, b) = tab_widths(row, count, false);
-                assert_eq!(a, b);
-            }
         }
     }
 }

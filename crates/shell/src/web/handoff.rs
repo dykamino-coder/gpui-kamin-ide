@@ -116,6 +116,59 @@ fn take_completed(
     })
 }
 
+/// The window no longer ticks the normal watchdog. During shutdown an
+/// unanswered request must not retain the browser indefinitely. Only
+/// address the exact renderer which sealed the document.
+pub(super) fn retry_exit() -> usize {
+    let waiting: Vec<_> = PENDING
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, p)| (id.clone(), p.incarnation, p.token))
+        .collect();
+    let count = waiting.len();
+    for (id, incarnation, token) in waiting {
+        super::input::run_on_cef(move || {
+            if PENDING
+                .lock()
+                .unwrap()
+                .get(&id)
+                .is_none_or(|p| p.token != token)
+            {
+                return;
+            }
+            super::input::with_host(&id, incarnation, |host| {
+                use cef::{ImplBrowser, ImplBrowserHost, ImplFrame};
+                if !super::visibility::is_awake(&id) {
+                    host.was_hidden(0);
+                }
+                if let Some(frame) = host.browser().and_then(|b| b.main_frame()) {
+                    let js = format!("window.__kaminHandoff({token})");
+                    frame.execute_java_script(
+                        Some(&js.as_str().into()),
+                        Some(&"kamin://deliver".into()),
+                        0,
+                    );
+                }
+            });
+        });
+    }
+    count
+}
+
+/// A regular timeout keeps the page for retry. Only at process exit,
+/// release unresponsive renderers after the final retry window instead.
+pub(super) fn release_exit() -> usize {
+    let waiting = std::mem::take(&mut *PENDING.lock().unwrap());
+    let count = waiting.len();
+    for (id, pending) in waiting {
+        if super::browsers::token(&id) == Some(pending.incarnation) {
+            super::browsers::close_now(&id);
+        }
+    }
+    count
+}
+
 pub(super) fn watchdog() {
     let expired: Vec<_> = {
         let mut pending = PENDING.lock().unwrap();

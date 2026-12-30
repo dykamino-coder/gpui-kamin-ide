@@ -46,8 +46,7 @@
         leaving();location.reload();
       });
     }
-    // A page that is being replaced hears the same: it is gone before this.
-    setTimeout(again,200);
+    setTimeout(again,200); // a page that is being replaced is gone before this
   }
   // Nothing says why a request of the page failed; the shell is asked.
   function alive(){
@@ -71,8 +70,7 @@
     }
     window.addEventListener('keydown',key,true);document.addEventListener('focusin',focus,true);setTimeout(end,5000);
   })();
-  // Shown again after a while: a page that was cut off meanwhile comes back
-  // before the person types into it.
+  // Shown again: a page cut off meanwhile comes back before anyone types into it.
   document.addEventListener('visibilitychange',function(){if(!document.hidden&&!failed)alive()});
   function fail(item,reason){
     if(failed)return;
@@ -153,9 +151,11 @@
   // Seal on the renderer thread before native may replace the document. This bypasses
   // an outstanding state POST; its higher sequence makes that older POST harmless.
   window.__kaminHandoff=function(token){
-    if(sealed!==null)return;sealed=token;leaving();
+    // A lost final POST is asked for again: the same sealed snapshot, never another.
+    if(sealed!==null&&sealed!==token)return;
+    if(sealed===null){sealed=token;++n;leaving()}
     if(retry){clearTimeout(retry);retry=null}
-    var body=JSON.stringify({token:token,document:d,sequence:++n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
+    var body=JSON.stringify({token:token,document:d,sequence:n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
     fetch('/__handoff',{method:'POST',body:body}).catch(function(e){console.error('KaminIDE state handoff failed',e)});
   };
   window.__kaminCancelHandoff=function(token){

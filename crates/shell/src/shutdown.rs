@@ -1,5 +1,5 @@
 //! The way out after the window is closed: save the layout and the pages, stop
-//! CEF, then let the background host save and end.
+//! the browsers, then the host, then the CEF runtime on its original thread.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,13 +33,21 @@ pub(crate) fn for_update() {
 
 pub fn run() {
     closing();
-    timed("layout", crate::file_writer::flush_now);
-    timed("page worker", crate::host::webview_html::shutdown);
-    timed("web runtime", crate::web::shutdown);
-    timed("page state", || {
+    let layout = timed("layout", crate::file_writer::flush_now);
+    timed("web runtime", || {
+        crate::web::shutdown(|| save_and_stop_host() && layout)
+    });
+    crate::web::flush_startup_log(LOG_LIMIT);
+}
+
+fn save_and_stop_host() -> bool {
+    let saved = timed("page state", || {
         crate::host::webview_state::flush(STATE_LIMIT)
     });
-    timed("page frames", || {
+    // Archive the final renderer snapshots, including any that arrived on
+    // the retry. Both the local writer and the host must still be available.
+    let archived = timed("page worker", crate::host::webview_html::shutdown);
+    let framed = timed("page frames", || {
         crate::host::webview_journal::finish(FRAMES_LIMIT)
     });
     let why = if UPDATING.load(Ordering::Relaxed) {
@@ -49,7 +57,7 @@ pub fn run() {
     };
     let ended = timed("host", || host().stop(HOST_LIMIT, why));
     crate::web::startup_log(format!("[exit] host ended: {ended}"));
-    crate::web::flush_startup_log(LOG_LIMIT);
+    ended && saved && archived && framed
 }
 
 fn timed<T>(label: &str, action: impl FnOnce() -> T) -> T {

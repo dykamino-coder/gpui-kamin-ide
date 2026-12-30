@@ -242,7 +242,7 @@ pub(super) fn close_if(id: &str, eligible: impl FnOnce() -> bool + Send + 'stati
         true
     });
 }
-fn close_now(id: &str) {
+pub(super) fn close_now(id: &str) {
     crate::host::webview_page::closing(id);
     let browser = {
         let mut r = RUNTIME.lock().unwrap();

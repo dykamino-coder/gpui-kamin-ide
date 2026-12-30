@@ -14,7 +14,10 @@ fn host_audit_r7_b3_shutdown_is_bounded_when_worker_is_blocked() {
         let _ = resume.send(());
         bounded
     });
-    jobs.shutdown();
+    assert!(
+        !jobs.shutdown(),
+        "blocked worker reported a completed archive"
+    );
     let _ = over.send(());
     assert!(release.join().unwrap(), "blocked worker held shutdown");
 }

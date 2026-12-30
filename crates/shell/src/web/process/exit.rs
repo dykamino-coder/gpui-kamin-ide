@@ -1,60 +1,90 @@
-//! Остановка CEF при выходе.
-//!
-//! `CefShutdown` при живых браузерах сам закрывает их и ждёт их процессы:
-//! выход тянулся от 0,3 до 4,4 с. Поэтому браузеры закрываются заранее, выход
-//! ждёт `on_before_close` последнего с пределом, а штампы строк `diag.log`
-//! отделяют выход цикла окон, закрытие браузеров и сам `CefShutdown`.
+//! Drain page snapshots before releasing the host. CEF owns browser lifetimes:
+//! a logical view may be suspended, recreated or gone before OnBeforeClose.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::web::{browsers, handoff, input, startup_log as log};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Браузеры, которые CEF создал и ещё не закрыл.
-static OPEN: AtomicUsize = AtomicUsize::new(0);
+mod barrier;
 
-/// Сколько выход ждёт закрытия браузеров, прежде чем отдать их `CefShutdown`.
+static OPEN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_millis(350);
 
-/// CEF создал браузер (`on_after_created`).
-pub(in crate::web) fn opened() {
-    OPEN.fetch_add(1, Ordering::SeqCst);
+/// CEF can finish an asynchronous creation after the exit sweep.
+pub(in crate::web) fn opened(browser: i32) -> bool {
+    let mut live = OPEN.lock().unwrap();
+    live.insert(browser);
+    super::is_live()
 }
 
-/// CEF закрыл браузер (`on_before_close`).
-pub(in crate::web) fn closed() {
-    let _ = OPEN.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+pub(in crate::web) fn closed(browser: i32) {
+    OPEN.lock().unwrap().remove(&browser);
 }
 
-/// Закрыть браузеры, дождаться их и остановить CEF.
-pub(super) fn stop_cef() {
-    let log = crate::web::startup_log;
-    let open = OPEN.load(Ordering::SeqCst);
-    log(format!(
-        "[exit] window loop finished, closing {open} browser(s)"
-    ));
+fn count() -> usize {
+    OPEN.lock().unwrap().len()
+}
+
+/// After the ordinary window loop stops, no tick drives handoff recovery.
+/// Never send a browser with an outstanding close straight to CefShutdown.
+pub(super) fn stop_cef(save_and_stop_host: impl FnOnce() -> bool) {
     let started = Instant::now();
-    for id in crate::web::browsers::ids() {
-        crate::web::browsers::close(&id);
+    let ids = browsers::ids();
+    let registered = ids.iter().filter(|id| browsers::exists(id)).count();
+    log(format!(
+        "[exit] window loop finished, closing {} browser(s), {registered} registered",
+        count()
+    ));
+    for id in ids {
+        browsers::close(&id);
     }
-    let left = wait_until_zero(&OPEN, CLOSE_LIMIT);
+    let mut retried = 0;
+    if wait(started + RETRY, count) > 0 {
+        retried = handoff::retry_exit();
+    }
+    let mut left = wait(started + CLOSE_LIMIT, count);
+    if left != 0 {
+        // A missing handoff kept the live handle in the runtime. Preserve
+        // the latest acknowledged snapshot and notify the page owner.
+        let silent = handoff::release_exit();
+        log(format!(
+            "[exit] {left} still open, {silent} missing final snapshots"
+        ));
+        left = wait(Instant::now() + Duration::from_millis(100), count);
+        if left != 0 {
+            close_remaining();
+            left = wait(Instant::now() + Duration::from_millis(500), count);
+        }
+    }
     log(format!(
-        "[exit] browsers closed in {} ms, {left} left open",
+        "[exit] browsers closed in {} ms, {left} left open, {retried} snapshots retried",
         started.elapsed().as_millis()
     ));
-    let started = Instant::now();
-    cef::shutdown();
-    log(format!(
-        "[exit] CEF stopped in {} ms",
-        started.elapsed().as_millis()
-    ));
-    crate::web::flush_startup_log(Duration::from_millis(500));
+    barrier::finish(save_and_stop_host);
 }
 
-/// Ждать, пока счёт не станет нулём, не дольше `limit`; вернуть остаток.
-fn wait_until_zero(count: &AtomicUsize, limit: Duration) -> usize {
-    let started = Instant::now();
+// A browser retired by a renderer replacement has no logical slot. Only
+// target CEF identifiers still owned by this process, on the CEF UI thread.
+fn close_remaining() {
+    input::run_on_cef(|| {
+        use cef::{ImplBrowser, ImplBrowserHost};
+        let ids = OPEN.lock().unwrap().clone();
+        for id in ids {
+            if let Some(host) =
+                cef::browser_host_get_browser_by_identifier(id).and_then(|browser| browser.host())
+            {
+                host.close_browser(1);
+            }
+        }
+    });
+}
+
+fn wait(deadline: Instant, remaining: impl Fn() -> usize) -> usize {
     loop {
-        let open = count.load(Ordering::SeqCst);
-        if open == 0 || started.elapsed() >= limit {
+        let open = remaining();
+        if open == 0 || Instant::now() >= deadline {
             return open;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -64,23 +94,36 @@ fn wait_until_zero(count: &AtomicUsize, limit: Duration) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
 
     #[test]
     fn waits_for_the_last_close_and_reports_what_stays_open() {
-        let count = Arc::new(AtomicUsize::new(2));
-        let closer = count.clone();
+        let n = Arc::new(AtomicUsize::new(2));
+        let closer = n.clone();
         let worker = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(30));
-            closer.fetch_sub(1, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(30));
-            closer.fetch_sub(1, Ordering::SeqCst);
+            for _ in 0..2 {
+                std::thread::sleep(Duration::from_millis(20));
+                closer.fetch_sub(1, Ordering::SeqCst);
+            }
         });
-        assert_eq!(wait_until_zero(&count, Duration::from_secs(5)), 0);
+        let remaining = || n.load(Ordering::SeqCst);
+        assert_eq!(wait(Instant::now() + Duration::from_secs(5), remaining), 0);
         worker.join().unwrap();
-        count.store(1, Ordering::SeqCst);
-        let started = Instant::now();
-        assert_eq!(wait_until_zero(&count, Duration::from_millis(40)), 1);
-        assert!(started.elapsed() >= Duration::from_millis(40));
+        n.store(1, Ordering::SeqCst);
+        assert_eq!(wait(Instant::now(), remaining), 1);
+    }
+
+    #[test]
+    fn late_creations_are_refused_and_old_close_cannot_drop_new_browser() {
+        assert!(!opened(97));
+        assert!(!opened(98));
+        closed(97);
+        closed(97);
+        assert_eq!(count(), 1);
+        closed(98);
+        assert_eq!(count(), 0);
     }
 }

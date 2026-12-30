@@ -81,22 +81,25 @@ impl std::fmt::Display for Title<'_> {
 }
 
 impl Title<'_> {
-    /// Reserve the suffix before truncating the name, but give the chat
-    /// at least half the space even when the folder name is long.
+    /// The folder can shrink to nothing. Keep the chat name intact until
+    /// the label itself is narrower than that name, including in Zen.
     pub(crate) fn label(self, p: &Palette) -> Div {
         let label = div().flex_1().min_w(px(0.)).overflow_hidden();
         let name = div().truncate().child(self.name.to_string());
         let Some(folder) = self.folder else {
             return label.child(name.w_full());
         };
-        label.flex().items_center().child(name.min_w(px(0.))).child(
-            div()
-                .flex_shrink_0()
-                .max_w(gpui::relative(0.5))
-                .truncate()
-                .text_color(rgba(p.text_muted))
-                .child(format!(" · {folder}")),
-        )
+        label
+            .flex()
+            .items_center()
+            .child(name.flex_shrink_0().max_w(gpui::relative(1.)))
+            .child(
+                div()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_color(rgba(p.text_muted))
+                    .child(format!(" · {folder}")),
+            )
     }
 }
 
@@ -148,5 +151,55 @@ mod tests {
             ("Chat", "", true, false),
         ]);
         assert_eq!(names, ["Chat · 2 A", "Chat · 1 A", "Chat · No folder"]);
+    }
+
+    // Compare the real child boxes. A fixed half-width for the suffix used
+    // to shorten even the primary name when only the folder needed clipping.
+    #[derive(Default)]
+    struct Labels(std::rc::Rc<std::cell::Cell<[[f32; 2]; 2]>>);
+
+    impl gpui::Render for Labels {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let p = kamin_theme::ThemeKind::Dark.palette();
+            let title = Title {
+                name: "Session 52",
+                folder: Some("1 a long project with a long name"),
+            };
+            let mut column = div()
+                .flex()
+                .flex_col()
+                .text_size(px(super::super::chip_style::SIZE));
+            for (index, width) in [480., 115.].into_iter().enumerate() {
+                let boxes = self.0.clone();
+                let label = title
+                    .label(p)
+                    .on_children_prepainted(move |children, _, _| {
+                        let mut both = boxes.get();
+                        both[index] =
+                            [children[0].size.width.into(), children[1].size.width.into()];
+                        boxes.set(both);
+                    });
+                column = column.child(div().flex().w(px(width)).child(label));
+            }
+            column
+        }
+    }
+
+    #[gpui::test]
+    fn only_the_folder_shrinks_while_the_name_still_fits(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::startup::configure);
+        let labels = Labels::default();
+        let read = labels.0.clone();
+        let (_, cx) = cx.add_window_view(|_, _| labels);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let [wide, narrow] = read.get();
+        assert!(wide[0] > 0.);
+        assert!((wide[0] - narrow[0]).abs() < 1., "{wide:?} {narrow:?}");
+        assert!(narrow[1] < wide[1]);
+        assert!(narrow[0] + narrow[1] <= 116.);
     }
 }
