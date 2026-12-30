@@ -717,10 +717,10 @@
   }
  },
  "client": {
-  "packed": 212992,
-  "jsGzip": 99328,
+  "packed": 214016,
+  "jsGzip": 100352,
   "modules": {
-   "dist/chat-view.js": 96823,
+   "dist/chat-view.js": 98854,
    "dist/chunk-3HDBNTCH.js": 1641,
    "dist/chunk-AUBRDLAR.js": 961,
    "dist/chunk-JBLZU4WC.js": 148,
