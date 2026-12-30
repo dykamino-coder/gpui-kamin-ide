@@ -1,5 +1,5 @@
 //! Представление службы отдельно от классификации для передачи истории и учёта сообщений.
-import { conversationContent, conversationRecordKind } from '../../session/conversation-records.js'
+import { conversationContent, conversationRecordKind, isAssistantNotice } from '../../session/conversation-records.js'
 import { userText } from '../../session/transcript-roles.js'
 import { parseHookWake, parseTaskNotification } from '../../session/task-notification.js'
 import { isVisibleAttachment } from '../row-kinds.js'
@@ -21,6 +21,7 @@ export function delivery(row: ChatRow) {
 }
 
 export function feedKind(row: ChatRow) {
+  if (isAssistantNotice(row) && !row.isApiErrorMessage && !row.isAbortedMidStream && !row.message?.stop_reason) return 'system'
   if (row.type !== 'user' && row.type !== 'attachment') return conversationRecordKind(row)
   const text = textOf(row)
   if (appEnvelope(text)) return 'system'
@@ -35,7 +36,7 @@ export function hiddenContext(row: ChatRow): boolean {
   const text = textOf(row)
   if (row.attachment?.type === 'queued_command' && !isVisibleAttachment(row)) return true
   if (row.isMeta && appContext(text)) return true
-  if (contextOnly(row.attachment?.type, text)) return conversationRecordKind(row) === 'system'
+  if (contextOnly(row.attachment?.type, text, row.attachment)) return conversationRecordKind(row) === 'system'
   return !!contextDelivery(text, !!(row.isMeta || row.attachment?.isMeta))?.hidden
 }
 
@@ -58,6 +59,7 @@ export function serviceLabel(row: ChatRow): string {
   const note = delivery(row)
   if (note?.label) return note.label
   if (row.isCompactSummary) return 'Earlier messages were summarized'
+  if (text.startsWith('[Bridge history boundary:')) return 'Some earlier messages were left out of the model’s context'
   if (row.subtype === 'task_notification' || feedKind(row) === 'task') {
     const task = parseTaskNotification(text)
     const status = taskState(row)
@@ -66,9 +68,13 @@ export function serviceLabel(row: ChatRow): string {
   }
   if (feedKind(row) === 'teammate') return 'Message from a teammate'
   switch (row.subtype) {
-    case 'api_error': return row.retryInMs != null ? 'Request failed. Retrying' : 'Request failed'
+    case 'api_error': {
+      const retry = row.retryInMs != null || row.retryAttempt != null
+      const count = row.retryAttempt && row.maxRetries ? ' (' + row.retryAttempt + ' of ' + row.maxRetries + ')' : ''
+      return retry ? 'Request failed. Retrying' + count : 'Request failed'
+    }
     case 'init': return 'Some MCP servers failed to start'
-    case 'history_boundary': return 'Earlier messages were summarized for this session'
+    case 'history_boundary': return 'Some earlier messages were left out of the model’s context'
     case 'permissions_reset': return plainNotice(text, 'Chat permissions were reset')
     case 'hook_summary': return 'Some hooks or settings could not be applied'
     case 'model_fallback': return plainNotice(text, 'Switched to a fallback model')

@@ -4,12 +4,13 @@ import { plainNotice } from './plain.js'
 const context = new Set((
   'instructions session_context date credential_org prompt_snapshot prompt_render_point hook_success environment model ' +
   'deferred_tools_delta agent_listing_delta mcp_instructions_delta skill_listing deferred_tools_record silent_turn_reminder ' +
-  'task_reminder todo todo_reminder hook_additional_context message_pdf_reads widget_context_hint claude_app_notice ' +
+  'task_reminder todo todo_reminder hook_additional_context message_pdf_reads widget_context_hint ' +
   'file_unchanged linked_plugin_tools_note plugin_note tool_offer_record ' +
   'memory_listing memory_context mcp_instructions tool_listing_delta nested_memory relevant_memories'
 ).split(' '))
 
-export function contextOnly(type: string | undefined, text: string) {
+export function contextOnly(type: string | undefined, text: string, attachment?: Record<string, unknown>) {
+  if (type === 'claude_app_notice') return !attachment?.message && !attachment?.text
   if (type && context.has(type)) return true
   return /^(?:Base directory for this skill:|<(?:tick|local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env)(?=[\s>]))/.test(text)
     && !/<(?:local-command-std|command-name|task-notification|bash-input)/.test(text)

@@ -46,3 +46,22 @@ it('reads settings warnings, decisions and subagent outcomes without their trans
   expect(serviceLabel(row)).toBe('Subagent failed')
   expect(feedKind({ type: 'user', message: { content: row.message.content + ' What does this mean?' } })).toBe('human')
 })
+
+it('distinguishes an omitted history range from compaction and a retry from an answer', () => {
+  const history = '[Bridge history boundary: 8 messages loaded verbatim; 3 earlier messages remain in conversation example-id.]'
+  expect(serviceLabel(meta(history))).toBe('Some earlier messages were left out of the model’s context')
+  expect(serviceLabel({ type: 'system', subtype: 'history_boundary', content: history })).toBe(serviceLabel(meta(history)))
+  expect(serviceLabel({ type: 'system', subtype: 'api_error', retryAttempt: 2, maxRetries: 4 })).toBe('Request failed. Retrying (2 of 4)')
+  const notice = { type: 'assistant', message: { model: '<synthetic>', content: '{"message":"Connection restored"}' } }
+  expect(feedKind(notice)).toBe('system')
+  expect(serviceLabel(notice)).toBe('Connection restored')
+  expect(feedKind({ ...notice, message: { ...notice.message, model: 'answer' } })).toBe('assistant')
+})
+
+it('keeps an actionable app notice and hides the empty envelope', () => {
+  const attachment = { type: 'claude_app_notice' }
+  expect(hiddenContext({ type: 'attachment', attachment })).toBe(true)
+  const row = { type: 'attachment', attachment: { ...attachment, message: 'Reconnect the tool' } }
+  expect(hiddenContext(row)).toBe(false)
+  expect(serviceLabel(row)).toBe('Reconnect the tool')
+})

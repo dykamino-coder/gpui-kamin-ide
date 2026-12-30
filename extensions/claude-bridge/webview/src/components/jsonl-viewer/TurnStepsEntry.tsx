@@ -1,6 +1,7 @@
 import { EngineIcon } from '../common/EngineIcon'
 import { switchName } from './SystemEntry'
-import { serviceLabel, serviceFailure, taskState, type ToolResultMap, workedMs, workedText, type TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
+import { NoticeLine } from './NoticeLine'
+import { delivery, feedKind, serviceLabel, serviceFailure, taskState, type ToolResultMap, workedMs, workedText, type TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import { computed } from '@preact/signals'
 import { useContext, useEffect, useMemo, useState } from 'preact/hooks'
@@ -51,6 +52,9 @@ export function TurnStepsEntry({
   const details = entry._stepEntries
   const notices = info.noticesOnly && details.length > 0
   const single = notices && details.length === 1 ? details[0] : undefined
+  if (single && !activity && (delivery(single)?.label || (single.attachment && feedKind(single) === 'system'))) {
+    return <div class="turn-steps"><NoticeLine key={single.uuid} entry={single} /></div>
+  }
   const switched = single?.subtype === 'engine_switch'
   const failure = notices && details.find(row => serviceFailure(row) || taskState(row) === 'failed')
   const files = notices && details.every(row => row.attachment?.type === 'edited_text_file')

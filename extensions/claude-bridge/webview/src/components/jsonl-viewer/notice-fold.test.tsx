@@ -76,3 +76,11 @@ it('joins loaded archive pages to the resident fold and keeps its key on evictio
   show(false)
   expect(root.querySelectorAll('.turn-steps-row')).toHaveLength(2)
 })
+
+it('offers the original restart notice directly without repeating the sentence', () => {
+  draw([stop])
+  expect(root.querySelector('.turn-steps-chevron')).toBeNull()
+  expect(root.textContent).not.toContain('rebuild')
+  act(() => root.querySelector<HTMLButtonElement>('.service-data-toggle')!.click())
+  expect(root.textContent).toContain('rebuild')
+})

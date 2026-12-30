@@ -3,6 +3,7 @@
 /* In the text column, with the steps row and the reply; an open steps fold
    already insets its rows. */
 .service-data { margin-left: var(--chat-gutter); }
+.turn-steps > .service-data { padding-block: 5px; }
 .asst-merge-container .service-data { margin-left: 0; }
 .service-line { display: flex; gap: 9px; align-items: baseline; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .service-line:not(.turn-steps-failed) { color: var(--text-secondary); }
