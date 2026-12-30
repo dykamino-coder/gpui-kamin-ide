@@ -22,7 +22,7 @@ function common(): CommonIncident {
 export interface HostIncidentLogs {
   writeRaw(chunk: string | Buffer): void
   writeExtensionExit(pid: number | null, exitCode: number | null, signal: string | null): void
-  close(): void
+  close(): Promise<void>
 }
 
 export interface HostIncidentLogOptions {
@@ -87,6 +87,6 @@ export function createHostIncidentLogs(dataDir: string, options: HostIncidentLog
         signal,
       })
     },
-    close: () => { raw?.close(); incident?.close() },
+    close: async () => { await Promise.all([raw?.close(), incident?.close()]) },
   }
 }

@@ -1,6 +1,5 @@
 import { boundedCount, MAX_COUNTER, safeScroll } from './incident-counters'
 import { createHmac, randomBytes } from "node:crypto"
-import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
 import type { IdentityAction, IdentityReason } from '@kamin/bridge-client/host'
@@ -241,6 +240,8 @@ export function recordRendererSample(raw: unknown, now = Date.now()): void {
   emit(record)
 }
 
+export async function drainIncidentLog(): Promise<void> { await incidentLog?.drain() }
+
 export function installIncidentDiagnostics(
   logDir: string,
   subscribe: (listener: (sample: unknown) => void) => void,
@@ -249,7 +250,6 @@ export function installIncidentDiagnostics(
   installed = true
   dropMarked = false
   try {
-    mkdirSync(logDir, { recursive: true })
     incidentLog = new RollingLogWriter(join(logDir, "incident.log"), {
       maxBytes: INCIDENT_LOG_MAX_BYTES,
       backups: INCIDENT_LOG_BACKUPS,
