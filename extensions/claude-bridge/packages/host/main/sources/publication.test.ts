@@ -72,14 +72,16 @@ it('rolls back the connector when its registration cannot be saved', async () =>
   expect(fs.existsSync(at('.kbridge/mcp.json'))).toBe(false)
 })
 
-it('counts the installed skill once even when its predecessor is locked', async () => {
+it.each(['.place', '.replaced', 'both'])('never restores a removed skill after busy cleanup of %s', async blocked => {
   const key = 'skill/a'
   const target = '.kbridge/skills/a/SKILL.md'
   put('.claude/skills/a/SKILL.md', 'alpha')
   put(target, 'previous')
   const rm = fs.promises.rm
   const busy = vi.spyOn(fs.promises, 'rm').mockImplementation(async (file, options) => {
-    if (String(file).endsWith('.replaced') && fs.existsSync(file)) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    if ((blocked === 'both' || String(file).endsWith(blocked)) && fs.existsSync(file)) {
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    }
     return rm(file, options)
   })
   const result = await takeListed('claude', [key])
@@ -92,7 +94,8 @@ it('counts the installed skill once even when its predecessor is locked', async 
   expect(next.error).toBeUndefined()
   busy.mockRestore()
   fs.rmSync(at('.kbridge/skills/a'), { recursive: true })
-  await takeListed('claude', [])
+  put('.claude/skills/b/SKILL.md', 'beta')
+  expect((await takeListed('claude', ['skill/b'])).brought).toEqual(['skill/b'])
   expect(fs.existsSync(at(target))).toBe(false)
 })
 

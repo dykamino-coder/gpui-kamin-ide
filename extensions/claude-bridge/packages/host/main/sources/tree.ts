@@ -77,7 +77,11 @@ export async function clearIncoming(warn: (note: string) => void): Promise<void>
   const folder = incoming()
   const names = fs.existsSync(folder) ? await fs.promises.readdir(folder) : []
   for (const name of names.filter((one) => one.endsWith(PLACE))) {
-    const taken = path.join(folder, name.slice(0, -PLACE.length) + REPLACED)
+    // Publication consumes the staged tree in one rename. Cleanup can leave
+    // both sidecars behind, even after the user later deletes the new copy.
+    const staged = path.join(folder, name.slice(0, -PLACE.length))
+    if (!fs.existsSync(staged)) continue
+    const taken = staged + REPLACED
     const to = path.join(bridgeHome().root, await fs.promises.readFile(path.join(folder, name), 'utf8'))
     if (!fs.existsSync(taken) || fs.existsSync(to)) continue
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
@@ -122,6 +126,7 @@ export async function copyTree(from: string, to: string, { change, report, check
   const part = path.join(incoming(), randomUUID())
   await fs.promises.mkdir(incoming(), { recursive: true })
   await requireSpace(incoming(), total)
+  let recovering = false
   try {
     if ((await fs.promises.stat(from)).isDirectory()) await fs.promises.mkdir(part)
     for (const folder of new Set(files.map(({ relative }) => path.dirname(path.join(part, relative))))) await fs.promises.mkdir(folder, { recursive: true })
@@ -157,6 +162,7 @@ export async function copyTree(from: string, to: string, { change, report, check
     } catch (error) {
       if (had && !fs.existsSync(to)) {
         try { await fs.promises.rename(replaced, to) } catch (rollback) {
+          recovering = true // Keep the staged tree as evidence that publication did not complete.
           report.kept.add('The previous copy is in the recovery folder. KBridge could not put it back.')
           throw rollback
         }
@@ -164,15 +170,16 @@ export async function copyTree(from: string, to: string, { change, report, check
       throw error
     }
     if (had) {
-      // Retire the recovery marker before discarding the old folder. A busy
-      // backup must never come back if the user later removes the new copy.
-      try {
-        await fs.promises.rm(part + PLACE, { force: true })
-        await fs.promises.rm(replaced, { recursive: true, force: true })
-      } catch { report.warn('The previous copy could not be cleaned up. KBridge will try again on the next import.') }
+      const cleanup = await Promise.allSettled([
+        fs.promises.rm(part + PLACE, { force: true }),
+        fs.promises.rm(replaced, { recursive: true, force: true }),
+      ])
+      if (cleanup.some(step => step.status === 'rejected')) {
+        report.warn('The previous copy could not be cleaned up. KBridge will try again on the next import.')
+      }
     }
   } catch (error) {
-    await fs.promises.rm(part, { recursive: true, force: true }).catch(() => report.warn('Temporary files could not be removed.'))
+    if (!recovering) await fs.promises.rm(part, { recursive: true, force: true }).catch(() => report.warn('Temporary files could not be removed.'))
     throw error
   }
 }
