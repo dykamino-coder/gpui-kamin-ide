@@ -14,10 +14,3 @@
   isolation: isolate;
   z-index: 1;
 }
-.log {
-  text-align: center;
-  padding: 4px;
-  color: var(--text-secondary);
-  background: var(--page-ground);
-  font-size: var(--fs-sm);
-}

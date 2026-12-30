@@ -50,7 +50,7 @@ function CanvasBody({ tabId, feed, children }: Body) {
       <div class={styles.feed} style={full ? 'position:static' : undefined}>
         <div class={styles.feed} inert={showConsole} style={showConsole ? 'visibility:hidden' : undefined}>{feed}</div>
         {showConsole && (live
-          ? <Console key={tabId} tabId={tabId} log={log} onReady={setReady} />
+          ? <Console key={tabId} tabId={tabId} onReady={setReady} />
           : <ConsoleHistory key={tabId} tabId={tabId} reason={reason} />)}
       </div>
       <div style="display:contents" inert={full} onFocusIn={track} onFocusOut={track} onInputCapture={track}>
@@ -60,7 +60,7 @@ function CanvasBody({ tabId, feed, children }: Body) {
   )
 }
 
-function Console({ tabId, log, onReady }: { tabId: string; log: boolean; onReady: (ready: boolean) => void }) {
+function Console({ tabId, onReady }: { tabId: string; onReady: (ready: boolean) => void }) {
   const bridge = useBridge()
   useLayoutEffect(() => () => {
     // Уходит и страница, ещё не подтвердившая ни одного кадра.
@@ -71,7 +71,6 @@ function Console({ tabId, log, onReady }: { tabId: string; log: boolean; onReady
   return (
     <div class={styles.console}>
       <TerminalContainer tabId={tabId} active zen onReady={onReady} />
-      {log && <div class={styles.log}>Output only · Ctrl+C to interrupt</div>}
     </div>
   )
 }

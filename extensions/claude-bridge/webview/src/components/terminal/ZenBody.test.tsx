@@ -77,7 +77,7 @@ it('restores the preference only in Zen', () => {
 })
 
 it.each([
-  [{ dormant: true, status: 'disconnected' }, 'Starting console'],
+  [{ dormant: true, status: 'disconnected' }, 'Starting the console'],
   [{ manuallyDisconnected: true, status: 'disconnected' }, 'Disconnected'],
   [{ refusal: 'session-limit', status: 'connecting' }, 'Session limit'],
   [{ status: 'disconnected' }, 'disconnected'],
@@ -113,6 +113,7 @@ it.each(['claude', 'codex', 'antigravity'])('opens %s without a turn and keeps t
   act(() => { tabs.value = [{ id: 'ours', status: 'connected', engine } as never] })
   act(() => root.querySelector('code')!.click())
   expect(h.warmSession).toHaveBeenCalledTimes(1)
+  expect(root.textContent).not.toContain('Output only')
   expect(document.activeElement).toBe(field)
   expect(field.closest('[inert]')).toBeNull()
   field.value += ' whole sentence'

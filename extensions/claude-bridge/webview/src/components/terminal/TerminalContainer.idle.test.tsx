@@ -43,14 +43,14 @@ const running = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[
 
 it('a dormant chat shows the recent history until its console starts', async () => {
   const root = await show({ status: 'disconnected', dormant: true })
-  expect(root.textContent).toContain('Starting console')
+  expect(root.textContent).toContain('Starting the console')
   expect(root.textContent).not.toContain('asleep')
 })
 
 it.each(['claude', 'codex', 'antigravity'] as const)('a sleeping %s chat opens with recent history', async engine => {
   setTabHibernation('ours', 'asleep')
   const root = await show({ status: 'connected', sessionId: 'runtime', engine })
-  expect(root.textContent).toContain('Starting console')
+  expect(root.textContent).toContain('Starting the console')
   expect(root.textContent).not.toContain('asleep')
 })
 
@@ -70,6 +70,6 @@ it('a chat that is not connected runs no bar', async () => {
 
 it.each(['connecting', 'connected'] as const)('a chat that is %s and has no output yet runs the bar', async status => {
   const root = await show({ status, sessionId: 'runtime' })
-  expect(root.textContent).toContain('Starting console')
+  expect(root.textContent).toContain('Starting the console')
   expect(running(root)).toBe(true)
 })

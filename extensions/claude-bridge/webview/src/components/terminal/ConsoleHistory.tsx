@@ -48,7 +48,7 @@ export function ConsoleHistory({ tabId, reason, standalone }: { tabId: string; r
   const current = engineInfo(tabs.value.find(t => t.id === tabId)?.engine)
   const move = engineSwitchByTab.value.get(tabId)
   const note = move ? engineSwitchLabel(move.step, engineInfo(move.engine).name, current.name) : reason
-  const starting = `Starting console for ${current.cliName}…`
+  const starting = 'Starting the console…'
   const log = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
