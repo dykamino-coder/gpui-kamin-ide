@@ -17,7 +17,7 @@ import { draftNotices as notices, setDraftNotice as setNotice } from '../signals
 import { activeTabId, tabs } from '../signals/tabs'
 import { errorText } from '../lib/own-errors'
 import { keepEarlyIn } from '../lib/early-draft'
-import { choiceWarning, draftChoices, earlyWords, leaveEarlyWords, openEarlyWords, takeJoinedDraft, retainChoices } from './draft-choices'
+import { choiceWarning, draftChoices, earlyWords, leaveEarlyWords, openEarlyWords, retainChoices } from './draft-choices'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
@@ -151,8 +151,6 @@ export function connectDrafts(): void {
     if (!value.text && !value.attachments.length) setNotice(id, undefined)
     followBack(id, value)
     client.save(id, value)
-    // Checkpoint the first combined value before the host can acknowledge it.
-    if (takeJoinedDraft(id)) client.leaving()
   },
     edit: (id, change) => client.edit(id, change),
     restore: (id, value) => client.restore(id, value),

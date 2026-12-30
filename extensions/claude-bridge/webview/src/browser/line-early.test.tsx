@@ -18,6 +18,7 @@ function host(text = 'saved ') {
   const writes: string[] = []
   let read: () => Promise<void> = async () => {}
   let lost = false, dropped = false
+  let receipt = Promise.resolve()
   h.ask.mockImplementation(async (channel, _id, base, patch) => {
     if (channel === 'workspace:draft:get') { await read(); return structuredClone(state) }
     if (channel !== 'workspace:draft:update') throw Error(channel)
@@ -29,11 +30,18 @@ function host(text = 'saved ') {
       state.value = { ...state.value, ...patch }
     }
     if (lost) return new Promise(() => {})
-    return { accepted, state: structuredClone(state) }
+    const reply = { accepted, state: structuredClone(state) }
+    await receipt
+    return reply
   })
   return {
     state, writes,
     loseReply() { lost = true },
+    delayReceipt() {
+      let reply!: () => void
+      receipt = new Promise<void>(resolve => { reply = resolve })
+      return reply
+    },
     dropWrites(value: boolean) { dropped = value },
     fail() { read = async () => { throw Error('offline') } },
     online() { read = async () => {} },
@@ -90,6 +98,54 @@ afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); sessionStorage.cle
 
 for (const native of [false, true]) {
   const name = native ? 'program' : 'browser'
+  for (const delivered of [false, true]) {
+    it.each(['more', 'erase', 'send'])(name + ' keeps the last edit (%s) after closing, first write delivered = ' + delivered, async action => {
+      const server = host()
+      const read = server.delay()
+      const reply = server.delayReceipt()
+      server.dropWrites(!delivered)
+      const a = await page(native)
+      a.type('abc')
+      read()
+      await settle()
+      expect(a.el.value).toBe('saved abc')
+      const wanted = action === 'more' ? 'saved abcde' : ''
+      if (action === 'send') (await import('../lib/draft-owner')).resetOwnedDraft('tab')
+      else a.type(wanted)
+      a.closeTab()
+      reply()
+      await settle()
+      a.end()
+      sessionStorage.clear()
+      server.dropWrites(false)
+      const b = await page(native, 'back')
+      expect(b.el.value).toBe(wanted)
+      await settle()
+      expect(b.el.value).toBe(wanted)
+      expect(server.state.value.text).toBe(wanted)
+      b.end()
+    })
+  }
+
+  it(name + ' continues editing a recovered draft before the next read', async () => {
+    const server = host()
+    const a = await page(native)
+    await settle()
+    const reply = server.delayReceipt()
+    a.type('saved first')
+    a.closeTab()
+    a.end()
+    const read = server.delay()
+    const b = await page(native, 'back')
+    expect(b.el.value).toBe('saved first')
+    b.type('saved second')
+    reply()
+    read()
+    await settle()
+    expect(server.state.value.text).toBe('saved second')
+    b.end()
+  })
+
   it.each([false, true])(name + ' keeps typing once, first read finished before exit = %s', async arrive => {
     const { delay, writes, state } = host()
     const release = delay()
@@ -328,4 +384,31 @@ it.each(['', 'abcde'])('the retiring view cannot commit the next editor’s word
   expect(b.el.value).toBe('saved ' + edit)
   expect(server.writes).toEqual(edit ? ['saved ' + edit] : [])
   b.end()
+})
+
+it('a receipt in a retiring view cannot erase the replacement’s edit', async () => {
+  const server = host()
+  const read = server.delay()
+  const reply = server.delayReceipt()
+  const a = await page(true)
+  a.type('abc')
+  read()
+  await settle()
+  Reflect.get(window, '__kaminLeaving')()
+  a.unmount()
+  const resume = server.delay()
+  const b = await page(true)
+  expect(b.el.value).toBe('saved abc')
+  b.type('saved abcde')
+  reply()
+  await settle()
+  a.closeTab()
+  b.closeTab()
+  b.end()
+  resume()
+  const c = await page(true, 'next')
+  await settle()
+  expect(c.el.value).toBe('saved abcde')
+  expect(server.state.value.text).toBe('saved abcde')
+  c.end()
 })
