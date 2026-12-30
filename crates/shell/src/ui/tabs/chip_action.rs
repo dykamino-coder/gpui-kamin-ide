@@ -14,7 +14,7 @@ pub(crate) const DISCONNECT: &str = "unplug";
 /// The side of the button and the gap before it.
 pub(super) const SIDE: f32 = 22.0;
 pub(super) const GAP: f32 = 9.0;
-/// Extra width charged to an open tab whose action remains visible.
+/// Extra width charged to each open tab, regardless of focus.
 pub(crate) const RESERVED: f32 = SIDE + GAP;
 
 /// The chat leaves the open ones and the memory.
@@ -27,15 +27,14 @@ pub(crate) fn put_to_sleep(tx: &Tx, id: &str) {
     ));
 }
 
-/// A tab and its overflow row perform the exact same operation. For an
-/// action revealed on hover, collapse its gap while the button is hidden.
+/// A tab and its overflow row perform the exact same operation.
 pub(super) fn disconnect(
     session: &str,
     group: SharedString,
     tx: &Tx,
     p: &Palette,
     prefix: &'static str,
-    hover_gap: Option<f32>,
+    on_hover: bool,
 ) -> AnyElement {
     let id = format!("{prefix}-{session}");
     let tx = tx.clone();
@@ -57,13 +56,10 @@ pub(super) fn disconnect(
         .rounded(px(7.0))
         .group(own)
         .cursor_pointer()
-        // One that is not seen leaves its place to the name
-        .when_some(hover_gap, |d, gap| {
-            d.w(px(0.0))
-                .ml(px(-gap))
-                .overflow_hidden()
-                .invisible()
-                .group_hover(group, |s| s.visible().w(px(SIDE)).ml(px(0.0)))
+        // Reveal only the ink. Reclaiming a hidden button's width changes
+        // the label or the neighbours on every focus and pointer change.
+        .when(on_hover, |d| {
+            d.invisible().group_hover(group, |s| s.visible())
         })
         .hover(move |s| s.bg(hover_bg))
         .tooltip(crate::ui::tooltip::tooltip("Disconnect (free from memory)"))

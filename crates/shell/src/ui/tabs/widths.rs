@@ -3,11 +3,12 @@
 
 use super::chip::{CHIP_GAP, CHIP_W};
 use super::chip_action::RESERVED;
-use super::chip_style::{MIN_CHROME, SIZE};
-use super::names::Title;
+use super::chip_style::{MAX_PULL, MIN_CHROME, SIZE};
+use super::names::TabNames;
 use gpui::{FontWeight, Window};
+use kamin_model::Session;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Space {
     pub(crate) width: f32,
     pub(crate) text: f32,
@@ -20,20 +21,34 @@ struct Demand {
     plug: bool,
 }
 
-pub(crate) fn fit<'a>(
+pub(crate) fn fit(
     row: f32,
-    tabs: impl Iterator<Item = (Title<'a>, bool)>,
+    tabs: &[&Session],
+    names: &TabNames<'_>,
     window: &mut Window,
 ) -> Vec<Space> {
-    let mut measure =
-        |text: &str| crate::ui::text_fit::measure_as(text, SIZE, FontWeight::NORMAL, window).ceil();
+    measured(row, tabs, names, |text| {
+        crate::ui::text_fit::measure_as(text, SIZE, FontWeight::NORMAL, window).ceil()
+    })
+}
+
+fn measured(
+    row: f32,
+    tabs: &[&Session],
+    names: &TabNames<'_>,
+    mut measure: impl FnMut(&str) -> f32,
+) -> Vec<Space> {
     let titles: Vec<_> = tabs
-        .map(|(title, plug)| Demand {
-            name: measure(title.name),
-            suffix: title
-                .folder
-                .map_or(0., |folder| measure(&format!(" · {folder}"))),
-            plug,
+        .iter()
+        .map(|tab| {
+            let title = names.title(tab);
+            Demand {
+                name: measure(title.name),
+                suffix: title
+                    .folder
+                    .map_or(0., |folder| measure(&format!(" · {folder}"))),
+                plug: tab.open,
+            }
         })
         .collect();
     distribute(row, &titles)
@@ -43,26 +58,25 @@ fn distribute(row: f32, titles: &[Demand]) -> Vec<Space> {
     if titles.is_empty() {
         return Vec::new();
     }
-    let mut budget = row.floor();
-    let mut names = 0.;
-    let mut labels = 0.;
-    for t in titles {
-        budget -= CHIP_GAP + if t.plug { RESERVED } else { 0. };
-        names += MIN_CHROME + t.name;
-        labels += MIN_CHROME + t.name + t.suffix;
-    }
+    let budget = row.floor() - titles.len() as f32 * CHIP_GAP;
+    // Compute minimums, not preferred spacing. Insets restore the full
+    // gap whenever the measured title fits. A single awake chat should
+    // not steal those pixels from its sleeping neighbours.
+    let chrome = |t: &Demand| MIN_CHROME + if t.plug { RESERVED - MAX_PULL } else { 0. };
+    let names = titles.iter().map(|t| chrome(t) + t.name).sum::<f32>();
+    let labels = names + titles.iter().map(|t| t.suffix).sum::<f32>();
     // A common level, limited by each title's needs. When all labels
     // fit, spare space restores equal tabs (up to their normal width).
     // Otherwise sacrifice the folder suffix before any chat name.
     let bounds = |t: &Demand| {
-        let name = MIN_CHROME + t.name;
+        let name = chrome(t) + t.name;
         let label = name + t.suffix;
         if budget >= labels {
             (label, CHIP_W.max(label))
         } else if budget >= names {
             (name, label)
         } else {
-            (MIN_CHROME, name)
+            (chrome(t), name)
         }
     };
     let width = |t: &Demand, level: f32| {
@@ -90,7 +104,7 @@ fn distribute(row: f32, titles: &[Demand]) -> Vec<Space> {
                 extra -= 1.;
             }
             Space {
-                width: w + if t.plug { RESERVED } else { 0. },
+                width: w,
                 text: t.name + t.suffix,
             }
         })
@@ -103,24 +117,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_tab_keeps_its_edges_when_the_active_chat_changes() {
+        let chats: Vec<_> = ["Alpha", "Session 3", "Session 3", "A much longer title"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                serde_json::json!({
+                    "id":i.to_string(), "projectId":"", "name":name,
+                    "open":true, "pinned":i==0, "createdAt":i, "lastOpened":i
+                })
+            })
+            .collect();
+        let mut snap: kamin_model::SessionsSnapshot = serde_json::from_value(serde_json::json!({
+            "projects":[], "sessions":chats
+        }))
+        .unwrap();
+        let layout = |snapshot: &kamin_model::SessionsSnapshot, width| {
+            let tabs = crate::ui::session_tabs::ordered_chips(&snapshot.sessions, &[]);
+            measured(width, &tabs, &TabNames::new(snapshot), |s| {
+                s.chars().count() as f32 * 8.
+            })
+        };
+        for width in [536., 700., 950.] {
+            let expected = layout(&snap, width);
+            assert_eq!(expected.len(), 4);
+            for i in 0..4 {
+                snap.active_session_id = Some(i.to_string());
+                assert_eq!(layout(&snap, width), expected);
+            }
+        }
+    }
+
+    #[test]
     fn duplicate_names_borrow_only_the_room_they_need() {
         let mut tabs = [Demand {
-            name: 72.,
+            name: 65.,
             suffix: 0.,
-            plug: false,
+            plug: true,
         }; 8];
         tabs[0].suffix = 45.;
         tabs[1].suffix = 49.;
-        let budget = (CHIP_MIN_W + CHIP_GAP) * 8.;
-        for chosen in 0..tabs.len() {
-            tabs[chosen].plug = true;
-            let widths = distribute(budget, &tabs);
-            assert!(widths.iter().map(|w| w.width + CHIP_GAP).sum::<f32>() <= budget);
-            for (tab, w) in tabs.iter().zip(widths) {
-                let need = MIN_CHROME + w.text + if tab.plug { RESERVED } else { 0. };
-                assert!(w.width >= need);
-            }
-            tabs[chosen].plug = false;
+        let budget = (CHIP_MIN_W + CHIP_GAP) * 8. + 65.;
+        let widths = distribute(budget, &tabs);
+        assert!(widths.iter().map(|w| w.width + CHIP_GAP).sum::<f32>() <= budget);
+        for w in widths {
+            assert!(w.width >= MIN_CHROME + w.text + RESERVED - MAX_PULL);
         }
     }
 
@@ -135,10 +176,10 @@ mod tests {
         tabs[3].suffix = 0.;
         let widths = distribute((CHIP_MIN_W + CHIP_GAP) * 8., &tabs);
         for (tab, w) in tabs.iter().zip(&widths) {
-            let available = w.width - MIN_CHROME - if tab.plug { RESERVED } else { 0. };
+            let available = w.width - MIN_CHROME - if tab.plug { RESERVED - MAX_PULL } else { 0. };
             assert!(available >= tab.name);
         }
-        assert!((widths[0].width - widths[1].width + RESERVED).abs() <= 1.);
+        assert!((widths[0].width - widths[1].width).abs() <= 1.);
         assert_eq!(widths[3].width, MIN_CHROME + tabs[3].name);
     }
 
@@ -158,7 +199,7 @@ mod tests {
                     ];
                     tabs[0].plug = plug;
                     let widths = distribute(row, &tabs);
-                    let base = widths[0].width - if plug { RESERVED } else { 0. };
+                    let base = widths[0].width;
                     assert!(widths[1..].iter().all(|w| (base - w.width).abs() <= 1.));
                     assert!(widths.iter().map(|w| w.width + CHIP_GAP).sum::<f32>() <= row);
                 }

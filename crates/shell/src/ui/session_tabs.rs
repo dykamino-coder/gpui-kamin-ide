@@ -104,13 +104,7 @@ pub fn session_tabs(
         .h_full()
         .overflow_hidden();
     let row_w = available_w - if fit_all { 0.0 } else { OVERFLOW_W };
-    let widths = crate::ui::tabs::widths::fit(
-        row_w,
-        visible
-            .iter()
-            .map(|s| (names.title(s), s.open && active_id == Some(s.id.as_str()))),
-        window,
-    );
+    let widths = crate::ui::tabs::widths::fit(row_w, &visible, &names, window);
     for (i, (s, size)) in visible.into_iter().zip(widths).enumerate() {
         // .dropBar: отдельная полоса 2×22 r1 accent + glow ПЕРЕД целью
         // вставки
