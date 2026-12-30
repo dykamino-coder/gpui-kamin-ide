@@ -30,7 +30,7 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
     style={{ '--ws-main-ratio': `${state.mainRatio}fr`, '--ws-bottom-ratio': `${1 - state.mainRatio}fr`, '--ws-right-width': `${state.rightWidth}px` }}>
     {slots.map(slot => <div class={'ws-slot-header ws-slot-' + slot} key={slot}>
       <Strip items=".ws-panel-tab,.ws-slot-header > .ws-icon" />
-      <div class="ws-panel-tabs" role="tablist" aria-label={slot + ' panels'}>{state.panels[slot].map(panel =>
+      <div data-strip-viewport="" class="ws-panel-tabs" role="tablist" aria-label={slot + ' panels'}>{state.panels[slot].map(panel =>
         <Button size="bare" class={'ws-panel-tab' + (state.active[slot] === panel ? ' selected' : '')} role="tab" aria-selected={state.active[slot] === panel}
           draggable onDragStart={e => { setDragging(panel); e.dataTransfer?.setData('application/x-workspace-panel', panel) }} onDragEnd={() => setDragging(null)}
           onClick={() => updateShell({ type: 'activate', panel })}><i class={'fas ' + icons[panel]} />{titles[panel]}</Button>)}</div>

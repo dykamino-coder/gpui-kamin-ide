@@ -113,3 +113,13 @@ test('DOM actions and the sign-in page are subject to the same guard as JSX', ()
   assert.equal(violations('action.ts', "page.createElement('input')").length, 1)
   assert.equal(violations('gate.html', '<button>Sign in</button>').length, 1)
 })
+
+test('selected and hovered tabs cannot paint a second ground over Strip', () => {
+  for (const rule of ['.tab.selected', '.tool-chip:hover', '.segment[aria-pressed="true"]', '.filterActive']) {
+    assert.equal(violations('demo.css', rule + ' { color: inherit; background: var(--bg-surface); }')[0]?.value, 'self-painted strip')
+  }
+  for (const rule of ['.tab > button:hover { background: var(--bg-raised); }',
+    '.pill:hover { background: transparent; }', '.tab.selected { color: var(--text-primary); }']) {
+    assert.deepEqual(violations('demo.css', rule), [])
+  }
+})

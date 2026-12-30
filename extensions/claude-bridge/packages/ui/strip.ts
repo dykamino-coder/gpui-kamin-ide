@@ -32,7 +32,7 @@ export function bindStrip(layer: HTMLElement, items: string, fixed = false): () 
     const kind = from.matches(tab) ? tab : from.matches(filter) ? filter : null
     if (!kind) return
     const list = from.closest('[role=tablist]')
-    const vertical = list?.getAttribute('aria-orientation') === 'vertical'
+    const vertical = strip.hasAttribute('data-vertical') || list?.getAttribute('aria-orientation') === 'vertical'
     const prev = vertical ? 'ArrowUp' : 'ArrowLeft'
     const next = vertical ? 'ArrowDown' : 'ArrowRight'
     if (![prev, next, 'Home', 'End'].includes(event.key)) return
@@ -59,10 +59,11 @@ export function bindStrip(layer: HTMLElement, items: string, fixed = false): () 
     }
   }
 
-  function place(plate: HTMLElement, origin: DOMRect | null, box: DOMRect | null, lit: boolean) {
+  function place(plate: HTMLElement, origin: DOMRect | null, box: DOMRect | null, lit: boolean, scrolling = false) {
+    if (scrolling) plate.removeAttribute('data-ready')
     if (origin && box) {
       const style = plate.style
-      if (style.transform && !plate.hasAttribute('data-ready')) plate.setAttribute('data-ready', '')
+      if (!scrolling && style.transform && !plate.hasAttribute('data-ready')) plate.setAttribute('data-ready', '')
       const position = 'translate(' + (box.left - origin.left) + 'px, ' + (box.top - origin.top) + 'px)'
       if (style.transform !== position) style.transform = position
       if (style.width !== box.width + 'px') style.width = box.width + 'px'
@@ -71,31 +72,45 @@ export function bindStrip(layer: HTMLElement, items: string, fixed = false): () 
     plate.toggleAttribute('data-lit', lit)
   }
 
-  const sync = () => {
+  // The strip can extend to a button outside a scrolling tab list. Keep
+  // each ground within the visible part of its tab, even during a scroll.
+  function bounds(cell: HTMLElement) {
+    const rect = cell.getBoundingClientRect()
+    const view = cell.closest('[data-strip-viewport]')
+    if (!view || !strip.contains(view)) return rect
+    const clip = view.getBoundingClientRect()
+    const left = Math.max(rect.left, clip.left)
+    const right = Math.min(rect.right, clip.right)
+    return new DOMRect(left, rect.top, Math.max(0, right - left), rect.height)
+  }
+
+  const sync = (scrolling = false) => {
     const all = fixed && !isList ? [] : cells()
     const active = fixed ? null : all.find(el => !el.hidden && el.matches(selected))
     if (over && (!strip.contains(over) || over.matches(disabled))) over = null
     // Read both destinations together. A width write between reads would
     // make Chromium lay out the strip twice on the same selection change.
     const origin = active || over ? layer.getBoundingClientRect() : null
-    const ground = active?.getBoundingClientRect() ?? null
-    const pointer = over === active ? ground : (over?.getBoundingClientRect() ?? null)
+    const ground = active ? bounds(active) : null
+    const pointer = over === active ? ground : (over ? bounds(over) : null)
     if (isList) tabStop(all, document.activeElement)
-    place(chosen, origin, ground, !!active)
-    place(hover, origin, pointer, !!over && !over.matches(selected))
+    place(chosen, origin, ground, !!active, scrolling)
+    place(hover, origin, pointer, !!over && !over.matches(selected), scrolling)
   }
   const enter = (event: PointerEvent) => {
     const cell = (event.target as Element).closest<HTMLElement>(items)
     if (cell?.matches(disabled)) return leave()
     if (!cell || cell === over || !strip.contains(cell)) return
     over = cell
-    place(hover, layer.getBoundingClientRect(), cell.getBoundingClientRect(), !cell.matches(selected))
+    place(hover, layer.getBoundingClientRect(), bounds(cell), !cell.matches(selected))
   }
   const leave = () => { over = null; hover.removeAttribute('data-lit') }
   const scroll = (event: Event) => {
     // The layer scrolls with its own strip. A nested tab scroller moves
     // relative to that layer and needs updated coordinates.
-    if (event.target !== strip) sync()
+    if (event.target === strip) return
+    // Scrolling already moves the item. Do not chase it with a second animation.
+    sync(true)
   }
   strip.addEventListener('keydown', onKey)
   if (isList) strip.addEventListener('focusout', restore)
@@ -103,9 +118,9 @@ export function bindStrip(layer: HTMLElement, items: string, fixed = false): () 
   strip.addEventListener('pointerleave', leave)
   strip.addEventListener('pointercancel', leave)
   strip.addEventListener('scroll', scroll, true)
-  const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : undefined
+  const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => sync()) : undefined
   resize?.observe(strip)
-  const changes = new MutationObserver(sync)
+  const changes = new MutationObserver(() => sync())
   changes.observe(strip, { subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['class', 'aria-selected', 'aria-pressed', 'aria-disabled', 'disabled', 'hidden'] })
   sync()

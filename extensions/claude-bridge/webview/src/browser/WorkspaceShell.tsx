@@ -90,11 +90,17 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}</div>
     <header class="ws-topbar">
       <div class="ws-logo" title="KBridge"><Mark size={32} /></div>
-      <Button size="bare" class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></Button>
-      <SessionTabs onOpen={closeDrawer} />
+      <div class="ws-chat-strip">
+        <Strip items=".ws-session-tab,.ws-chat-strip > .ws-icon" />
+        <Button size="bare" class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></Button>
+        <SessionTabs onOpen={closeDrawer} />
+      </div>
       <Button size="bare" class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command<kbd>Ctrl Shift P</kbd></Button>
-      {!compact && <Button size="bare" class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></Button>}
-      <Button size="bare" class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></Button>
+      <div class="ws-window-actions">
+        <Strip items=".ws-window-actions > button" />
+        {!compact && <Button size="bare" class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></Button>}
+        <Button size="bare" class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></Button>
+      </div>
     </header>
     <CommandPalette commands={commands} />
     <div class="ws-body">

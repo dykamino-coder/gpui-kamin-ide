@@ -3,9 +3,11 @@
   display: flex;
   flex-shrink: 0;
   margin: var(--panel-tab-margin, 0 2px 8px);
-  padding: 2px;
+  --strip-edge: var(--button-radius);
+  --strip-inset: 2px;
+  padding: var(--strip-inset);
   background: var(--bg-raised);
-  border-radius: var(--button-radius);
+  border-radius: var(--strip-edge);
 }
 
 .tab {
