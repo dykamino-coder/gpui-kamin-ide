@@ -6,6 +6,7 @@ import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/tran
 import type { Leaving } from '@kamin/bridge-client/host'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { AttachedViews, type ViewOptions, type WebviewRole } from './attached-views'
+import { consoleTail } from './console-tail'
 import { catchUp } from './catch-up'
 import { clearDisplayedTab } from './displayed-tab'
 import { recordBridgeOutbound } from './incident-diagnostics'
@@ -211,7 +212,13 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     // late report from its terminal must not make a CLI wait for it again.
     if (!this.views.acceptsTerminal(source, msg.channel, args)) return
     if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.takesOutput(source)) return
-    if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
+    if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) {
+      if (this.views.get(source)?.console && this.feed.takesOutput(source))
+        consoleTail(this.tabManager, args[0], frame => {
+          if (this.feed.takesOutput(source)) void this.sendTo(source, frame)
+        })
+      return
+    }
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
     const hasChat = (tabId: string) => !!this.tabManager.getConnection(tabId)
     const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source), ...args) }
