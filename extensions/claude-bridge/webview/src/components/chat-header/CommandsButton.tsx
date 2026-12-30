@@ -1,5 +1,5 @@
 import { Button } from '../ui/Button'
-import type { JSX } from 'preact'
+import type { JSX, RefObject } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
@@ -8,17 +8,18 @@ import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { useChatPopup } from '../../hooks/useChatPopup'
 
-export function CommandsButton({ tabId, visible = true }: { tabId: string; visible?: boolean }): JSX.Element {
+interface Props {
+  tabId: string
+  onOpen?: () => void
+  returnFocus?: RefObject<HTMLButtonElement | null>
+}
+
+export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Element {
   const bridge = useBridge()
   const root = useRef<HTMLDivElement>(null)
   const popover = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState({
-    top: 0,
-    left: 8,
-    width: 520,
-    maxHeight: 520,
-  })
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [runningOpen, setRunningOpen] = useState(true)
@@ -28,9 +29,10 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
   const [serverAvailable, setServerAvailable] = useState(false)
   const close = () => {
     setOpen(false)
-    root.current?.querySelector('button')?.focus()
+    const target = returnFocus?.current ?? root.current?.querySelector('button')
+    target?.focus()
   }
-  useEffect(() => { if (!visible) setOpen(false) }, [visible])
+  useChatPopup(open, popover, 'header')
   useEscapeLayer(open, escapePriority.dialog, close, () => popover.current)
   // It ends with the button: a passive effect would hear the page for some time after.
   useLayoutEffect(() => {
@@ -61,7 +63,7 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
     }
   }, [bridge, tabId])
   // Running tasks show how long they have run: a local clock, no host request.
-  const ticking = visible && open && commands.some(isCommandActive)
+  const ticking = open && commands.some(isCommandActive)
   useEffect(() => {
     if (!ticking) return
     setNow(Date.now())
@@ -72,38 +74,13 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
   }, [ticking])
   useEffect(() => {
     if (!open) return
-    const place = () => {
-      const rect = root.current?.getBoundingClientRect()
-      if (!rect) return
-      const panel = root.current?.closest('.chat-panel')?.getBoundingClientRect()
-      const left = Math.max(8, (panel?.left ?? 0) + 8)
-      const right = Math.min(window.innerWidth - 8, (panel?.right ?? window.innerWidth) - 8)
-      const top = Math.max(8, rect.bottom + 6)
-      const available = Math.max(0, Math.min(window.innerHeight, panel?.bottom ?? window.innerHeight) - top - 8)
-      const width = Math.max(0, Math.min(expanded ? right - left : 520, right - left))
-      setPosition({
-        top,
-        left: Math.max(left, Math.min(rect.right - width, right - width)),
-        width,
-        maxHeight: expanded ? available : Math.min(520, available),
-      })
-    }
-    place()
-    window.addEventListener('resize', place)
-    const observer = new ResizeObserver(place)
-    const panel = root.current?.closest('.chat-panel')
-    if (panel) observer.observe(panel)
     const outside = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node))
         setOpen(false)
     }
     document.addEventListener('mousedown', outside)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', place)
-      document.removeEventListener('mousedown', outside)
-    }
-  }, [open, expanded])
+    return () => document.removeEventListener('mousedown', outside)
+  }, [open])
   useEffect(() => {
     if (open) popover.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
   }, [open])
@@ -117,7 +94,10 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
         headerLabel="Background tasks"
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open) onOpen?.()
+          setOpen(!open)
+        }}
       >
         <i class="fas fa-terminal" aria-hidden="true" />Background tasks
         {running.length > 0 && <span class="commands-badge">{running.length}</span>}
@@ -127,10 +107,6 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
           <div
             class={`commands-popover${expanded ? ' commands-expanded' : ''}`}
             ref={popover}
-            style={{
-              ...position,
-              ...(expanded ? { height: position.maxHeight } : {}),
-            }}
             role="dialog"
             aria-label="Background tasks"
           >
@@ -153,7 +129,7 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                   aria-pressed={expanded}
                   onClick={() => setExpanded(!expanded)}
                 >
-                  <i class={`fas fa-${expanded ? 'compress' : 'expand'}`} aria-hidden="true" />
+                  <i class={expanded ? 'fas fa-compress' : 'far fa-square'} aria-hidden="true" />
                 </Button>
                 <Button size="icon" variant="ghost"
                   class="commands-icon"
@@ -213,7 +189,7 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
               </section>
             </div>
           </div>,
-          document.body,
+          root.current?.closest('.chat-header') ?? document.body,
         )}
     </div>
   )

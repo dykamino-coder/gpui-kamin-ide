@@ -1,6 +1,7 @@
 import { Button } from '../ui/Button'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { useChatPopup } from '../../hooks/useChatPopup'
 import { useBridge } from '../../hooks/useBridge'
 import { isBrowserHost } from '../../lib/webview-api'
 import { copyWithFeedback } from '../../lib/clipboard'
@@ -14,6 +15,7 @@ import { SESSION_MENU, type SessionMenuAction, type SessionMenuResult } from '@k
 import './session-menu.css'
 import { showSystemLines } from '../../signals/turn-steps'
 import { TurnStepsButton } from './TurnStepsButton'
+import { useMenuSection } from './useMenuSection'
 import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
 import { MemoryInfoButton } from './MemoryInfoButton'
@@ -31,9 +33,11 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   const panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [targets, setTargets] = useState(false)
+  const choices = useMenuSection(targets)
   const [state, setState] = useState<{ pinned?: boolean; hasFolder?: boolean }>({})
   const pinned = browser ? pinnedTabs.value.has(tabId) : state.pinned
   const close = () => { setOpen(false); setTargets(false); trigger.current?.focus() }
+  useChatPopup(open, panel, 'header')
   useEscapeLayer(open, escapePriority.menu, () => {
     if (targets) { setTargets(false); panel.current?.querySelector<HTMLButtonElement>('.open-project')?.focus() }
     else close()
@@ -53,7 +57,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     }
     const outside = (e: Event) => {
       const el = e.target as Element
-      if (panel.current?.contains(el) || trigger.current?.contains(el) || el.closest?.('.commands-popover')) return
+      if (panel.current?.contains(el) || trigger.current?.contains(el)) return
       setOpen(false)
       setTargets(false)
     }
@@ -123,13 +127,13 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
           onClick={() => setTargets(!targets)}>
           <i class="fas fa-arrow-up-right-from-square" />Open in<i class="fas fa-chevron-right" />
         </Button>
-        {targets && <div class="session-targets">
+        {targets && <div class="session-targets" ref={choices}>
           <Button size="bare" onClick={() => void run('explorer')}><i class="fas fa-folder-open" />File Explorer</Button>
           <Button size="bare" onClick={() => void run('terminal')}><i class="fas fa-terminal" />Terminal</Button>
         </div>}
       </>}
       <hr />
-      <CommandsButton tabId={tabId} visible={open} />
+      <CommandsButton tabId={tabId} onOpen={close} returnFocus={trigger} />
       {open && <MemoryInfoButton />}
       {open && <ChatStatistics key={tabId} tabId={tabId} />}
       <hr />

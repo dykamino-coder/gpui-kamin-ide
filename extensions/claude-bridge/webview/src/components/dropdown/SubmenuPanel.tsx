@@ -1,5 +1,6 @@
 import { createContext, type ComponentChildren, type JSX } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
+import { composerHeader } from '../../hooks/useChatPopup'
 import styles from './ModelDropdown.module.css'
 
 /** Gap between a submenu and the viewport edge, px. */
@@ -33,19 +34,26 @@ export function SubmenuPanel({ open, left, label, children }: Props): JSX.Elemen
 
   useLayoutEffect(() => {
     const panel = ref.current
-    if (!open || inline || !panel) return
+    if (!open || !panel) return
+    if (inline) {
+      panel.firstElementChild?.scrollIntoView?.({ block: 'nearest' })
+      return
+    }
+    const header = composerHeader(panel)
     const row = panel.previousElementSibling as HTMLElement | null
     if (!row) return
     function place(): void {
       const rowRect = row!.getBoundingClientRect()
-      panel!.style.maxHeight = `${window.innerHeight - 2 * EDGE}px`
+      const start = Math.max(0, header?.getBoundingClientRect().bottom ?? 0)
+      panel!.style.maxHeight = `${Math.max(0, window.innerHeight - start - 2 * EDGE)}px`
       const { height } = panel!.getBoundingClientRect()
       const top = Math.min(rowRect.top, window.innerHeight - EDGE - height)
-      panel!.style.top = `${Math.max(EDGE, top)}px`
+      panel!.style.top = `${Math.max(start + EDGE, top)}px`
     }
     place()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
     ro?.observe(panel)
+    if (header) ro?.observe(header)
     window.addEventListener('resize', place)
     // The first level scrolls under a fixed panel: follow its row. The panel's
     // own scroll is not a reason to move it.

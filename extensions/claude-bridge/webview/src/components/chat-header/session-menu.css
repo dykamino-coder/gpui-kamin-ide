@@ -35,8 +35,9 @@
 .session-title:hover, .session-title[aria-expanded=true] { background: var(--bg-raised); }
 .session-actions {
   position: absolute; top: 100%; left: min(30px, 8%); z-index: var(--z-titlebar-popover, 10001);
-  container-type: inline-size; box-sizing: border-box; width: min(304px, 89%); max-height: calc(100dvh - 72px);
-  overflow: auto; padding: 6px; border: 1px solid var(--ring);
+  container-type: inline-size; box-sizing: border-box; width: min(304px, 89%);
+  max-height: calc(var(--chat-popup-room, 100dvh) - var(--space-2));
+  overflow: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--ring);
   border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); background: var(--bg-pop);
 }
 .session-actions[hidden] { display: none; }

@@ -86,3 +86,21 @@ it('stops observing once the menu closes', () => {
   mount(false)
   expect(observed.length).toBe(0)
 })
+it('keeps the first item below the native chat head when the composer menu scrolls', () => {
+  const header = document.createElement('div')
+  header.className = 'chat-header'
+  const column = document.createElement('div')
+  column.append(header, container)
+  container.className = 'input-bar'
+  header.getBoundingClientRect = () => box(0, 56)
+  menuHeight = 640
+  mount(true)
+  expect(menu().style.top).toBe('60px')
+  expect(menu().style.maxHeight).toBe('236px')
+  header.getBoundingClientRect = () => box(0, 112)
+  act(() => { for (const cb of observed) cb() })
+  expect(menu().style.top).toBe('116px')
+  expect(menu().style.maxHeight).toBe('180px')
+  mount(false)
+  expect(observed.length).toBe(0)
+})

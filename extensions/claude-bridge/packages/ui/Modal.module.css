@@ -8,6 +8,8 @@
   grid-template-columns: minmax(0, 1fr);
   box-sizing: border-box;
   padding: var(--space-3);
+  /* The host draws its panel buttons over the page, outside CSS stacking order. */
+  padding-top: calc(var(--space-3) + var(--kamin-head, 0px));
   background: var(--overlay-modal, var(--overlay-bg));
 }
 
