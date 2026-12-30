@@ -1,6 +1,7 @@
 import { Button } from '../../components/ui/Button'
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { ActionItem } from '../../components/dropdown/ActionMenu'
 import { WorkspaceMenu } from './WorkspaceMenu'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
 import { sessionNames } from './session-names'
@@ -48,9 +49,9 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
     {menu && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>
       <WorkspaceMenu class="ws-session-menu" label="Session" opener={opener.current} close={() => setMenu(null)}
         style={{ left: Math.min(menu.x, window.innerWidth - 198), top: menu.y }}>
-        <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</Button>
-        <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</Button>
-        <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { closeSession(menu.id); setMenu(null) }}>Close session</Button>
+        <ActionItem icon="fas fa-pen" onPick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</ActionItem>
+        <ActionItem icon="fas fa-thumbtack" onPick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</ActionItem>
+        <ActionItem icon="fas fa-xmark" onPick={() => { closeSession(menu.id); setMenu(null) }}>Close session</ActionItem>
       </WorkspaceMenu>
     </div>}
   </>

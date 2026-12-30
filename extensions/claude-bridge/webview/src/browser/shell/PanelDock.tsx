@@ -5,10 +5,12 @@ import type { ComponentChildren } from 'preact'
 import { useRef, useState } from 'preact/hooks'
 import type { Panel, ShellState, Slot } from '@kamin/bridge-contracts/workspace-shell'
 import { shellState, updateShell } from './state'
+import { ActionItem } from '../../components/dropdown/ActionMenu'
 import { WorkspaceMenu } from './WorkspaceMenu'
 
 const titles: Record<Panel, string> = { chat: 'KBridge Chat', console: 'KBridge Console', agents: 'Agents' }
 const icons: Record<Panel, string> = { chat: 'fa-comment', console: 'fa-terminal', agents: 'fa-users' }
+const moveIcons: Record<Slot, string> = { main: 'fas fa-arrow-up', right: 'fas fa-arrow-right', bottom: 'fas fa-arrow-down' }
 const slots: Slot[] = ['main', 'bottom', 'right']
 
 /** Whether the dock covers a panel with another one. `single`: the only panel of a narrow window. */
@@ -35,7 +37,7 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
       <Button size="bare" class="ws-icon" aria-haspopup="menu" aria-expanded={menu === slot} aria-label={slot + ' panel menu'} onClick={e => { opener.current = e.currentTarget; setMenu(menu === slot ? null : slot) }}><i class="fas fa-ellipsis" /></Button>
       {menu === slot && <WorkspaceMenu class="ws-dock-menu" label={slot + ' panel menu'} opener={opener.current} close={() => setMenu(null)}>
         {state.panels[slot].map(panel => <div key={panel}><strong>{titles[panel]}</strong>{slots.filter(s => s !== slot).map(target =>
-          <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { updateShell({ type: 'move', panel, slot: target }); setMenu(null) }}>Move to {target}</Button>)}</div>)}
+          <ActionItem icon={moveIcons[target]} onPick={() => { updateShell({ type: 'move', panel, slot: target }); setMenu(null) }}>Move to {target}</ActionItem>)}</div>)}
       </WorkspaceMenu>}
     </div>)}
     {(['chat', 'console', 'agents'] as Panel[]).map(panel => {

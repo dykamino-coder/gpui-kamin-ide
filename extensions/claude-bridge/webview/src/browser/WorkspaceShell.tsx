@@ -2,6 +2,7 @@ import { ShellDivider } from './shell/ShellDivider'
 import { Button } from '../components/ui/Button'
 import { Strip } from '../components/ui/Strip'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { ActionItem } from '../components/dropdown/ActionMenu'
 import { WorkspaceMenu } from './shell/WorkspaceMenu'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import { Mark } from '../components/common/Mark'
@@ -112,9 +113,9 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
         <Button size="bare" class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></Button>
         <Button size="bare" class="ws-icon" aria-label="More workspace actions" buttonRef={moreButton} aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></Button>
         {more && <WorkspaceMenu class="ws-more-menu" label="More workspace actions" opener={moreButton.current} close={() => setMore(false)}>
-          <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</Button>
-          <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { showSettings(); setMore(false) }}>Settings</Button>
-          <Button size="bare" role="menuitem" data-menu-item="" onClick={signOut}>Sign out</Button>
+          <ActionItem icon="fas fa-terminal" onPick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</ActionItem>
+          <ActionItem icon="fas fa-gear" onPick={() => { showSettings(); setMore(false) }}>Settings</ActionItem>
+          <ActionItem icon="fas fa-right-from-bracket" onPick={signOut}>Sign out</ActionItem>
         </WorkspaceMenu>}
       </nav>
       {(compact ? drawer : state.sidebarVisible) && <div class="ws-sidebar-frame">
