@@ -1,8 +1,8 @@
 // Each idle CLI costs about 170 MB. Sleep archives the transcript and releases
 // the MCP endpoint while the chat stays open. On the next message the socket
 // resumes the conversation with the same settings directory and launch config.
-// A plugin change skips the idle delay. A turn, tool, background job, question
-// or scheduled wakeup still keeps the process awake.
+// New launch plugins replace a still-needed process once it is safe to stop.
+// A process already due for idle or capacity eviction stays asleep instead.
 //
 // A ChatGPT chat also sleeps, releasing its thread until the next message.
 // Otherwise the idle reaper ends it every half hour and the open tab immediately
@@ -159,9 +159,9 @@ export function registerHibernationHandle(handle: HibernationHandle) {
   let waiting: string | undefined
   const binding = boundSessionDeadline(handle.awakeSessionId, 'core.pty.session-hibernation', (session, now) => {
     const config = hibernationConfig()
-    const pending = pluginsPending(session)
     const pressure = config.maxAwake > 0 && !runsNoCli(session) && awakeClaudeCount() > config.maxAwake
     const idleMs = pressure ? Math.min(config.idleMs, config.evictIdleMs) : config.idleMs
+    const pending = pluginsPending(session)
     const blocker = hibernationBlocker(session, now, pending ? 0 : idleMs)
     const blocked = (pending && !!blocker) || pluginReloadPending(session)
     if (blocked !== (waiting === session.id)) {
@@ -169,7 +169,8 @@ export function registerHibernationHandle(handle: HibernationHandle) {
       handle.pluginWait?.(session.id, blocked)
     }
     if (!pending && config.idleMs <= 0) return
-    if (!blocker) sleep({ handle, session }, pending ? 'plugin-change' : pressure ? 'capacity' : 'idle')
+    const due = config.idleMs > 0 && now - session.lastActivityAt.getTime() >= idleMs
+    if (!blocker) sleep({ handle, session }, !due ? 'plugin-change' : pressure ? 'capacity' : 'idle')
     else if (blocker === 'recent') return session.lastActivityAt.getTime() + idleMs
     else if (blocker === 'scheduled-wakeup') return session.scheduledWakeupAt! + SCHEDULED_WAKEUP_MARGIN_MS
   })
@@ -231,7 +232,6 @@ export function makeRoomForOneMore(now = Date.now(), config = hibernationConfig(
   }
 }
 
-// ── Wake pool ────────────────────────────────────────────────────────────────
 // A CLI start costs about a second of CPU. Twenty chats woken at once would
 // all take several seconds; a bounded pool lets the first ones through fast.
 // A wake for a message someone already sent goes before a warm-up (the user
