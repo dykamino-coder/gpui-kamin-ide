@@ -213,7 +213,7 @@ export class ChatHistoryStore {
     // Append only live rows. Replay arrives tail-first, so advancing the cursor
     // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
     if (!replay && this.mirrorHead)
-      void this.mirror?.append(entries, this.mirrorHead)
+      void this.mirror?.append(entries, this.mirrorHead, () => this.cachedJsonlEntries)
     if (added.length) recordsAdded(this, added)
   }
 

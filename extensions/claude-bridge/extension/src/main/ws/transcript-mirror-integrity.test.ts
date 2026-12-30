@@ -90,3 +90,27 @@ it('a write failure is kept as the mirror state and the cursor stays at the last
   expect(m.status().error).toBeTruthy()
   expect(await m.readCursor()).toBeNull()
 })
+
+// Live 30.12: a chat disconnected by hand showed an end five hours old after a
+// restart. A hole in the copy had kept out every row since.
+it('rows after a hole take the place of the copy, so its end is the end of the chat', async () => {
+  const m = mirror(await dir(), 'conv')
+  await m.append(rows(0, 2), 'h')
+  const far = rows(50, 3, 100, 10_000_000)
+  await m.rewriteInOrder(far, 'h')
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52'])
+  const live = rows(53, 1, 100, 10_000_300)
+  await m.append(live, 'h')
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52', 'u53'])
+  expect((await m.readCursor())?.pos).toBe(10_000_400)
+})
+
+it('a live row behind a hole brings what the host holds, and an older snapshot changes nothing', async () => {
+  const m = mirror(await dir(), 'conv')
+  await m.append(rows(0, 2), 'h')
+  const held = [...rows(0, 2), ...rows(50, 3, 100, 10_000_000)]
+  await m.append(held.slice(-1), 'h', () => held)
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52'])
+  await m.rewriteInOrder(rows(0, 2), 'h')
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52'])
+})
