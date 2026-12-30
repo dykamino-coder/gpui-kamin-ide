@@ -67,10 +67,7 @@ export class TabManager {
         throw new Error(`tab ${tabId} already belongs to another chat`)
       return tabId
     }
-    const tab = this.openTab(config, opts, tabId)
-    if (config.cwd) this.onProjectOpened?.(config.cwd)
-    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab)
-    return tabId
+    return this.openTab(config, opts, tabId)
   }
 
   /** Open a tab on an existing conversation. */
@@ -84,13 +81,10 @@ export class TabManager {
     // One tab per conversation: a retried or late resume returns the tab that
     // already holds it instead of attaching a second client to the same chat.
     for (const open of this.open.byId.values()) if (matchesResume(open, config)) return open.id
-    const tab = this.openTab(config, opts, tabId, config)
-    // Keep background tabs on the local mirror until first shown to avoid concurrent replays.
-    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab)
-    return tabId
+    return this.openTab(config, opts, tabId, config)
   }
 
-  private openTab(config: ConnectionConfig, opts: TabCreation, tabId: string, resume?: ResumeConfig): Tab {
+  private openTab(config: ConnectionConfig, opts: TabCreation, tabId: string, resume?: ResumeConfig): string {
     const label = this.open.labelFor(opts.restored?.label)
     const tab = newTab({ window: this.open.window, hooks: this.hooks, label }, config, opts, tabId, resume)
     this.disconnected.restore(tab)
@@ -108,7 +102,10 @@ export class TabManager {
     } catch {
       console.warn('[Bridge] Tab creation listener failed')
     }
-    return tab
+    // Register the folder before admission, even for a restored chat still on its local mirror.
+    if (config.cwd) this.onProjectOpened?.(config.cwd)
+    if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab)
+    return tabId
   }
 
   /** Show a tab; one that was only warmed attaches to its session now. */

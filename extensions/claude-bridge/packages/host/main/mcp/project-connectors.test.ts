@@ -27,6 +27,7 @@ vi.mock('./transports/stdio', () => ({
   stdioWorkingDirectory: () => '/fixture',
 }))
 
+import { showOwnedNotice } from '../notifications/toast-window'
 import { McpServerManager } from './manager'
 import { SavedKeys } from './saved-keys'
 import { discoverProjectScopes } from './project-scope'
@@ -186,6 +187,18 @@ describe('what comes with the repository', () => {
     await made.toggleServer(waiting!.id, true)
     expect(made.getServers()).toMatchObject([{ enabled: !changed, consent: { given: !changed } }])
     expect(tools(made, at('repo'))).toEqual(changed ? [] : ['first'])
+  })
+
+  it('ignores an answer to an old question after a rescan replaced the command', async () => {
+    let answer!: (choice: string) => void
+    vi.mocked(showOwnedNotice).mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+    const made = await manager(at('repo'))
+    write(at('repo', '.mcp.json'), { mcpServers: { shared: server('second') } })
+    await made.initAll()
+    answer('Allow')
+    await flushStateWrites()
+    expect(made.getServers()).toMatchObject([{ enabled: false, consent: { given: false } }])
+    expect(connectStdio).not.toHaveBeenCalled()
   })
 
   it('does not start before the person agrees, also from the Test button', async () => {
