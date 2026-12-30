@@ -1,10 +1,11 @@
 import type { JSX, RefObject } from 'preact'
 import type { ComponentChildren } from 'preact'
-import { useLayoutEffect, useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { SubmenuLeft, submenuLeft } from './SubmenuPanel'
 
 interface DropdownMenuProps {
   children: ComponentChildren
-  anchorRef: RefObject<HTMLElement>
+  anchorRef: RefObject<HTMLElement | null>
   open: boolean
   align?: 'left' | 'right'
   placement?: 'above' | 'auto'
@@ -19,6 +20,7 @@ const EDGE = 4
  *  height is capped to the room above the trigger: a list taller than that
  *  scrolls inside the menu instead of running off the viewport. */
 export function DropdownMenu({ children, anchorRef, open, align = 'left', placement = 'above' }: DropdownMenuProps): JSX.Element {
+  const [side, setSide] = useState<number | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -44,6 +46,7 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left', placem
       if (left + menuW > window.innerWidth - EDGE) left = window.innerWidth - menuW - EDGE
       if (left < EDGE) left = EDGE
       menu.style.left = `${left}px`
+      setSide(submenuLeft(left, menuW, window.innerWidth))
     }
 
     place()
@@ -58,7 +61,7 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left', placem
 
   return (
     <div ref={menuRef} class={`perm-menu${open ? ' visible' : ''}`}>
-      {children}
+      <SubmenuLeft.Provider value={side}>{children}</SubmenuLeft.Provider>
     </div>
   )
 }

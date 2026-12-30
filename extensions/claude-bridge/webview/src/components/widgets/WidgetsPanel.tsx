@@ -12,6 +12,7 @@ import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
 import cardStyles from './ElicitationWidget.module.css'
 import styles from './WidgetsPanel.module.css'
+import ask from './AskUserWidget.module.css'
 
 export function WidgetsPanel() {
   const currentTabId = activeTabId.value
@@ -27,7 +28,8 @@ export function WidgetsPanel() {
 
   const hasQueue = activeLocalQueue.value.length > 0
   const hasWidgets = widgets.length > 0 || hasQueue
-  const panelClass = [styles.panel, hasWidgets ? styles.hasWidgets : ''].filter(Boolean).join(' ')
+  const asking = widgets.some(w => w.type === 'askUser' && !w.closed)
+  const panelClass = [styles.panel, hasWidgets && styles.hasWidgets, asking && ask.asking].filter(Boolean).join(' ')
 
   return (
     <div class={panelClass}>

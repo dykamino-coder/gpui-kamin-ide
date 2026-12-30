@@ -29,7 +29,6 @@ vi.mock('./InputControls', () => ({ InputControls: () => null }))
 vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
 vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
 vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
-vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
 vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 
 import { InputBar } from './InputBar'
@@ -108,6 +107,10 @@ describe.each(['claude', 'codex', 'antigravity'])('an attachment without text on
     await key({ key: 'Enter' })
     expect(f.sent).not.toHaveBeenCalled()
     expect(f.stop).not.toHaveBeenCalled()
+    sendButton().focus()
+    await act(() => sendButton().click())
+    expect(f.stop).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(field())
   })
 })
 

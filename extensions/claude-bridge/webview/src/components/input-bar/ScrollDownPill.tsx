@@ -34,12 +34,11 @@ export function ScrollDownPill(): JSX.Element | null {
   }
 
   return (
-    <div style="position:absolute;left:0;right:0;top:-36px;display:flex;justify-content:center;pointer-events:none;z-index:10">
-      <Button size="compact"
+    <div style="position:absolute;left:0;right:0;bottom:var(--space-2);display:flex;justify-content:center;pointer-events:none;z-index:10">
+      <Button variant="primary" size="compact" icon="fa-arrow-down"
         onClick={scrollAll}
         style="pointer-events:auto;box-shadow:var(--shadow-mini);border-radius:999px"
       >
-        <i class="fas fa-arrow-down" style="font-size:13px" />
         Scroll down
       </Button>
     </div>

@@ -12,6 +12,7 @@ import { tabHibernation, setTabHibernation } from '../../signals/ui'
 import { turnBusy } from '../../lib/turn-busy'
 import { jsonlEntriesByTab } from '../../signals/jsonl-store'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { returnToMessage } from '../../lib/chat-focus'
 import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { activeLocalQueue } from '../../signals/queue'
@@ -26,7 +27,6 @@ import { AttachButton } from './AttachButton'
 import { VoiceButton } from './VoiceButton'
 import { InputControls } from './InputControls'
 import { SlashAutocomplete } from './SlashAutocomplete'
-import { ScrollDownPill } from './ScrollDownPill'
 import { ActiveFileStatusBar } from './ActiveFileStatusBar'
 import { RESUME_NOT_FOUND } from '@kamin/bridge-client/transcript'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
@@ -125,11 +125,10 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   )
   function handleButtonClick(steer = false, original?: HeldSend): void {
     if (!tabId) return
-    // Stop must work even while the transcript is still downloading — a resumed
-    // session can be mid-generation during that 15-20s window, which is exactly
-    // when interrupting matters most. Only SEND is gated below.
+    // A resumed session can be mid-generation while its transcript downloads.
     if (sendMode === 'stop') {
       send.stop(tabId)
+      returnToMessage(tabId)
       return
     }
     if (tab?.resumeNotFound || atSessionLimit) return
@@ -302,7 +301,6 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
           onRetry={tabId && !tab.resumeNotFound ? () => bridge.retryStoredConversation(tabId) : undefined}
         />
       )}
-      <ScrollDownPill />
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
