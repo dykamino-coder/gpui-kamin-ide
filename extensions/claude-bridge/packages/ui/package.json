@@ -15,6 +15,7 @@
     "./design.css": "./design.css",
     "./base64": "./base64.ts",
     "./copy-text": "./copy-text.ts",
+    "./dialog-focus": "./dialog-focus.ts",
     "./escape-router": "./escape-router.ts",
     "./fonts/fonts.css": "./fonts/fonts.css",
     "./icons/icons.css": "./icons/icons.css",
