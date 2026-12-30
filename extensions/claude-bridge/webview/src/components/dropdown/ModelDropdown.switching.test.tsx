@@ -30,7 +30,7 @@ import { ModelDropdown } from './ModelDropdown'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { catalogsLoading, engineCatalogs, engines, receiveEngineModels } from '../../signals/agent'
-import { engineSwitchByTab, engineSwitchSettledBy, endEngineSwitch, installEngineSwitch, SWITCH_NO_ANSWER_MS } from '../../signals/engine-switch'
+import { chatEngine, engineSwitchByTab, engineSwitchSettledBy, endEngineSwitch, installEngineSwitch, SWITCH_NO_ANSWER_MS } from '../../signals/engine-switch'
 import { toasts } from '../../signals/toasts'
 import { tabActivity } from '../../signals/ui'
 import { pickSettled, pickWaits } from '../../signals/waiting-pick'
@@ -102,7 +102,7 @@ describe('engine switch feedback in the model selector', () => {
     expect(f.bridge.changeModel).toHaveBeenCalledOnce()
     let node = render()
     expect(trigger(node)).toMatchObject({ label: 'GPT-5.5', owner: 'ChatGPT', secondaryLabel: 'Starting ChatGPT…' })
-    expect(status(node)).toContain('The chat stays on Claude until then.')
+    expect(status(node)).toContain('New messages will go to ChatGPT.')
     const models = (n: VNode<any>) => options(n).filter(o => o.name === 'GPT-5.5' || o.name.startsWith('Opus'))
     expect(models(node).length).toBeGreaterThan(1)
     expect(models(node).every(o => o.disabled)).toBe(true)
@@ -114,6 +114,43 @@ describe('engine switch feedback in the model selector', () => {
     expect(trigger(render()).secondaryLabel).toBe('Stopping Claude…')
     fire('restarted', 't1', { sessionId: 's2', engine: 'codex', model: 'gpt-5.5', engineSwitch: { prepareMs: 1, startMs: 2 } })
     expect(engineSwitchByTab.value.has('t1')).toBe(false)
+  })
+
+  it.each([
+    ['codex', 'claude', 'claude-opus-5-6', 'Claude', 'Opus 5.6'],
+    ['claude', 'antigravity', 'gemini-4-neon-high', 'Antigravity', 'Gemini 4 Neon'],
+    ['antigravity', 'codex', 'gpt-5.5', 'ChatGPT', 'GPT-5.5'],
+  ] as const)('a fresh view addresses Send to the displayed destination from %s to %s', (engine, to, model, owner, label) => {
+    const { bridge, fire } = events()
+    uninstall = installEngineSwitch(bridge)
+    receiveEngineModels({ engine: 'antigravity', models: [
+      { ...gpt, id: 'neon', model: 'gemini-4-neon-high', displayName: 'Gemini 4 Neon' },
+    ] })
+    const tab = { ...tabs.peek()[0]!, engine, model: undefined }
+    tabs.value = [{ ...tab, goesTo: { engine: to, model } }]
+    expect(trigger(render())).toMatchObject({ owner, label })
+    expect(chatEngine(tab.id)).toBe(to)
+    expect(engineSwitchByTab.peek().get(tab.id)?.pickedHere).toBe(false)
+    fire('progress', tab.id, { step: 'handover' })
+    expect(trigger(render()).secondaryLabel).toContain(owner)
+    pickGpt()
+    expect(f.bridge.changeModel).not.toHaveBeenCalled()
+    tabs.value = [tab]
+    expect(chatEngine(tab.id)).toBe(engine)
+    expect(trigger(render()).owner).not.toBe(owner)
+  })
+
+  it('an acknowledged pick follows the list even after the local timeout', () => {
+    vi.useFakeTimers()
+    uninstall = installEngineSwitch(events().bridge)
+    const original = tabs.peek()
+    pickGpt()
+    tabs.value = [{ ...original[0]!, goesTo: { engine: 'codex', model: gpt.model } }]
+    vi.advanceTimersByTime(SWITCH_NO_ANSWER_MS)
+    expect(toasts.peek()).toHaveLength(0)
+    expect(chatEngine('t1')).toBe('codex')
+    tabs.value = original
+    expect(chatEngine('t1')).toBe('claude')
   })
 
   it('ends on a refusal: the chat keeps its engine and picks work again', () => {

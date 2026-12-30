@@ -108,7 +108,7 @@ export function ModelDropdown(): JSX.Element {
   useEffect(() => { if (menuRequest) { modelMenuRequest.value = null; if (!open) toggle() } }, [menuRequest])
 
   function handleSelect(value: string, engine: AgentEngine): void {
-    if (blocked(engine)) return close()
+    if (running || blocked(engine)) return close()
     const entry = entryOf(value, models(engine))
     // The chat's level goes with it when the new model has it.
     const picked = entry ? pickedModel(entry, activeTab?.effort) : value
@@ -194,7 +194,7 @@ export function ModelDropdown(): JSX.Element {
       }
     >
       <MenuKeys open={open} expanded={expanded !== null} onExpand={setExpanded}>
-        {runningNote && <div class={styles.notice} role="status">{runningNote} The chat stays on {shownEngineInfo.name} until then.</div>}
+        {runningNote && <div class={styles.notice} role="status">{runningNote} New messages will go to {runningInfo?.name}.</div>}
         {noEngine && (
           <div class={styles.notice} role="status">
             {refusal || engines.some(info => blocked(info.id)?.kind !== 'sign-in')
