@@ -62552,6 +62552,8 @@ var TabStart = class {
   opensAsleep = false;
   /** The socket that has said how the chat starts. */
   said = null;
+  /** Until the first turn, opening this same chat is still a create on the wire. */
+  requested;
   /** Send the initial session:create/resume once external MCP tools are ready,
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
@@ -62587,6 +62589,7 @@ var TabStart = class {
     this.said = sock;
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() };
     const resumeId = tab.identity.resumeTarget();
+    this.requested = resumeId ? void 0 : policyFields.engine;
     if (resumeId) {
       const taskOwner = tools.mcp.owner;
       const attach = this.mayStayAsleep();
@@ -62608,12 +62611,31 @@ var TabStart = class {
     }
     tab.link.armEstablish();
   }
+  /** Older servers substitute a signed-in engine at create. Reject it before
+   *  adoption, queue replay or recording a new engine on the tab. A resume
+   *  instead follows the engine of its stored transcript. */
+  accepts(engine, notice) {
+    const requested = this.requested;
+    this.requested = void 0;
+    if (!requested || !engine || requested === engine) return true;
+    const { tab } = this;
+    const reason2 = notice?.split(" This chat runs ")[0]?.trim();
+    const error = reason2 || "The server did not open the selected engine.";
+    tab.core.sendRaw({ type: "session:end" });
+    tab.core.refused(error, false);
+    tab.failSession(error, false, reason2 ? void 0 : "unavailable");
+    return false;
+  }
   /** The person acts in a stored chat that has no session, without a word to its
    *  engine: they pick another one. The chat opens with no engine, now, whatever
    *  its last start ended with; a start of the engine they leave is not waited for. */
   openAsleep() {
     const { tab } = this;
-    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return;
+    if (tab.connection.authenticated || tab.identity.hold) return;
+    if (!tab.identity.resumeTarget()) {
+      if (tab.engine.leaves() && tab.core.heldRefusal && !tab.core.staysClosed()) tab.core.openNow();
+      return;
+    }
     this.asleep = true;
     if (tab.ws && tab.ws !== this.said) return;
     tab.core.openNow();
@@ -62623,7 +62645,7 @@ var TabStart = class {
   look(engine) {
     const { core, window: window10, tabId } = this.tab;
     const error = core.staysClosed();
-    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], error });
+    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], noReply: true, error });
     else this.openAsleep();
     return !error;
   }
@@ -62654,6 +62676,7 @@ var TabStart = class {
     const basePrompt = this.basePrompt();
     const host = tab.tools.catalog ??= tab.tabHooks.hostTools?.current;
     const { token, cwd, engine } = tab.config;
+    this.requested = void 0;
     tab.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...engine ? { engine } : {},
       ...this.hookFields(),
@@ -63039,6 +63062,7 @@ var TabSession = class {
     const skills2 = () => this.ports.skills(this.window, this.tabId);
     if (this.help.intercept(msg, helpInfo, skills2, (card) => this.dispatchMessage({ ...msg, ...card }))) return;
     if (msg.type === "session:not-running") return this.start.notRunning();
+    if (msg.type === "session:created" && !this.start.accepts(msg.engine, msg.engineNotice)) return;
     const own = this.core.receive(msg);
     if (!own) return;
     msg = own;
@@ -74665,6 +74689,7 @@ function start(open, tab) {
     if (current3()) emitPageEvent(target, "engine-models", tab.id, {
       engine,
       models: [],
+      noReply: true,
       error: "Could not load models. Reopen the menu to retry."
     });
   };
