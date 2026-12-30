@@ -44,7 +44,7 @@ const HANDOFF_COMPACT_INSTRUCTIONS =
  *  cumulative session cost. Wedged into the chat header so it's always
  *  visible without pulling focus. Click the "Compact" button to pipe a
  *  `/compact` slash command straight to the PTY when context is high. */
-export function SessionStats({ variant = 'strip', meters = true }: { variant?: 'strip' | 'pills'; meters?: boolean } = {}): JSX.Element | null {
+export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills' } = {}): JSX.Element | null {
   const bridge = useBridge()
 
   const restoredKey = useComputed(() => {
@@ -155,15 +155,15 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   if (variant === 'pills') {
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
     // tokens, cost, and Compact once the context is in the warn band. The row
-    // drops the meters (`meters=false`) when the pills do not fit on one line.
+    // hides the meters when the pills do not fit on one line.
     const meterColor = band === 'ok' ? 'var(--accent-primary)' : barColor
     const costText = costSettling ? '…' : cost.text
     return (
       <>
         <span class="usage-context" data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
           <span style={CHIP_LABEL_STYLE}>Context</span>
-          {meters && (s.pct !== null || switching) && (
-            <span aria-hidden="true" style={METER_TRACK_STYLE}>
+          {(s.pct !== null || switching) && (
+            <span class="usage-meter" aria-hidden="true" style={METER_TRACK_STYLE}>
               <span style={meterFillStyle(s.pct ?? 0, meterColor)} />
             </span>
           )}
