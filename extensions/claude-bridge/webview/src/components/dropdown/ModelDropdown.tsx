@@ -197,7 +197,8 @@ export function ModelDropdown(): JSX.Element {
         {runningNote && <div class={styles.notice} role="status">{runningNote} The chat stays on {shownEngineInfo.name} until then.</div>}
         {noEngine && (
           <div class={styles.notice} role="status">
-            {refusal ? 'No engine is available for this chat.' : noEngineNotice(engines.map(info => info.name))}{' '}
+            {refusal || engines.some(info => blocked(info.id)?.kind !== 'sign-in')
+              ? 'No engine is available for this chat.' : noEngineNotice(engines.map(info => info.name))}{' '}
             <Button size="compact" variant="ghost" onClick={openDashboard}>Open the Bridge dashboard</Button>
           </div>
         )}

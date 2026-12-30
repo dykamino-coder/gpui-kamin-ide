@@ -228,7 +228,8 @@ export function engineBlock(
   if (catalog?.unavailable) return `${name} is unavailable: ${catalog.unavailable}`
   // The live push (preferences or account) is newer than the last list reply.
   const state = auth?.[engine]
-  if (state?.loggedIn === false) return state.reason ?? `${name} is not signed in on this Bridge server.`
+  if (state?.loggedIn === false) return state.reason ?? catalog?.signedOut ??
+    (!catalog?.noReply && catalog?.error || `${name} is not signed in on this Bridge server.`)
   if (state?.loggedIn === true) return null
   return catalog?.signedOut ?? null
 }

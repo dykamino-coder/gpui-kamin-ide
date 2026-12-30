@@ -492,7 +492,7 @@ describe('model selector with a family-variant engine', () => {
   it.each([false, null])('handles the 6.3.289 catalog error from a healthy chat (loggedIn %s)', loggedInState => {
     tab('claude', 'claude-opus-5-6')
     const error = 'Antigravity is not signed in on this Bridge server. Ask an administrator to sign in from the dashboard.'
-    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: { loggedIn: loggedInState, reason: error } } })
+    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: { loggedIn: loggedInState, reason: null } } })
     receiveEngineModels({ engine: 'antigravity', models: [], error })
     const detail = loggedInState === false ? 'Signed out' : 'Unavailable'
     const node = render()
