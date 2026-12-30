@@ -166,7 +166,7 @@ it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicti
   const a = activeTabId.peek()!
   await act(() => callbacks.get(a)!({ text: 'local A', attachments: [file('A.txt')] }))
   ready = false; await select(a + '-b')
-  expect(field().value).toBe(''); expect(field().readOnly).toBe(true)
+  expect(field().value).toBe('')
   expect(pendingAttachments.peek()).toEqual([])
   await select(a)
   expect(field().value).toBe('local A'); expect(field().readOnly).toBe(false)

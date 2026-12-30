@@ -51,16 +51,15 @@ impl RootView {
                     self.zen_front(&id);
                 } else if prev.as_ref().is_some_and(|pv| *pv != id) {
                     self.chat_comes(&id);
+                } else {
+                    self.chat_again(prev.is_none(), &id);
                 }
                 if let Some(snap) = self.sessions.as_mut() {
                     snap.active_session_id = Some(id.clone());
                 }
                 self.sync_editor_owner(cx);
-                eprintln!(
-                    "[switch] activate {} t+{:.2}s",
-                    &id[..8.min(id.len())],
-                    crate::host_link::t0().elapsed().as_secs_f32()
-                );
+                let at = crate::host_link::t0().elapsed().as_secs_f32();
+                eprintln!("[switch] activate {} t+{at:.2}s", &id[..8.min(id.len())]);
                 // The chat that is chosen already answers nothing new.
                 self.cover_expect_fresh |= is_closed || prev.as_ref() != Some(&id);
                 self.reset_cover_retry();
@@ -89,7 +88,9 @@ impl RootView {
                     self.cover_target = None;
                     self.pending_view_resolve = false;
                 }
+                self.ask_for_chat();
             }
+            ShellEvent::Chosen(press) => crate::web::held::decided(press),
             // Повтор из ошибки шторки: заново вызвать подтверждение, а не
             // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
             ShellEvent::RetryChatSwitch => self.retry_chat_switch(cx),
@@ -186,7 +187,11 @@ impl RootView {
                     cd.over = Some(id);
                 }
             }
-            ShellEvent::PressReleased => self.release_press(),
+            ShellEvent::PressReleased => {
+                if let Some(id) = self.release_press() {
+                    self.apply_sessions(ShellEvent::ActivateSession(id), cx);
+                }
+            }
             ShellEvent::HoverPill {
                 id,
                 source,

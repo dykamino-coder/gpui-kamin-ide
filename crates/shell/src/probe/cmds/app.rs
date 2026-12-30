@@ -18,6 +18,19 @@ pub(crate) fn handle_app(cmd: &str, req: &Value) -> Option<Value> {
             focus_main_window();
             Some(json!({"ok": true}))
         }
+        // A second start of the program: {"instance":…,"path":…}. The answer
+        // does not wait for the window.
+        "launch" => {
+            let key = req.get("instance").and_then(Value::as_str);
+            if !crate::win_integration::instance::takes(key) {
+                return Some(json!({"ok": false, "err": "not this program"}));
+            }
+            if let Some(path) = req.get("path").and_then(Value::as_str) {
+                super::folders::enqueue(path.to_string());
+            }
+            std::thread::spawn(focus_main_window);
+            Some(json!({"ok": true, "instance": key}))
+        }
         "focusWindow" => {
             focus_main_window();
             Some(json!({"ok": true}))
@@ -53,9 +66,12 @@ fn focus_main_window() {
     use windows::Win32::UI::WindowsAndMessaging::{
         IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
     };
-    if let Some(hwnd) = crate::probe::shot::find_window(false) {
-        // Safety: hwnd только что найден enum'ом наших окон; вызовы —
-        // стандартный restore+foreground, без разыменований.
+    let hwnd = crate::overlay::main_hwnd_isize();
+    // While the program starts there is no window yet, and it comes up in front.
+    if hwnd != 0 {
+        let hwnd = windows::Win32::Foundation::HWND(hwnd as *mut _);
+        // Safety: hwnd — наше главное окно; вызовы — стандартный
+        // restore+foreground, без разыменований.
         unsafe {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);

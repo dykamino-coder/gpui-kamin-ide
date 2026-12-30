@@ -117,6 +117,7 @@ pub fn run_once(
         Err(reason) => {
             return Outcome {
                 ready_for: None,
+                clean: false,
                 reason,
             };
         }

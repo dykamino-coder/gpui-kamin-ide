@@ -36,12 +36,14 @@ pub(crate) fn texts(state: Unavailable) -> (&'static str, String) {
 pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     let (title, hint) = texts(state);
     let restart = ShellEvent::Term(TermEvent::RestartForWeb(true));
+    // While the window before holds the profile, another restart meets it again.
+    let helps = !matches!(state.outcome, Outcome::ProfileBusy(_)) || state.profile_free;
     super::webview_skeleton::notice_card(
         // A wait, not a fault.
         "history",
         title,
         hint,
-        ("wv-restart", "Restart now", restart),
+        helps.then_some(("wv-restart", "Restart now", restart)),
         tx,
         p,
     )

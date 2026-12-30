@@ -38,6 +38,11 @@ fn ready(view: &str) -> bool {
 
 impl Zen {
     pub(super) fn covered(&mut self, comes: bool) -> f32 {
+        if crate::web::unavailable().is_some() {
+            // No page will come: each chat says why.
+            self.arrival = Arrival::Over;
+            return 0.0;
+        }
         let there = |view: &String| {
             self.there.contains(view) || crate::web::panel_load(view) == PanelLoad::Failed
         };
@@ -76,14 +81,28 @@ impl Zen {
         }
     }
 
-    /// The chat that gets the keyboard, once its page can take it.
+    /// The chat that gets the keyboard, once its page can take it: a page is
+    /// loaded before its chat and the part for writing stand on it.
     pub(super) fn takes_keys(&mut self) -> Option<String> {
         let view = chat_view_of(self.typing.as_ref()?);
         if !self.seen.contains(&view) || !ready(&view) {
             return None;
         }
+        if self.drawn.as_ref().is_none_or(|(of, _)| *of != view) {
+            self.drawn = Some((view.clone(), Instant::now()));
+        }
+        let late = |(_, at): &(String, Instant)| at.elapsed() > PATIENCE;
+        if !self.there.contains(&view) && !self.drawn.as_ref().is_some_and(late) {
+            return None;
+        }
         self.typing = None;
+        self.drawn = None;
         Some(view)
+    }
+
+    /// The page is loaded and its chat is not there yet.
+    pub(super) fn keys_wait(&self) -> bool {
+        self.typing.is_some() && self.drawn.is_some()
     }
 }
 

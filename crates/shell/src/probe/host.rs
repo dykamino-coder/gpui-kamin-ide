@@ -38,22 +38,22 @@ pub fn start() {
     // процесс — одна неудачная попытка оставляла живой инстанс БЕЗ probe
     // (стенды падали «connection refused» при работающем приложении).
     std::thread::spawn(move || {
+        let listen = |port| {
+            let srv = ProbeServer::start(port, token.clone(), Arc::new(ShellProbe))?;
+            crate::win_integration::instance::publish(srv.port);
+            crate::shutdown::listening();
+            // Сервер живёт в своих потоках, хендл — только номер порта.
+            println!("kamin-probe: listening on 127.0.0.1:{}", srv.port);
+            std::io::Result::Ok(())
+        };
         for attempt in 1..=20 {
-            match ProbeServer::start(port, token.clone(), Arc::new(ShellProbe)) {
-                Ok(srv) => {
-                    crate::shutdown::listening();
-                    // Сервер живёт в своих потоках, хендл — только номер порта.
-                    println!("kamin-probe: listening on 127.0.0.1:{}", srv.port);
-                    return;
-                }
-                Err(e) => {
-                    if attempt == 20 {
-                        crate::shutdown::listening();
-                        eprintln!("kamin-probe: failed to start on {port}: {e}");
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                }
+            let Err(e) = listen(port) else { return };
+            // Whoever has the port, a second start must find this program.
+            if attempt == 1 && listen(0).is_err() || attempt == 20 {
+                crate::shutdown::listening();
+                eprintln!("kamin-probe: failed to start on {port}: {e}");
             }
+            std::thread::sleep(std::time::Duration::from_millis(500));
         }
     });
 }

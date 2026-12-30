@@ -20,12 +20,15 @@ fn fake_host() {
     let Ok(mode) = std::env::var(FAKE_HOST) else {
         return;
     };
-    if mode == "ready-exit" {
+    if mode.starts_with("ready-") {
         // The harness has printed "test … ... " without a line break.
         println!();
         println!(
             r#"{{"kind":"evt","channel":"kamin-host:ready","payload":{{"wsPort":4100,"wsToken":"t"}}}}"#
         );
+        if mode == "ready-fail" {
+            std::process::exit(1);
+        }
         return;
     }
     if let Some(path) = mode.strip_prefix("stdin:") {
@@ -130,6 +133,23 @@ fn stop_lets_the_host_exit_by_itself_also_when_it_starts_late() {
         let heard = std::fs::read_to_string(&said).unwrap();
         assert_eq!(heard.contains("\"update\""), !stop_first, "{heard}");
         let _ = std::fs::remove_file(said);
+    }
+}
+
+#[test]
+fn a_host_that_gave_up_a_save_does_not_count_as_saved() {
+    for (mode, clean) in [("ready-exit", true), ("ready-fail", false)] {
+        let state = crate::HostState::default();
+        let mut child = start_owned(&mut fake(mode), |_| Ok(())).unwrap();
+        state.hold_stdin(&mut child);
+        let running = state.stop(Duration::ZERO, crate::Leaving::Closed);
+        assert_eq!(running, crate::Stopped::Running);
+        let (outcome, _) =
+            supervise_within(child, Duration::from_secs(20), Duration::from_secs(25));
+        assert_eq!(outcome.clean, clean, "{}", outcome.reason);
+        state.host_ended(outcome.clean);
+        let ended = state.stop(Duration::ZERO, crate::Leaving::Closed);
+        assert_eq!(ended == crate::Stopped::Clean, clean, "{ended:?}");
     }
 }
 

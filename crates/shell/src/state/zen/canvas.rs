@@ -5,9 +5,7 @@ use super::hold::Held;
 use super::order::ordered;
 use super::places::{Place, places};
 use crate::activity::DynView;
-use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
-use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, MouseButton, MouseDownEvent, SharedString, Window, div, px};
@@ -62,6 +60,9 @@ impl RootView {
                 stand.any(|(chat, place)| chat == id && place.seen(top, h))
             };
             self.zen.typing = active.filter(seen);
+            if self.zen.typing.is_none() {
+                crate::web::held::leave();
+            }
         }
         let now = Instant::now();
         let held = match &self.zen.held {
@@ -103,6 +104,8 @@ impl RootView {
         if let Some(view) = self.zen.takes_keys() {
             self.pending_keyboard_view = Some(view);
             window.request_animation_frame();
+        } else if self.zen.keys_wait() {
+            self.schedule_loader_tick(cx);
         }
         let mut chats = Vec::new();
         for (view, session, at) in shown {
@@ -217,9 +220,7 @@ impl RootView {
                 }
                 this.zen_press(&id, &of, (x, y));
             }
-            let _ = this
-                .tx
-                .try_send(ShellEvent::Zen(ZenEvent::Pick(id.clone())));
+            this.zen_picks(&id);
         });
         div()
             .id(SharedString::from(format!("zen:{view}")))

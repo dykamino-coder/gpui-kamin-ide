@@ -6,7 +6,7 @@
 
 #[cfg(debug_assertions)]
 mod acceptance;
-mod availability;
+pub(crate) mod availability;
 mod blank_probe;
 mod browser_actions;
 mod browser_client;
@@ -105,7 +105,7 @@ pub use availability::{Unavailable, unavailable};
 pub use commands::{execute_script, go_back, go_forward, navigate, open_devtools, reload};
 pub use diag::{ctx_took, draw_took, drawn, rows_built};
 pub use element::{ensure_focus_handles, focus_mounted_view, web_view};
-pub(crate) use process::shutdown;
+pub(crate) use process::{exit::hurry::now as hurry_the_end, exit::limit::limit_exit, shutdown};
 pub use process::{exit_if_child_process, init};
 pub use profile_gate::Outcome;
 pub(crate) use profile_gate::Recovery;
@@ -188,7 +188,7 @@ pub(crate) fn execute_menu_command(id: &str, cmd: i32) {
     context_menu::execute(id, cmd);
 }
 
-pub(crate) use focus::{blur_all, blur_if_outside, held};
+pub(crate) use focus::{blur_all, blur_if_outside, give_back_keys, held, own_keys, own_text};
 pub(crate) use occlusion::covered as covered_by_overlay;
 pub(crate) use occlusion::{begin_frame as begin_overlay_frame, cover as cover_overlay};
 

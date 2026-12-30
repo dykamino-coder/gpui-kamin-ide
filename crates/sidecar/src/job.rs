@@ -13,7 +13,7 @@ mod imp {
     use windows::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
+        SetInformationJobObject, TerminateJobObject,
     };
     use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
 
@@ -47,6 +47,17 @@ mod imp {
             }
             *slot = Some(job.0 as isize);
             Ok(job)
+        }
+    }
+
+    /// Ends every process of the job.
+    pub fn end() {
+        let slot = JOB
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(raw) = *slot {
+            // SAFETY: the job is never closed once kept.
+            let _ = unsafe { TerminateJobObject(HANDLE(raw as *mut _), 1) };
         }
     }
 
@@ -92,7 +103,10 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{attach, resume};
+pub use imp::{attach, end, resume};
+
+#[cfg(not(windows))]
+pub fn end() {}
 
 #[cfg(not(windows))]
 pub fn attach(_child: &std::process::Child) -> Result<(), String> {

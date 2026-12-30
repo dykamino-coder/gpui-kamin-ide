@@ -35,6 +35,7 @@ impl crate::root::RootView {
             | ShellEvent::ChipDragOver { .. }
             | ShellEvent::PressReleased
             | ShellEvent::ChatBound(_)
+            | ShellEvent::Chosen(_)
             | ShellEvent::SessionSelectSettled(..)
             | ShellEvent::RetryChatSwitch => self.apply_sessions(event, cx),
             ShellEvent::Ed(EdEvent::LocateSelectedFile)

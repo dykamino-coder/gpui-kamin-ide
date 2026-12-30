@@ -1,6 +1,6 @@
 //! CefShutdown is synchronous and belongs on the thread that initialized
-//! CEF. Only the last library call has an emergency deadline, after the
-//! browser profile, page state and host have finished saving.
+//! CEF. It is the last call, and it has a deadline: everything of the person is
+//! saved before it, or was given up with a note for the next start.
 
 use crate::web::{input, startup_log as log};
 use std::sync::mpsc;
@@ -39,15 +39,12 @@ pub(super) fn finish(save_and_stop_host: impl FnOnce() -> bool) {
         started.elapsed().as_millis()
     ));
     let saved = save_and_stop_host();
-    let armed = cookies && saved;
-    log(format!(
-        "[exit] entering CEF shutdown, deadline armed: {armed}"
-    ));
+    log(format!("[exit] entering CEF shutdown, all saved: {saved}"));
     let started = Instant::now();
-    guarded(armed, SHUTDOWN, cef::shutdown, || {
-        log("[exit] CEF did not return after persistence, releasing the profile".into());
+    guarded(SHUTDOWN, cef::shutdown, || {
+        log("[exit] CEF did not return, releasing the profile".into());
         crate::web::flush_startup_log(Duration::from_millis(100));
-        std::process::exit(0);
+        super::hurry::end_now();
     });
     log(format!(
         "[exit] CEF stopped in {} ms",
@@ -55,16 +52,7 @@ pub(super) fn finish(save_and_stop_host: impl FnOnce() -> bool) {
     ));
 }
 
-fn guarded(
-    armed: bool,
-    limit: Duration,
-    shutdown: impl FnOnce(),
-    expired: impl FnOnce() + Send + 'static,
-) {
-    if !armed {
-        shutdown();
-        return;
-    }
+fn guarded(limit: Duration, shutdown: impl FnOnce(), expired: impl FnOnce() + Send + 'static) {
     let (finished, wait) = mpsc::channel::<()>();
     // Dropping the sender cancels the timer, including during unwinding.
     if let Err(error) = std::thread::Builder::new()
@@ -86,31 +74,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_stalled_final_call_reaches_the_deadline_only_after_persistence() {
-        for armed in [false, true] {
-            let (tx, rx) = mpsc::channel();
-            guarded(
-                armed,
-                Duration::from_millis(10),
-                || {
-                    assert_eq!(
-                        rx.recv_timeout(Duration::from_millis(if armed { 3000 } else { 40 }))
-                            .is_ok(),
-                        armed
-                    );
-                },
-                move || {
-                    let _ = tx.send(());
-                },
-            );
-        }
+    fn a_stalled_final_call_reaches_the_deadline() {
+        let (tx, rx) = mpsc::channel();
+        guarded(
+            Duration::from_millis(10),
+            || assert!(rx.recv_timeout(Duration::from_secs(3)).is_ok()),
+            move || {
+                let _ = tx.send(());
+            },
+        );
     }
 
     #[test]
     fn a_finished_shutdown_disarms_the_deadline() {
         let (tx, rx) = mpsc::channel();
         guarded(
-            true,
             Duration::from_secs(1),
             || {},
             move || {

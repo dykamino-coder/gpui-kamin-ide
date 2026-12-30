@@ -6,6 +6,7 @@ use crate::ui::activate::{Activate, centre};
 use crate::ui::popover::menu::Menu;
 use crate::ui::popover::place::Place;
 use crate::ui::session_tabs::Tx;
+use crate::ui::sessions::choose::choose;
 use crate::ui::sessions::status_dot::waits_for_person;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -61,8 +62,9 @@ pub(crate) fn tabs_overflow_menu(
         let (open, id) = (tx.clone(), s.id.clone());
         let (menu, data) = (tx.clone(), crate::ui::sessions_list::menu_data(s));
         row.press_with(
-            move |_, _| {
-                let _ = open.try_send(ShellEvent::ActivateSession(id.clone()));
+            move |window, cx| {
+                let chosen = ShellEvent::ActivateSession(id.clone());
+                choose(&open, &id, chosen, window, cx);
                 let _ = open.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
             },
             // The menu of the chat takes the place of the list.

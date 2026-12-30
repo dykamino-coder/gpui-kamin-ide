@@ -1,5 +1,7 @@
 //! A launch waits for a closing profile before probing or initializing CEF.
-//! The OS releases the exclusive handle at process exit, including on a crash.
+//! It is released when all is saved; the OS does it at the end of a process,
+//! including after a crash.
+use super::note;
 use std::{
     fs::File,
     io,
@@ -36,7 +38,19 @@ pub(super) fn prepare_exit() {
     });
 }
 
+/// Nothing the next program reads is written any more: it may start. `missing`
+/// is what could not be saved.
+pub(super) fn ended(missing: &[&str]) {
+    if let Some(Some(file)) = GATE.get() {
+        let _ = note::write(file, missing);
+        let _ = file.unlock();
+    }
+}
+
 pub(crate) fn closing() {
+    // From here on this window takes no folder and no focus.
+    crate::win_integration::instance::withdraw();
+    crate::web::limit_exit();
     static LOCKED: OnceLock<()> = OnceLock::new();
     // A probe may hold a short shared lock. Retry at window-closed and
     // shutdown if it raced the first attempt, without blocking the UI.
@@ -47,6 +61,7 @@ pub(crate) fn closing() {
     match file.try_lock() {
         Ok(()) => {
             let _ = LOCKED.set(());
+            let _ = note::write(file, &[note::CHATS, note::LAYOUT]);
             crate::web::startup_log("[exit] main window closing".into());
         }
         Err(e) => crate::web::startup_log(format!("[exit] relaunch guard unavailable: {e}")),
@@ -54,8 +69,7 @@ pub(crate) fn closing() {
 }
 use std::time::{Duration, Instant};
 // Layout 1.5s + page worker 5s + browsers 2.6s + cookies 1s +
-// page state 1s + host 8s + guarded CEF 4s + final log 0.5s.
-// A failed persistence barrier requires a normal CEF shutdown.
+// page state 1s + host 8s. After a failed save: until the end of the process.
 const LIMIT: Duration = Duration::from_secs(25);
 const POLL: Duration = Duration::from_millis(25);
 
@@ -137,6 +151,7 @@ pub(crate) fn forward(probe: impl FnOnce() -> bool) -> bool {
         )),
         _ => {}
     }
+    note::keep(&closing);
     *STARTING.lock().unwrap() = Some(ticket);
     false
 }

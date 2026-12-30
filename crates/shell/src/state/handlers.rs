@@ -71,6 +71,10 @@ impl RootView {
             if let Some(cmd) = this.contrib_keys.command(&norm, context).map(str::to_owned) {
                 cx.stop_propagation();
                 crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
+            } else if this.focus_handle.is_focused(window)
+                && crate::web::held::root_key(&ev.keystroke)
+            {
+                cx.stop_propagation();
             }
         }))
         .on_action(cx.listener(

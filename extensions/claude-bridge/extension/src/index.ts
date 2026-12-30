@@ -216,6 +216,9 @@ export function activate(context: vscode.ExtensionContext): void {
       })),
     vscode.commands.registerCommand("claude-bridge.activateSession", async (kaminId: unknown) =>
       typeof kaminId === "string" ? await kaminide.sessions.setActiveSession(kaminId) : false),
+    // The program keeps what is typed for a chosen chat until the page shows it.
+    vscode.commands.registerCommand("claude-bridge.showsSession", (kaminId: unknown) =>
+      typeof kaminId === "string" && sessionsBridge.shown.shows(kaminId)),
     vscode.commands.registerCommand("claude-bridge.closeSession", (expectedTabId?: unknown) => host.cmdCloseSession(expectedTabId)),
     vscode.commands.registerCommand("claude-bridge.deleteSession", (kaminId: unknown) =>
       typeof kaminId === "string" && kaminId

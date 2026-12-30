@@ -163,6 +163,7 @@ impl Render for RootView {
             }))
             .map(|root| self.bind_actions(root, cx))
             .map(|root| self.bind_mouse(root, cx))
+            .child(crate::web::own_text(&self.focus_handle))
             .flex()
             .size_full()
             .font(ui_font())

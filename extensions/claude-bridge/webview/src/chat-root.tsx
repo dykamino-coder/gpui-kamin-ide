@@ -20,6 +20,9 @@ import { keepChoicesIn } from './browser/draft-choices'
 import { settleShownChat } from './lib/unanswered-sends'
 import { holdUntilFirstScreen } from './lib/first-screen'
 
+// Nothing is on the screen yet, whatever the page before this one has said.
+window.kaminBridge.reportBoundTab?.('')
+
 // Reads the chat's first screen does not need wait until it is drawn
 // (lib/first-screen.ts): its own history is asked first.
 holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [

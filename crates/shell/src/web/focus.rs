@@ -9,6 +9,9 @@
 //! же вью.
 
 pub(crate) mod held;
+mod window;
+
+pub(crate) use window::{give_back_keys, own_keys, own_text};
 
 use std::sync::Mutex;
 

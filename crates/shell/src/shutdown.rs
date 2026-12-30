@@ -5,16 +5,19 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kamin_sidecar::{HostState, Leaving};
+use kamin_sidecar::{HostState, Leaving, Stopped};
 
 // The host allows seven seconds to drain its writers. The child exit
 // signal wakes HostState::stop early on a normal shutdown.
 const HOST_LIMIT: Duration = Duration::from_secs(8);
+mod note;
 mod relaunch;
+pub(crate) use note::tell_what_was_not_saved;
 pub(crate) use relaunch::{closing, forward, listening};
 pub(crate) fn prepare_exit() {
     relaunch::prepare_exit();
 }
+const KILL_LIMIT: Duration = Duration::from_secs(1);
 const STATE_LIMIT: Duration = Duration::from_secs(1);
 const FRAMES_LIMIT: Duration = Duration::from_millis(500);
 const LOG_LIMIT: Duration = Duration::from_millis(500);
@@ -35,12 +38,14 @@ pub fn run() {
     closing();
     let layout = timed("layout", crate::file_writer::flush_now);
     timed("web runtime", || {
-        crate::web::shutdown(|| save_and_stop_host() && layout)
+        crate::web::shutdown(|| save_and_stop_host(layout))
     });
     crate::web::flush_startup_log(LOG_LIMIT);
+    crate::web::hurry_the_end();
 }
 
-fn save_and_stop_host() -> bool {
+/// Whether all is saved. What is not is named to the person by the next start.
+fn save_and_stop_host(layout: bool) -> bool {
     let saved = timed("page state", || {
         crate::host::webview_state::flush(STATE_LIMIT)
     });
@@ -56,8 +61,20 @@ fn save_and_stop_host() -> bool {
         Leaving::Closed
     };
     let ended = timed("host", || host().stop(HOST_LIMIT, why));
-    crate::web::startup_log(format!("[exit] host ended: {ended}"));
-    ended && saved && archived && framed
+    crate::web::startup_log(format!("[exit] host ended: {ended:?}"));
+    // The disk may have caught up while the host was ending.
+    let framed = framed || crate::host::webview_journal::finish(Duration::ZERO);
+    // A host that is stuck must not write beside the one of the next program.
+    let gone = ended != Stopped::Running || host().kill(KILL_LIMIT);
+    let chats = saved && archived && framed && ended == Stopped::Clean;
+    let parts = [(chats, note::CHATS), (layout, note::LAYOUT)];
+    let missing: Vec<_> = (parts.into_iter())
+        .filter_map(|(saved, part)| (!saved).then_some(part))
+        .collect();
+    if gone {
+        relaunch::ended(&missing);
+    }
+    missing.is_empty()
 }
 
 fn timed<T>(label: &str, action: impl FnOnce() -> T) -> T {
@@ -81,7 +98,7 @@ mod tests {
     fn host_grace_does_not_delay_an_idle_host() {
         let host = HostState::default();
         let start = std::time::Instant::now();
-        assert!(host.stop(HOST_LIMIT, Leaving::Closed));
+        assert_eq!(host.stop(HOST_LIMIT, Leaving::Closed), Stopped::Clean);
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

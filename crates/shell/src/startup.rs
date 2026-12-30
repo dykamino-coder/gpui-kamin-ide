@@ -36,6 +36,7 @@ fn instrumentation() -> gpui::InstrumentationConfig {
 #[allow(clippy::print_stdout, reason = "startup reports loaded icon fonts")]
 pub fn configure(cx: &mut gpui::App) {
     crate::interface_size::start();
+    crate::shutdown::tell_what_was_not_saved();
     // Prefer ClearType. GPUI checks whether each target can blend LCD coverage.
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Subpixel);
     // Шрифты вложены в бинарь.
