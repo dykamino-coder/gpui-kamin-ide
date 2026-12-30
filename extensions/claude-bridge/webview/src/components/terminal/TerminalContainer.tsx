@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { requestedConsole } from '../../lib/open-console'
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { useTerminal } from '../../hooks/useTerminal'
 import { useTerminalResize } from '../../hooks/useTerminalResize'
 import styles from './TerminalPanel.module.css'
@@ -14,7 +14,7 @@ import { askHost } from '../../lib/page-shown'
 import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { LoadingCue } from '../common/LoadingCue'
-import { WaitingCue } from '../common/WaitingCue'
+import { ConsoleHistory } from './ConsoleHistory'
 
 interface TerminalContainerProps {
   tabId: string
@@ -23,24 +23,25 @@ interface TerminalContainerProps {
    *  includes the normal-screen scrollbar inside these symmetric bounds. */
   fill?: boolean
   zen?: boolean
+  onReady?: (ready: boolean) => void
 }
 
-export function TerminalContainer({ tabId, active, fill = false, zen = false }: TerminalContainerProps): JSX.Element {
+export function TerminalContainer({ tabId, active, fill = false, zen = false, onReady }: TerminalContainerProps): JSX.Element {
   const tab = tabs.value.find(item => item.id === tabId)
-  const logOnly = zen && engineInfo(tab?.engine).consoleLogOnly === true
+  const logOnly = engineInfo(tab?.engine).consoleLogOnly === true
   const { containerRef, terminalRef, fitAddonRef, hasOutput } = useTerminal(tabId, zen, logOnly)
   const atSessionLimit = waitingForSessionSlot(tab)
-  // No CLI runs until the user writes: a restored chat, or one the server put to sleep.
   const asleep = tab?.status === 'disconnected' ? tab.dormant === true : tabHibernation.value.get(tabId) === 'asleep'
   // The chat moves to a picked engine: the one it leaves has nothing more to say here.
   const move = engineSwitchByTab.value.get(tabId)
   const waitingForOutput = engineInfo(tab?.engine).consoleWaitsForOutput && tab?.status === 'connected'
 
+  useLayoutEffect(() => { onReady?.(hasOutput) }, [hasOutput, onReady])
   useTerminalResize({ containerRef, terminalRef, fitAddonRef, tabId })
   // After useTerminal has registered the terminal that takes the answer.
   useEffect(() => {
     askConsole(tabId)
-    if (zen && requestedConsole(tabId)) terminalRef.current?.focus()
+    if (zen && !logOnly && requestedConsole(tabId) && !(document.activeElement instanceof HTMLTextAreaElement)) terminalRef.current?.focus()
   }, [tabId, zen])
 
   useEffect(() => {
@@ -98,7 +99,11 @@ export function TerminalContainer({ tabId, active, fill = false, zen = false }: 
         class={styles.xtermContainer}
         style={fill || zen ? 'inset:8px 14px 10px 14px' : undefined}
       />
-      {(atSessionLimit || tab?.status === 'error' || !hasOutput) && (
+      {active && !move && !atSessionLimit && !hasOutput && tab?.status !== 'error' &&
+        (asleep || tab?.status !== 'disconnected') ? (
+        <ConsoleHistory tabId={tabId} standalone={!zen} reason={waitingForOutput && !asleep && !zen
+          ? `${engineInfo(tab?.engine).cliName} is connected. Waiting for console output.` : undefined} />
+      ) : (atSessionLimit || tab?.status === 'error' || !hasOutput) && (
         <div class={styles.connecting} role="status">
           {atSessionLimit ? (
             <><strong>Session limit reached</strong><span>{SESSION_LIMIT_NOTICE}</span></>
@@ -106,16 +111,7 @@ export function TerminalContainer({ tabId, active, fill = false, zen = false }: 
             <LoadingCue compact title={engineSwitchLabel(move.step, engineInfo(move.engine).name, engineInfo(tab?.engine).name)} />
           ) : tab?.status === 'error' ? (
             <span>{tab.error || 'Session connection failed.'}</span>
-          ) : asleep ? (
-            // Static on purpose: the running bar's frames cost the renderer,
-            // the GPU process and the shell ~9.6 s CPU a minute, and a sleeping
-            // chat waits for the user, not for a connect.
-            <span>{engineInfo(tab?.engine).cliName} starts when you send a message.</span>
-          ) : waitingForOutput && !zen ? (
-            <span>{engineInfo(tab?.engine).cliName} is connected. Waiting for console output.</span>
-          ) : tab?.status === 'disconnected' ? (
-            <span>Not connected.</span>
-          ) : <WaitingCue compact title="Connecting to session…" />}
+          ) : <span>Not connected.</span>}
         </div>
       )}
     </div>

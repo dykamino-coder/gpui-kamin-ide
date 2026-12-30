@@ -126,7 +126,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       <main class="ws-main" hidden={compact && drawer}>
         <DraftNotice />
         {shellError.value && <div class="ws-layout-error" role="status">{shellError.value}</div>}
-        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot />, console: <WorkspaceConsole requested={compact ? panel === 'console' : Object.values(state.active).includes('console')} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
+        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>
       <nav class="ws-right-rail" aria-label="Panels">

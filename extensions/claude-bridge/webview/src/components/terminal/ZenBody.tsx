@@ -2,14 +2,12 @@
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useState } from 'preact/hooks'
 import { tabs } from '../../signals/tabs'
-import { onePage, tabHibernation } from '../../signals/ui'
-import { activeEngineRefusal } from '../../signals/engine-refusal'
-import { engineInfo } from '../../signals/agent'
+import { onePage, pendingAttachments } from '../../signals/ui'
+import { ConsoleHistory } from './ConsoleHistory'
+import { useConsoleSession } from './console-session'
 import { noteConsolesMissed } from '../../signals/terminal-cold'
 import { useBridge } from '../../hooks/useBridge'
 import { askHost } from '../../lib/page-shown'
-import { QUIET_MS } from '../../lib/wait-clock'
-import { WaitingCue } from '../common/WaitingCue'
 import { TerminalContainer } from './TerminalContainer'
 import styles from './ZenBody.module.css'
 
@@ -36,45 +34,43 @@ function CanvasBody({ tabId, feed, children }: Body) {
     }
   }, [])
   const tab = tabs.value.find(t => t.id === tabId)
-  const asleep = tab?.dormant || tabHibernation.value.get(tabId) === 'asleep'
-  const refusal = activeEngineRefusal.value
-  const info = engineInfo(tab?.engine)
-  const live = showConsole && !!info.hasConsole && !refusal && !asleep && tab?.status === 'connected'
-  // Пока нет терминала, остаются обычные действия чата, в том числе пробуждение
-  // первым сообщением, повтор запуска, смена движка и выбор истории.
+  const { live, reason, log } = useConsoleSession(tab, showConsole)
+  const [ready, setReady] = useState(false)
+  const [editing, keep] = useState(false)
+  // The first key may start the CLI. Until the writer leaves an empty field,
+  // only the feed changes. Keep the same textarea, focus and IME composition.
+  const track = (e: Event) => {
+    const field = e.target
+    if (field instanceof HTMLTextAreaElement)
+      keep(field === document.activeElement || !!field.value)
+  }
+  const full = showConsole && live && ready && !log && !editing && !pendingAttachments.value.length
   return (
     <div class={styles.body}>
-      <div class={styles.chat} inert={live}>
-        <div class={styles.feed}>
-          <div class={styles.feed} inert={showConsole} style={showConsole && !live ? 'visibility:hidden' : undefined}>{feed}</div>
-          {showConsole && !live && (
-            <div class={styles.state} role="status">
-              {refusal || tab?.status === 'error' ? 'Console paused' :
-                asleep ? 'This chat is asleep. Send a message to start the console.' :
-                !info.hasConsole ? `${info.name} has no console. Continue in chat.` :
-                tab?.status === 'connecting' ? <WaitingCue compact title="Connecting to session…" /> :
-                'Console disconnected. Reconnect in the chat header.'}
-            </div>
-          )}
-        </div>
+      <div class={styles.feed} style={full ? 'position:static' : undefined}>
+        <div class={styles.feed} inert={showConsole} style={showConsole ? 'visibility:hidden' : undefined}>{feed}</div>
+        {showConsole && (live
+          ? <Console key={tabId} tabId={tabId} onReady={setReady} />
+          : <ConsoleHistory key={tabId} tabId={tabId} reason={reason} />)}
+      </div>
+      <div style="display:contents" inert={full} onFocusIn={track} onFocusOut={track} onInputCapture={track}>
         {children}
       </div>
-      {live && <Console key={tabId} tabId={tabId} log={info.consoleLogOnly} />}
     </div>
   )
 }
 
-function Console({ tabId, log }: { tabId: string; log?: boolean }) {
+function Console({ tabId, onReady }: { tabId: string; onReady: (ready: boolean) => void }) {
   const bridge = useBridge()
   useLayoutEffect(() => () => {
     // Уходит и страница, ещё не подтвердившая ни одного кадра.
+    onReady(false)
     noteConsolesMissed([tabId])
     askHost(() => bridge.reportTerminalDrawn?.(tabId, null))
   }, [tabId])
   return (
-    <div class={styles.console} style={`--zen-quiet:${QUIET_MS}ms`}>
-      <TerminalContainer tabId={tabId} active zen />
-      {log && <div class={styles.log}>Output only · Ctrl+C to interrupt</div>}
+    <div class={styles.console}>
+      <TerminalContainer tabId={tabId} active zen onReady={onReady} />
     </div>
   )
 }

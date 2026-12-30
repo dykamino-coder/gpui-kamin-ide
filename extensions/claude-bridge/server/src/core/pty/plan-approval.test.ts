@@ -64,14 +64,22 @@ it('shows the file written by this chat when the CLI sends no plan text, without
   try {
     const transcript = path.join(dir, 'chat.jsonl')
     const file = path.join(dir, 'plans', 'example.md')
-    const name = (planFilePath: string) => fs.appendFileSync(transcript,
-      JSON.stringify({ type: 'attachment', attachment: { type: 'plan_mode', planFilePath } }) + '\n')
+    const name = (planFilePath: string) =>
+      fs.appendFileSync(
+        transcript,
+        JSON.stringify({ type: 'attachment', attachment: { type: 'plan_mode', planFilePath } }) + '\n',
+      )
     name(file)
     const session = Object.assign(claude(), { inputCount: 1, jsonlWatcher: { getFilePath: () => transcript } })
     const write = () => planFileCall(session, 'Write', { file_path: file, content: '# Draft' })
     const show = async (chat: PtySession, expected: string, input = {}) => {
       vi.mocked(sendToClient).mockClear()
-      const payload = { session_id: chat.id, hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: input }
+      const payload = {
+        session_id: chat.id,
+        hook_event_name: 'PermissionRequest',
+        tool_name: 'ExitPlanMode',
+        tool_input: input,
+      }
       const pending = answerNativePlanApproval(chat, payload as HookInputPayload, new AbortController().signal)
       expect(sent()).toContainEqual(expect.objectContaining({ type: 'elicitation:request', message: expected }))
       card(chat).resolve({ action: 'accept' })

@@ -1,6 +1,8 @@
 // A sleeping chat on its socket, and what the client's messages change in it for
 // the engine that starts next.
 import type { SleepingSessionEnd } from '../hooks/sleeping-session-end'
+import type { SleepReason } from '../logging/lifecycle-fields'
+import type { PtySession } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
 import type { SleepingChat } from './session-wake'
 
@@ -12,6 +14,16 @@ export interface Asleep {
   cols: number
   rows: number
   pendingEnd: SleepingSessionEnd
+}
+
+/** Record the cause and the idle time before the process gives up its session. */
+export function sleepDetails(session: PtySession, reason: SleepReason) {
+  return {
+    reason,
+    sessionId: session.id,
+    idleMs: Date.now() - session.lastActivityAt.getTime(),
+    conversationId: session.cliConversationId ?? undefined,
+  }
 }
 
 /** What a message without a CLI changes for the wake. */

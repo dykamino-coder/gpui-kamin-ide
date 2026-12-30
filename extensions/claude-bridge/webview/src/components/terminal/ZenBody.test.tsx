@@ -4,13 +4,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { tabs } from '../../signals/tabs'
-import { onePage } from '../../signals/ui'
+import { jsonlEntriesByTab } from '../../signals/jsonl-store'
+import { onePage, setTabHibernation } from '../../signals/ui'
 import { ZenBody } from './ZenBody'
 
-const h = vi.hoisted(() => ({ reportTerminalDrawn: vi.fn() }))
+const h = vi.hoisted(() => ({ reportTerminalDrawn: vi.fn(), warmSession: vi.fn(), submitText: vi.fn() }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => h }))
 vi.mock('./TerminalContainer', () => ({
-  TerminalContainer: ({ tabId }: { tabId: string }) => <code>{tabId}</code>,
+  TerminalContainer: ({ tabId, onReady }: { tabId: string; onReady: (ok: boolean) => void }) =>
+    <code onClick={() => onReady(true)}>{tabId}</code>,
 }))
 
 const root = document.createElement('div')
@@ -22,10 +24,11 @@ function flip(on: boolean) {
   })
 }
 function start(zen: boolean, state: object = {}) {
+  document.body.append(root)
   onePage.value = zen ? { front: false, name: 'ours' } : undefined
   tabs.value = [{ id: 'ours', status: 'connected', ...state } as never]
   act(() => render(<ZenBody tabId="ours" feed={<article>History</article>}>
-    <textarea /><details open><summary>Question</summary>Answer</details>
+    <textarea onKeyDown={e => { if (e.key === 'Enter') h.submitText('ours', e.currentTarget.value) }} /><details open><summary>Question</summary>Answer</details>
   </ZenBody>, root))
 }
 afterEach(() => {
@@ -33,7 +36,10 @@ afterEach(() => {
   delete page.__kaminZenConsole
   tabs.value = []
   onePage.value = undefined
-  h.reportTerminalDrawn.mockClear()
+  root.remove()
+  setTabHibernation('ours', null)
+  jsonlEntriesByTab.value = new Map()
+  vi.clearAllMocks()
 })
 
 it('changes even a background panel and preserves the feed, draft and question', () => {
@@ -45,6 +51,7 @@ it('changes even a background panel and preserves the feed, draft and question',
   const question = root.querySelector('details')!
   flip(true)
   expect(root.querySelector('code')?.textContent).toBe('ours')
+  act(() => root.querySelector('code')!.click())
   expect(draft.closest('[inert]')).not.toBeNull()
   flip(false)
   expect(root.querySelector('code')).toBeNull()
@@ -70,7 +77,9 @@ it('restores the preference only in Zen', () => {
 })
 
 it.each([
-  [{ dormant: true, status: 'disconnected' }, 'asleep'],
+  [{ dormant: true, status: 'disconnected' }, 'Starting the console'],
+  [{ manuallyDisconnected: true, status: 'disconnected' }, 'Disconnected'],
+  [{ refusal: 'session-limit', status: 'connecting' }, 'Session limit'],
   [{ status: 'disconnected' }, 'disconnected'],
   [{ status: 'error' }, 'paused'],
   [{ engine: 'unknown' }, 'has no console'],
@@ -80,4 +89,49 @@ it.each([
   expect(root.querySelector('code')).toBeNull()
   expect(root.textContent).toContain(text)
   expect(root.querySelector('textarea')?.closest('[inert]')).toBeNull()
+})
+
+it.each(['claude', 'codex', 'antigravity'])('opens %s without a turn and keeps typing through the first frame', engine => {
+  start(true, { engine, status: 'disconnected', dormant: true })
+  jsonlEntriesByTab.value = new Map([['ours', [
+    { type: 'user', message: { content: 'first\n<bridge-context>hidden</bridge-context>' } },
+    { type: 'assistant', engine, message: { content: [{ type: 'text', text: 'reply' }] } },
+  ]]])
+  expect(h.warmSession).not.toHaveBeenCalled()
+  flip(true)
+  expect(h.warmSession).toHaveBeenCalledWith('ours')
+  expect(h.submitText).not.toHaveBeenCalled()
+  expect(root.textContent).toContain('first')
+  expect(root.textContent).toContain('reply')
+  expect(root.textContent).not.toContain('hidden')
+  const field = root.querySelector('textarea')!
+  act(() => {
+    field.focus()
+    field.value = 'a'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => { tabs.value = [{ id: 'ours', status: 'connected', engine } as never] })
+  act(() => root.querySelector('code')!.click())
+  expect(h.warmSession).toHaveBeenCalledTimes(1)
+  expect(root.textContent).not.toContain('Output only')
+  expect(document.activeElement).toBe(field)
+  expect(field.closest('[inert]')).toBeNull()
+  field.value += ' whole sentence'
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  expect(h.submitText.mock.calls).toEqual([['ours', 'a whole sentence']])
+  act(() => field.blur())
+  expect(field.closest('[inert]')).toBeNull()
+})
+
+it('starts a server-side idle chat once on reveal, never while hidden or after a manual disconnect', () => {
+  start(true)
+  setTabHibernation('ours', 'asleep')
+  expect(h.warmSession).not.toHaveBeenCalled()
+  flip(true)
+  act(() => { tabs.value = [...tabs.value] })
+  expect(h.warmSession.mock.calls).toEqual([['ours']])
+  flip(false)
+  act(() => { tabs.value = [{ id: 'ours', status: 'disconnected', manuallyDisconnected: true } as never] })
+  flip(true)
+  expect(h.warmSession).toHaveBeenCalledTimes(1)
 })

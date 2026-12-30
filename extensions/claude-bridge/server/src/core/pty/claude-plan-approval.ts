@@ -27,8 +27,10 @@ export async function answerNativePlanApproval(
   if (engineOrLegacy(session.engine) !== 'claude') return undefined
   if (payload.tool_name !== PLAN_APPROVAL_TOOL || payload.agent_id || session.isSubAgent) return undefined
   const input = payload.tool_input as { plan?: unknown } | undefined
-  const plan = typeof input?.plan === 'string' && input.plan.trim()
-    ? input.plan : writtenPlan(session) ?? 'Claude wants to exit plan mode.'
+  const plan =
+    typeof input?.plan === 'string' && input.plan.trim()
+      ? input.plan
+      : (writtenPlan(session) ?? 'Claude wants to exit plan mode.')
   // A new plan replaces one the CLI no longer waits for (refused in its Console).
   endNativePlanApproval(session)
   let answer

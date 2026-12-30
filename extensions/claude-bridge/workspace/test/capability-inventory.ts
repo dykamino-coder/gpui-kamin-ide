@@ -143,6 +143,8 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
           ((node.expression.name.text === 'send' && /(?:\.webContents|\.sender)$/.test(node.expression.expression.getText())) ||
            ['broadcast', 'publish'].includes(node.expression.name.text)) ||
           expression === 'broadcast' ||
+          // The console's local catch-up sends one typed frame to its requester.
+          relative === 'packages/host/console-tail.ts' && expression === 'pageEventFrame' ||
           // The library composes a view's catch-up through local `send` and `event`.
           relative === 'packages/host/catch-up.ts' && ['send', 'event'].includes(expression)) {
           outbound('event', file, node.arguments[0], node)

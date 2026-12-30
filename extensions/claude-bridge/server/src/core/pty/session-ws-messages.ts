@@ -81,7 +81,8 @@ export async function receiveSocketMessage(socket: ChatSocket, raw: Buffer | str
       (msg.type === 'session:input' && !isTerminalResponseInput(msg.data)))
   ) {
     const session = getSession(socket.authenticatedSessionId!)
-    if (session && pluginsPending(session) && !hibernationBlocker(session, Date.now(), 0)) socket.sleep.hibernate()
+    if (session && pluginsPending(session) && !hibernationBlocker(session, Date.now(), 0))
+      socket.sleep.hibernate('plugin-change')
   }
   const waited = holdWhileWaiting(socket, msg)
   if (waited === false) return
@@ -229,7 +230,7 @@ async function changeMode(
   await changePermissionMode(session, msg.mode, {
     isCurrent,
     restart: async () => {
-      if (sleep.hibernate()) await sleep.wake(true)
+      if (sleep.hibernate('permission-change')) await sleep.wake(true)
       else publishClaudePermissions(session, 'The chat changed before it could restart.')
     },
   })

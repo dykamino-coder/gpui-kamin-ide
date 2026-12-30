@@ -36,7 +36,7 @@ it('coalesces waiting appends, allows a follow-up during a read and drops a forg
     gate.resolve()
     vi.useRealTimers()
     spy.mockRestore()
-    await Promise.all(['a', 'b', 'c'].map(name => digestOf(file(name))))
+    await Promise.all(['a', 'b', 'c'].map((name) => digestOf(file(name))))
     resetDigestsForTests()
     fs.rmSync(dir, { recursive: true, force: true })
   }

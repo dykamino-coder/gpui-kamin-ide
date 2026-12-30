@@ -79344,6 +79344,24 @@ var AttachedViews = class {
   }
 };
 
+// ../packages/host/console-tail.ts
+init_page_events();
+function consoleTail(tabs2, id, send) {
+  if (typeof id !== "string" || tabs2.activeSwitch().tabId !== id) return;
+  const tab = tabs2.getConnection(id);
+  if (!tab) return;
+  const deliver2 = (rows4) => {
+    if (rows4.length && tabs2.activeSwitch().tabId === id && tabs2.getConnection(id) === tab)
+      send(pageEventFrame("jsonl-entries", id, rows4));
+  };
+  const rows3 = tab.getChatEntries(80);
+  if (rows3.length) return deliver2(rows3);
+  void tab.replayFromMirror(80, (channel, _, entries3) => {
+    if (channel === "jsonl-entries" && Array.isArray(entries3)) deliver2(entries3);
+  }).catch(() => {
+  });
+}
+
 // ../packages/host/catch-up.ts
 init_submission_contract();
 
@@ -80995,7 +81013,13 @@ var PageHost = class {
   onSend(msg, args, source) {
     if (!this.views.acceptsTerminal(source, msg.channel, args)) return;
     if (msg.channel === "pty-drawn" && args[1] !== null && !this.feed.takesOutput(source)) return;
-    if (msg.channel === "jsonl:request-replay" && !this.needsTranscript(source)) return;
+    if (msg.channel === "jsonl:request-replay" && !this.needsTranscript(source)) {
+      if (this.views.get(source)?.console && this.feed.takesOutput(source))
+        consoleTail(this.tabManager, args[0], (frame) => {
+          if (this.feed.takesOutput(source)) void this.sendTo(source, frame);
+        });
+      return;
+    }
     const hasChat = (tabId) => !!this.tabManager.getConnection(tabId);
     const emit2 = () => {
       ipcMain.emit(msg.channel, this.viewEvent(source), ...args);

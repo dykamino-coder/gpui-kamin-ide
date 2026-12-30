@@ -20,6 +20,9 @@ import {
   wakePoolState,
   type BlockerDeps,
 } from './session-hibernation'
+import type { EngineDriver, EngineLaunch } from './engine-driver'
+import type { PtySession } from '../types/pty'
+import { comparePlugins, launchWithPlugins, pluginConsumers } from './session-plugin-change'
 import { noteScheduledWakeups } from './scheduled-wakeup'
 
 const MIN = 60_000
@@ -138,6 +141,32 @@ describe('the idle deadline of an open chat', () => {
     vi.advanceTimersByTime(MIN)
     expect(slept).toEqual(['old', 'fresh'])
     offs.forEach((off) => off())
+  })
+
+  it('identifies a plugin refresh as the reason even ten seconds after launch', async () => {
+    const chat = session('new', 0) as unknown as PtySession
+    h.sessions.set(chat.id, chat)
+    const launch = { config: { bearerHash: 'sample' }, sessionId: chat.id } as EngineLaunch
+    const driver = {
+      userConfiguration: { pluginsAtLaunch: true },
+      launch: () => {
+        launch.pluginsLinked!('first')
+        return Promise.resolve(chat)
+      },
+    }
+    await launchWithPlugins(driver as unknown as EngineDriver, launch)
+    const handle = handleFor(chat.id, [])
+    const stop = vi.spyOn(handle, 'hibernate')
+    const off = registerHibernationHandle(handle)
+    try {
+      vi.advanceTimersByTime(10_500)
+      expect(stop).not.toHaveBeenCalled()
+      comparePlugins(pluginConsumers('sample', undefined, [chat])[0]!, 'changed')
+      vi.advanceTimersByTime(1)
+      expect(stop.mock.calls).toEqual([['plugin-change']])
+    } finally {
+      off()
+    }
   })
 
   it('comes sooner while more CLIs run than allowed, and only until the bound holds', () => {
