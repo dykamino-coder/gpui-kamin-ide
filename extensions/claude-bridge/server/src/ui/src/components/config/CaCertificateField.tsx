@@ -18,7 +18,7 @@ export function CaCertificateField({
   caCert: string | null
   busy: Signal<boolean>
   onStart: () => void
-  onStored: (path: string | null) => void
+  onStored: (path: string | null, warning?: string) => void
   onClear: () => void
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
@@ -61,10 +61,14 @@ export function CaCertificateField({
       onStored(result.caCert)
     } catch (failure) {
       setCertificates([])
-      setError(`Certificate save not confirmed. ${messageOf(failure)}`)
+      const warning = `Certificate save not confirmed. ${messageOf(failure)}`
       const current = await api.getCaCertInfo().catch(() => null)
-      if (current?.path === caCert) setCertificates(current.certificates)
-      else setError(`Certificate save not confirmed. ${messageOf(failure)} Reload to check the current settings.`)
+      if (!current) setError(`${warning} Reload to check the current settings.`)
+      else if (current.path !== caCert) onStored(current.path, warning)
+      else {
+        setCertificates(current.certificates)
+        setError(warning)
+      }
     } finally {
       busy.value = false
     }
