@@ -81,6 +81,14 @@ impl Zen {
     fn scroll_to(&self, y: f32) {
         self.scroll.set_offset(point(px(0.), px(-y.max(0.0))));
     }
+
+    /// The wheel may turn past the end; the canvas is drawn from where it stops,
+    /// or the chats still in view there would count as gone.
+    fn scroll_within(&self, most: f32) {
+        if self.scrolled() > most {
+            self.scroll_to(most);
+        }
+    }
 }
 
 impl RootView {
@@ -175,5 +183,22 @@ impl RootView {
     fn has_open_chat(&self) -> bool {
         (self.sessions.as_ref())
             .is_some_and(|snap| snap.sessions.iter().any(|session| session.open))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wheel_turned_past_the_end_leaves_the_canvas_at_its_end() {
+        let zen = Zen::default();
+        zen.scroll_to(900.0);
+        zen.scroll_within(280.0);
+        assert_eq!(zen.scrolled(), 280.0);
+        zen.scroll_within(500.0);
+        assert_eq!(zen.scrolled(), 280.0, "within it stays where it is");
+        zen.scroll_within(0.0);
+        assert_eq!(zen.scrolled(), 0.0, "all chats fit");
     }
 }

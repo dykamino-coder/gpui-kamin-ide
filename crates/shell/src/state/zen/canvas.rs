@@ -54,6 +54,7 @@ impl RootView {
         self.zen_keeps(all);
         self.zen.stand = order.into_iter().zip(laid.chats).collect();
         self.zen_reveal(h, laid.height);
+        self.zen.scroll_within(laid.height - h);
         let top = self.zen.scrolled();
         if comes {
             let seen = |id: &String| {
