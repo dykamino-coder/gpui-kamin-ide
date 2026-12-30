@@ -29,7 +29,8 @@ pub(crate) fn enabled(id: &str) -> bool {
 impl Edges {
     fn pixels(self, height: i32) -> Option<[Range<DevicePixels>; 2]> {
         // A resize and its page frame can reach the window in either order.
-        if self.height.abs_diff(height) > 1
+        // Allow the same rounding error as the CEF frame size check.
+        if self.height.abs_diff(height) > 2
             || self.top < 0
             || self.bottom > self.height
             || self.bottom.saturating_sub(self.top) < 64
@@ -111,6 +112,8 @@ mod tests {
                 DevicePixels(601)..DevicePixels(601)
             ])
         );
+        assert_eq!(edges.pixels(718), edges.pixels(720));
+        assert_eq!(edges.pixels(717), None);
         assert_eq!(edges.pixels(600), None);
         edges.above = 33;
         assert_eq!(edges.pixels(720), None);

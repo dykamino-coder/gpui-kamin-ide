@@ -103,7 +103,9 @@ pub(super) fn paint(
         let fade = if mismatched || ground.is_none() {
             None
         } else {
-            crate::host::webview_state::feed_edges::interval(id, crop_h)
+            // The page reports the source frame. At fractional DPI the host
+            // can crop a couple of pixels off its bottom without rescaling.
+            crate::host::webview_state::feed_edges::interval(id, th)
         };
         window.paint_external_texture_px_with_fade(draw_px, c, &shown, fade);
         if right_gap {
