@@ -7,7 +7,11 @@
   color: var(--text-primary);
   --panel-tab-margin: 0;
 }
-.page { width: 100%; max-width: 52rem; box-sizing: border-box; padding: var(--space-5); margin-inline: auto; }
+.page {
+  width: 100%; max-width: 52rem; box-sizing: border-box;
+  padding: var(--space-5); margin-inline: auto;
+  height: 100%; overflow: auto; scrollbar-gutter: stable;
+}
 .page :is(h3, h4, p, dl, dd) { margin: 0; }
 .page h3 { font-size: var(--fs-lg); }
 .page p { font-size: var(--fs-sm); line-height: 1.45; color: var(--text-secondary); }

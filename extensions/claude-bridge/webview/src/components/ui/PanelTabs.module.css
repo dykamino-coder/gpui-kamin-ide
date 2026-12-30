@@ -33,5 +33,14 @@
 }
 
 .tab:disabled { cursor: wait; }
-.strip[data-wrap] { flex-wrap: wrap; }
+.strip[data-wrap] { flex-wrap: wrap; container-type: inline-size; }
 .strip[data-wrap] .tab { flex: 1 0 auto; }
+
+/* Even groups wrap in pairs instead of leaving one wide tab alone. */
+@container (max-width: 24em) {
+  .strip[data-wrap]:has(> button:first-of-type:nth-last-of-type(even)) .tab {
+    flex-basis: 50%;
+    min-width: max-content;
+    box-sizing: border-box;
+  }
+}
