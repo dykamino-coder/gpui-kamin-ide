@@ -8,6 +8,46 @@ use std::{net::TcpListener, time::Duration};
 use tungstenite::Message;
 
 #[test]
+fn columns_keep_empty_rows_and_short_ends_in_file_order() {
+    let text = Rope::from("abc\n\nx\n😀yz");
+    let value = multiple("a".into(), &text, &[(12, 7), (1, 3), (4, 4), (5, 6)]);
+    assert_eq!(value["text"], "bc\n\nx\n😀y");
+    assert_eq!(value["startLine"], 1);
+    assert_eq!(value["endLine"], 4);
+    assert_eq!(
+        value["ranges"],
+        json!([
+            [1, 2, 1, 4, 2],
+            [2, 1, 2, 1, 0],
+            [3, 1, 3, 2, 1],
+            [4, 1, 4, 4, 3]
+        ])
+    );
+}
+
+#[test]
+fn overlapping_text_counts_once_and_separate_carets_stay_separate() {
+    let text = Rope::from("abc def ghi\r\nxyz");
+    let value = multiple("a".into(), &text, &[(8, 11), (0, 2), (1, 3), (14, 14)]);
+    assert_eq!(value["text"], "abc\nghi\n");
+    assert_eq!(
+        value["ranges"],
+        json!([[1, 1, 1, 4, 3], [1, 9, 1, 12, 3], [2, 2, 2, 2, 0]])
+    );
+    let moved = multiple("a".into(), &text, &[(14, 14), (4, 4)]);
+    assert_eq!(moved["ranges"], json!([[1, 5, 1, 5, 0], [2, 2, 2, 2, 0]]));
+}
+
+#[test]
+fn long_columns_have_one_text_budget_and_keep_their_full_dimensions() {
+    let text = Rope::from("abcdefghij\n".repeat(5000));
+    let marks: Vec<_> = (0..5000).map(|i| (11 * i, 11 * i + 10)).collect();
+    let value = multiple("a".into(), &text, &marks);
+    assert_eq!(value["text"].as_str().unwrap().len(), LONGEST);
+    assert_eq!(value["ranges"][4999], json!([5000, 1, 5000, 11, 10]));
+}
+
+#[test]
 fn a_selection_names_the_lines_it_covers() {
     let text = Rope::from("one\r\ntwo\nthree\n");
     let whole = |from, to| lines(&text, &(from..to));

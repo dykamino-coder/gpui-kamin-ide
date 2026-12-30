@@ -1,6 +1,11 @@
 //! Tell extensions the open file of every session and what is selected in it, also of
 //! the sessions that are not in front: a chat shows its own file wherever the focus is.
-use super::{super::editor_tab::EditorTab, RootView, outbox::Work};
+use super::{
+    super::editor_tab::EditorTab,
+    RootView,
+    focus::{Marks, marks},
+    outbox::Work,
+};
 use gpui_component::input::{Rope, RopeExt};
 use kamin_model::Session;
 use kamin_ws::WsClient;
@@ -21,7 +26,7 @@ pub(crate) struct Seen {
     /// Counted from 1, both included.
     lines: (usize, usize),
     /// The buffer, its revision and the bytes, while something is selected.
-    selected: Option<(gpui::EntityId, u64, Range<usize>)>,
+    selected: Option<(gpui::EntityId, u64, Marks)>,
 }
 
 /// The open file of one session on its way to the host.
@@ -40,15 +45,23 @@ impl Seen {
         }
     }
 
-    fn of(tab: &EditorTab, cx: &gpui::App) -> Self {
+    fn of(tab: &EditorTab, previous: Option<&Self>, cx: &gpui::App) -> Self {
         let input = tab.input.read(cx);
         let range = input.selected_range();
         let lines = lines(input.text(), &range);
-        let marked = (tab.input.entity_id(), tab.edit_revision, range.clone());
+        let old = previous.and_then(|seen| seen.selected.as_ref());
+        let selected =
+            (!range.is_empty() || input.selection_offsets().nth(1).is_some()).then(|| {
+                (
+                    tab.input.entity_id(),
+                    tab.edit_revision,
+                    marks(input, old.map(|s| &s.2)),
+                )
+            });
         Self {
             path: tab.path.clone(),
             lines,
-            selected: (!range.is_empty()).then_some(marked),
+            selected,
         }
     }
 }
@@ -60,13 +73,19 @@ impl Report {
             lines,
             selected,
         } = self.seen;
-        let text = self.text.zip(selected);
-        let text = text.map(|(text, (_, _, range))| cut(&text, range));
+        let text = match self.text.zip(selected) {
+            Some((text, (_, _, marks))) if marks.len() > 1 => return multiple(path, &text, &marks),
+            Some((text, (_, _, marks))) => {
+                let (a, b) = marks[0];
+                cut(&text, a.min(b)..a.max(b))
+            }
+            None => String::new(),
+        };
         json!({
             "path": path,
             "startLine": lines.0,
             "endLine": lines.1,
-            "text": text.unwrap_or_default(),
+            "text": text,
         })
     }
 }
@@ -87,12 +106,63 @@ fn lines(text: &Rope, range: &Range<usize>) -> (usize, usize) {
 /// The host counts the length of a string in UTF-16 units.
 fn cut(text: &Rope, range: Range<usize>) -> String {
     let mut left = LONGEST;
+    let mut out = String::new();
+    append(&mut out, text, range, &mut left);
+    out
+}
+
+fn append(out: &mut String, text: &Rope, range: Range<usize>, left: &mut usize) {
     let fits = |c: &char| {
         let room = left.checked_sub(c.len_utf16());
-        left = room.unwrap_or_default();
+        *left = room.unwrap_or_default();
         room.is_some()
     };
-    text.slice(range).chars().take_while(fits).collect()
+    out.extend(text.slice(range).chars().take_while(fits));
+}
+
+/// Chat reads in document order, unlike VS Code where the primary range
+/// stays first. Count real UTF-16 units separately from joining newlines.
+fn multiple(path: String, text: &Rope, marks: &[(usize, usize)]) -> Value {
+    let mut ordered: Vec<_> = marks.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+    ordered.sort_unstable();
+    let mut spans: Vec<Range<usize>> = Vec::with_capacity(ordered.len());
+    for (a, b) in ordered {
+        if let Some(prev) = spans.last_mut()
+            && a < prev.end
+        {
+            prev.end = prev.end.max(b);
+        } else {
+            spans.push(a..b);
+        }
+    }
+    let mut parts = Vec::with_capacity(spans.len());
+    let mut out = String::new();
+    let mut left = LONGEST;
+    let mut last = 0;
+    let position = |offset| {
+        let p = text.offset_to_point(offset);
+        let units = text.byte_to_utf16_idx(offset);
+        (
+            p.row + 1,
+            units - text.byte_to_utf16_idx(offset - p.column) + 1,
+            units,
+        )
+    };
+    for range in spans {
+        let (line, column, start) = position(range.start);
+        let (end_line, end_column, end) = position(range.end);
+        last = last.max(end_line - usize::from(end_column == 1 && end_line > line));
+        if !parts.is_empty() && left > 0 {
+            out.push('\n');
+            left -= 1;
+        }
+        if left > 0 && !range.is_empty() {
+            append(&mut out, text, range, &mut left);
+        }
+        parts.push([line, column, end_line, end_column, end - start]);
+    }
+    json!({"path": path, "startLine": parts[0][0], "endLine": last,
+        "ranges": parts, "text": out})
 }
 
 impl RootView {
@@ -138,7 +208,7 @@ impl RootView {
             stash.and_then(|(tabs, active)| tabs.get(*active))
         };
         let shown = match tab {
-            Some(tab) => Seen::of(tab, cx),
+            Some(tab) => Seen::of(tab, ed.owners.shown.get(id), cx),
             // Its files come back when the session does, or are being read now.
             None if !ed.owners.loaded.contains(id)
                 || ed.owners.pending.iter().any(|open| open.owner == id) =>
