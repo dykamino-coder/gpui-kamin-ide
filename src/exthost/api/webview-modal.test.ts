@@ -78,10 +78,11 @@ describe("kaminide.window.createModal", () => {
     expect(told("kamin:webview:dispose")).toEqual([expect.objectContaining({ id: ID })])
   })
 })
+
 it("can show and close under another page's full post quota, releasing its document", () => {
   const { views, modal, ends, told } = open()
   modal.webview.html = "review"
-  const [{ owner, document }] = told("kamin:webview:html")
+  const { owner, document } = told("kamin:webview:html")[0]!
   views.deliverMessage(ID, { __kaminLoaded: true, document, epoch: 1 }, String(owner))
   const records = (views as unknown as { posts: { documents: { owners: Map<string, unknown> } } }).posts.documents.owners
   expect(records.size).toBe(1)
