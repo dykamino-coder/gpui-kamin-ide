@@ -165,15 +165,22 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   return state().sessions.find((s) => s.id === id) ?? null
 }
 
+/** Only an explicit selection can reopen a closed chat. */
+function nextOpen(rows: readonly KaminSession[], preferredProject?: string): string | null {
+  let first: string | null = null
+  for (const row of rows) {
+    if (!row.open) continue
+    if (preferredProject === undefined || row.projectId === preferredProject) return row.id
+    first ??= row.id
+  }
+  return first
+}
+
 export function deleteSession(id: string): SessionsSnapshot {
   const wasActive = state().activeSessionId === id
   const victim = state().sessions.find((s) => s.id === id)
   state().sessions = state().sessions.filter((s) => s.id !== id)
-  if (wasActive) {
-    // Fall back to another session in the same project, else any, else none.
-    const sameProject = victim ? state().sessions.find((s) => s.projectId === victim.projectId) : undefined
-    state().activeSessionId = (sameProject ?? state().sessions[0])?.id ?? null
-  }
+  if (wasActive) state().activeSessionId = nextOpen(state().sessions, victim?.projectId)
   emit(wasActive)
   return snapshot()
 }
@@ -185,7 +192,7 @@ export function deleteProject(projectId: string): SessionsSnapshot {
   const removedActive = active?.projectId === projectId
   state().sessions = state().sessions.filter((s) => s.projectId !== projectId)
   state().projects = state().projects.filter((p) => p.id !== projectId)
-  if (removedActive) state().activeSessionId = state().sessions[0]?.id ?? null
+  if (removedActive) state().activeSessionId = nextOpen(state().sessions)
   emit(removedActive)
   return snapshot()
 }
@@ -228,7 +235,7 @@ function closeTabs(match: (row: KaminSession) => boolean): SessionsSnapshot {
   const switchTab = current.activeSessionId !== null && closing.has(current.activeSessionId)
   const rows = current.sessions.map(row => closing.has(row.id) ? { ...row, open: false } : row)
   current.sessions = rows
-  if (switchTab) current.activeSessionId = rows.find(row => row.open)?.id ?? null
+  if (switchTab) current.activeSessionId = nextOpen(rows)
   emit(switchTab)
   return snapshot()
 }
