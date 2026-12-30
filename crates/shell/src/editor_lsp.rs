@@ -21,6 +21,30 @@ impl HostLsp {
             sender,
         }
     }
+
+    fn query<T: Default + Send + 'static>(
+        &self,
+        text: &Rope,
+        offset: usize,
+        method: &'static str,
+        cx: &App,
+        decode: fn(Value) -> T,
+    ) -> Task<Result<T>> {
+        let pos = text.offset_to_position(offset);
+        let reply = self
+            .sender
+            .query(&self.path, &self.owner, method, pos, text);
+        let timeout = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(60));
+        cx.background_executor().spawn(async move {
+            let Some(result) = reply.response(timeout).await else {
+                return Ok(T::default());
+            };
+            let v = result.map_err(|e| anyhow!(e))?;
+            Ok(decode(v))
+        })
+    }
 }
 
 fn dto_range(v: &Value) -> Option<lsp_types::Range> {
@@ -44,22 +68,9 @@ impl gpui_component::input::HoverProvider for HostLsp {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<Option<lsp_types::Hover>>> {
-        let pos = text.offset_to_position(offset);
-        let reply = self
-            .sender
-            .query(&self.path, &self.owner, "kamin:lang:hover", pos, text);
-        let timeout = cx
-            .background_executor()
-            .timer(std::time::Duration::from_secs(60));
-        cx.background_executor().spawn(async move {
-            let Some(result) = reply.response(timeout).await else {
-                return Ok(None);
-            };
-            let v = result.map_err(|e| anyhow!(e))?;
+        self.query(text, offset, "kamin:lang:hover", cx, |v| {
             // HoverDto[]: contents (markdown-строки) склеиваем; range первого
-            let Some(arr) = v.as_array().filter(|a| !a.is_empty()) else {
-                return Ok(None);
-            };
+            let arr = v.as_array()?;
             let mut parts: Vec<String> = Vec::new();
             let mut range = None;
             for dto in arr {
@@ -71,15 +82,15 @@ impl gpui_component::input::HoverProvider for HostLsp {
                 }
             }
             if parts.is_empty() {
-                return Ok(None);
+                return None;
             }
-            Ok(Some(lsp_types::Hover {
+            Some(lsp_types::Hover {
                 contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
                     kind: lsp_types::MarkupKind::Markdown,
                     value: parts.join("\n\n"),
                 }),
                 range,
-            }))
+            })
         })
     }
 }
@@ -92,18 +103,7 @@ impl gpui_component::input::DefinitionProvider for HostLsp {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<Vec<lsp_types::LocationLink>>> {
-        let pos = text.offset_to_position(offset);
-        let reply = self
-            .sender
-            .query(&self.path, &self.owner, "kamin:lang:definition", pos, text);
-        let timeout = cx
-            .background_executor()
-            .timer(std::time::Duration::from_secs(60));
-        cx.background_executor().spawn(async move {
-            let Some(result) = reply.response(timeout).await else {
-                return Ok(Vec::new());
-            };
-            let v = result.map_err(|e| anyhow!(e))?;
+        self.query(text, offset, "kamin:lang:definition", cx, |v| {
             let mut out = Vec::new();
             if let Some(arr) = v.as_array() {
                 for dto in arr {
@@ -136,7 +136,7 @@ impl gpui_component::input::DefinitionProvider for HostLsp {
                     });
                 }
             }
-            Ok(out)
+            out
         })
     }
 }
