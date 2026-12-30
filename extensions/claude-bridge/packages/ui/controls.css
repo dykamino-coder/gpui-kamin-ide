@@ -14,7 +14,7 @@
 }
 /* Match native press feedback immediately. Only the release fades back.
    Scaling the label throughout a click also forces grayscale text. */
-:where(button, [role="button"]):where(:not(:disabled, [aria-disabled=true])):active {
+:where(button, [role="button"]):where(:not(:disabled, [aria-disabled=true], [role="switch"])):active {
   opacity: 0.82;
   transition-property: color, background-color, border-color;
 }
@@ -25,7 +25,10 @@
   background: transparent;
   cursor: pointer;
 }
-.ade-switch:disabled { opacity: var(--disabled-opacity); cursor: wait; }
+/* The moving thumb is the press feedback. Dimming the entire button would
+   also repaint the description and take the text out of LCD rendering. */
+[role="switch"]:disabled { opacity: var(--disabled-opacity); cursor: default; }
+[role="switch"][aria-busy="true"] { cursor: wait; }
 .ade-track {
   display: block;
   position: relative;
@@ -54,10 +57,6 @@
   background: var(--accent-primary, var(--accent-blue));
 }
 [role="switch"]:enabled:active > .ade-track { --swell: 1.1; }
-[role="switch"]:focus-visible > .ade-track {
-  outline: 2px solid var(--accent-primary, var(--accent-blue));
-  outline-offset: 2px;
-}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: var(--motion-reduced) !important;

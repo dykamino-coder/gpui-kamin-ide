@@ -22,6 +22,8 @@ test('new hand-built controls, literal colours and durations are detected', () =
   assert.equal(violations('demo.css', '/* #fff */ a { transition: var(--transition-fast) }').length, 0)
   assert.deepEqual(violations('demo.tsx', '<Strip items=\'[role="tab"]\' /><span role="tab" />')
     .map(v => v.value), ['role="tab"'])
+  assert.deepEqual(violations('demo.ts', "const attrs = { role: 'switch' }").map(v => v.kind), ['control'])
+  assert.deepEqual(violations('demo.tsx', '<div role={"checkbox"} />').map(v => v.kind), ['control'])
   const allowed = JSON.parse(readFileSync(new URL('design-debt.json', import.meta.url), 'utf8'))
   const errors = []
   for (const [path, rows] of Object.entries(audit())) {
@@ -85,6 +87,9 @@ test('pressing a page action does not resize its text or replace its theme colou
   const common = css('packages/ui/controls.css')
   assert.doesNotMatch(buttons, /\b(?:transform|scale)\s*:/)
   assert.match(common, /--pill-hover: color-mix\(in srgb, var\(--pill\) 86%, var\(--bg-primary\)\)/)
+  // The thumb already acknowledges the press. Keep the row text fully opaque.
+  assert.match(common, /:not\([^)]*\[role="switch"\][^)]*\)[^{]*:active\s*\{[^}]*opacity:/)
+  assert.doesNotMatch(common, /:focus-visible[^{]*\.ade-track\s*\{[^}]*outline:/)
   assert.match(common, /--press-release: var\(--motion-fade\)/)
   assert.match(buttons, /\.secondary\s*\{[^}]*var\(--bg-raised, var\(--bg-tertiary\)\)/)
   for (const dir of ['webview/src/theme', 'server/src/ui/src/assets/styles']) {
