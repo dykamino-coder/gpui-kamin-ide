@@ -108,6 +108,19 @@ impl Bloom {
         if !self.is_opening() {
             return f(window);
         }
+        // Div hitboxes already occupy their final places. Capture before the
+        // content installs mouse-down actions (including pending clicks).
+        // Live frames reuse these listeners, so consult the spring at input
+        // time. No timer or layout pass is needed to arm the finished sheet.
+        if part == Part::Content {
+            let state = self.state.clone();
+            window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, cx| {
+                if phase.capture() && state.borrow().blocks_press(e.position) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            });
+        }
         let effect = Shown {
             bloom: self.clone(),
             part,
@@ -126,6 +139,10 @@ pub(crate) enum Part {
 }
 
 impl Opening {
+    fn blocks_press(&self, at: Point<Pixels>) -> bool {
+        !self.open && self.at.contains(&at)
+    }
+
     /// Go on by one frame; whether another one is needed.
     fn advance(&mut self) -> bool {
         let dt = self.clock.tick();

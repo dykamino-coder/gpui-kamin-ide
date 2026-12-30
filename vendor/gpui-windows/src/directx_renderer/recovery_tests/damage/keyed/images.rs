@@ -2,6 +2,31 @@
 
 use super::*;
 
+// KaminIDE patch: reproduce the page-wide vote on both D3D devices. The
+// middle sample for a 32 pixel tile is 15 (integer division in ground_of).
+#[test]
+fn a_single_vote_can_change_a_distant_pixel_only_while_the_keys_differ() {
+    let [dark, light] = KEYS;
+    let backing = [130.0, 165.0, 145.0];
+    devices(|r, name| {
+        let mut sample = |centre, old| {
+            let under = image(r, page(|_, _| backing));
+            let pixels = page(|x, y| match (x, y) {
+                (15, 15) => centre,
+                (0, 15) | (_, 0..=14) => light,
+                _ => dark,
+            });
+            let mut over = sprite(image(r, pixels), Some(light), 0.0, 32.0);
+            over.wash = gpui::page_ground(level(light), level(old));
+            let drawn = frame(r, [sprite(under, None, 0.0, 32.0), over]);
+            rgb(&drawn, 7, 6)
+        };
+        assert_eq!(sample(light, dark), backing, "{name}: new ground");
+        assert_eq!(sample(dark, dark), light, "{name}: previous ground");
+        assert_eq!(sample(dark, light), backing, "{name}: settled ground");
+    });
+}
+
 /// Where the frame already is what the page was painted on, nothing changes.
 #[test]
 fn over_its_own_ground_a_page_is_itself() {
