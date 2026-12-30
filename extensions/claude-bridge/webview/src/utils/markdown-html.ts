@@ -3,6 +3,7 @@
 // innerHTML, and the model may only be echoing what somebody else wrote.
 import type { Tokens } from 'marked'
 import { highlightCode } from './code-languages'
+import { groupCodeLines } from './code-lines'
 
 export function escapeHtml(s: string): string {
   return s
@@ -37,7 +38,8 @@ const COPY_BUTTON =
  *  and trying every grammar on it can block scrolling for a frame. */
 function highlighted(code: string, lang: string): string {
   try {
-    return highlightCode(code, lang) ?? escapeHtml(code)
+    const html = highlightCode(code, lang)
+    return html ? groupCodeLines(html) : escapeHtml(code)
   } catch {
     return escapeHtml(code)
   }
