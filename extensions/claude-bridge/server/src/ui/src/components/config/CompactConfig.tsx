@@ -130,8 +130,12 @@ export function CompactConfig() {
           <fieldset class={styles.editable} disabled={saving.value}>
             <div class={styles.settingsGrid}>
               <div class={field.field}>
-                <label class={field.label} for="config-logLevel">Log Level</label>
-                <select id="config-logLevel" class={fieldClass('logLevel')}
+                <label class={field.label} for="config-logLevel">
+                  Log Level
+                </label>
+                <select
+                  id="config-logLevel"
+                  class={fieldClass('logLevel')}
                   value={form.logLevel}
                   onChange={(e) => updateForm({ logLevel: (e.target as HTMLSelectElement).value })}
                 >
@@ -143,8 +147,12 @@ export function CompactConfig() {
                 </select>
               </div>
               <div class={field.field}>
-                <label class={field.label} for="config-maxRequests">DB Max Requests</label>
-                <input id="config-maxRequests" class={fieldClass('maxRequests')}
+                <label class={field.label} for="config-maxRequests">
+                  DB Max Requests
+                </label>
+                <input
+                  id="config-maxRequests"
+                  class={fieldClass('maxRequests')}
                   type="number"
                   min="100"
                   step="100"
@@ -160,8 +168,12 @@ export function CompactConfig() {
             </h4>
             <div class={styles.proxyForm}>
               <div class={field.field}>
-                <label class={field.label} for="config-httpProxy">HTTP Proxy</label>
-                <input id="config-httpProxy" class={fieldClass('httpProxy')}
+                <label class={field.label} for="config-httpProxy">
+                  HTTP Proxy
+                </label>
+                <input
+                  id="config-httpProxy"
+                  class={fieldClass('httpProxy')}
                   type="text"
                   placeholder="http://proxy:8080"
                   value={form.httpProxy || ''}
@@ -169,8 +181,12 @@ export function CompactConfig() {
                 />
               </div>
               <div class={field.field}>
-                <label class={field.label} for="config-httpsProxy">HTTPS Proxy</label>
-                <input id="config-httpsProxy" class={fieldClass('httpsProxy')}
+                <label class={field.label} for="config-httpsProxy">
+                  HTTPS Proxy
+                </label>
+                <input
+                  id="config-httpsProxy"
+                  class={fieldClass('httpsProxy')}
                   type="text"
                   placeholder="http://proxy:8080"
                   value={form.httpsProxy || ''}
@@ -178,8 +194,12 @@ export function CompactConfig() {
                 />
               </div>
               <div class={field.field}>
-                <label class={field.label} for="config-noProxy">NO_PROXY</label>
-                <input id="config-noProxy" class={fieldClass('noProxy')}
+                <label class={field.label} for="config-noProxy">
+                  NO_PROXY
+                </label>
+                <input
+                  id="config-noProxy"
+                  class={fieldClass('noProxy')}
                   type="text"
                   placeholder="127.0.0.1,localhost,::1"
                   value={form.noProxy || ''}

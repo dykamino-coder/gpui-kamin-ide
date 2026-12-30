@@ -4,9 +4,15 @@
   max-height: calc(100dvh - 32px);
   padding: 0;
 }
-.dialog:not([open]) { display: none; }
-.dialog[open] { overflow: visible; }
-.dialog::backdrop { background: var(--overlay-bg); }
+.dialog:not([open]) {
+  display: none;
+}
+.dialog[open] {
+  overflow: visible;
+}
+.dialog::backdrop {
+  background: var(--overlay-bg);
+}
 .proxy {
   font-size: 13px;
   color: var(--text-secondary);
@@ -173,7 +179,9 @@
 .customField input[aria-invalid='true'] {
   border-color: var(--accent-red);
 }
-.customField button { flex: none; }
+.customField button {
+  flex: none;
+}
 /* The typed-address result sits above the engine columns: separate it below. */
 .supplement.customGroup {
   border-top: 0;

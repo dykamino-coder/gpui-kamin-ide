@@ -49,10 +49,14 @@ export function Login() {
           <h3 class={styles.formTitle}>Sign in</h3>
 
           <div class={field.field}>
-            <label class={field.label} htmlFor="admin-user">Username</label>
+            <label class={field.label} htmlFor="admin-user">
+              Username
+            </label>
             <input
               class={field.input}
-              id="admin-user" type="text" autoComplete="username"
+              id="admin-user"
+              type="text"
+              autoComplete="username"
               placeholder="admin"
               value={username}
               onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
@@ -61,10 +65,14 @@ export function Login() {
           </div>
 
           <div class={field.field}>
-            <label class={field.label} htmlFor="admin-password">Password</label>
+            <label class={field.label} htmlFor="admin-password">
+              Password
+            </label>
             <input
               class={field.input}
-              id="admin-password" type="password" autoComplete="current-password"
+              id="admin-password"
+              type="password"
+              autoComplete="current-password"
               placeholder="Enter password"
               value={password}
               onInput={(e) => setPassword((e.target as HTMLInputElement).value)}

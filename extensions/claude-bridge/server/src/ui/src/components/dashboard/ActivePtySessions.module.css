@@ -6,7 +6,9 @@
   padding: 14px 16px 0;
   flex-wrap: wrap;
 }
-.header select { width: auto; }
+.header select {
+  width: auto;
+}
 .scroll {
   overflow-x: auto;
 }
