@@ -39,6 +39,7 @@ interface Props {
   isCached?: boolean
   isInstalled?: boolean
   enabled?: boolean
+  hasOptions?: boolean
   installPath?: string
   pluginPath?: string
   counts?: Counts
@@ -69,7 +70,8 @@ export function PluginCard({
   author,
   isCached = false,
   isInstalled = false,
-  enabled = true,
+  enabled,
+  hasOptions,
   installPath,
   pluginPath,
   counts,
@@ -131,7 +133,7 @@ export function PluginCard({
 
   return (
     <div class={styles.slot} data-plugin-slot=""><div class={styles.card}>
-      <PluginCardInfo iconKey={iconKey || downloadedIcon} title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
+      <PluginCardInfo iconKey={iconKey || (isDownloaded ? undefined : downloadedIcon)} title={displayName} version={version} enabled={enabled} isInstalled={isInstalled}
         source={authorDisplay} needsDependency={dependencies?.some(dep => !dep.installed || !dep.enabled)}
         issue={cloneFailed ? 'Files unavailable' : isBrokenMarketplace ? 'This is a marketplace of plugins'
           : isInstalled && !isCached ? 'Plugin files are not cached locally' : undefined} />
@@ -169,13 +171,13 @@ export function PluginCard({
         </div>
       ) : isBrokenMarketplace ? (
         <div class={styles.footer}>
-          {onOpenAsMarketplace && marketplace && (
-            <Button size="compact" onClick={() => onOpenAsMarketplace(marketplace)}>Open as marketplace</Button>
+          {onOpenAsMarketplace && counts?.nestedMarketplaceRegistered && counts.nestedMarketplaceName && (
+            <Button size="compact" onClick={() => onOpenAsMarketplace(counts.nestedMarketplaceName!)}>Open as marketplace</Button>
           )}
           {uninstall}
         </div>
       ) : (
-        <PluginCardActions name={name} marketplace={marketplace} isCached={isCached} enabled={enabled}
+        <PluginCardActions name={name} marketplace={marketplace} isCached={isCached} enabled={enabled} hasOptions={hasOptions}
           onRefresh={onRefresh} uninstall={uninstall} />
       )}
     </div></div>

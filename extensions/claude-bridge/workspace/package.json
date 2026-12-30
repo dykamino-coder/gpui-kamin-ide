@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0",
+    "@resvg/resvg-wasm": "2.6.2",
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
     "fast-glob": "^3.3.3",

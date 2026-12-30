@@ -50,16 +50,17 @@ it('lists references only and resolves the declared icon and skill art through t
   registry({ version: 2, plugins: { [ID]: [{ installPath: cache, version: '1' }] } })
   put(path.join(cache, '.claude-plugin/plugin.json'), { name: 'lint', icon: './art/brand.svg' })
   put(path.join(cache, 'skills/run/SKILL.md'), 'Run this')
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>'
   put(path.join(cache, 'art/brand.svg'), svg)
   const [row] = await call('plugins:list-installed')
   expect(JSON.stringify(row)).not.toContain('base64')
-  expect(await call('plugins:catalog-icon', row.iconKey)).toBe('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'))
+  expect(await call('plugins:catalog-icon', row.iconKey)).toMatch(/^data:image\/png;/)
   const preview = await call('plugins:get-contents', cache)
   expect(preview.iconKey).toBe(row.iconKey)
   expect(await call('plugins:catalog-icon', preview.skills[0].iconKey)).toBeNull()
   put(path.join(cache, 'skills/run/icon.svg'), svg)
-  expect(await call('plugins:catalog-icon', preview.skills[0].iconKey)).toMatch(/^data:image/)
+  const again = await call('plugins:get-contents', cache)
+  expect(await call('plugins:catalog-icon', again.skills[0].iconKey)).toMatch(/^data:image/)
 })
 
 it('shows an installed plugin in every list', async () => {
@@ -131,4 +132,33 @@ it.each([
   expect(rows.map((row: any) => [row.name, row.counts.lspServers])).toEqual(names.map(name => [name, 1]))
   expect(read.mock.calls.filter(([name]) => name === file)).toHaveLength(1)
   expect(turns).toBeGreaterThanOrEqual(channel.includes('browse') ? 1 : names.length)
+})
+
+it('uses the same switch, options and dependencies everywhere without reading credentials', async () => {
+  registry({ version: 2, plugins: { [ID]: [{ installPath: cache }] } })
+  put(path.join(cache, 'plugin.json'), { dependencies: ['absent'] })
+  put(path.join(cache, '.claude-plugin/plugin.json'), { dependencies: ['absent'], userConfig: { secret: { sensitive: true } } })
+  put(path.join(home, '.kbridge/settings.json'), { enabledPlugins: { [ID]: false } })
+  const read = vi.spyOn(fs, 'readFileSync')
+  const state = { enabled: false, hasOptions: true, dependencies: [{ installed: false, enabled: false, name: 'absent' }] }
+  for (const [channel, arg] of [['list-installed', ''], ['browse-marketplace', 'shop'], ['browse-nested-marketplace', market]]) {
+    const [row] = await call('plugins:' + channel, arg)
+    expect(row).toMatchObject(state)
+  }
+  expect(read.mock.calls.some(([file]) => String(file).endsWith('credentials.json'))).toBe(false)
+})
+
+it('keeps artwork in the authorized checkout even when a catalogue points out through a parent link', async () => {
+  put(path.join(cache, 'plugin/icon.svg'), '<svg/>')
+  fs.symlinkSync(cache, path.join(market, 'through'), 'junction')
+  put(path.join(market, '.claude-plugin/marketplace.json'), { name: 'shop', plugins: [
+    { name: 'absolute', source: { source: 'directory', path: path.join(cache, 'plugin') } },
+    { name: 'ancestor', source: './through/plugin' }, { name: '../../cache/plugin' },
+  ] })
+  for (const [channel, arg] of [['browse-marketplace', 'shop'], ['browse-nested-marketplace', market]]) {
+    const rows = await call('plugins:' + channel, arg)
+    expect(rows).toHaveLength(3)
+    expect(rows.every((r: any) => !r.iconKey)).toBe(true)
+  }
+  expect(await call('plugins:browse-nested-marketplace', cache)).toEqual([])
 })

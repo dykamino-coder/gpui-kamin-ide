@@ -3,63 +3,113 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ExternalMcpServerConfig } from '@kamin/bridge-contracts/mcp-types'
 import { bridgeStatePath } from '../bridge-state'
 import { downloadServerIcon } from '../mcp/transports/server-icon'
-import { imageUrl, iconLimit } from './image'
+import { thumbnail, iconLimit } from './image'
 import { readImage } from './local'
+import { mcpConnectionFingerprint } from '../mcp/lazy-tools'
+import type { McpServerState } from '../mcp/transports/context'
 
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex')
-export interface ServerIcon { id: string; src?: string; mime?: string }
 
-export function connectorId(c: ExternalMcpServerConfig): string {
-  return digest(JSON.stringify([c.name, c.sourcePath, c.type, c.url, c.command, c.args]))
+interface Candidate { src: string; mime?: string }
+export interface ServerIcon {
+  id: string
+  revision?: string
+  offers: Candidate[]
+  cancel: AbortController
+  owner: WeakRef<McpServerState>
 }
 
-export function offeredIcon(c: ExternalMcpServerConfig, icons: unknown): ServerIcon | undefined {
-  if (!Array.isArray(icons)) return
+function candidates(c: McpServerState['config'], icons: unknown): Candidate[] {
+  if (!Array.isArray(icons)) return []
+  const offers: Candidate[] = []
+  let left = Math.ceil(iconLimit / 3) * 4 + 80
   for (const icon of icons.slice(0, 12)) {
     const src = icon?.src
-    if (typeof src !== 'string' || src.length > Math.ceil(iconLimit / 3) * 4 + 80) continue
+    if (typeof src !== 'string' || src.length > left) continue
     const mime = typeof icon.mimeType === 'string' ? icon.mimeType.toLowerCase() : undefined
     if (mime && !/^image\/(png|jpe?g|svg\+xml)$/.test(mime)) continue
-    if (/^data:image\/(png|jpe?g|svg\+xml);base64,/i.test(src)) return { id: connectorId(c), src, mime }
-    if (!c.url || c.type === 'stdio' || src.length > 4096) continue
-    try {
-      const origin = new URL(c.url)
-      const url = new URL(src)
-      if (url.protocol === 'https:' && url.origin === origin.origin && !url.username && !url.password) {
-        return { id: connectorId(c), src: url.href, mime }
-      }
-    } catch { /* unsupported address */ }
+    if (/^data:image\/(png|jpe?g|svg\+xml);base64,/i.test(src)) offers.push({ src, mime })
+    else {
+      if (!c.url || c.type === 'stdio' || src.length > 4096) continue
+      try {
+        const url = new URL(src)
+        if (url.protocol !== 'https:' || url.origin !== new URL(c.url).origin || url.username || url.password) continue
+        offers.push({ src: url.href, mime })
+      } catch { continue }
+    }
+    left -= src.length
+    if (offers.length === 3) break
   }
+  return offers
 }
 
-const day = 86_400_000
+const identity = (c: McpServerState['config']) =>
+  digest(JSON.stringify([c.name, c.sourceType, c.sourcePath, c.oauth, mcpConnectionFingerprint(c)]))
 
-async function store(dir: string, file: string, bytes: Buffer) {
+// Удаление, публикация и следующее чтение одного файла идут в порядке ответов.
+const writing = new Map<string, Promise<void>>()
+function update(id: string, write: () => Promise<void>) {
+  const done = (writing.get(id) ?? Promise.resolve()).then(write).catch(() => {})
+  writing.set(id, done)
+  return done.finally(() => { if (writing.get(id) === done) writing.delete(id) })
+}
+
+export function serverSource(state: McpServerState, answered: boolean, icons?: unknown): ServerIcon {
+  const id = identity(state.config)
+  const offers = answered ? candidates(state.config, icons) : []
+  const revision = answered ? digest(JSON.stringify(offers)) : undefined
+  if (answered && !offers.length) {
+    try {
+      const file = bridgeStatePath('catalog-icons', id)
+      void update(id, () => unlink(file))
+    } catch { /* нет профиля */ }
+  }
+  return { id, offers, revision, cancel: new AbortController(), owner: new WeakRef(state) }
+}
+
+async function store(dir: string, file: string, bytes: Buffer, live: () => boolean) {
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const temp = path.join(dir, randomUUID())
   await writeFile(temp, bytes, { mode: 0o600, flag: 'wx' })
-  try { await rename(temp, file) } finally { await unlink(temp).catch(() => {}) }
+  try { if (live()) await rename(temp, file) } finally { await unlink(temp).catch(() => {}) }
   const names = (await readdir(dir)).filter(name => /^[a-f0-9]{64}$/.test(name))
-  if (names.length <= 48) return
+  if (names.length <= 256) return
   const entries = await Promise.all(names.map(async name => {
     const at = path.join(dir, name)
     return { at, time: (await stat(at)).mtimeMs }
   }))
-  for (const entry of entries.sort((a, b) => b.time - a.time).slice(48)) await unlink(entry.at)
+  for (const entry of entries.sort((a, b) => b.time - a.time).slice(256)) await unlink(entry.at)
 }
 
-export async function serverImage({ id, src, mime }: ServerIcon): Promise<string | null> {
+export async function serverImage(source: ServerIcon): Promise<string | null> {
+  const { id, revision, offers, cancel, owner } = source
+  if (revision && !offers.length) return null
   const dir = bridgeStatePath('catalog-icons')
   const file = path.join(dir, id)
-  const saved = await readImage(file, dir)
-  const cached = saved && imageUrl(saved)
-  if (!src || (cached && Date.now() - (await stat(file)).mtimeMs < day)) return cached
-  const bytes = await downloadServerIcon(src, mime).catch(() => null)
-  const result = bytes && imageUrl(bytes, mime)
-  if (!bytes || !result) return cached
-  await store(dir, file, bytes).catch(() => {}) // Read-only profiles can still display it this session.
-  return result
+  await writing.get(id)
+  const saved = await readImage(file, dir, 33 * 1024)
+  const age = saved ? Date.now() - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) : Infinity
+  const same = !revision || saved?.toString('ascii', 0, 64) === revision
+  const cached = saved && same && age < 86_400_000 ? await thumbnail(saved.subarray(64), 'image/png') : null
+  if (!revision || (cached && age < 60_000)) return cached
+  const live = () => {
+    const state = owner.deref()
+    return !cancel.signal.aborted && state?.config.enabled === true && state.status === 'connected' && identity(state.config) === id
+  }
+  if (!live()) return cached
+  const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(4000)])
+  const budget = { left: iconLimit }
+  for (const offer of offers) {
+    if (!live() || signal.aborted || !budget.left) break
+    const data = await downloadServerIcon(offer.src, budget, signal).catch(() => null)
+    if (!data || !live()) continue
+    const url = await thumbnail(data.bytes, offer.mime, data.type)
+    if (!url || !live()) continue
+    const bytes = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+    await update(id, () => store(dir, file, Buffer.concat([Buffer.from(revision), bytes]), live))
+    return live() ? url : null
+  }
+  return cached
 }

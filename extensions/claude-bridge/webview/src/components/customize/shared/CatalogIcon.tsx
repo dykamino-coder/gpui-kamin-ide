@@ -33,15 +33,18 @@ function Tile({ name, iconKey, pluginIconKey, pluginName, small, title, ownOnly 
   const [image, show] = useState<{ src: string; inherited: boolean }>()
   const [failed, fail] = useState(false)
   useEffect(() => {
+    if (!failed) return
+    const retry = setTimeout(() => fail(false), 60_000)
+    return () => clearTimeout(retry)
+  }, [failed])
+  useEffect(() => {
     const key = failed ? undefined : iconKey
     if (!tile.current || (!key && !pluginIconKey) || !bridge?.getCatalogIcon) return
-    let live = true
-    const stop = whenVisible(tile.current, async () => {
+    return whenVisible(tile.current, async live => {
       const own = key && await readIcon(bridge, key)
-      const src = own || (live && pluginIconKey && await readIcon(bridge, pluginIconKey))
-      if (live && src) show({ src, inherited: !own })
-    })
-    return () => { live = false; stop() }
+      const src = own || (live() && pluginIconKey && await readIcon(bridge, pluginIconKey))
+      if (live()) show(src ? { src, inherited: !own } : undefined)
+    }, () => show(undefined))
   }, [bridge, iconKey, pluginIconKey, failed])
 
   const tooltip = image?.inherited ? 'Icon from ' + (pluginName || 'the plugin') : title || name

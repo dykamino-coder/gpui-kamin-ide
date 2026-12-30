@@ -1,6 +1,7 @@
-// Only bounded still images leave the host. The page uses an img, never SVG markup.
-export const iconLimit = 2 * 1024 * 1024
-const side = 2048
+//! Проверка формата ограничивает вход декодера. В страницу попадает только его PNG.
+import { rasterize } from './rasterize'
+export const iconLimit = 512 * 1024
+const side = 1024
 
 function fits(width: number, height: number): boolean {
   return width > 0 && height > 0 && width <= side && height <= side
@@ -22,12 +23,21 @@ function jpegFits(bytes: Buffer): boolean {
 }
 
 function staticSvg(bytes: Buffer): boolean {
-  if (bytes.length > 256 * 1024) return false
-  const text = bytes.toString('utf8').trim().replace(/^<\?xml\s[^?]*\?>\s*/i, '')
+  if (bytes.length > 192 * 1024) return false
+  // Незакрытые комментарии не должны приводить к повторному обходу всего текста.
+  const parts = bytes.toString('utf8').split('<!--')
+  if (parts.length > 128) return false
+  for (let i = 1; i < parts.length; i++) {
+    const end = parts[i]!.indexOf('-->')
+    if (end < 0) return false
+    parts[i] = parts[i]!.slice(end + 3)
+  }
+  const text = parts.join('').trim().replace(/^<\?xml\s[^?]*\?>\s*/i, '')
+  if ((text.match(/</g)?.length ?? 0) > 1024 || (text.match(/[MmLlHhVvCcSsQqTtAaZz]/g)?.length ?? 0) > 16000) return false
   if (!/^<svg[\s>]/.test(text) || !/<\/svg>$|\/>$/.test(text)) return false
   // Exclude active content, external references and expensive effects. Internal
   // gradients and clip paths can use url(#id). No style sheets or entity expansion.
-  if (/<[!?]|<\s*[\w-]+:|<\s*\/?(?:script|foreignObject|image|use|a|style|animate\w*|set|filter|fe\w*)\b/i.test(text)) return false
+  if (/<[!?]|<\s*[\w-]+:|<\s*\/?(?:script|foreignObject|image|use|a|pattern|mask|marker|style|animate\w*|set|filter|fe\w*)\b/i.test(text)) return false
   if (/[\s:](?:on[\w-]+|href|src|style)\s*=|javascript:|url\s*\(\s*[^#]|&#/i.test(text)) return false
   for (const [, value] of text.slice(0, text.indexOf('>')).matchAll(/\s(?:width|height)\s*=\s*["']([^"']+)["']/gi)) {
     if (!/^\d+(?:\.\d+)?(?:px|%)?$/.test(value) || parseFloat(value) > side) return false
@@ -35,7 +45,7 @@ function staticSvg(bytes: Buffer): boolean {
   return true
 }
 
-export function imageUrl(bytes: Buffer, declared?: string): string | null {
+function imageType(bytes: Buffer, declared?: string): string | null {
   if (!bytes.length || bytes.length > iconLimit) return null
   let type: string
   if (bytes.length >= 33 && bytes.toString('hex', 0, 8) === '89504e470d0a1a0a') {
@@ -46,5 +56,11 @@ export function imageUrl(bytes: Buffer, declared?: string): string | null {
   else if (staticSvg(bytes)) type = 'image/svg+xml'
   else return null
   if (declared && declared !== 'application/octet-stream' && declared.toLowerCase().replace('image/jpg', 'image/jpeg') !== type) return null
-  return 'data:' + type + ';base64,' + bytes.toString('base64')
+  return type
+}
+
+export async function thumbnail(bytes: Buffer, declared?: string, transport?: string): Promise<string | null> {
+  const type = imageType(bytes, declared)
+  if (!type || (transport && transport !== 'application/octet-stream' && type !== transport.toLowerCase().replace('image/jpg', 'image/jpeg'))) return null
+  return rasterize(bytes, type)
 }

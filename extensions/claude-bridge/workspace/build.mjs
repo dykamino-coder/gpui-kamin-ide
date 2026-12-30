@@ -96,7 +96,7 @@ const result = await build({
 
 // Packages the host bundle loads at run time; pack-headless.mjs declares them.
 const headless = Object.entries(result.metafile.outputs).find(([file]) => file.endsWith('headless.cjs'))[1]
-fs.writeFileSync('dist/headless.imports.json', JSON.stringify([...new Set(headless.imports
+fs.writeFileSync('dist/headless.imports.json', JSON.stringify(['@resvg/resvg-wasm', ...new Set(headless.imports
   .filter(entry => entry.external).map(entry => entry.path))].sort(), null, 2) + '\n')
 // Bytes each source module adds to the host bundle, for the release size budget
 // (scripts/release/library-budget.mjs names the module that grew).

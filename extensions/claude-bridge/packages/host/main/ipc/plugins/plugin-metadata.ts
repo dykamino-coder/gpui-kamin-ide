@@ -1,6 +1,8 @@
 import { collectPluginHooks } from '../../plugins/hook-declarations'
 import { safeResolve } from '../../sync/plugin-files'
-import { pluginFileReader, pluginManifestObject } from '../../plugins/manifest-file'
+import path from 'node:path'
+import { readPluginJsonAsync } from '../../plugins/json-file'
+import { manifestFiles, pluginManifestObject, type ManifestFiles } from '../../plugins/manifest-file'
 
 type Fields = Record<string, unknown>
 
@@ -9,8 +11,23 @@ function fields(value: unknown): Fields | undefined {
 }
 
 /** What a plugin declares, as it runs. No cache survives an install or an edit. */
-export function pluginMetadata(dir: string) {
-  const read = pluginFileReader(dir)
+// Сначала собираем имена из манифестов, затем читаем названные файлы вне потока хоста.
+export async function pluginMetadata(dir: string, manifests?: ManifestFiles) {
+  const source = manifests ?? await manifestFiles(dir)
+  const files = new Map(source.values)
+  const missing = new Set<string>()
+  const result = declarations(dir, name => {
+    if (!files.has(name) && source.possible(name)) missing.add(name)
+    return files.get(name)
+  })
+  if (!missing.size) return result
+  await Promise.all([...missing].map(async name => {
+    files.set(name, await readPluginJsonAsync(path.join(dir, name)))
+  }))
+  return declarations(dir, name => files.get(name))
+}
+
+function declarations(dir: string, read: (name: string) => unknown) {
   const own = pluginManifestObject(dir, read)
   const manifest = own ?? fields(read('plugin.json'))
   const servers = new Set<string>()

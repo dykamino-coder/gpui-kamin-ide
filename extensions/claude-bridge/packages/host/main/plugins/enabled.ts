@@ -110,7 +110,7 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
   for (const [key, installPath] of installedMap) {
     signal?.throwIfAborted()
     if (enabled.get(key) === false) continue
-    if (!fs.existsSync(installPath)) continue
+    if (!await fs.promises.stat(installPath).catch(() => null)) continue
 
     const { name, marketplace } = splitPluginId(key)
     // An explicit settings value wins. Otherwise `defaultEnabled: false`

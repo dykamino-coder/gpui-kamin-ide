@@ -64,6 +64,11 @@ test('headless host starts with an external auth policy, guards /preview/state a
   socket.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'headless-test', channel: 'get-version', args: [] }))
   assert.equal((await next(frame => frame.kind === 'invoke-reply' && frame.id === 1)).result, ready.version)
 
+  socket.send(JSON.stringify({ kind: 'invoke', id: 3, generation: 'headless-test', channel: 'tools:available', args: [] }))
+  const tools = (await next(frame => frame.kind === 'invoke-reply' && frame.id === 3)).result
+  assert.ok(Array.isArray(tools) && tools.includes('Read'))
+  assert.ok(tools.every(name => typeof name === 'string'))
+
   child.send('mount')
   const mounted = (await preview(value => value.available)).args[0]
   assert.equal(mounted.descriptor.name, 'demo')
@@ -143,8 +148,10 @@ test('the packed host contains the exact cli composition and declarations genera
   const manifest = JSON.parse(fs.readFileSync(path.join(stage, 'package.json'), 'utf8'))
   assert.equal(manifest.name, '@kaminide/bridge-workspace-host')
   assert.equal(manifest.bridge.server, JSON.parse(fs.readFileSync(path.join(here, '../../server/package.json'), 'utf8')).version)
-  for (const name of ['ws', '@homebridge/node-pty-prebuilt-multiarch']) assert.ok(manifest.dependencies[name], name)
-  const listing = spawnSync('tar', ['-tzf', packed.stdout.trim()], { encoding: 'utf8' })
+  for (const name of ['ws', '@homebridge/node-pty-prebuilt-multiarch', '@resvg/resvg-wasm']) assert.ok(manifest.dependencies[name], name)
+  // Git Bash's tar interprets the drive letter as a remote host.
+  const listing = spawnSync('tar', ['-tzf', path.basename(packed.stdout.trim())], { cwd: out, encoding: 'utf8' })
+  assert.equal(listing.status, 0, listing.stderr)
   assert.deepEqual(listing.stdout.trim().split(/\r?\n/).sort(), ['package/README.md', 'package/headless.cjs', 'package/headless.d.ts', 'package/package.json'])
 
   // An embedder type-checks against the generated declarations alone.
@@ -157,9 +164,9 @@ test('the packed host contains the exact cli composition and declarations genera
       cookieHeader: (cookie, secure) => sessionCookieHeader(cookie, { secure, maxAgeSeconds: 60 }),
     }
     export const started: Promise<{ origin: string; close(): Promise<void> }> = startHeadlessWorkspace({
-      root: '/workspace', storage: '/state', serverUrl: 'ws://bridge:3456', origin: 'http://studio:3460', auth })
+      root: ${JSON.stringify(out)}, storage: ${JSON.stringify(path.join(out, 'state'))}, serverUrl: 'ws://bridge:3456', origin: 'http://studio:3460', auth })
     // @ts-expect-error auth is required
-    void startHeadlessWorkspace({ root: '/workspace', storage: '/state', serverUrl: 'ws://bridge:3456', origin: 'http://studio:3460' })
+    void startHeadlessWorkspace({ root: ${JSON.stringify(out)}, storage: ${JSON.stringify(path.join(out, 'state'))}, serverUrl: 'ws://bridge:3456', origin: 'http://studio:3460' })
   `)
   const program = ts.createProgram([consumer], { strict: true, noEmit: true, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
     target: ts.ScriptTarget.ES2022, types: ['node'], typeRoots: [path.join(here, '../node_modules/@types')],

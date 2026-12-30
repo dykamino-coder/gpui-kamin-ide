@@ -101,6 +101,7 @@ export const INVOKE = {
   readSkill: 'skills:read',
   showSkillInFolder: 'skills:show-in-folder',
   listInstalledPlugins: 'plugins:list-installed',
+  getHostTools: 'tools:available',
   getCatalogIcon: 'plugins:catalog-icon',
   getPluginContents: 'plugins:get-contents',
   pluginCompatibility: 'plugins:compatibility',

@@ -39,6 +39,10 @@ export function inside(root: string, folder: string): string | null {
   return path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep) ? null : dir
 }
 
+export function artworkBase(source: PluginSource, market: string, dir: string) {
+  return source.kind === 'git' && !inside(market, dir) ? bridgeHome().pluginSources : market
+}
+
 /** The plugins a marketplace file lists, the first of each name, with a bare
  *  folder name completed by `metadata.pluginRoot`. */
 export function marketplaceEntries(file: any): any[] {

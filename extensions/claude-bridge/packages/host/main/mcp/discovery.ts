@@ -10,12 +10,11 @@ import { PLUGIN_MANIFEST_CANDIDATES } from '@kamin/bridge-contracts/plugin-manif
 import { bridgeHome } from '../bridge-home'
 import { readOwn } from '../own-files'
 import { connectorFiles } from '../plugins/connector-declarations'
-import { readMarketplace } from '../plugins/marketplace-file'
-import { pluginIcon } from '../catalog-icons/registry'
+import { PluginScan } from '../plugins/scan'
+import { connectorRoot, pluginIcon } from '../catalog-icons/registry'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
-import { knownMarketplaces } from '../marketplace/known-store'
 import { pluginDataDir } from '../plugins/plugin-id'
 
 /** Substitute ${ENV_VAR} / ${ENV_VAR:-default} references with process.env values.
@@ -141,17 +140,6 @@ export function parseMcpJson(parsed: Record<string, any>, sourcePath: string, pl
   return configs
 }
 
-/** What each marketplace says about its plugins. */
-function marketplaceDescriptions(): Map<string, string> {
-  const descriptions = new Map<string, string>()
-  for (const [marketplace, { installLocation }] of Object.entries(knownMarketplaces())) {
-    for (const p of readMarketplace(installLocation)?.plugins ?? []) {
-      if (p.description) descriptions.set(`${p.name}@${marketplace}`, p.description)
-    }
-  }
-  return descriptions
-}
-
 // Discover MCP servers declared by installed+enabled plugins.
 //
 // Source of truth is `~/.kbridge/plugins/installed_plugins.json` →
@@ -165,15 +153,16 @@ function marketplaceDescriptions(): Map<string, string> {
 //   2. `<installPath>/.claude-plugin/plugin.json:mcpServers` (inline, 3 shapes)
 export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise<ExternalMcpServerConfig[]> {
   // Without a choice, those of every chat; a project's own: ./project-plugins.ts.
-  const plugins = chosen ?? await listEnabledInstalledPlugins({})
-  const descriptions = marketplaceDescriptions()
+  const scan = new PluginScan()
+  const plugins = chosen ?? await listEnabledInstalledPlugins({}, scan)
 
   const nested = await Promise.all(plugins.map(async ({ name, marketplace, installPath }) => {
-    const manifest = await readEffectivePluginManifest(installPath, name, marketplace)
+    const manifest = await readEffectivePluginManifest(installPath, name, marketplace, scan)
     // The plugin's own words come before the marketplace's.
     const own = typeof manifest.description === 'string' ? manifest.description.trim() : ''
-    const desc = own || descriptions.get(`${name}@${marketplace}`)
+    const desc = own || (await scan.entry(name, marketplace))?.description
     const pluginId = `${name}@${marketplace}`
+    const pluginIconKey = await pluginIcon(installPath, manifest.icon)
     const servers = new Map<string, ExternalMcpServerConfig>()
     for (const file of await connectorFiles(installPath, name, manifest)) {
       for (const config of parseMcpJson(file.value, file.path, pluginId)) {
@@ -181,7 +170,8 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
         config.name = `plugin:${name}@${marketplace}:${pluginServerName}`
         config.sourceType = 'plugin'
         config.pluginName = name
-        config.pluginIconKey = pluginIcon(installPath, manifest.icon)
+        Object.assign(config, { [connectorRoot]: installPath })
+        config.pluginIconKey = pluginIconKey
         config.pluginServerName = pluginServerName
         config.marketplace = marketplace
         if (desc) config.description = desc

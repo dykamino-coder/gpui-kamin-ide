@@ -25,7 +25,7 @@ function serverTools(s: McpServerState, cached: Cached): Pick<ExternalMcpServerI
 export function serverInfo(s: McpServerState, cached: Cached): ExternalMcpServerInfo {
   return {
     ...s.config,
-    iconKey: s.iconKey ?? serverIcon(s.config),
+    iconKey: serverIcon(s),
     status: s.status,
     ...serverTools(s, cached),
     resources: s.resources,

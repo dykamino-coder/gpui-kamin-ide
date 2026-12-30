@@ -2,10 +2,11 @@
 // person's and those of the enabled plugins.
 import path from 'node:path'
 import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
-import { readCatalogText } from '../ipc/catalog-read'
+import { catalogRows, readCatalogText } from '../ipc/catalog-read'
 import type { SkillRoots } from '../ipc/skill-files'
 import { firstBodyLine } from '../frontmatter'
 import { pluginIcon, skillIcon } from '../catalog-icons/registry'
+import { PluginScan } from '../plugins/scan'
 import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
@@ -73,11 +74,12 @@ const readCommands = (files: readonly { name: string; path: string }[], source: 
   })
 
 async function ownSkills(folder: string, source: string): Promise<SkillRow[]> {
+  const artwork = new Set<string>()
   const [skills, commands] = await Promise.all([
-    skillFolders(path.join(folder, 'skills')).then((files) => readSkills(files, source)),
+    skillFolders(path.join(folder, 'skills'), artwork).then((files) => readSkills(files, source)),
     commandFiles(path.join(folder, 'commands')).then((files) => readCommands(files, source)),
   ])
-  for (const { item } of skills) item.iconKey = skillIcon(item.path, folder)
+  await attachIcons(skills, folder, artwork)
   return [...skills, ...commands]
 }
 
@@ -101,29 +103,39 @@ async function pluginCommands(root: string, field: unknown, source: string): Pro
   return [...(await readCommands([...files].map(([file, name]) => ({ name, path: file })), source)), ...named]
 }
 
-async function pluginSkills({ name, marketplace, installPath: root }: InstalledPlugin): Promise<SkillRow[]> {
-  const manifest = await readEffectivePluginManifest(root, name, marketplace)
+async function attachIcons(rows: SkillRow[], root: string, artwork: Set<string>) {
+  for (const { item } of rows) {
+    if (artwork.has(path.dirname(item.path))) item.iconKey = await skillIcon(item.path, root)
+  }
+}
+
+async function pluginSkills(scan: PluginScan, { name, marketplace, installPath: root }: InstalledPlugin): Promise<SkillRow[]> {
+  const manifest = await readEffectivePluginManifest(root, name, marketplace, scan)
   const source = `plugin:${name}`
   const files = new Set<string>()
-  for (const { path: at, folder } of await declaredPaths(root, pluginSkillRefs(root, manifest))) {
-    for (const file of folder ? await skillFilesBelow(at) : [at]) if (isSkillFile(file)) files.add(file)
+  const artwork = new Set<string>()
+  for (const { path: at, folder } of await declaredPaths(root, await pluginSkillRefs(root, manifest))) {
+    if (!folder) artwork.add(path.dirname(at))
+    for (const file of folder ? await skillFilesBelow(at, artwork) : [at]) if (isSkillFile(file)) files.add(file)
   }
   const [commands, skills] = await Promise.all([
     pluginCommands(root, manifest.commands, source),
     readSkills([...files], source),
   ])
-  const pluginIconKey = pluginIcon(root, manifest.icon)
-  for (const { item } of skills) item.iconKey = skillIcon(item.path, root)
+  const pluginIconKey = await pluginIcon(root, manifest.icon)
+  await attachIcons(skills, root, artwork)
   for (const { item } of [...commands, ...skills]) item.pluginIconKey = pluginIconKey
   return [...commands, ...skills]
 }
 
 /** Every skill and command there is, also those only the agent calls. */
 export async function scanSkillRows(cwd: string | null, roots: SkillRoots): Promise<SkillRow[]> {
+  const scan = new PluginScan()
   const [project, user, plugins] = await Promise.all([
     roots.projectClaudeDir ? ownSkills(roots.projectClaudeDir, 'project') : [],
     ownSkills(roots.userDir, 'user'),
-    listEnabledInstalledPlugins({ cwd: cwd ?? undefined }).then((installed) => Promise.all(installed.map(pluginSkills))),
+    listEnabledInstalledPlugins({ cwd: cwd ?? undefined }, scan)
+      .then(installed => catalogRows(installed, plugin => pluginSkills(scan, plugin))),
   ])
   return [...project, ...user, ...plugins.flat()]
 }

@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PluginCard } from './PluginCard'
 import { toasts } from '../../../signals/toasts'
 
-const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), updateExtension: vi.fn(), disableExtension: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
+const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), updateExtension: vi.fn(), enableExtension: vi.fn(), disableExtension: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
 const host = vi.hoisted(() => ({ browser: false }))
 vi.mock('../../../lib/webview-api', () => ({ isBrowserHost: () => host.browser }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
@@ -84,7 +84,7 @@ it('says why a plugin was not uninstalled or updated', async () => {
   bridge.uninstallPlugin.mockRejectedValueOnce(new Error('required by enabled plugin(s): other@demo'))
   bridge.updateExtension.mockRejectedValueOnce(new Error('disk is full'))
   const refreshed = vi.fn()
-  await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled isCached onRefresh={refreshed} />, root))
+  await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled enabled isCached onRefresh={refreshed} />, root))
   act(() => button('Uninstall').click())
   await act(async () => button('Confirm?').click())
   await act(async () => button('Update').click())
@@ -99,7 +99,7 @@ it.each([
 ])('says on the card what an update came to: %j', async (change, line) => {
   bridge.getPluginOptionsSchema.mockResolvedValue(null)
   bridge.updateExtension.mockResolvedValueOnce({ server: { state: 'accepted' }, version: '1', ...change })
-  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled isCached onRefresh={vi.fn()} />, root))
+  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled enabled isCached onRefresh={vi.fn()} />, root))
   await act(async () => button('Update').click())
   expect(root.querySelector('[role=status]')!.textContent).toBe(line)
   expect(toasts.value).toEqual([])
@@ -110,7 +110,7 @@ it('updates and turns off an installed plugin wherever it came from, and says wh
   bridge.updateExtension.mockResolvedValueOnce({ item: null, server: { state: 'accepted' }, version: '1' })
   bridge.disableExtension.mockResolvedValueOnce({ item: null, server: { state: 'failed', reason: 'User sync error: timed out' }, version: '2' })
   const refreshed = vi.fn()
-  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled isCached onRefresh={refreshed} />, root))
+  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled enabled isCached onRefresh={refreshed} />, root))
   await act(async () => button('Update').click())
   expect(bridge.updateExtension).toHaveBeenCalledWith('plugin/sample@local')
   expect(toasts.value).toEqual([])
@@ -149,7 +149,7 @@ it('names the missing actions and does not mark an enabled plugin ready with unm
     { name: 'notes', requested: 'notes', installed: true, enabled: false },
     { name: 'review', requested: 'review', installed: false, enabled: false },
   ]
-  await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled isCached
+  await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled enabled isCached
     dependencies={dependencies} onRefresh={vi.fn()} />, root))
   expect(root.textContent).toContain('Enable notes to use this plugin.')
   expect(root.textContent).toContain('Install review to use this plugin.')
@@ -163,4 +163,36 @@ it('offers a single confirmed removal for a marketplace installed as a plugin', 
   act(() => button('Uninstall').click())
   expect(bridge.uninstallPlugin).not.toHaveBeenCalled()
   expect(button('Confirm?')).toBeTruthy()
+})
+
+it('uses the nested name only when registered and otherwise keeps the inline list', () => {
+  const open = vi.fn()
+  const show = (registered: boolean) => act(() => render(<PluginCard name="bundle" marketplace="parent" isInstalled
+    counts={{ isBrokenMarketplace: true, nestedMarketplaceName: 'child', nestedMarketplaceRegistered: registered }}
+    onOpenAsMarketplace={open} onRefresh={vi.fn()} />, root))
+  show(true)
+  act(() => button('Open as marketplace').click())
+  expect(open).toHaveBeenCalledWith('child')
+  show(false)
+  expect(button('Open as marketplace')).toBeUndefined()
+  expect(button('View sub-plugins')).toBeTruthy()
+})
+
+it('uses the switch on the card and reads no options before Configure', async () => {
+  bridge.enableExtension.mockResolvedValue({ server: { state: 'accepted' } })
+  await act(async () => render(<PluginCard name="demo" marketplace="shop" isInstalled isCached enabled={false}
+    hasOptions onRefresh={vi.fn()} />, root))
+  expect(root.textContent).toContain('Disabled')
+  expect(root.querySelector('[aria-label="Configure plugin options"]')).toBeTruthy()
+  expect(bridge.getPluginOptionsSchema).not.toHaveBeenCalled()
+  await act(async () => button('Enable').click())
+  expect(bridge.enableExtension).toHaveBeenCalledWith('plugin/demo@shop')
+})
+
+it('does not fetch values for 100 cached cards before Configure', async () => {
+  await act(async () => render(<>{Array.from({ length: 100 }, (_, i) =>
+    <PluginCard key={i} name={'p' + i} marketplace="shop" isInstalled isCached enabled hasOptions onRefresh={vi.fn()} />
+  )}</>, root))
+  expect(root.querySelectorAll('[aria-label="Configure plugin options"]')).toHaveLength(100)
+  expect(bridge.getPluginOptionsSchema).not.toHaveBeenCalled()
 })
