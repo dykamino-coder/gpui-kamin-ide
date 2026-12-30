@@ -65,6 +65,8 @@ export interface SourceList {
   stays?: string[]
   /** The transfer that goes on now. */
   running?: SourceProgress
+  /** Most recent terminal event, so a returning page can recover its own receipt. */
+  receipt?: SourceProgress
 }
 
 /** What to ask a person at a start. */
@@ -94,6 +96,8 @@ export interface SourceProgress {
 }
 
 export interface SourceTransfer {
+  /** The copies themselves are accounted for, but recording them failed. */
+  warning?: string
   /** These items changed. Require another choice rather than a blind retry. */
   review?: string[]
   brought: string[]

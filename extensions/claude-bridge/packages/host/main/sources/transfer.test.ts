@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { takeListed as takeFromSource, testHome } from './home.test-support'
 import { withSourcesLock } from './lock'
 import { listSource, stateOf } from './transfer'
+import * as ledger from './ledger'
 
 const { at, put, text, json, states, keys } = testHome()
 
@@ -23,6 +24,18 @@ it.each([
   ['both', 'b', 'mine', { theirs: 'a', ours: 'a' }],
 ] as const)('says %s for %s there and %s here', (state, theirs, ours, taken) => {
   expect(stateOf({ theirs, ours }, taken)).toBe(state)
+})
+
+it('keeps a confirmed copy when the final history write fails', async () => {
+  put('.claude/skills/review/SKILL.md', 'Read it.')
+  const write = ledger.changeLedger
+  const history = vi.spyOn(ledger, 'changeLedger').mockImplementationOnce(write)
+    .mockRejectedValueOnce(Object.assign(new Error('Disk full'), { code: 'ENOSPC' }))
+  try {
+    const result = await takeFromSource('claude', ['skill/review'])
+    expect(text('.kbridge/skills/review/SKILL.md')).toBe('Read it.')
+    expect(result).toMatchObject({ brought: ['skill/review'], failed: [], warning: expect.stringContaining('history') })
+  } finally { history.mockRestore() }
 })
 
 it('lists what Claude Code has and brings nothing by itself', async () => {

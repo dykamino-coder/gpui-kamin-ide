@@ -6,7 +6,7 @@ import { claudeHome, codexHome } from '../bridge-home'
 import { antigravityFolders, findInAntigravity, hasAntigravity } from './antigravity'
 import { claudeFolders, findInClaude } from './claude'
 import { codexFolders, findInCodex } from './codex'
-import { explain } from './failure'
+import { explain, inWords } from './failure'
 import { ChangedCopy, type Context, type Found } from './found'
 import { changeLedger, fingerprinter, readLedger, type Ledger, type Taken } from './ledger'
 import { withSourcesLock } from './lock'
@@ -106,6 +106,12 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
     const byKey = new Map(found.map(item => [keyOf(item.kind, item.id), item]))
     const items = found.filter(({ kind, id }) => chosen.has(keyOf(kind, id)))
     const result: SourceTransfer = { brought: [], failed: [] }
+    // A write to the ledger cannot undo a copy that already succeeded.
+    const record = async (change: (ledger: Ledger) => void) => {
+      try { await changeLedger(source, change) } catch (error) {
+        result.warning ??= 'KBridge could not save the import history. ' + inWords(error).message
+      }
+    }
     for (const [done, item] of items.entries()) {
       const key = keyOf(item.kind, item.id)
       chosen.delete(key)
@@ -133,7 +139,7 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
       try {
         // Another window may have brought it while this one waited.
         const ours = stateOf(item, takenOf(item, ledger)) === 'same' ? item.ours! : await item.take(step)
-        await changeLedger(source, ({ taken, failed }) => {
+        await record(({ taken, failed }) => {
           if (item.was) delete taken[keyOf(item.kind, item.was)]
           taken[key] = { theirs: item.theirs, ours }
           delete failed[key]
@@ -143,14 +149,14 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
         if (error instanceof ChangedCopy) (result.review ??= []).push(key)
         const failure = { name: item.name, ...explain(error) }
         result.failed.push({ key, ...failure })
-        await changeLedger(source, ({ failed }) => { failed[key] = failure })
+        await record(({ failed }) => { failed[key] = failure })
       }
     }
     for (const key of chosen) {
       result.failed.push({ key, name: key.slice(key.indexOf('/') + 1), error: 'It is no longer there.' })
-      await changeLedger(source, ({ failed }) => { delete failed[key] })
+      await record(({ failed }) => { delete failed[key] })
     }
-    await changeLedger(source, (kept) => { Object.assign(kept, { offered: true, left: 0 }) })
+    await record(kept => { Object.assign(kept, { offered: true, left: 0 }) })
     progress({ source, done: items.length, total: items.length, name: '' })
     return result
   })

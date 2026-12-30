@@ -17,18 +17,20 @@ export interface SourcesHost {
 /** A transfer belongs to the program: no page has to live as long as it, and there is one at a time. */
 export function registerSourcesIPC({ reload, firstUse, tell }: SourcesHost): void {
   let running: SourceProgress | undefined
+  const receipts = new Map<SourceId, SourceProgress>()
   /** Being put off just now: another page does not ask again. */
   const leaving: SourceId[] = []
   const now = (source: SourceId) => running?.source === source ? { running } : {}
 
   async function take(source: SourceId, keys: string[], selection: SourceSelection): Promise<SourceTransfer> {
+    if (!selection?.operation || !selection.revisions) throw new Error('Refresh the source and choose the items again.')
     if (running) throw new Error('Things are being brought already. Wait until that has ended.')
     let last: SourceProgress = { source, done: 0, total: keys.length, name: '' }
-    const at = (progress: SourceProgress) => { running = last = { ...progress, operation: selection?.operation }; tell(last) }
+    const at = (progress: SourceProgress) => { running = last = { ...progress, operation: selection.operation }; tell(last) }
     at(last)
     let end: Pick<SourceProgress, 'result' | 'error'> = {}
     try {
-      const result = await takeFromSource(source, keys, at, selection?.revisions)
+      const result = await takeFromSource(source, keys, at, selection.revisions)
       end = { result }
       return result
     } catch (error) {
@@ -37,7 +39,9 @@ export function registerSourcesIPC({ reload, firstUse, tell }: SourcesHost): voi
       throw said
     } finally {
       running = undefined
-      tell({ ...last, ...end, name: '' })
+      const receipt = { ...last, ...end, name: '' }
+      receipts.set(source, receipt)
+      tell(receipt)
       pluginStateChanged('changed')
       void reload()
     }
@@ -46,7 +50,7 @@ export function registerSourcesIPC({ reload, firstUse, tell }: SourcesHost): voi
   ipcMain.handle('sources:found', () => foundSources())
   ipcMain.handle('sources:list', async (_event: IpcMainInvokeEvent, source: SourceId) => {
     const list = await listSource(source)
-    return { ...list, ...now(source) }
+    return { ...list, ...now(source), receipt: receipts.get(source) }
   })
   ipcMain.handle('sources:offer', async (_event: IpcMainInvokeEvent, source: SourceId) =>
     running?.source === source || leaving.includes(source) ? { left: 0, ...now(source) } : offerFrom(source, firstUse))
