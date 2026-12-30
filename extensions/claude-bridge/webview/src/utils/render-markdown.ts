@@ -85,14 +85,26 @@ export class GrowingMarkdown {
     while (last > 0 && blocks[last]!.type === 'space') last--
     for (const [i, token] of blocks.entries()) {
       const html =
-        token.type === 'space' ? '' : isOpenFence(token) ? codeHtml(token.text as string, token.lang as string, true) : parsed(token.raw, workspaceLinks)
-      if (i < last - 1) {
+        token.type === 'space' ? '' : isOpenFence(token) ? codeHtml(openCode(token), token.lang as string, true) : parsed(token.raw, workspaceLinks)
+      // A closed fence followed by a new block cannot be extended by it.
+      // Reuse its highlighted HTML even while the very next list grows.
+      if (i < last - 1 || (i < last && token.type === 'code' && !isOpenFence(token))) {
         this.settled += token.raw
         if (html) this.done.push(html)
       } else if (html) open.push(html)
     }
     return [...this.done, ...open]
   }
+}
+
+/** A possible closing fence is not another line of code. If it turns
+ * out to be literal, the next character restores the whole line. */
+function openCode(token: Token & { type: 'code' }): string {
+  const code = token.text as string
+  const marker = token.raw.trimStart()[0]
+  const last = code.slice(code.lastIndexOf('\n') + 1)
+  return /^ {0,3}(`{1,2}|~{1,2})$/.test(last) && last.trimStart()[0] === marker && token.raw.endsWith(last)
+    ? code.slice(0, Math.max(0, code.length - last.length - 1)) : code
 }
 
 /** A code block whose closing line is not written yet: highlighted once, when it is whole. */
