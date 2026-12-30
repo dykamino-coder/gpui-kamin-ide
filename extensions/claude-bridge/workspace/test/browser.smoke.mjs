@@ -161,7 +161,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   // explicit reload completes. Inspect the fresh document, not that transient gate.
   await Promise.all([
     page.waitForEvent('load'),
-    page.getByRole('button', { name: 'Sign out', exact: true }).click(),
+    page.getByRole('menuitem', { name: 'Sign out', exact: true }).click(),
   ])
   await page.locator('#workspace-login:not([hidden])').waitFor()
   assert.equal(await page.evaluate(() => typeof window.kaminBridge), 'undefined')

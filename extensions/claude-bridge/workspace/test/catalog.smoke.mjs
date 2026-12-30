@@ -1,6 +1,6 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
@@ -99,6 +99,14 @@ test('shared catalog honours project and user ownership across pages', { timeout
     for (const target of [file, command]) {
       await b.evaluate(file => window.kaminBridge.deleteSkill(file), target)
       await assert.rejects(readFile(target), { code: 'ENOENT' })
+      const trash = path.join(fixture.root, 'home/.local/share/Trash')
+      const original = target === file ? path.dirname(file) : command
+      const infos = await readdir(path.join(trash, 'info'))
+      const receipts = await Promise.all(infos.map(name => readFile(path.join(trash, 'info', name), 'utf8')))
+      const receipt = infos[receipts.findIndex(text => text.includes('Path=' + original + '\n'))]
+      assert.ok(receipt)
+      const saved = path.join(trash, 'files', path.basename(receipt, '.trashinfo'))
+      assert.ok((await readFile(target === file ? path.join(saved, 'SKILL.md') : saved)).length)
       const skills = await list(a)
       assert.ok(skills.every(row => row.path !== target))
       assert.ok(skills.some(row => row.name === 'user'))

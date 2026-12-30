@@ -3,6 +3,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SkillsPanel } from './SkillsPanel'
+import { answerConfirm } from '../../../signals/confirm'
 
 const container = document.createElement('div')
 const bridge = vi.hoisted(() => ({ listSkills: vi.fn(), readSkill: vi.fn(), deleteSkill: vi.fn() }))
@@ -51,6 +52,7 @@ it('says why the skills could not be read, also above those read before', async 
   bridge.deleteSkill.mockResolvedValue(undefined)
   bridge.listSkills.mockRejectedValueOnce(new Error('KBridge did not answer in time'))
   await click('Delete')
+  await act(async () => { answerConfirm(true) })
   await vi.waitFor(() => expect(alert()).toContain('Could not load: KBridge did not answer in time'))
   expect(container.textContent, 'what was read stays').toContain('/second')
 })
@@ -64,6 +66,7 @@ it('refreshes a delayed deletion without closing the next selected skill', async
   await vi.waitFor(() => expect(container.textContent).toContain('/first'))
   await click('/first')
   await click('Delete')
+  await act(async () => { answerConfirm(true) })
   await click('/second')
   expect(container.textContent).toContain('Body /dir/second')
   await act(async () => { complete() })

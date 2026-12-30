@@ -8,7 +8,7 @@ import { extensionsTouched } from '../extensions/changes'
 import { resetSyncTimers } from '../sync/sync-client'
 import type { TabManager } from '../tab-manager'
 import { readCatalogText } from './catalog-read'
-import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
+import { createSkillFile, skillTrashTarget, type SkillRoots } from './skill-files'
 
 export interface SkillsAgentsContext {
   getTabManager: () => TabManager | null
@@ -83,8 +83,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     return created
   })
 
-  ipcMain.handle('skills:delete', (_event: IpcMainInvokeEvent, skillPath: string) => {
-    deleteSkillFile(skillRoots(ctx.getUserCwd()), skillPath)
+  ipcMain.handle('skills:delete', async (_event: IpcMainInvokeEvent, skillPath: string) => {
+    const target = skillTrashTarget(skillRoots(ctx.getUserCwd()), skillPath)
+    await shell.trashItem(target.path, target.recursive)
     skillsChanged()
   })
 

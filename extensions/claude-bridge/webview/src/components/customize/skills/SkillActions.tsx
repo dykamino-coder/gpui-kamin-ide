@@ -7,21 +7,30 @@ import { openOutside } from '../../../lib/open-outside'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import styles from './SkillActions.module.css'
 import { ownErrors } from '../../../lib/own-errors'
+import { askToConfirm } from '../../../signals/confirm'
 
 interface Props {
   path: string
+  name?: string
   /** Missing where the file is not the person's to delete. */
   onDeleted?: () => void
 }
 
 /** What a person does with the file of a skill or an agent. */
-export function SkillActions({ path, onDeleted }: Props): JSX.Element {
+export function SkillActions({ path, name, onDeleted }: Props): JSX.Element {
   const bridge = useBridge()
 
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   async function handleDelete(): Promise<void> {
     if (deleting) return
+    const bin = isBrowserHost() ? 'the workspace trash' : 'the Recycle Bin'
+    const folder = /[\\/]skills[\\/][^\\/]+[\\/]SKILL\.md$/i.test(path)
+    const item = folder ? `/${name} and its entire folder` : `the file for /${name}`
+    if (!await askToConfirm({
+      title: 'Delete skill?',
+      text: `Move ${item} to ${bin}? ${path}`,
+    })) return
     setDeleting(true)
     setError('')
     try {

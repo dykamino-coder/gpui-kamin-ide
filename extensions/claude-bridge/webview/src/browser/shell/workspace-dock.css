@@ -5,7 +5,8 @@
 .ws-dock.has-right { grid-template-columns: minmax(0, 1fr) 1px minmax(180px, var(--ws-right-width)); }
 .ws-dock.has-bottom { grid-template-rows: 46px minmax(0, var(--ws-main-ratio)) 1px 46px minmax(0, var(--ws-bottom-ratio)); }
 .ws-slot-header { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 10px; }
-.ws-slot-header:has(.ws-dock-menu) { z-index: 3; }
+.ws-slot-header:has(.ws-dock-menu), .ws-rail:has(.ws-more-menu),
+.ws-chat-strip:has(.ws-session-menu) { z-index: var(--z-dropdown); }
 .ws-slot-main { grid-area: 1 / 1; }
 .ws-slot-bottom { grid-area: 4 / 1; }
 .ws-slot-right { grid-area: 1 / 3; }
@@ -40,7 +41,7 @@
 
 /* Menus */
 .ws-session-menu-backdrop { position: fixed; inset: 0; z-index: 200; }
-.ws-session-menu, .ws-dock-menu, .ws-more-menu { position: absolute; z-index: 100; min-width: 190px; padding: 6px; border-radius: 16px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--ring), var(--shadow-pop); }
+.ws-session-menu, .ws-dock-menu, .ws-more-menu { position: absolute; z-index: 100; min-width: 190px; padding: 6px; border-radius: 16px; background: var(--bg-pop); box-shadow: 0 0 0 1px var(--ring), var(--shadow-pop); }
 .ws-dock-menu { top: 42px; right: 8px; }
 .ws-more-menu { top: 96px; left: 54px; }
 .ws-shell :is(.ws-session-menu, .ws-dock-menu, .ws-more-menu) button { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; color: var(--text-primary); font-size: 13.5px; text-align: left; white-space: nowrap; }
@@ -49,7 +50,7 @@
 
 /* Notes: a send while the host is away uses the shared toasts. */
 .ws-notices { position: fixed; right: 64px; bottom: 42px; z-index: 3000; display: flex; flex-direction: column; gap: 8px; max-width: 350px; }
-.ws-notices > div { position: relative; padding: 13px 40px 13px 16px; border-radius: 16px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--ring), var(--shadow-pop); font-size: 13px; }
+.ws-notices > div { position: relative; padding: 13px 40px 13px 16px; border-radius: 16px; background: var(--bg-pop); box-shadow: 0 0 0 1px var(--ring), var(--shadow-pop); font-size: 13px; }
 .ws-notices strong { font-weight: 560; }
 .ws-notices p { margin-top: 3px; color: var(--text-secondary); line-height: 1.5; }
 .ws-notices button { position: absolute; top: 9px; right: 9px; }

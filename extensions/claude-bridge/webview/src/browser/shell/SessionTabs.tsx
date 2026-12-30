@@ -1,7 +1,7 @@
 import { Button } from '../../components/ui/Button'
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { WorkspaceMenu } from './WorkspaceMenu'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
 import { sessionNames } from './session-names'
 import { ChatMark } from './ChatMark'
@@ -10,8 +10,6 @@ import { activateSession, closeSession, newSession, renameSession, wakeSession }
 export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  useEscapeLayer(menu !== null, escapePriority.menu, () => { setMenu(null); opener.current?.focus() }, () => menuRef.current)
   const strip = useRef<HTMLDivElement>(null)
   const active = activeTabId.value
   useLayoutEffect(() => {
@@ -48,11 +46,12 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
     </div>
     <Button size="bare" class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></Button>
     {menu && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>
-      <div ref={menuRef} class="ws-session-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 198), top: menu.y }}>
-        <Button size="bare" role="menuitem" autoFocus onClick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</Button>
-        <Button size="bare" role="menuitem" onClick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</Button>
-        <Button size="bare" role="menuitem" onClick={() => { closeSession(menu.id); setMenu(null) }}>Close session</Button>
-      </div>
+      <WorkspaceMenu class="ws-session-menu" label="Session" opener={opener.current} close={() => setMenu(null)}
+        style={{ left: Math.min(menu.x, window.innerWidth - 198), top: menu.y }}>
+        <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</Button>
+        <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</Button>
+        <Button size="bare" role="menuitem" data-menu-item="" onClick={() => { closeSession(menu.id); setMenu(null) }}>Close session</Button>
+      </WorkspaceMenu>
     </div>}
   </>
 }

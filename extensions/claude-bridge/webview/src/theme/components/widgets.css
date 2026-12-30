@@ -373,43 +373,6 @@ button.attach-btn { font-size: var(--fs-md); }
   flex-shrink: 0;
 }
 
-/* ─── Browse Plugins Panel ───────────── */
-
-/* Marketplace chips row */
-.chip-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  background: var(--bg-raised);
-  border: 1px solid var(--ring);
-  border-radius: var(--radius-lg);
-  min-width: 180px;
-  padding: 6px;
-  z-index: var(--z-sticky);
-  box-shadow: var(--shadow-pop);
-  display: none;
-}
-.chip-dropdown.visible { display: block; }
-.chip-dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 34px;
-  padding: 5px 10px;
-  background: none;
-  border: none;
-  border-radius: 10px;
-  color: var(--text-primary);
-  font-size: 13.5px;
-  cursor: pointer;
-  text-align: left;
-}
-.chip-dropdown-item:hover { background: var(--bg-surface); }
-.chip-dropdown-item i { width: 16px; text-align: center; color: var(--text-muted); }
-.chip-dropdown-item.danger { color: var(--accent-red); }
-.chip-dropdown-item.danger i { color: var(--accent-red); }
-
 /* ─── 3-Column Panel Layout ──────────── */
 .three-col-item {
   display: flex;

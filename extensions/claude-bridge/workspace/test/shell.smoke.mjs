@@ -28,9 +28,25 @@ test('shell session actions and dock commits survive another page and zero brows
   await waitForHost(page, 15000, async id => (await window.kaminBridge.getActiveTab()) === id, first)
 
   // Moving the console keeps the current chat listener/DOM instance alive.
+  for (const name of ['More workspace actions', 'bottom panel menu']) {
+    const opener = page.getByRole('button', { name, exact: true })
+    await opener.press('Enter')
+    const menu = page.getByRole('menu', { name, exact: true })
+    await menu.waitFor()
+    await page.keyboard.press('End')
+    assert.ok(await menu.getByRole('menuitem').last().evaluate(item => item === document.activeElement))
+    await page.keyboard.press('Escape')
+    assert.ok(await opener.evaluate(button => button === document.activeElement))
+  }
+  await strip.locator(`[data-tab-id="${first}"]`).click({ button: 'right' })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await strip.locator(`[data-tab-id="${first}"]`).getByRole('button', { name: 'Pin tab', exact: true }).waitFor()
+  await strip.locator(`[data-tab-id="${first}"]`).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Pin session', exact: true }).click()
   await page.evaluate(() => { window.__chatRoot = document.querySelector('.chat-panel') })
   await page.getByRole('button', { name: 'bottom panel menu', exact: true }).click()
-  await page.getByRole('button', { name: 'Move to right', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Move to right', exact: true }).click()
   await page.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => window.__chatRoot === document.querySelector('.chat-panel')), true)
   await page.getByRole('separator', { name: 'Resize sessions sidebar', exact: true }).press('ArrowRight')

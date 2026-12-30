@@ -3,6 +3,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SkillDetail } from './SkillDetail'
+import { answerConfirm, confirmRequest } from '../../../signals/confirm'
 
 const container = document.createElement('div')
 const bridge = vi.hoisted(() => ({ readSkill: vi.fn(), deleteSkill: vi.fn() }))
@@ -41,8 +42,14 @@ it('shows failed deletion and lets the user retry', async () => {
   await select('current')
   const button = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Delete')!
   await act(async () => { button.click() })
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain('Permission denied')
+  expect(confirmRequest.peek()?.title).toBe('Delete skill?')
+  expect(confirmRequest.peek()?.text).toContain('/current')
+  expect(confirmRequest.peek()?.text).toContain('Recycle Bin')
+  await act(async () => { answerConfirm(false) })
+  expect(bridge.deleteSkill).not.toHaveBeenCalled()
+  await act(async () => { button.click(); answerConfirm(true) })
+  await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('Permission denied'))
   expect(onDeleted).not.toHaveBeenCalled()
-  await act(async () => { button.click() })
-  expect(onDeleted).toHaveBeenCalledOnce()
+  await act(async () => { button.click(); answerConfirm(true) })
+  await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledOnce())
 })
