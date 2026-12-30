@@ -106,7 +106,28 @@ export class OpenFolders<T> {
     }
   }
 
+  // A move can precede the first poll. Recheck on selection, coalescing
+  // rapid switches to the same path while the disk is busy.
+  verify(folder: string): void {
+    const entry = this.entries.get(normalize(folder))
+    if (entry && !entry.latest) entry.refresh()
+  }
+
   get(folder: string): T | undefined { return this.entries.get(normalize(folder))?.value }
+  // Different case can name a separate directory even on Windows.
+  // Re-read possible aliases after our write instead of sharing their data.
+  async refreshAliases(folder: string): Promise<void> {
+    if (process.platform !== "win32") return
+    const key = normalize(folder)
+    const reads = []
+    for (const [other, entry] of this.entries) {
+      if (other === key || other.toLowerCase() !== key.toLowerCase()) continue
+      entry.refresh()
+      if (entry.latest) reads.push(entry.latest)
+    }
+    await Promise.allSettled(reads)
+  }
+
   // A completed cold read or our own rename supersedes an older read.
   remember(folder: string, value: T): void {
     const entry = this.entries.get(normalize(folder))

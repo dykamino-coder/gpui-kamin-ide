@@ -3,7 +3,7 @@
 // follows the open folder). Split from `kamin-host.ts` so the entry
 // stays a thin boot file.
 import { existsSync, readFileSync, rm } from "node:fs"
-import { access } from "node:fs/promises"
+import { stat } from "node:fs/promises"
 import { join } from "node:path"
 import { disposeWarmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
 import { drainWrites } from "../confirm-writes.js"
@@ -80,7 +80,15 @@ function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknow
   }
 }
 
-const warm = new OpenFolders(folder => folder, async path => { await access(path); return true })
+const warm = new OpenFolders(folder => folder, async path => {
+  try { return (await stat(path)).isDirectory() }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ENOTDIR") return false
+    throw error
+  }
+})
+let stopChecking: (() => void) | undefined
 export const beforeReady = () => warm.beforeReady()
 let stopWarming: { dispose(): void } | undefined
 
@@ -103,10 +111,18 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     // folder and re-broadcast it — leaving the tree showing the PREVIOUS
     // session's files after switching. Coerce a missing path to null so the tree
     // clears to the empty state instead of lying with stale contents.
+    stopChecking?.()
+    stopChecking = undefined
     const known = path !== null && selection && warm.get(path)
     const target = path !== null && !known && !existsSync(path) ? null : path
     if (target && !known) warm.remember(target, true)
     const next = workspace.publishWorkspaceFolder(target)
+    if (target) {
+      stopChecking = warm.listen(target, present => {
+        if (!present && workspace.getWorkspaceFolder().path === next.path) applyWorkspaceFolder(null)
+      })
+      if (known) warm.verify(target)
+    }
     broadcast("kamin:workspace:changed", next.path)
     watcher.watchWorkspace(next.path)
   }
@@ -204,6 +220,8 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 
 /** App-quit path. */
 export async function disposeServices(final = false): Promise<boolean> {
+  stopChecking?.()
+  stopChecking = undefined
   const saved = await drainWrites(() => [JsonStore.flushAll(true)], true, final)
   stopWarming?.dispose()
   warm.follow(null)

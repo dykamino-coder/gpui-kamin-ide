@@ -24,7 +24,7 @@ it("publishes the warm settings, storage key and folder event together before a 
   writeFileSync(disk, JSON.stringify({ byFolder: notes }))
   const projects = [a, b].map((folderPath, index) => {
     mkdirSync(join(folderPath, ".vscode"), { recursive: true })
-    writeFileSync(join(folderPath, ".vscode", "settings.json"), JSON.stringify({ "demo.test": index }))
+    writeFileSync(join(folderPath, ".vscode", "settings.json"), JSON.stringify({ "demo.test": index, "demo.list": [folderPath === a ? "other" : "one"] }))
     return { id: String(index), folderPath, createdAt: 1 }
   })
   const sessions = projects.map(({ id }) => ({ id, projectId: id, name: id, open: true, createdAt: 1, lastOpened: 1 }))
@@ -43,6 +43,12 @@ it("publishes the warm settings, storage key and folder event together before a 
         changes++
         note = state.get("note")
         setting = workspace.getConfiguration("demo").get("test")
+      }))
+      context.subscriptions.push(commands.registerCommand("audit.append", async () => {
+        const cfg = workspace.getConfiguration("demo")
+        const before = cfg.get("list")
+        await cfg.update("list", [...before, "three"], 2)
+        return before
       }))
       context.subscriptions.push(commands.registerCommand("audit.save", async () => {
         await state.update("note", note)
@@ -66,10 +72,21 @@ it("publishes the warm settings, storage key and folder event together before a 
       expect(openSettings.get(b)).toBeDefined()
     })
     vi.mocked(readFileSync).mockClear()
+    const settings = join(b, ".vscode", "settings.json")
+    const external = { "demo.test": 1, "demo.list": ["one", "two"], "demo.spare": 42 }
+    writeFileSync(settings, JSON.stringify(external))
     mirror(MIRROR_WORKSPACE, b)
+    const append = invoke("executeCommand", "audit.append")
     const save = invoke("executeCommand", "audit.save")
+    expect(readFileSync).not.toHaveBeenCalledWith(settings, "utf8")
+    await expect(append).rejects.toThrow("changed on disk")
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual(external)
+    expect(await invoke("executeCommand", "audit.append")).toEqual(["one", "two"])
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({ ...external, "demo.list": ["one", "two", "three"] })
+    expect(JSON.parse(readFileSync(join(a, ".vscode", "settings.json"), "utf8"))).toEqual({
+      "demo.test": 0, "demo.list": ["other"],
+    })
     expect(await save).toEqual(["B", 1, 1, "B-only"])
-    expect(readFileSync).not.toHaveBeenCalledWith(join(b, ".vscode", "settings.json"), "utf8")
   } finally {
     openSettings.follow(null)
     await handlers.get(CHILD_STOP)?.()

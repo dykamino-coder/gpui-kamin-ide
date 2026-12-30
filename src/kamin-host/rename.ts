@@ -35,15 +35,16 @@ async function verify(path: string, expected: Stats | null): Promise<void> {
 
 interface Entries { source: Stats; target: Stats | null }
 
-export async function renameWithRetry(src: string, dst: string, entries?: Entries): Promise<void> {
+export async function renameWithRetry(src: string, dst: string, entries?: Entries | (() => Promise<void>)): Promise<void> {
   let deadline: number | undefined
   for (let retry = 0; ; retry++) {
+    if (typeof entries === "function") await entries()
     try { await rename(src, dst); return }
     catch (error) {
       // The initial native call can itself take longer than the retry budget.
       deadline ??= performance.now() + BUDGET_MS
       await delay(pause(error, retry, deadline))
-      if (entries) {
+      if (entries && typeof entries !== "function") {
         await verify(src, entries.source)
         await verify(dst, entries.target)
       }

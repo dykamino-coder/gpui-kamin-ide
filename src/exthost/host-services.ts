@@ -90,6 +90,9 @@ export interface ConfigInspect {
   workspaceValue?: unknown
 }
 
+/** The workspace value an extension used, before a later poll or folder switch. */
+export interface WorkspaceObservation { folder: string | null; value: unknown }
+
 /** Configuration surface backing `vscode.workspace.getConfiguration` (B2).
  *  All keys are flat + dotted; section prefixing/sub-tree reconstruction is
  *  the vscode-api layer's job. Merge order: default ← global ← workspace. */
@@ -101,7 +104,7 @@ export interface ConfigHost {
   /** Per-layer values for one key. */
   inspect(key: string): ConfigInspect
   /** Write at a layer (target 1 = Global, 2|3 = Workspace; `undefined` resets). */
-  update(key: string, value: unknown, target: number): Promise<void>
+  update(key: string, value: unknown, target: number, observed?: WorkspaceObservation): Promise<void>
   /** Fire on any change; payload = the affected dotted keys. */
   onDidChange(listener: (keys: readonly string[]) => void): () => void
 }

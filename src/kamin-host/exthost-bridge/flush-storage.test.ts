@@ -1,8 +1,8 @@
 import type * as Promises from "node:fs/promises"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, it, vi } from "vitest"
-import { initConfig, updateConfig } from "../services/config.js"
+import { getAllConfig, initConfig, updateConfig } from "../services/config.js"
 import { globalUpdate, initStorage } from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
 import { deferred, testDirectories } from "../test-directories.js"
@@ -28,6 +28,31 @@ it("serializes updates through two spellings of one settings path", async () => 
     setWorkspaceFolderMirror(process.platform === "win32" ? dir.toUpperCase() : `${dir}/.`)
     await Promise.all([first, updateConfig("two", 2, 2)])
     expect(JSON.parse(await readFile(join(dir, ".vscode", "settings.json"), "utf8"))).toEqual({ one: 1, two: 2 })
+  } finally { setWorkspaceFolderMirror(null) }
+})
+
+it("keeps two queued assignments to the same key in call order", async () => {
+  const dir = open()
+  try {
+    await Promise.all([updateConfig("mode", "first", 2), updateConfig("mode", "last", 2)])
+    expect(JSON.parse(await readFile(join(dir, ".vscode", "settings.json"), "utf8"))).toEqual({ mode: "last" })
+  } finally { setWorkspaceFolderMirror(null) }
+})
+
+it("does not replace the editor's save while our temporary file is being written", async () => {
+  const dir = open()
+  const folder = join(dir, ".vscode")
+  const path = join(folder, "settings.json")
+  try {
+    const latest = { mode: "from editor", spare: 42 }
+    vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+      await fs.writeFile(...args)
+      await fs.writeFile(path, JSON.stringify(latest))
+    })
+    await expect(updateConfig("mode", "ours", 2)).rejects.toThrow("changed on disk")
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(latest)
+    expect(getAllConfig()).toMatchObject(latest)
+    expect(await readdir(folder)).toEqual(["settings.json"])
   } finally { setWorkspaceFolderMirror(null) }
 })
 

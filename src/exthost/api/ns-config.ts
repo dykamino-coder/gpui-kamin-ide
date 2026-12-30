@@ -2,6 +2,7 @@
 // Split from ns-workspace.ts to keep both under the 250-LOC ceiling and so
 // the config logic is independently testable (ns-config.test.ts). Bridged
 // to the host config layers via the injected `ConfigHost` (host-services.ts).
+import type { WorkspaceObservation } from "../host-services.js"
 import { ConfigurationTarget } from "./enums.js"
 import type { NsHooks } from "./ns-builders.js"
 import { EventEmitter } from "./shared.js"
@@ -49,10 +50,23 @@ export function buildConfiguration(h: NsHooks) {
 
   const getConfiguration = (section?: string) => {
     const prefix = section ? `${section}.` : ""
+    // A watch notification between get and update must not silently rebase
+    // the extension's edit. Remember only keys read through this handle.
+    const reads = new Map<string, WorkspaceObservation>()
+    function observe(full: string) {
+      const layers = cfg.inspect(full)
+      const value = layers.workspaceValue
+      reads.set(full, {
+        folder: h.workspaceHost.getFolderPath(),
+        value: value && typeof value === "object" ? structuredClone(value) : value,
+      })
+      return layers
+    }
     const conf = {
       get<T>(key: string, defaultValue?: T): T | undefined {
         const all = cfg.getAll()
         const full = prefix + key
+        observe(full)
         // VS Code falls back to `defaultValue` whenever the effective value is
         // undefined — INCLUDING a key that's registered with no default (we now
         // register every contributed key). Returning the registered `undefined`
@@ -64,11 +78,12 @@ export function buildConfiguration(h: NsHooks) {
       has(key: string): boolean {
         const full = prefix + key
         const all = cfg.getAll()
+        observe(full)
         return full in all || subtree(all, full) !== undefined
       },
       inspect(key: string) {
         const full = prefix + key
-        const r = cfg.inspect(full)
+        const r = observe(full)
         // Language-override layers aren't implemented yet; expose the fields as
         // stubs so extensions that read them get `undefined`, not a crash.
         return {
@@ -88,7 +103,13 @@ export function buildConfiguration(h: NsHooks) {
       // scoped writes are not yet routed to a distinct layer.
       update(key: string, value: unknown, target?: number | boolean | null, _overrideInLanguage?: boolean): Promise<void> {
         const hasFolder = h.workspaceHost.getFolderPath() !== null
-        return cfg.update(prefix + key, value, normalizeTarget(target, hasFolder))
+        const layer = normalizeTarget(target, hasFolder)
+        const full = prefix + key
+        const observed = reads.get(full)
+        if (!observed || layer === ConfigurationTarget.Global) return cfg.update(full, value, layer)
+        return cfg.update(full, value, layer, observed).then(() => {
+          if (reads.get(full) === observed) reads.delete(full)
+        })
       },
     }
     // Proxy gives the documented property-access form: `config.fontSize` reads
