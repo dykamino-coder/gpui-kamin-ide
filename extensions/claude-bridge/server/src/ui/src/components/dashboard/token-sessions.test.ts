@@ -87,8 +87,9 @@ it.each([
   expect(ids(list)).toEqual([])
 })
 
-it.each([true, false])('refreshes on a lost reply without repeating deletion (removed = %s)', async removed => {
-  ask.mockResolvedValueOnce({ sessions: [row('a')] })
+it.each([true, false])('refreshes on a lost reply without repeating deletion (removed = %s)', async (removed) => {
+  ask
+    .mockResolvedValueOnce({ sessions: [row('a')] })
     .mockRejectedValueOnce(new Error('lost'))
     .mockResolvedValueOnce({ sessions: removed ? [] : [row('a')] })
   const list = new TokenSessions('user', 'all')
@@ -99,7 +100,11 @@ it.each([true, false])('refreshes on a lost reply without repeating deletion (re
   await expect(deleting).rejects.toThrow('lost')
   await settle()
   expect(ids(list)).toEqual(removed ? [] : ['a'])
-  expect(ask.mock.calls.map(([route]) => route)).toEqual(['token.sessions', 'dashboard.session.delete', 'token.sessions'])
+  expect(ask.mock.calls.map(([route]) => route)).toEqual([
+    'token.sessions',
+    'dashboard.session.delete',
+    'token.sessions',
+  ])
 })
 
 it('counts a deleted chat out', async () => {

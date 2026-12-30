@@ -56,11 +56,14 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
 
   async function remove({ sessionId, title }: SessionRow) {
     const chat = title ? `“${title}” (${sessionId})` : sessionId
-    if (!(await ask({
-      title: 'Delete chat?',
-      text: `Delete ${chat} and its files from the server for every engine it used? This cannot be undone. Its cost stays in the statistics.`,
-      action: 'Delete',
-    }))) return
+    if (
+      !(await ask({
+        title: 'Delete chat?',
+        text: `Delete ${chat} and its files from the server for every engine it used? This cannot be undone. Its cost stays in the statistics.`,
+        action: 'Delete',
+      }))
+    )
+      return
     try {
       const warning = await list.remove(sessionId)
       if (warning) tell('Check remaining files', `${chat}. ${warning}`)
