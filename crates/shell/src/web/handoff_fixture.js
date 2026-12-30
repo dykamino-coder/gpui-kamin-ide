@@ -18,7 +18,26 @@ const { readFileSync } = require('node:fs');
   runInNewContext(input.transport.replaceAll('__VIEW__', JSON.stringify(input.id))
     .replaceAll('__STATE_LIMIT__', '1048576').replaceAll(/<\/?script>/g, ''), context);
   const api = window.acquireVsCodeApi();
-  if (input.resume) {
+  if (input.choice) {
+    // A blocked ordinary POST must not hold up the visual receipt.
+    window.dispatchEvent = () => {};
+    const owner = input.id, document = 'child';
+    const offer = (sequence, choice) => window.__kaminDeliver([{ owner, document, sequence,
+      msg: { channel: 'tab:switched', args: ['tab-A', sequence, 4, { session: 'session-A', choice }] } }]);
+    api.setState({text: 'pending'});
+    await Promise.resolve();
+    offer(1, 27);
+    offer(3, 29);
+    window.__kaminShown('tab-A', 1, 4);
+    window.__kaminShown('tab-B', 3, 4);
+    window.__kaminShown('tab-A', 3, 3);
+    window.__kaminShown('tab-A', 3, 4);
+    window.__kaminShown('tab-A', 3, 4);
+    offer(4, 30);
+    window.__kaminDeliver([{ owner, document:'replacement', resumeChat:true }]);
+    window.__kaminShown('tab-A', 4, 4);
+    process.stdout.write(JSON.stringify(requests.filter(r => r.body.__kaminShown).map(r => r.body)));
+  } else if (input.resume) {
     const events = [], id = input.id;
     window.dispatchEvent = e => events.push(e.type === 'message' ? e.data : e.type);
     api.postMessage('before');

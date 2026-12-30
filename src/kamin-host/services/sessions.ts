@@ -48,20 +48,22 @@ function snapshot(): SessionsSnapshot {
   return { projects: state().projects, sessions: state().sessions, activeSessionId: state().activeSessionId }
 }
 
-function emit(activeChanged: boolean): void {
+function emit(activeChanged: boolean, choice?: number): void {
   store.set(state())
-  publish(activeChanged)
+  publish(activeChanged, choice)
 }
 
 // The shell listens over WS. The extension host also needs both in-process
 // buses, including an active selection after a delayed initial snapshot.
-function publish(activeChanged: boolean): void {
+function publish(activeChanged: boolean, choice?: number): void {
   const snap = snapshot()
   broadcast("kamin:sessions:changed", snap)
   for (const fn of changeListeners) fn(snap)
   if (activeChanged) {
     const active = getActiveSession()
-    for (const fn of activeListeners) fn(active)
+    // Only the activation carries the shell click. Never persist it in a session.
+    const event = active && choice ? { ...active, shellChoice: choice } : active
+    for (const fn of activeListeners) fn(event)
   }
 }
 
@@ -215,13 +217,13 @@ export function moveSessionBefore(id: string, beforeId: string | null): Sessions
 // The shell receives the full list through sessions:changed and needs only the selection in the reply.
 // `again` (Retry of a switch the chat never confirmed) re-announces the active session to its owner.
 export function setActiveSession(id: string | null): SessionsSnapshot
-export function setActiveSession(id: string | null, reply: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId">
-export function setActiveSession(id: string | null, reply?: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
+export function setActiveSession(id: string | null, reply: unknown, again?: unknown, choice?: unknown): Pick<SessionsSnapshot, "activeSessionId">
+export function setActiveSession(id: string | null, reply?: unknown, again?: unknown, choice?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
   const session = id === null ? null : state().sessions.find((s) => s.id === id)
   if (session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
-    emit(true)
+    emit(true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined)
   }
   return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
 }

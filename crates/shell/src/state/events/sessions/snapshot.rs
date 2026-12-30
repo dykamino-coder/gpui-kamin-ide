@@ -29,11 +29,9 @@ impl RootView {
                         crate::host_link::resolve_webview((*view).to_string());
                     }
                 }
-                // Протокол шторки — как chat-switch-cover.ts оригинала:
-                // расширение публикует bridgeShowing на активной сессии.
-                // false = свитч принят (гейт открыт); true ПОСЛЕ false =
-                // чат реально показывает новую сессию → шторка гаснет.
-                // Свежий true отличаем от залежавшегося флагом expect_fresh.
+                // A snapshot can tell us the switch was accepted. Even a
+                // false/true pair can belong to the previous A in A-B-A.
+                // Only ChatBound identifies the document and the choice.
                 let showing = snap
                     .active_session_id
                     .as_deref()
@@ -42,12 +40,8 @@ impl RootView {
                     .and_then(|m| m.get("bridgeShowing"))
                     .and_then(serde_json::Value::as_bool)
                     .and_then(crate::state::chat_switch_retry::switch_signal);
-                match showing.filter(|_| snap.active_session_id == self.cover_target) {
-                    Some(false) => self.cover_expect_fresh = false,
-                    Some(true) if !self.cover_expect_fresh => {
-                        self.chat_is_there();
-                    }
-                    _ => {}
+                if showing == Some(false) && snap.active_session_id == self.cover_target {
+                    self.cover_expect_fresh = false;
                 }
                 let starts = self.sessions.is_none();
                 if self.sessions.as_ref() != Some(&snap) {

@@ -319,7 +319,13 @@ export class SessionsBridge {
   }
 
   private onActive(s: KaminSession | undefined, userOpened = false): void {
-    if (s && !this.adoption.deferSelection(() => this.show(s, userOpened))) this.show(s, userOpened)
+    if (!s) return
+    const show = () => {
+      const choice = (s as KaminSession & { shellChoice?: number }).shellChoice
+      if (choice && userOpened) this.host.selecting(s.id, choice, () => this.show(s, true))
+      else this.show(s, userOpened)
+    }
+    if (!this.adoption.deferSelection(show)) show()
   }
 
   private show(s: KaminSession, userOpened: boolean): void {

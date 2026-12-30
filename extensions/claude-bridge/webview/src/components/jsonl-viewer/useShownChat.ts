@@ -47,8 +47,12 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   useLayoutEffect(() => {
     if (!shown || shown !== tab) return
     try {
-      if (applied?.tabId === shown) bridge.reportBoundTab?.(shown, applied.seq, applied.generation)
-      else bridge.reportBoundTab?.(shown)
+      if (applied?.tabId === shown) {
+        // The shell can retire its visual cover before the ordered host report.
+        const shell = window as Window & { __kaminShown?: (id: string, seq: number, generation: number) => void }
+        shell.__kaminShown?.(shown, applied.seq, applied.generation)
+        bridge.reportBoundTab?.(shown, applied.seq, applied.generation)
+      } else bridge.reportBoundTab?.(shown)
     } catch {
       /* older host without the channel */
     }
