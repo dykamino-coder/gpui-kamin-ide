@@ -24,10 +24,11 @@ fn a_background_thread_ends_as_an_ordinary_one() {
         let _ = ends.recv();
     });
     let thread = told.recv().unwrap();
-    let ordinary = base(unsafe { GetCurrentThreadId() });
-    assert!(base(thread) < ordinary);
+    let ours = || base(unsafe { GetCurrentThreadId() });
+    assert!(base(thread) < ours());
+    // The runner may have started the tests in another class: `now` ends that too.
     now();
-    assert_eq!(base(thread), ordinary);
+    assert_eq!(base(thread), ours());
     drop(end);
     worker.join().unwrap();
 }
