@@ -34,8 +34,8 @@ fn a_long_selection_ends_one_unit_past_what_the_host_keeps() {
     assert_eq!(cut(&Rope::from("abc"), 1..3), "bc");
 }
 
-/// A host that says what it hears of the files of the sessions.
-fn host() -> (Arc<WsClient>, impl Fn() -> (String, Value)) {
+/// A host that says what it hears of one method: its first two arguments.
+fn host(told: &'static str) -> (Arc<WsClient>, impl Fn() -> (String, Value)) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (heard, news) = std::sync::mpsc::channel();
@@ -45,8 +45,9 @@ fn host() -> (Arc<WsClient>, impl Fn() -> (String, Value)) {
             let Ok(RpcFrame::Req { id, method, params }) = serde_json::from_str(&data) else {
                 continue;
             };
-            if method == "kamin:editor:session" {
-                let said = (params[0].as_str().unwrap().to_owned(), params[1].clone());
+            if method == told {
+                let name = params[0].as_str().unwrap_or_default();
+                let said = (name.to_owned(), params.get(1).cloned().unwrap_or_default());
                 let _ = heard.send(said);
             }
             let reply = RpcFrame::Res {
@@ -135,23 +136,49 @@ fn file(path: &str, start: usize, end: usize, text: &str) -> Value {
     json!({ "path": path, "startLine": start, "endLine": end, "text": text })
 }
 
-#[gpui::test]
-fn every_open_session_tells_its_own_file_and_only_what_changed(cx: &mut TestAppContext) {
+fn program(
+    client: Arc<WsClient>,
+    cx: &mut TestAppContext,
+) -> (Entity<RootView>, VisualTestContext) {
     cx.update(gpui_component::init);
-    let (client, news) = host();
     let (tx, _rx) = smol::channel::unbounded();
     let root = cx.new(|cx| RootView::initial_state(tx, cx));
+    root.update(cx, |root, _| root.ed.owners.test_client = Some(client));
     let window = cx.add_window(|window, cx| {
         let blank = cx.new(|_| Blank);
         gpui_component::Root::new(blank, window, cx)
     });
-    let mut visual = VisualTestContext::from_window(*window, cx);
+    (root, VisualTestContext::from_window(*window, cx))
+}
+
+/// The extension host starts anew behind the connection that stays.
+fn respawn(root: &Entity<RootView>, cx: &mut VisualTestContext) {
+    let event = ShellEvent::HostEvent("kamin:exthost:respawned".into(), Value::Null);
+    root.update(cx, |root, cx| root.apply(event, cx));
+}
+
+#[gpui::test]
+fn a_new_extension_host_hears_which_editor_is_in_front(cx: &mut TestAppContext) {
+    let (client, news) = host("kamin:editor:active");
+    let (root, mut visual) = program(client, cx);
+    let cx = &mut visual;
+    show(&root, "a", &["a"], cx);
+    assert_eq!(news().0, "", "no file yet");
+    let one = open(&root, "one.rs", cx);
+    assert_eq!(news().0, one);
+    respawn(&root, cx);
+    assert_eq!(news().0, one);
+}
+
+#[gpui::test]
+fn every_open_session_tells_its_own_file_and_only_what_changed(cx: &mut TestAppContext) {
+    let (client, news) = host("kamin:editor:session");
+    let (root, mut visual) = program(client, cx);
     let cx = &mut visual;
     // The files of "c" were not read since the program started.
     let asleep = crate::test_temp::dir("shown-files").join("asleep.rs");
     let asleep = asleep.display().to_string();
     root.update(cx, |root, _| {
-        root.ed.owners.test_client = Some(client);
         let entry = Entry {
             path: asleep.clone(),
             ..Default::default()
@@ -184,10 +211,8 @@ fn every_open_session_tells_its_own_file_and_only_what_changed(cx: &mut TestAppC
     // A session that is closed has no file. A new extension host hears of all.
     show(&root, "b", &["a", "b"], cx);
     assert_eq!(news(), ("c".into(), Value::Null));
-    root.update(cx, |root, cx| {
-        root.ed.owners.shown.clear();
-        root.sync_focus(cx);
-    });
+    respawn(&root, cx);
+
     assert_eq!(news(), ("a".into(), file(&one, 2, 2, "second\n")));
     assert_eq!(news(), ("b".into(), file(&two, 2, 2, "")));
 }

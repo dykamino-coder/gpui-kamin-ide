@@ -4,7 +4,7 @@ use crate::host_link;
 use gpui_component::input::{Rope, RopeExt};
 use kamin_ws::WsClient;
 use serde_json::{Value, json};
-use std::{ops::Range, path::Path};
+use std::{ops::Range, path::Path, sync::Arc};
 
 /// What was published last. Compared on every frame, so nothing is measured here.
 #[derive(Clone, PartialEq)]
@@ -51,17 +51,26 @@ pub(super) fn offset(text: &Rope, line: usize, character: usize) -> usize {
 }
 
 impl RootView {
-    pub(in crate::state) fn sync_focus(&mut self, cx: &gpui::App) {
+    fn extension_host(&self) -> Option<Arc<WsClient>> {
         #[cfg(test)]
-        let client = self
-            .ed
-            .owners
-            .test_client
-            .clone()
-            .or_else(host_link::client);
-        #[cfg(not(test))]
-        let client = host_link::client();
-        let Some(client) = client else { return };
+        if let Some(client) = &self.ed.owners.test_client {
+            return Some(client.clone());
+        }
+        host_link::client()
+    }
+
+    /// A new extension host knows no file: the next `sync_focus` says all of them again.
+    pub(in crate::state) fn forget_told(&mut self) {
+        self.ed.owners.focus = None;
+        self.ed.owners.shown.clear();
+        if let Some(client) = self.extension_host() {
+            self.ed.owners.sender.send(&client, "", "", Work::Renew);
+        }
+    }
+    pub(in crate::state) fn sync_focus(&mut self, cx: &gpui::App) {
+        let Some(client) = self.extension_host() else {
+            return;
+        };
         self.sync_shown(&client, cx);
         // A page of the built-in browser covers the file, so no file is in front.
         let tab = (self.layout.file_panel_mode != "web")
