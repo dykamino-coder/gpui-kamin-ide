@@ -57,7 +57,7 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   const review = view.items.filter(item => wasInUse(item) && needsChoice(item) && !view.chosen.has(item.key))
   const { result, progress } = view
   const decided = !!result?.brought.length
-  const working = !!progress || !!result
+  const working = !!progress || !!result || !!view.uncertain
   useEffect(() => {
     onWork?.(working)
     if (programDialog) tellDialog('working', { busy: working })
@@ -99,6 +99,7 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   const lost = result?.failed.length ?? 0
   const signedOut = result && offered.some(item => item.signInAgain && result.brought.includes(item.key))
   const title = view.showProgress ? `Bringing your setup from ${from.name}`
+    : view.uncertain ? `Review your import from ${from.name}`
     : lost ? `${count(lost, 'item')} from ${from.name} ${lost === 1 ? 'was' : 'were'} not brought`
       : result ? `Your setup from ${from.name} is here` : `Bring your setup from ${from.name}?`
   const notNow = <Button disabled={!!progress} onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
@@ -125,9 +126,10 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
               <div class={q.body}>
                 <div ref={head} class={styles.summary}>
                   <QuestionHeader id="source-offer-title" title={title}
-                    icon={lost ? 'fa-triangle-exclamation' : result ? 'fa-check' : 'fa-download'}>
+                    icon={lost || view.uncertain ? 'fa-triangle-exclamation' : result ? 'fa-check' : 'fa-download'}>
                     {view.showProgress ? 'You can close this window and keep working.'
-                      : result ? came ? `${count(came, 'item')} ${came === 1 ? 'was' : 'were'} copied to KBridge.` : 'Nothing was copied.'
+                      : view.uncertain ? 'Check which items are already in KBridge before trying again.'
+                      : result ? came ? `${count(came, 'item')} ${came === 1 ? 'was' : 'were'} copied to KBridge.` : 'Check the items below before trying again.'
                         : offered.length || review.length ? `KBridge copies only your selection. Your originals stay in ${from.name}.`
                           : 'Choose the items you want to copy into KBridge.'}
                   </QuestionHeader>
@@ -149,7 +151,7 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
                   {view.showProgress && <p>KBridge will notify you when the transfer finishes.</p>}
                   {result && !lost && !signedOut
                     && <p>Review your setup or bring more items in Customize → Sources.</p>}
-                  {result && <Outcome view={view} told onShow={choose} />}
+                  <Outcome view={view} told onShow={choose} />
                 </div>
               </div>
               <SourceTransferBar view={view} class={q.footer} outcome={false} onBring={() => void view.take(view.keys)} onDone={() => void close()} onLeave={() => void close()}

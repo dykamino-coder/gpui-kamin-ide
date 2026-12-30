@@ -40,7 +40,7 @@ function SourcePage({ from }: { from: SourceInfo }): JSX.Element {
           : items.length === 0 && list.unreadable.length === 0
             ? <EmptyState icon="fa-download" title="Nothing to bring." hint={`There are no plugins, hooks, skills or connectors in ${from.folder}.`} />
             : <SourcePicker view={view} />}
-      {list && items.length > 0 && <SourceTransferBar view={view} onBring={() => void view.take(view.keys)} />}
+      {list && (items.length > 0 || view.result || view.uncertain) && <SourceTransferBar view={view} onBring={() => void view.take(view.keys)} />}
     </>
   )
 }

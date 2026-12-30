@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { SourceProgress } from '@kamin/bridge-contracts/extension-source'
 import { onPluginState } from '../plugins/plugin-state'
+import { listSource } from '../sources/transfer'
 import { registerSourcesIPC } from './sources'
 
 const { handlers, take, giveUp, putOff, offerFrom } = vi.hoisted(() => ({
@@ -42,6 +43,16 @@ it('puts what was brought to work, also when a part of it failed', async () => {
   expect(reload).toHaveBeenCalledTimes(2)
   expect(changed).toHaveBeenCalledTimes(2)
   stop()
+})
+
+it('does not pair a new receipt with a directory read that started before the copy', async () => {
+  const result = { brought: ['plugin/a'], failed: [] }
+  take.mockResolvedValueOnce(result)
+  vi.mocked(listSource).mockImplementationOnce(async () => {
+    await bring()
+    return { source: 'claude', items: [{ key: 'plugin/a', name: 'a', kind: 'plugin', state: 'new' }], unreadable: [] }
+  })
+  expect(await call('list')).toMatchObject({ items: [], receipt: { operation, result } })
 })
 
 it('lets the chats go on at once when what failed is given up', async () => {

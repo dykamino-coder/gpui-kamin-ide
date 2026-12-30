@@ -49,8 +49,12 @@ export function registerSourcesIPC({ reload, firstUse, tell }: SourcesHost): voi
 
   ipcMain.handle('sources:found', () => foundSources())
   ipcMain.handle('sources:list', async (_event: IpcMainInvokeEvent, source: SourceId) => {
-    const list = await listSource(source)
-    return { ...list, ...now(source), receipt: receipts.get(source) }
+    const before = receipts.get(source)
+    let list = await listSource(source)
+    const receipt = receipts.get(source)
+    // If a transfer ended during the scan, only a new scan describes its receipt.
+    if (before !== receipt) list = await listSource(source)
+    return { ...list, ...now(source), receipt }
   })
   ipcMain.handle('sources:offer', async (_event: IpcMainInvokeEvent, source: SourceId) =>
     running?.source === source || leaving.includes(source) ? { left: 0, ...now(source) } : offerFrom(source, firstUse))

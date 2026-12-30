@@ -106,12 +106,89 @@ it('believes the folder and not a lost answer', async () => {
   await say({ ...at, done: 2, result: { brought: ['skill/a', 'skill/b'], failed: [] } })
   expect(root.textContent).toContain('2 items were copied to KBridge.')
 
-  // The end was missed as well: only what is not here is called not brought.
+  // Equal files are not proof that this operation copied them.
   await show(<SourceOfferModal key="again" />)
   bridge.listSource.mockResolvedValue(listOf(skill('a', 'same'), skill('b')))
   await click('Bring 2 items')
-  expect(root.querySelector('[role=status]')!.textContent).toBe('1 item not brought.b KBridge did not answer in timeRetry')
+  expect(root.querySelector('[role=status]')!.textContent).toContain('couldn’t confirm what was copied')
+  expect(root.textContent).not.toContain('Nothing was copied')
 })
+it('releases a timed out transfer after missing its end while hidden', async () => {
+  const list = listOf(skill('a'))
+  bridge.listSource.mockResolvedValueOnce(list).mockImplementationOnce(async () => ({
+    ...list, running: { ...at, operation: operation() },
+  })).mockResolvedValue(list)
+  bridge.takeFromSource.mockRejectedValueOnce(new Error('Timeout'))
+  await show(<SourcesPanel />)
+  await click('Select all 1')
+  await click('Bring 1 item')
+  await waitForProgress()
+  await act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  expect(root.textContent).toContain('couldn’t confirm')
+  await click('Bring 1 item')
+  expect(bridge.takeFromSource).toHaveBeenCalledTimes(2)
+})
+
+it.each([false, true])('recovers its own receipt after losing both responses, first read fails: %s', async offline => {
+  bridge.getSourceOffer.mockResolvedValue({ left: 1, list: listOf(skill('a')) })
+  bridge.takeFromSource.mockRejectedValueOnce(new Error('Timeout'))
+  if (offline) bridge.listSource.mockRejectedValueOnce(new Error('Offline'))
+  bridge.listSource.mockImplementation(async () => ({
+    ...listOf(skill('a', 'same')),
+    receipt: { ...at, operation: operation(), result: { brought: ['skill/a'], failed: [], warning: 'History not saved' } },
+  }))
+  await show(<SourceOfferModal />)
+  await click('Bring 1 item')
+  if (offline) {
+    expect(button('Review items').disabled).toBe(true)
+    await click('Retry')
+    expect(bridge.takeFromSource).toHaveBeenCalledOnce()
+  }
+  expect(root.textContent).toContain('1 item was copied')
+  expect(root.textContent).toContain('History not saved')
+})
+
+it('cannot turn a host error into a count or another operation’s success', async () => {
+  bridge.getSourceOffer.mockResolvedValue({ left: 1, list: listOf(skill('a')) })
+  const receipt = { ...at, operation: 'other', result: { brought: ['skill/a'], failed: [] } }
+  bridge.listSource.mockResolvedValue({ ...listOf(skill('a', 'same')), receipt })
+  await show(<SourceOfferModal />)
+  await click('Bring 1 item')
+  await say({ ...at, error: 'Interrupted' })
+  expect(root.textContent).toContain('couldn’t confirm what was copied')
+  expect(root.textContent).not.toMatch(/Nothing was copied|1 item was copied/)
+  await click('Review items')
+  expect(root.textContent).toContain('In KBridge')
+  expect(button('Bring').disabled).toBe(true)
+})
+
+it('offers review instead of retrying a transfer from another page', async () => {
+  bridge.listSource.mockResolvedValue(listOf(skill('a')))
+  await show(<SourcesPanel />)
+  await say({ ...at, operation: 'other', result: { brought: [], failed: [{ key: 'skill/a', name: 'a', error: 'Busy' }] } })
+  expect(button('Retry')).toBeUndefined()
+  await click('Review items')
+  expect(bridge.takeFromSource).not.toHaveBeenCalled()
+})
+
+it('refreshes the picker once when success arrives before the reply', async () => {
+  bridge.getSourceOffer.mockResolvedValue({ left: 1, list: listOf(skill('a')) })
+  bridge.listSource.mockResolvedValue(listOf(skill('a', 'same')))
+  let reply!: (value: SourceTransfer) => void
+  bridge.takeFromSource.mockReturnValueOnce(new Promise(resolve => { reply = resolve }))
+  await show(<SourceOfferModal />)
+  await click('Choose items…')
+  await click('Bring 1 item')
+  const result = { brought: ['skill/a'], failed: [] }
+  await say({ ...at, result })
+  reply(result)
+  await settle()
+  expect(bridge.listSource).toHaveBeenCalledOnce()
+  expect(root.textContent).toContain('In KBridge')
+  expect(button('Select all 1')).toBeUndefined()
+})
+
 it('keeps saying in Settings what was put off, and opens the choice there', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 2 })
   bridge.listSource.mockResolvedValue(listOf(skill('guard'), skill('review')))

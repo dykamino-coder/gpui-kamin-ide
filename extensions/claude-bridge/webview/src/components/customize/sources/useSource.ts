@@ -1,11 +1,14 @@
+import { useSignal } from '@preact/signals'
 import { useLongWait } from '../../../lib/wait-clock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { SourceInfo, SourceItem, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceItem, SourceList, SourceProgress, SourceSelection } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
-import { neededBy, needsChoice, type SourceFilter } from './source-choice'
-import { ownErrors } from '../../../lib/own-errors'
+import { canBring, neededBy, needsChoice, type SourceFilter } from './source-choice'
+import { errorText, ownErrors } from '../../../lib/own-errors'
+import { canRead, onPageShown } from '../../../lib/page-shown'
 
-const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
+type Transfer = SourceProgress & { selection?: SourceSelection; lost?: string }
+const ended = (at: SourceProgress) => !!(at.result || at.error)
 
 /** The list of a source, what is chosen of it, and the transfer. Without
  *  `given` the folder is read when `load` is called. */
@@ -14,111 +17,110 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   const source = from.id
   const [filter, setFilter] = useState<SourceFilter>('all')
   const [query, setQuery] = useState('')
-  const [list, setList] = useState(given)
-  const currentList = useRef(list)
-  currentList.current = list
+  const folder = useSignal(given)
+  const list = folder.value
   const [error, setError] = useState<string>()
   const [reading, setReading] = useState(false)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(given?.items.filter(before).map(({ key }) => key)))
-  const [progress, setProgress] = useState<SourceProgress>()
+  // The page that started an operation alone owns the reviewed revisions.
+  const transfer = useSignal<Transfer>()
+  const { result, error: reported, selection, lost } = transfer.value ?? {}
+  const uncertain = reported || (error ? lost : undefined)
+  const progress = result || uncertain ? undefined : transfer.value
   const showProgress = useLongWait(!!progress)
-  const [result, setResult] = useState<SourceTransfer>()
   const [refused, setRefused] = useState<{ key: string; error: string }>()
   const [shown, setShown] = useState<{ key: string }>()
   const runs = useRef(0)
-  const submitted = useRef<Record<string, string>>({})
   const items = list?.items ?? []
   const needed = useMemo(() => neededBy(items, chosen), [list, chosen])
 
-  /** Begun here: its answer comes to `take`. */
-  const own = useRef<{ operation: string; keys: string[] } | null>(null)
+  // Event, reply and recovery all finish through this gate. A duplicate
+  // cannot refresh twice or change the selection of a subsequent attempt.
+  const receive = useCallback((at: SourceProgress) => {
+    const current = transfer.peek()
+    if (at.source !== source) return false
+    if (current && current.operation === at.operation) {
+      if (ended(current)) return false
+      transfer.value = { ...at, selection: current.selection, lost: ended(at) ? undefined : current.lost }
+    } else {
+      if (given || current && !ended(current)) return false
+      transfer.value = at
+    }
+    if (!ended(at)) return false
+    if (at.result) choose([...at.result.brought, ...at.result.review ?? []], false)
+    return true
+  }, [source, given])
 
-  /** What the list is now; undefined when it could not be read or a later reading took its place. */
-  const load = useCallback(async (): Promise<SourceList | undefined> => {
+  const load = useCallback(async () => {
     const run = ++runs.current
     setReading(true)
     try {
       const next = await ownErrors(bridge).listSource(source)
       if (run !== runs.current) return
-      // A refresh must not carry a checkmark over a replacement with the same key.
-      const there = new Set(next.items.map(({ key }) => key).filter(key =>
-        !currentList.current?.revisions || next.revisions?.[key] === currentList.current.revisions[key]))
-      setList(next)
-      setProgress(next.running)
-      setChosen(current => new Set([...current].filter(key => there.has(key))))
+      const previous = folder.peek()?.revisions
+      const there = new Set(next.items.filter(canBring).map(item => item.key))
+      folder.value = next
+      setChosen(current => new Set([...current].filter(key => there.has(key) && (!previous || next.revisions?.[key] === previous[key]))))
       setError(undefined)
-      return next
+      const active = transfer.peek()
+      if (active && !ended(active)) {
+        const id = active.operation
+        if (id && next.receipt?.operation === id) receive(next.receipt)
+        else if ((!next.running || next.running.operation !== id) && (active.lost || !active.selection)) {
+          receive({ ...active, error: active.lost || 'The transfer ended while this page was away.' })
+        }
+      }
+      if (next.running) receive(next.running)
     } catch (failure) {
-      if (run === runs.current) setError(text(failure))
+      if (run === runs.current) setError(errorText(failure))
     } finally {
       if (run === runs.current) setReading(false)
     }
-  }, [bridge, source])
+  }, [bridge, source, receive])
 
-  function finish(result: SourceTransfer): void {
-    own.current = null
-    setProgress(undefined)
-    setResult(result)
-    const remove = new Set([...result.brought, ...result.review ?? []])
-    setChosen(current => new Set([...current].filter(key => !remove.has(key))))
-  }
-
-  // The terminal event can precede the invoke reply. Only one may finish this
-  // operation. Another panel's work never becomes this question's receipt.
   useEffect(() => bridge.onSourceProgress(at => {
-    if (at.source !== source) return
-    const run = own.current
-    if (run && at.operation !== run.operation) return
-    if (!run && given) return
-    if (!at.result && !at.error) return setProgress(at)
-    if (at.error) {
-      setProgress(undefined)
-      if (run) finish({ brought: [], failed: run.keys.map(key => ({ key, name: key, error: at.error! })) })
-      else setError(at.error)
-    } else if (run) finish(at.result!)
-    else {
-      setProgress(undefined)
-      if (at.result) setResult(at.result)
-    }
-    if (!given || at.result?.review?.length || at.result?.failed.length) void load()
-  }), [bridge, source, load, given])
+    if (receive(at)) void load()
+  }), [bridge, receive, load])
 
-  async function take(keys: string[], retry = false): Promise<SourceTransfer | undefined> {
-    if (own.current || progress || reading) return
+  // A missed event after an invoke timeout must not strand an open picker.
+  useEffect(() => {
+    if (!lost || !progress || reading) return
+    const timer = setTimeout(() => { if (canRead()) void load() }, 5000)
+    return () => clearTimeout(timer)
+  }, [lost, progress, reading, load])
+  useEffect(() => given && lost ? onPageShown(() => void load()) : undefined, [given, lost, load])
+
+  async function take(keys: string[], retry = false): Promise<void> {
+    const current = transfer.peek()
+    if (reading || error || (current && !ended(current))) return
+    const revisions = retry ? current?.selection?.revisions : Object.fromEntries(keys.map(key => [key, list?.revisions?.[key] ?? '']))
+    if (!revisions) return
     const operation = crypto.getRandomValues(new Uint32Array(4)).join('-')
-    const run = own.current = { operation, keys }
-    const revisions = retry ? submitted.current : Object.fromEntries(keys.map(key => [key, list?.revisions?.[key] ?? '']))
-    submitted.current = revisions
-    ++runs.current
-    setProgress({ source, operation, done: 0, total: keys.length, name: '' })
-    setResult(undefined)
+    const selection = { operation, revisions }
+    const at = { source, operation, done: 0, total: keys.length, name: '' }
+    transfer.value = { ...at, selection }
     setRefused(undefined)
     try {
-      const done = await ownErrors(bridge).takeFromSource(source, keys, { operation, revisions })
-      if (own.current !== run) return
-      finish(done)
-      await load()
-      return done
+      const result = await ownErrors(bridge).takeFromSource(source, keys, selection)
+      if (transfer.peek()?.selection === selection && receive({ ...at, result })) await load()
     } catch (failure) {
-      if (own.current !== run) return
-      const now = await load()
-      if (own.current !== run || now?.running?.operation === operation) return
-      const came = new Set(now?.items.filter(({ state }) => state === 'same').map(({ key }) => key))
-      const failed = keys.filter(key => !came.has(key))
-      finish({
-        brought: keys.filter(key => came.has(key)),
-        failed: failed.map(key => ({ key, name: items.find(item => item.key === key)?.name ?? key, error: text(failure) })),
-      })
+      const pending = transfer.peek()
+      if (pending?.selection !== selection || ended(pending)) return
+      transfer.value = { ...pending, lost: errorText(failure) }
+      await load()
     }
   }
 
   async function leave(key: string): Promise<void> {
     setRefused(undefined)
     try { await ownErrors(bridge).leaveInSource(source, [key]) } catch (failure) {
-      return setRefused({ key, error: text(failure) })
+      return setRefused({ key, error: errorText(failure) })
     }
-    setResult(current => current && { ...current, failed: current.failed.filter(one => one.key !== key) })
-    setChosen(current => new Set([...current].filter(one => one !== key)))
+    const current = transfer.peek()
+    if (result && current?.result === result) {
+      transfer.value = { ...current, result: { ...result, failed: result.failed.filter(one => one.key !== key) } }
+    }
+    choose([key], false)
     await load()
   }
 
@@ -132,7 +134,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
 
   /** Brings the row of an item into view, whatever is searched for now; without one, the list from its start. */
   function reveal(key?: string): void {
-    if (result?.review?.length) setResult(undefined)
+    if (result?.review?.length || uncertain || !selection) transfer.value = undefined
     setFilter('all')
     setQuery('')
     setShown(key === undefined ? undefined : { key })
@@ -146,7 +148,7 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
     return !included.has(key) && other?.state !== 'same' && (item.kind === 'hook' || item.kind === 'connector' ||
       item.kind === 'setting' || other && needsChoice(other))
   }))[0]
-  return { from, missing, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading: reading, load, chosen, choose, needed, keys, progress, showProgress, result, refused, take, leave }
+  return { from, missing, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading: reading, load, chosen, choose, needed, keys, progress, showProgress, result, uncertain, canRetry: !!selection, refused, take, leave }
 }
 
 export type SourceView = ReturnType<typeof useSource>
