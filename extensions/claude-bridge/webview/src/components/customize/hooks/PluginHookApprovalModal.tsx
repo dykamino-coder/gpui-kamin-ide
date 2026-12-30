@@ -1,3 +1,5 @@
+import { type PendingApproval, hookOwner } from './hook-approval-queue'
+import { useHookReview } from './useHookReview'
 import modal from '@kamin/bridge-ui/Modal.module.css'
 import field from '@kamin/bridge-ui/Field.module.css'
 import { Button } from '../../ui/Button'
@@ -5,19 +7,13 @@ import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { CopyDeclaration } from './CopyDeclaration'
 import { HookSummaryLine } from './HookSummaryLine'
-import { hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
-import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
-import { tellUploaded } from './review-notices'
-import { withSaveTimeout } from './save-timeout'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
-import { showToast } from '../../../signals/toasts'
 import {
   approvalSelectionKey, eventHint, formatHookDeclaration, formatReviewText,
   handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
-import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface SelectionState {
   approvalKey: string
@@ -32,13 +28,9 @@ const EMPTY_SELECTION = new Set<string>()
  *  manifest auto-approves; any change re-prompts. Every waiting plugin is
  *  reviewed in turn (hook-approval-queue.ts); `requestedOnly` opens one only
  *  when asked by name. */
-export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
-  const bridge = useBridge()
-  const { queue, setQueue, reread, known, decideLater } = useHookApprovalQueue(requestedOnly)
-  const pending = queue[0] ?? null
+export function PluginHookApprovalModal({ requestedOnly = false, initial }: { requestedOnly?: boolean; initial?: PendingApproval } = {}): JSX.Element | null {
+  const { pending, known, saving, save, notNow } = useHookReview(requestedOnly, initial)
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
-  const [savingId, setSavingId] = useState<string | null>(null)
-  const saving = pending !== null && savingId === pending.pluginId
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const dialogRef = useRef<HTMLDivElement>(null)
   const open = pending !== null && known // closed, with its selection kept, until a page just shown has read the queue
@@ -68,38 +60,8 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
   if (!open) return null
 
-  async function save(hashes: string[], failure: string): Promise<void> {
-    if (!pending) return
-    const { pluginId, hooks, approvedHashes = [] } = pending
-    const saved = () => setSavingId(id => (id === pluginId ? null : id))
-    setSavingId(pluginId)
-    try {
-      const result = await withSaveTimeout(ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
-      if (!result?.ok) throw new Error(result?.error || failure)
-      void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), owner.name, hashes.length)
-      setQueue(current => current.filter(item => item.pluginId !== pluginId))
-      saved()
-    } catch (err) {
-      saved() // not after the recovery read below: it may take a second timeout
-      showToast({ type: 'error', title: owner.name, message: errorText(err) })
-      // The host may have written the store even though we never saw the reply.
-      // Re-read the pending set so a save that did land still closes the modal
-      // instead of asking the user to redo a decision the bridge already has.
-      try {
-        await withSaveTimeout(reread())
-      } catch { /* keep the queue as-is — the toast already asked for a retry */ }
-    }
-  }
-
   const approveSelected = (): Promise<void> => save(Array.from(selected), 'Approval could not be saved')
   const rejectAll = (): Promise<void> => save([], 'Rejection could not be saved')
-
-  function notNow(): void {
-    if (!pending || saving) return
-    decideLater(pending)
-    if (requestedOnly || waitingHooks(pending).length === 0) return
-    showToast({ type: 'info', title: owner.name, message: 'Its hooks do not run until you allow them. You will be asked again at the next start.' })
-  }
 
   const count = pending.hooks.length
   const owner = hookOwner(pending.pluginId)
@@ -122,7 +84,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
 
   return (
-    <div class={modal.overlay}>
+    <div class={modal.overlay} onClick={event => { if (event.target === event.currentTarget) notNow() }}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -130,8 +92,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
         aria-labelledby="plugin-hook-approval-title"
         aria-describedby="plugin-hook-approval-description"
         tabIndex={-1}
-        class={modal.modal}
-        style="width:640px"
+        class={[modal.modal, styles.review].join(' ')}
       >
         <div class={modal.header} style="display:block">
           <h2 id="plugin-hook-approval-title" class={modal.title} style="margin-bottom:var(--space-2)">
@@ -146,7 +107,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
           </p>
         </div>
 
-        <div class={modal.body}>
+        <div class={[modal.body, styles.list].join(' ')}>
           {pending.hooks.map((h, index) => {
             const danger = looksDangerous(h.handler)
             const reviewable = isReviewableHandler(h.handler)
@@ -251,7 +212,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
             <Button variant="ghost" onClick={notNow} disabled={saving}>
               Not now
             </Button>
-            <Button variant="danger" onClick={rejectAll} disabled={saving}>
+            <Button variant="secondary" onClick={rejectAll} disabled={saving}>
               Reject all
             </Button>
             <Button variant="primary"

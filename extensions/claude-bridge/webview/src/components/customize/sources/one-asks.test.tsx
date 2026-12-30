@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { vscodeApi } from '../../../lib/webview-api'
 // Every chat has its page. What concerns the whole program is asked in one of them.
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
@@ -75,4 +76,22 @@ it('sees a transfer to its end in the page it was begun in', async () => {
   expect(root.textContent).toContain('2 items were brought and work here now.')
   await press(/^(Done|Close)$/)
   expect(root.textContent).toBe('')
+})
+
+it('keeps the local dialog out of the tree until the shell declines a request', async () => {
+  const sent = vi.spyOn(vscodeApi, 'postMessage')
+  document.documentElement.dataset.programQuestions = ''
+  try {
+    await act(() => { initializing.value = false })
+    await chosen(true)
+    expect(root.querySelector('[role=dialog]')).toBeNull()
+    const frame = sent.mock.calls.map(([value]) => value as { programQuestion?: unknown; ticket: string }).find(item => item.programQuestion)
+    expect(frame?.programQuestion).toEqual({ kind: 'source', id: 'claude', requested: false })
+    await act(() => { window.dispatchEvent(new MessageEvent('message', { data: { ticket: frame!.ticket, questionEnd: 'local' } })) })
+    await settle()
+    expect(root.textContent).toContain('Bring everything')
+  } finally {
+    delete document.documentElement.dataset.programQuestions
+    sent.mockRestore()
+  }
 })

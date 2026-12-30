@@ -5,6 +5,23 @@ interface Ref { readonly current: HTMLElement | null }
 /** The open dialogs, the last one on top: only it holds the focus. */
 const openDialogs: Ref[] = []
 
+// Only the ancestors of the top dialog remain interactive. A second
+// dialog may be a sibling of the first, or mounted inside its subtree.
+const isolated = new Set<HTMLElement>()
+function isolate(): void {
+  for (const node of isolated) node.inert = false
+  isolated.clear()
+  let node = openDialogs.at(-1)?.current
+  while (node && node !== document.body && node.parentElement) {
+    for (const child of node.parentElement.children) {
+      if (child === node || !(child instanceof HTMLElement) || child.inert) continue
+      child.inert = true
+      isolated.add(child)
+    }
+    node = node.parentElement
+  }
+}
+
 function usable(element: Element | null): element is HTMLElement {
   return element instanceof HTMLElement && element.isConnected && element !== document.body
 }
@@ -32,6 +49,7 @@ export function useDialogFocus(open: boolean, dialog: Ref, first: Ref = dialog):
     if (!open) return
     const previous = document.activeElement
     openDialogs.push(dialog)
+    isolate()
     const outside = () => openDialogs.at(-1) === dialog && dialog.current !== null && !dialog.current.contains(document.activeElement)
     const hold = () => { if (outside()) (first.current ?? dialog.current)?.focus() }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -55,6 +73,7 @@ export function useDialogFocus(open: boolean, dialog: Ref, first: Ref = dialog):
       window.removeEventListener('focus', hold)
       const top = openDialogs.at(-1) === dialog
       openDialogs.splice(openDialogs.indexOf(dialog), 1)
+      isolate()
       if (!top) return
       for (const target of [previous, document.getElementById('prompt-input')]) {
         if (!usable(target)) continue

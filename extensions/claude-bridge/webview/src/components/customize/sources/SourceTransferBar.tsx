@@ -39,7 +39,7 @@ export function Outcome({ view, told = false, onShow = view.reveal }: { view: So
       {failed.length > 0 && (
         <div class={styles.buttons}>
           {first && <Button variant="ghost" onClick={() => onShow(first.key)}>Show</Button>}
-          <Button icon="fa-rotate" onClick={() => void view.take(failed.map(({ key }) => key))}>Retry</Button>
+          <Button icon="fa-rotate" disabled={view.loading} onClick={() => void view.take(failed.map(({ key }) => key))}>Retry</Button>
         </div>
       )}
     </div>
@@ -90,7 +90,7 @@ export function SourceTransferBar({ view, children, onDone, onBring, onLeave, la
               : (
                 <>
                   {children}
-                  <Button variant="primary" disabled={keys.length === 0} onClick={onBring}>
+                  <Button variant="primary" disabled={view.loading || keys.length === 0} onClick={onBring}>
                     {label ?? (keys.length ? `Bring ${count(keys.length, 'item')}` : 'Bring')}
                   </Button>
                 </>

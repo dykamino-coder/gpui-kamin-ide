@@ -52,17 +52,18 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   useEffect(() => bridge.onSourceProgress((at) => {
     if (at.source !== source) return
     if (!at.result && !at.error) return setProgress(at)
-    if (own.current) return
+    if (own.current && !at.result) return
     setProgress(undefined)
     if (at.error) return setError(at.error)
     const { brought } = at.result!
     setResult(at.result)
     setChosen(current => new Set([...current].filter(key => !brought.includes(key))))
-    void load()
+    if (!own.current) void load()
   }), [bridge, source, load])
 
   /** What of it came; undefined when no answer tells it. */
   async function take(keys: string[]): Promise<SourceTransfer | undefined> {
+    if (own.current || progress || reading) return
     own.current = true
     setProgress({ source, done: 0, total: keys.length, name: '' })
     setResult(undefined)
@@ -71,8 +72,8 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
       const done = await ownErrors(bridge).takeFromSource(source, keys)
       setResult(done)
       setChosen(current => new Set([...current].filter(key => !keys.includes(key))))
-      await load()
       setProgress(undefined)
+      await load()
       return done
     } catch (failure) {
       // The answer was lost, not the transfer: it goes on without this page, and the folder tells what came.

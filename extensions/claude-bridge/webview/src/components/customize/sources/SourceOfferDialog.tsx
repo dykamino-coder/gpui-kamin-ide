@@ -2,6 +2,7 @@ import modal from '@kamin/bridge-ui/Modal.module.css'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList } from '@kamin/bridge-contracts/extension-source'
+import { programDialog, tellDialog, useProgramQuestion } from '../../../lib/program-question'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
@@ -26,12 +27,30 @@ export interface SourceQuestion {
  *  `onClose(left)`: how many things were put off. `open`: it stands here now; closed,
  *  it keeps what is selected. `onWork`: its transfer runs or has just ended, and is
  *  seen to the end where it was begun. `choosing`: it was opened to choose. */
-export function SourceOfferDialog({ from, list, fresh, open = true, choosing = false, onWork, onClose }: SourceQuestion & {
+interface Props extends SourceQuestion {
   open?: boolean
   choosing?: boolean
   onWork?: (working: boolean) => void
   onClose: (left: number) => void
-}): JSX.Element | null {
+}
+
+/** Only the page presenting the list subscribes to its changes and reloads it. */
+export function SourceOfferDialog(props: Props): JSX.Element | null {
+  const { from, choosing, onClose, list } = props
+  const bridge = useBridge()
+  const remote = useProgramQuestion({ kind: 'source', id: from.id, requested: !!choosing }, props.open !== false, reply => {
+    if (reply.questionEnd === 'answered') return onClose(reply.left ?? 0)
+    // The shell closed the sheet, possibly while a transfer was in flight.
+    void bridge.getSourceOffer(from.id).then(async offer => {
+      if (offer.running || !offer.list) return onClose(offer.left)
+      await bridge.putOffSource(from.id)
+      onClose(offer.left)
+    }).catch(() => onClose(list.items.filter(item => item.state === 'new').length))
+  })
+  return remote ? null : <Offer {...props} />
+}
+
+function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClose }: Props): JSX.Element | null {
   const bridge = useBridge()
   const view = useSource(from, list, wasInUse)
   const dialog = useRef<HTMLDivElement>(null)
@@ -46,6 +65,7 @@ export function SourceOfferDialog({ from, list, fresh, open = true, choosing = f
   useEffect(() => { onWork?.(working) }, [working])
   // In a low window what is told now may stand over or under the edge: the end stands on top, a failure below.
   useEffect(() => { if (working) (result && !result.failed.length ? head : told).current?.scrollIntoView({ block: 'nearest' }) }, [!progress, result])
+  useEffect(() => { if (programDialog && open) tellDialog('ready') }, [open])
   useDialogFocus(open, dialog)
   const back = picking && !choosing && offered.length > 0 && !working
   useEscapeLayer(open, escapePriority.dialog, () => { if (back) leave(); else void close() }, () => dialog.current)
@@ -62,8 +82,10 @@ export function SourceOfferDialog({ from, list, fresh, open = true, choosing = f
 
   async function close(): Promise<void> {
     if (progress || decided) return onClose(0)
-    onClose(view.items.filter(({ state }) => state === 'new').length)
-    try { await bridge.putOffSource(from.id) } catch { /* it is asked again at the next start */ }
+    const left = view.items.filter(({ state }) => state === 'new').length
+    const putOff = bridge.putOffSource(from.id).catch(() => {}) // a failed write asks again next start
+    if (programDialog) await putOff
+    onClose(left)
   }
 
   if (!open) return null
@@ -77,7 +99,7 @@ export function SourceOfferDialog({ from, list, fresh, open = true, choosing = f
       : result ? `Your setup from ${from.name} is here` : `Bring your setup from ${from.name}?`
   const notNow = <Button variant="ghost" onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
   return (
-    <div class={modal.overlay}>
+    <div class={modal.overlay} onClick={event => { if (event.target === event.currentTarget) void close() }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1}
         class={[modal.modal, styles.dialog, picking && styles.picking].filter(Boolean).join(' ')}>
         {picking

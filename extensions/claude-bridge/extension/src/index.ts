@@ -26,6 +26,7 @@ import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-h
 import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
 import { CUSTOMIZE_VIEW_IDS } from "./customize-views"
+import { ProgramQuestions } from "./program-questions"
 import { ChatViews } from "./chat-views"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
@@ -79,6 +80,7 @@ export function activate(context: vscode.ExtensionContext): void {
     onOpenPermissionConsole: id => permissionConsole.request(id),
     onRegenerateTitle: tabId => sessionsBridge.regenerateTitleByTab(tabId),
   })
+  const questions = new ProgramQuestions(kWindow, host, context)
   const permissionConsole = new PermissionConsoleFocus(
     id => {
       const tabs = host.getTabManager()
@@ -102,6 +104,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const dispose = (leaving?: Leaving) => {
     if (disposed) return
     disposed = true
+    questions.dispose()
     sessionsBridge.dispose()
     host.dispose(leaving)
   }
@@ -143,7 +146,7 @@ export function activate(context: vscode.ExtensionContext): void {
         let loads = 0
         // A changed document is what makes the host load the page again.
         const load = (): void => {
-          const html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString())
+          const html = questions.mark(loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString()))
           view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html
         }
         load()
@@ -164,7 +167,7 @@ export function activate(context: vscode.ExtensionContext): void {
         // visibility/stale bookkeeping) rather than linger as a dead target,
         // and nothing of it stays in the extension's subscriptions
         // (view-lifetime.ts; extension teardown disposes the live views).
-        const owned: { dispose(): unknown }[] = [attached, { dispose: () => reloads.delete(webview) }]
+        const owned: { dispose(): unknown }[] = [attached, questions.listen(webview), { dispose: () => reloads.delete(webview) }]
         // Customize also receives replayable tab events. Showing a page
         // flushes deferred replies and recovers any missed state once.
         const visibility = () => host.setWebviewVisible(view.webview, view.visible)

@@ -4,7 +4,7 @@
 .picking { width: 640px; height: min(720px, 90vh); overflow: hidden; }
 
 /* In a low window what is said scrolls; the answers stay in sight. */
-.body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .head { padding: var(--space-6) var(--space-6) var(--space-5); }
 .head h2, .pickHead h2 { margin: 0; font-weight: 560; line-height: 1.3; color: var(--text-primary); }
 .head h2 { font-size: var(--fs-xl); }
@@ -70,3 +70,8 @@
   .about { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
 @media (forced-colors: active) { .plate { border: 1px solid CanvasText; } .start { margin-left: 0; } }
+
+:global(html[data-program-dialog]) .body { display: flex; flex-direction: column; }
+:global(html[data-program-dialog]) .body > * { flex: none; }
+:global(html[data-program-dialog]) .after { margin-top: auto; }
+:global(html[data-program-dialog]) .trust { padding-bottom: var(--space-4); }

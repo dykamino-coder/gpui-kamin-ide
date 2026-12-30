@@ -62,13 +62,13 @@ export function announceWaitingHooks(items: PendingApproval[]): void {
 }
 
 /** The review queue. `requestedOnly`: a page that opens a review only when asked (Customize). */
-export function useHookApprovalQueue(requestedOnly = false) {
+export function useHookApprovalQueue(requestedOnly = false, initial?: PendingApproval) {
   const bridge = useBridge()
-  const [queue, setQueue] = useState<PendingApproval[]>([])
+  const [queue, setQueue] = useState<PendingApproval[]>(initial ? [initial] : [])
   /** Asked for since the last read began: its list may not have them yet. */
   const arrived = useRef(new Set<string>())
   /** Opened by name: stays although nothing of it waits. */
-  const asked = useRef(new Set<string>())
+  const asked = useRef(new Set<string>(initial ? [initial.pluginId] : []))
   /** Put off by the person, until the page starts anew or the hooks are others. */
   const later = useRef(new Map<string, string>())
   const putOff = (item: PendingApproval) => item.later || later.current.get(item.pluginId) === hookSet(item)
@@ -117,12 +117,12 @@ export function useHookApprovalQueue(requestedOnly = false) {
     }).catch(() => { /* the view's Reload shows the current state */ })
   }), [])
 
-  function decideLater(item: PendingApproval): void {
+  function decideLater(item: PendingApproval) {
     later.current.set(item.pluginId, hookSet(item))
     asked.current.delete(item.pluginId)
     setQueue(current => current.filter(({ pluginId }) => pluginId !== item.pluginId))
     // Not kept by the host: another page asks once more.
-    void ownErrors(bridge).hooksPutOffReview(item.pluginId, item.hooks.map(({ hash }) => hash)).catch(() => {})
+    return ownErrors(bridge).hooksPutOffReview(item.pluginId, item.hooks.map(({ hash }) => hash)).catch(() => {})
   }
 
   return { queue, setQueue, reread, known, decideLater }

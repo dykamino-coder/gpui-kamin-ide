@@ -24,7 +24,7 @@ vi.mock('../../../signals/toasts', () => ({ showToast }))
 import { SourcesPanel } from './SourcesPanel'
 import { SourceOfferModal } from './SourceOfferModal'
 import { SourceLeftNotice } from './SourceLeftNotice'
-import { hasToken, initializing } from '../../../signals/ui'
+import { hasToken, initializing, onePage } from '../../../signals/ui'
 
 const skill = (name: string, state: SourceItem['state'] = 'new'): SourceItem => ({ key: `skill/${name}`, kind: 'skill', name, state })
 const listOf = (...items: SourceItem[]): SourceList => ({ source: 'claude', items, unreadable: [] })
@@ -46,7 +46,7 @@ beforeEach(() => {
   hasToken.value = true
   initializing.value = false
 })
-afterEach(() => { render(null, root); root.remove() })
+afterEach(() => { render(null, root); root.remove(); onePage.value = undefined })
 
 it('goes on when its window is closed, is told of at its end, and is not asked about again', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 2, list: listOf(skill('a'), skill('b')) })
@@ -109,4 +109,33 @@ it('keeps saying in Settings what was put off, and opens the choice there', asyn
   bridge.getSourceOffer.mockResolvedValue({ left: 0 })
   await show(<SourceLeftNotice key="again" />)
   expect(root.textContent).toBe('')
+})
+
+it('shows the result while the directory is still being read after a transfer', async () => {
+  bridge.listSource.mockResolvedValueOnce(listOf(skill('a'))).mockReturnValueOnce(new Promise(() => {}))
+  bridge.takeFromSource.mockResolvedValueOnce({ brought: ['skill/a'], failed: [] })
+  await show(<SourcesPanel />)
+  await click('Select all 1')
+  await click('Bring 1 item')
+  expect(bridge.listSource).toHaveBeenCalledTimes(2)
+  expect(course()).toBeUndefined()
+  expect(root.textContent).toContain('1 item brought into KBridge.')
+})
+
+
+it('shows ongoing work in the chosen Zen chat after the quiet interval and removes it on return', async () => {
+  bridge.getSourceOffer.mockResolvedValue({ left: 0, running: at })
+  onePage.value = { front: true, name: 'Harbour' }
+  await show(<SourceOfferModal />)
+  expect(course()).toBeUndefined()
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 430)) })
+  expect(course()).toBe('1 of 2 · b')
+  await act(() => { onePage.value = undefined })
+  expect(course()).toBeUndefined()
+})
+
+it('does not flash a waiting sign while opening Sources', async () => {
+  bridge.listSource.mockReturnValueOnce(new Promise(() => {}))
+  await show(<SourcesPanel />)
+  expect(root.querySelector('[role=status], .fa-spin')).toBeNull()
 })

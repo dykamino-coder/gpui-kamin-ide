@@ -12,6 +12,8 @@ import './theme/kamin-bridge.css'
 import './bridge-shim'
 import { applyInitialTheme } from './theme/apply-theme'
 import { notifyHostReady } from './lib/host-ready'
+import { programDialog } from './lib/program-question'
+import { ProgramDialog } from './roots/ProgramDialog'
 import { CustomizeRoot } from './roots/CustomizeRoot'
 
 applyInitialTheme()
@@ -20,5 +22,5 @@ const root = document.getElementById('root') ?? (() => {
   const d = document.createElement('div'); d.id = 'root'; document.body.appendChild(d); return d
 })()
 root.style.cssText = 'height:100vh;width:100%;overflow:hidden'
-render(<CustomizeRoot />, root)
+render(programDialog ? <ProgramDialog /> : <CustomizeRoot />, root)
 notifyHostReady()

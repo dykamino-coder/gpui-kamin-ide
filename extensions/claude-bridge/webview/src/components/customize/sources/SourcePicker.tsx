@@ -45,7 +45,7 @@ export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
     row?.scrollIntoView?.({ block: 'center' })
     row?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
   }, [shown])
-  const busy = !!view.progress
+  const busy = view.loading || !!view.progress
   const filters = filtersOf(items)
   const filter = filters.includes(view.filter) ? view.filter : 'all'
   const groups = GROUPS.map(group => ({
