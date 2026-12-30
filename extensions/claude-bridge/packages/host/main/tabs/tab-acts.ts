@@ -3,6 +3,7 @@
 import type { SubmissionAction } from '@kamin/bridge-submissions'
 import type { AgentEngine } from '../../shared/types'
 import type { ConnectionManager } from '../ws/kaminide-tab'
+import { requestAccountModels } from './account-models'
 import { wakeTab } from './attach'
 import type { OpenTabs } from './open-tabs'
 
@@ -95,11 +96,16 @@ export class TabActs {
    *  without a socket (dormant) asks over another open chat. With none open,
    *  opening its menu is an act in it: it attaches and asks once it is back. */
   requestEngineModels(tabId: string, engine: AgentEngine, preferences: boolean): void {
-    const own = this.connection(tabId)
-    if (!own) return
-    if (own.requestEngineModels(engine, preferences)) return
-    for (const { connection } of this.open.byId.values())
-      if (connection !== own && connection.requestEngineModels(engine, preferences)) return
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    const own = tab.connection
+    const refused = own.getState().status === 'error'
+    if (!refused && own.requestEngineModels(engine, preferences)) return
+    for (const { connection, config } of this.open.byId.values()) {
+      if (connection === own || config.serverUrl !== tab.config.serverUrl || config.token !== tab.config.token) continue
+      if (connection.getState().status === 'connected' && connection.requestEngineModels(engine, preferences)) return
+    }
+    if (refused) return requestAccountModels(this.open, tab, engine, preferences)
     wakeTab(this.open, tabId)
     own.requestEngineModels(engine, preferences, true)
   }

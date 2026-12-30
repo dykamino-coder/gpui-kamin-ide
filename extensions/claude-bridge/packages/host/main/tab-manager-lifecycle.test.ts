@@ -219,6 +219,7 @@ describe('restored tabs are dormant until the user acts', () => {
     const { tabs } = manager()
     const live = tabs.createTab(config)
     await flush()
+    vi.spyOn(tabs.getConnection(live)!, 'getState').mockReturnValue({ status: 'connected' } as never)
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
     tabs.acts.requestEngineModels(id, 'codex', true)
     expect(tabs.getConnection(live)!.requestEngineModels).toHaveBeenCalledExactlyOnceWith('codex', true)

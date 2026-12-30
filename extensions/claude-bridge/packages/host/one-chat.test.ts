@@ -42,6 +42,15 @@ it('gives a page of one chat, under the name of its tab, what is of that chat or
   expect(f.usual.seen).toHaveLength(7)
 })
 
+it('passes account replies on a neighbouring socket without its session events', async () => {
+  const f = pages()
+  f.host.broadcast('engine-models', 'b', { engine: 'codex', models: [] })
+  f.host.broadcast('agent-preferences', 'b', { defaultEngine: 'codex' })
+  f.host.broadcast('session-restarted', 'b', {})
+  await settle()
+  expect(told(f.own)).toEqual([['engine-models', 'b'], ['agent-preferences', 'b']])
+})
+
 it('starts such a page on its chat, whichever is in front', async () => {
   const f = pages()
   const ask = async (channel: string) => {

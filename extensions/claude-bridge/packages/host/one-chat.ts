@@ -17,6 +17,10 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
   const args = frame.args as unknown[]
   const [first] = args
   switch (frame.channel) {
+    // Списки и вход принадлежат аккаунту. Ответ приходит с id чата, давшего сокет.
+    case 'agent-preferences':
+    case 'engine-models':
+    case 'codex-models': return frame
     // Which chat the window has in front is no matter of this page.
     case 'tab:switched': return undefined
     case 'tab:list-changed': return { ...frame, args: [only(first, page), ...args.slice(1)] } as HostFrame
