@@ -66,25 +66,15 @@ impl Render for RootView {
             // ── Правая колонка: [card+rail] / handle(pr 48) / [card+rail]
             let right_column_el: AnyElement = self.right_column(window, cx, p);
 
-            // Панельные элементы (сиблинги в body-flex) — вынесены, т.к. body
-            // условно показывает либо колонки, либо welcome на всю область.
-            let crate::state::columns::wraps::Wraps {
-                main_wrap,
-                file_wrap,
-                right_wrap,
-            } = self.column_wraps(
+            let columns = self.column_wraps(
                 cx,
-                main_column,
-                file_column,
-                right_column_el,
-                file_w,
-                right_w,
+                [main_column, file_column, right_column_el],
+                [sidebar_w, file_w, right_w],
+                no_sessions,
             );
             self.body_row(
                 p,
-                main_wrap,
-                file_wrap,
-                right_wrap,
+                columns,
                 log_filter_focused,
                 design_input_focused,
                 no_sessions,
