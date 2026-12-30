@@ -4261,15 +4261,12 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
     active_tooltip: &Rc<RefCell<Option<ActiveTooltip>>>,
     window: &mut Window,
 ) {
-    let should_clear = match active_tooltip.borrow().as_ref() {
-        None => false,
-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
-        Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
-        Some(ActiveTooltip::WaitingForHide { .. }) => false,
-    };
+    // KaminIDE patch: a press or scroll ends the pending hover too. Dropping
+    // its timer needs no refresh, unlike taking a visible tooltip away.
+    let should_clear = matches!(active_tooltip.borrow().as_ref(),
+        Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Visible { is_hoverable: false, .. }));
     if should_clear {
-        active_tooltip.borrow_mut().take();
-        window.refresh();
+        clear_active_tooltip(active_tooltip, window);
     }
 }
 
@@ -5191,6 +5188,8 @@ mod border_hit_tests;
 
 #[cfg(test)]
 mod tests {
+    mod cancel_tooltip;
+
     use super::*;
     use crate::{
         AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, Keystroke,

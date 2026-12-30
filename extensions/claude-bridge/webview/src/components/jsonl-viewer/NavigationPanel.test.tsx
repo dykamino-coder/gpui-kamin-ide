@@ -88,6 +88,12 @@ it('navigates choices with arrows and cancels the durable picker with Escape wit
   expect(document.activeElement).toBe(buttons[0])
   act(() => { buttons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
   expect(document.activeElement).toBe(buttons[1])
+  for (const key of ['Enter', ' ']) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    act(() => { buttons[1]!.dispatchEvent(event) })
+    expect(event.defaultPrevented).toBe(false)
+    expect(sendMessageToTab).not.toHaveBeenCalled()
+  }
   act(() => buttons[1]!.click())
   expect(sendMessageToTab).toHaveBeenLastCalledWith(window.kaminBridge, 'owner', '/rewind pick middle')
   act(() => { buttons[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })

@@ -2,26 +2,29 @@
 .row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: calc(var(--space-5) / 2);
   width: 100%;
-  padding: 6px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+  padding: calc(var(--space-3) / 2) 0;
   background: none;
   border: none;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   color: inherit;
   font: inherit;
 }
-.row.disabled { opacity: 0.5; cursor: default; }
 
-.body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.body { display: flex; flex-direction: column; gap: calc(var(--space-1) / 2); min-width: 0; }
 .label { font-size: var(--fs-sm); color: var(--text-primary); }
 .desc { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.5; }
 .row.inline {
   width: auto;
+  max-width: 100%;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
 }
-.inline .label { font-size: inherit; color: var(--text-muted); }
+.inline .label { font-size: inherit; color: var(--text-muted); transition: color var(--transition-fast); }
 .inline[aria-checked="true"] .label { color: var(--accent-primary); }

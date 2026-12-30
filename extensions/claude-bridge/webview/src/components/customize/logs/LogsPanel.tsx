@@ -1,3 +1,4 @@
+import { Choices, Choice } from '../../ui/Choices'
 import { TextInput } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
@@ -96,10 +97,12 @@ export function LogsPanel(): JSX.Element {
   return (
     <div class={styles.panel}>
       <div class={styles.toolbar}>
-        <FilterChip label={`All (${entries.length})`} active={filter === 'all'} onClick={() => setFilter('all')} />
-        <FilterChip label={`Errors (${counts.error})`} active={filter === 'error'} color="var(--accent-red)" onClick={() => setFilter('error')} />
-        <FilterChip label={`Warnings (${counts.warn})`} active={filter === 'warn'} color="var(--accent-yellow)" onClick={() => setFilter('warn')} />
-        <FilterChip label={`Info (${counts.info})`} active={filter === 'info'} color="var(--accent-primary)" onClick={() => setFilter('info')} />
+        <Choices label="Log level" class={styles.filters}>
+          <FilterChip label={`All (${entries.length})`} active={filter === 'all'} onClick={() => setFilter('all')} />
+          <FilterChip label={`Errors (${counts.error})`} active={filter === 'error'} color="var(--accent-red)" onClick={() => setFilter('error')} />
+          <FilterChip label={`Warnings (${counts.warn})`} active={filter === 'warn'} color="var(--accent-yellow)" onClick={() => setFilter('warn')} />
+          <FilterChip label={`Info (${counts.info})`} active={filter === 'info'} color="var(--accent-primary)" onClick={() => setFilter('info')} />
+        </Choices>
         <TextInput compact aria-label="Filter log"
           class={styles.search}
           type="text"
@@ -132,13 +135,9 @@ export function LogsPanel(): JSX.Element {
 
 function FilterChip({ label, active, color, onClick }: { label: string; active: boolean; color?: string; onClick: () => void }): JSX.Element {
   return (
-    <Button size="bare" aria-pressed={active}
-      class={`${styles.chip} ${active ? styles.chipActive : ''}`}
-      style={active && color ? `border-color:${color};color:${color}` : undefined}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
+    <Choice chosen={active} class={styles.chip} onClick={onClick}>
+      <span style={active && color ? { color } : undefined}>{label}</span>
+    </Choice>
   )
 }
 

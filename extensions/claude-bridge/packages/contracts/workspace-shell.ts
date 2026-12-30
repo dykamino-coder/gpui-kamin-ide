@@ -28,6 +28,13 @@ export function defaultShellState(): ShellState {
 
 const panels: Panel[] = ['chat', 'console', 'agents']
 const slots: Slot[] = ['main', 'bottom', 'right']
+// The controls and the host must accept the same dimensions.
+export const shellBounds = {
+  sidebarWidth: [200, 600],
+  mainRatio: [.2, .85],
+  rightWidth: [180, 700],
+} as const
+
 function bounded(value: unknown, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw new Error('Invalid shell size')
   return value
@@ -39,7 +46,7 @@ export function validateShellState(input: unknown): ShellState {
   if (!s || s.version !== 1 || !Number.isSafeInteger(s.revision) || s.revision < 0 ||
     typeof s.sidebarVisible !== 'boolean' || !Array.isArray(s.expandedProjects) || s.expandedProjects.length > 1000 ||
     s.expandedProjects.some(p => typeof p !== 'string' || p.length > 4096) || !s.panels || !s.active) throw new Error('Invalid shell state')
-  bounded(s.sidebarWidth, 200, 600); bounded(s.mainRatio, .2, .85); bounded(s.rightWidth, 180, 700)
+  bounded(s.sidebarWidth, ...shellBounds.sidebarWidth); bounded(s.mainRatio, ...shellBounds.mainRatio); bounded(s.rightWidth, ...shellBounds.rightWidth)
   const all: Panel[] = []
   for (const slot of slots) {
     const list = s.panels[slot]
@@ -60,9 +67,9 @@ export function applyShellOperation(state: ShellState, input: unknown): ShellSta
       if (typeof op.visible !== 'boolean') throw new Error('Invalid sidebar visibility')
       next.sidebarVisible = op.visible; break
     case 'resize':
-      if (op.sidebarWidth !== undefined) next.sidebarWidth = bounded(op.sidebarWidth, 200, 600)
-      if (op.mainRatio !== undefined) next.mainRatio = bounded(op.mainRatio, .2, .85)
-      if (op.rightWidth !== undefined) next.rightWidth = bounded(op.rightWidth, 180, 700)
+      if (op.sidebarWidth !== undefined) next.sidebarWidth = bounded(op.sidebarWidth, ...shellBounds.sidebarWidth)
+      if (op.mainRatio !== undefined) next.mainRatio = bounded(op.mainRatio, ...shellBounds.mainRatio)
+      if (op.rightWidth !== undefined) next.rightWidth = bounded(op.rightWidth, ...shellBounds.rightWidth)
       break
     case 'project':
       if (typeof op.cwd !== 'string' || op.cwd.length > 4096 || typeof op.expanded !== 'boolean') throw new Error('Invalid project')

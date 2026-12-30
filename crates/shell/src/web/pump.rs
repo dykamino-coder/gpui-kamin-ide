@@ -4,6 +4,7 @@
 //! (`multi_threaded_message_loop`, см. `process.rs`). Осталось одно — узнать,
 //! что кадр пришёл, и заказать перерисовку.
 
+mod maintenance;
 pub(crate) mod rhythm;
 
 /// Запустить задачу перерисовки. Зовётся один раз при старте приложения.
@@ -83,26 +84,27 @@ pub fn start_pump(cx: &mut gpui::App) {
     })
     .detach();
 
-    // Секундная сводка пути кадра: кадры, отрисовки, заказы (`diag.rs`).
+    let reports = maintenance::Reports::start(cx);
     cx.spawn(async move |cx| {
         let bg = cx.update(|cx| cx.background_executor().clone());
         loop {
-            bg.timer(std::time::Duration::from_millis(1000)).await;
-            cx.update(|cx| {
-                super::diag::report(cx.instrumentation());
-                super::diag_why::report(cx.instrumentation());
-                // Desktop switches need not send WM_ACTIVATE to their old
-                // window. Reuse the existing maintenance tick to reconcile it.
-                if let Some(handle) = WINDOW.get() {
-                    let _ = handle.update(cx, |_, window, _| {
-                        super::focus::window_active(window.is_window_active());
-                    });
-                }
+            bg.timer(std::time::Duration::from_secs(1)).await;
+            reports.request();
+            // Desktop switches need not send WM_ACTIVATE to their old
+            // window. Reuse the existing maintenance tick to reconcile it.
+            maintenance::stage("focus", || {
+                cx.update(|cx| {
+                    if let Some(handle) = WINDOW.get() {
+                        let _ = handle.update(cx, |_, window, _| {
+                            super::focus::window_active(window.is_window_active());
+                        });
+                    }
+                })
             });
             // Сначала усыпить ушедшее с экрана, потом выгружать: скрытое вью
             // перестаёт рисовать сразу, а renderer теряет только через TTL.
-            super::respawn::tick();
-            crate::probe::registry::paint_watchdog();
+            maintenance::stage("respawn", super::respawn::tick);
+            maintenance::stage("paint-watchdog", crate::probe::registry::paint_watchdog);
         }
     })
     .detach();

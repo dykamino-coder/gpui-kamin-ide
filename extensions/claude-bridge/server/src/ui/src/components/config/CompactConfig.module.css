@@ -113,12 +113,6 @@
   gap: 8px;
 }
 
-/* Dirty (unsaved) field highlight */
-.dirty {
-  border-color: var(--accent-yellow) !important;
-  box-shadow: 0 0 0 1px var(--accent-yellow-bg);
-}
-
 /* Sub-title divider */
 .subTitle {
   margin-top: 14px;
@@ -130,6 +124,9 @@
   flex-direction: column;
   gap: 6px;
   align-items: flex-start;
+}
+.certPaste > div {
+  width: 100%;
 }
 .certPaste textarea {
   width: 100%;

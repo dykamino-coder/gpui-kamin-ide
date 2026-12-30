@@ -247,10 +247,8 @@ impl gpui::Element for Sheet {
                 bloom.paint(Part::Veil, window, veil);
             }
         }
-        let shadow = crate::ui::shadows::pop();
-        let corners = gpui::Corners::all(px(RADIUS));
         bloom.paint(Part::Shadow, window, |window| {
-            window.paint_drop_shadows(*at, corners, &shadow);
+            super::shadow::paint(window, *at, px(RADIUS));
         });
         bloom.paint(Part::Content, window, |window| sheet.paint(window, cx));
         if let Some(motor) = motor {

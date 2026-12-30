@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
+import { ActionItem, ActionMenu } from './ActionMenu'
 import { MenuKeys } from './MenuKeys'
 
 const root = document.createElement('div')
@@ -35,7 +36,7 @@ const key = (k: string, shiftKey = false) => {
 }
 const focused = () => document.activeElement?.textContent
 
-describe('two-level menu keyboard', () => {
+describe('menu keyboard', () => {
   beforeEach(() => {
     document.body.append(root)
     input = document.createElement('textarea')
@@ -47,6 +48,27 @@ describe('two-level menu keyboard', () => {
     input.remove()
     root.remove()
     onExpand.mockClear()
+  })
+
+  it('skips unavailable items and leaves native activation to action buttons', () => {
+    const pick = vi.fn()
+    input.focus()
+    act(() => render(
+      <ActionMenu label="Actions">
+        <button disabled data-menu-item>Unavailable</button>
+        <ActionItem onPick={pick} icon="fas fa-folder">Open</ActionItem>
+        <div tabIndex={-1} aria-disabled="true" data-menu-item>Waiting</div>
+        <ActionItem onPick={pick} icon="fas fa-sync" checked>Update</ActionItem>
+      </ActionMenu>, root,
+    ))
+    expect(focused()).toBe('Open')
+    expect(key('ArrowDown').defaultPrevented).toBe(true)
+    expect(focused()).toBe('Update')
+    expect(key('Enter').defaultPrevented).toBe(false)
+    expect(key(' ').defaultPrevented).toBe(false)
+    expect(pick).not.toHaveBeenCalled()
+    act(() => render(null, root))
+    expect(document.activeElement).toBe(input)
   })
 
   it('keeps Tab inside the open menu and moves with Home / End', () => {

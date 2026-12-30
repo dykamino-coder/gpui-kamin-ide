@@ -123,7 +123,7 @@ pub fn status_bar(
         .flex()
         .items_center()
         .px(px(18.0 - SIDE))
-        .text_size(px(12.3))
+        .text_size(px(crate::ui::status::item::FONT))
         .whitespace_nowrap()
         .text_color(rgba(p.text_muted))
         .child(crate::ui::card::bar(p, crate::ui::card::Bar::Status))

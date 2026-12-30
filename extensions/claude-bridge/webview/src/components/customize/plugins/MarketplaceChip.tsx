@@ -1,4 +1,4 @@
-import { Button } from '../../ui/Button'
+import { Choice } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { usePluginFeedback } from './PluginFeedback'
@@ -108,11 +108,11 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
 
   return (
     <>
-      <div class={`${styles.chip} ${isActive ? styles.active : ''}`}>
-        <Button size="bare" class={styles.name} aria-pressed={isActive} onClick={onClick}>
+      <div class={styles.chip}>
+        <Choice class={styles.name} chosen={isActive} onClick={onClick}>
           {name}
           {updating && <i class="fas fa-sync-alt fa-spin" aria-hidden="true" />}
-        </Button>
+        </Choice>
         <MarketplaceChipMenu
           name={name}
           autoUpdate={localAutoUpdate}

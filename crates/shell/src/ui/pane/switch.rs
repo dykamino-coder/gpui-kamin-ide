@@ -1,15 +1,20 @@
 //! The switch between two or more views of a panel.
 
 use crate::colors::rgba;
+use crate::ui::focus_ring::FocusRing;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
-use gpui::{Div, SharedString, Stateful, div, px};
+use gpui::{Div, SharedString, div, px};
 use kamin_theme::Palette;
+
+const INSET: f32 = 2.0;
+const EDGE: f32 = 9.0;
+const KNOB: f32 = EDGE - INSET;
 
 /// The views of the switch `name`: the ground of the chosen one flows to the
 /// next.
 pub(crate) const fn switch_strip(name: &'static str) -> Strip {
-    Strip::new(name, Axis::Across, 7.0)
+    Strip::new(name, Axis::Across, KNOB)
 }
 
 /// The ground of a switch between views; its items stand side by side, then
@@ -19,8 +24,8 @@ pub(crate) fn switch(strip: Strip, p: &Palette) -> Div {
         .relative()
         .flex()
         .flex_shrink_0()
-        .p(px(2.0))
-        .rounded(px(9.0))
+        .p(px(INSET))
+        .rounded(px(EDGE))
         .bg(rgba(p.raise))
         .child(strip.ground())
 }
@@ -32,7 +37,7 @@ pub(crate) fn switch_item(
     text: impl Into<SharedString>,
     on: bool,
     p: &Palette,
-) -> Stateful<Div> {
+) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
     let (id, bright) = (id.into(), rgba(p.text_primary));
     let ground = if on {
         Ground::Chosen(rgba(p.bg_surface))
@@ -47,10 +52,11 @@ pub(crate) fn switch_item(
         .items_center()
         .h(px(26.0))
         .px(px(11.0))
-        .rounded(px(7.0))
+        .rounded(px(KNOB))
         .text_size(px(12.8))
         .whitespace_nowrap()
         .cursor_pointer()
         .text_color(rgba(p.text_muted))
+        .focus_ring(&id, KNOB, rgba(p.accent_primary))
         .child(strip.label(id, text.into(), bright))
 }

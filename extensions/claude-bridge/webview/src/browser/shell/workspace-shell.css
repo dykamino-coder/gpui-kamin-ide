@@ -18,10 +18,10 @@
 .ws-command-search kbd { margin-left: auto; padding: 0 6px; border-radius: 6px; background: var(--bg-surface); color: var(--text-muted); font: 500 11px/18px var(--font-sans); }
 
 /* Tabs of the open chats */
-.ws-session-tabs { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 0; overflow: auto; scroll-padding-right: 40px; scrollbar-width: none; }
+.ws-chat-strip, .ws-window-actions { display: flex; align-items: center; gap: inherit; }
+.ws-chat-strip { flex: 1; min-width: 0; }
+.ws-session-tabs { display: flex; min-width: 0; align-items: center; gap: 2px; overflow: auto; scrollbar-width: none; }
 .ws-session-tab { display: flex; flex: 0 1 200px; align-items: center; gap: 9px; min-width: 132px; max-width: 220px; height: 38px; padding: 0 8px 0 12px; border-radius: 12px; color: var(--text-secondary); cursor: pointer; font-size: 13.5px; }
-.ws-session-tab:hover { background: var(--bg-raised); color: var(--text-primary); }
-.ws-session-tab.selected { background: var(--bg-surface); color: var(--text-primary); }
 .ws-session-tab > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-session-tab > button { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; color: var(--text-muted); font-size: 13px; opacity: 0; }
 .ws-session-tab:is(:hover, .selected, :focus-within) > button { opacity: 1; }
@@ -30,7 +30,6 @@
 .ws-session-tab > button:last-child { order: 2; }
 .ws-session-tab.sleeping { opacity: .6; }
 /* More tabs than fit are scrolled to; the button for a new one stays. */
-.ws-shell .ws-new-tab { position: sticky; right: 0; background: var(--bg-sidebar); }
 
 /* Rails and the list of chats */
 .ws-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
@@ -43,19 +42,15 @@
 .ws-sidebar { display: flex; flex-direction: column; height: 100%; }
 .ws-session-actions { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 8px 4px; }
 .ws-session-actions button { display: flex; align-items: center; gap: 11px; height: 36px; padding: 0 10px; border-radius: 11px; text-align: left; }
-.ws-sidebar .ws-session-actions button:hover { background: var(--bg-raised); }
 .ws-session-actions i { color: var(--text-muted); font-size: 16px; }
 .ws-section-label { padding: 6px 14px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
 .ws-projects { flex: 1; min-height: 0; padding: 0 10px 10px 4px; overflow: auto; }
 .ws-project-header { display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 10px; border-radius: 11px; color: var(--text-secondary); text-align: left; }
-.ws-sidebar .ws-project-header:hover { background: var(--bg-raised); color: var(--text-primary); }
 .ws-project-header > i { color: var(--text-muted); font-size: 16px; }
 .ws-project-header > :is(.fa-chevron-down, .fa-chevron-right) { font-size: 13px; }
 .ws-project-header > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-project-header small { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .ws-session-row { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: 36px; margin: 2px 0; padding: 0 6px 0 32px; border-radius: 11px; color: var(--text-secondary); }
-.ws-session-row:hover { background: var(--bg-raised); color: var(--text-primary); }
-.ws-session-row.selected { background: var(--bg-surface); color: var(--text-primary); }
 .ws-session-open { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; height: 100%; text-align: left; }
 .ws-session-open > span:not(.session-time) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-session-row .session-time { flex-shrink: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -73,7 +68,7 @@
 .ws-sidebar .ws-more:hover { background: var(--bg-raised); color: var(--text-primary); }
 .ws-more small { margin-left: 8px; font-size: 12px; }
 .ws-empty { padding: 12px; color: var(--text-muted); line-height: 1.6; }
-.ws-sidebar-resize { position: absolute; top: 0; right: -4px; bottom: 0; z-index: 2; width: 8px; cursor: col-resize; touch-action: none; }
+.ws-sidebar-resize { position: absolute; top: 0; right: -4px; bottom: 0; z-index: 2; width: 8px; cursor: col-resize; }
 
 /* The question before a saved chat goes */
 .ws-delete-confirm { display: flex; flex-direction: column; gap: 12px; margin: 8px; padding: 14px; border-radius: 14px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--ring-soft); font-size: 13px; overflow-wrap: anywhere; }
@@ -82,8 +77,6 @@
 /* Settings */
 .ws-settings-nav { display: flex; flex-direction: column; gap: 2px; height: 100%; padding: 8px 10px 10px 4px; overflow: auto; }
 .ws-settings-nav button { display: flex; flex-shrink: 0; align-items: center; gap: 11px; height: 36px; padding: 0 10px; border-radius: 11px; color: var(--text-secondary); text-align: left; }
-.ws-shell .ws-settings-nav button:hover { background: var(--bg-raised); color: var(--text-primary); }
-.ws-shell .ws-settings-nav .selected { background: var(--bg-surface); color: var(--text-primary); }
 .ws-settings-nav i { width: 1.2em; color: var(--text-muted); font-size: 16px; }
 .ws-settings-content { flex: 1; min-height: 0; overflow: auto; }
 .ws-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: var(--bg-primary); }
@@ -108,10 +101,10 @@
 .ws-compact :is(.ws-main, .ws-sidebar-frame) { grid-area: 2 / 1 / 3 / -1; width: auto; min-width: 0; padding: 0; border-left: 0; }
 .ws-compact :is(.ws-sidebar-resize, .ws-command-search, .ws-logo) { display: none; }
 /* A scroller is the coordinate space for its own plates. */
-:is(.ws-session-tabs, .ws-session-actions, .ws-projects, .ws-settings-nav, .ws-slot-header, .ws-rail, .ws-right-rail) {
+:is(.ws-chat-strip, .ws-window-actions, .ws-session-actions, .ws-projects, .ws-settings-nav, .ws-slot-header, .ws-rail, .ws-right-rail) {
   position: relative;
   isolation: isolate;
 }
-.ws-shell :is(.ws-session-tab, .ws-session-row, .ws-panel-tab, .ws-project-header,
+.ws-shell :is(.ws-chat-strip > .ws-icon, .ws-window-actions > .ws-icon, .ws-session-tab, .ws-session-row, .ws-panel-tab, .ws-project-header,
   .ws-session-actions > button, .ws-settings-nav > button, .ws-rail > button, .ws-slot-header > .ws-icon):is(:hover, .selected),
 .ws-shell .ws-right-rail > .ws-icon:not(.selected):hover { background: transparent; color: var(--text-primary); }

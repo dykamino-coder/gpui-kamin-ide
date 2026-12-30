@@ -1,6 +1,7 @@
 //! Семплы триггеров: тосты, модалки, внешние тосты.
 
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::ds::state::next_id;
 use crate::ui::modal::{Modal, ModalAction};
@@ -23,9 +24,8 @@ pub fn sample_toast_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement
     let mut row = div().flex().flex_wrap().gap(px(m::SPACE_2));
     for (id, label, severity, with_actions) in rows {
         let tx_b = tx.clone();
-        row = row.child(ds_btn(DsBtn::Secondary, id, label, p).on_mouse_down(
-            gpui::MouseButton::Left,
-            move |_, _, _| {
+        row = row.child(
+            ds_btn(DsBtn::Secondary, id, label, p).on_press(move |_, _| {
                 let message = if with_actions {
                     "Pick an action."
                 } else {
@@ -48,8 +48,8 @@ pub fn sample_toast_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement
                     sticky: with_actions,
                     ..Default::default()
                 }));
-            },
-        ));
+            }),
+        );
     }
     row.into_any_element()
 }
@@ -57,7 +57,7 @@ pub fn sample_toast_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement
 pub fn sample_modal_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     let make = |kind: DsBtn, id: &'static str, label: &'static str, modal: Modal| {
         let tx_b = tx.clone();
-        ds_btn(kind, id, label, p).on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+        ds_btn(kind, id, label, p).on_press(move |_, _| {
             let _ = tx_b.try_send(ShellEvent::OpenModal(modal.clone()));
         })
     };
@@ -154,9 +154,8 @@ pub fn sample_external_toast_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> A
     let mut row = div().flex().flex_wrap().gap(px(m::SPACE_2));
     for (id, label, severity, title, message, sticky, actions) in rows {
         let tx_b = tx.clone();
-        row = row.child(ds_btn(DsBtn::Secondary, id, label, p).on_mouse_down(
-            gpui::MouseButton::Left,
-            move |_, _, _| {
+        row = row.child(
+            ds_btn(DsBtn::Secondary, id, label, p).on_press(move |_, _| {
                 // `window.kamin.externalToast.show({...})` — ВНЕШНИЙ тост
                 // (отдельное окно), а не строка внутреннего стека
                 let _ = tx_b.try_send(ShellEvent::ExternalToast(Toast {
@@ -172,8 +171,8 @@ pub fn sample_external_toast_triggers(tx: &Sender<ShellEvent>, p: &Palette) -> A
                     duration_ms: None,
                     sticky,
                 }));
-            },
-        ));
+            }),
+        );
     }
     row.into_any_element()
 }

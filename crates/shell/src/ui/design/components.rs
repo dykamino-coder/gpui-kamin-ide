@@ -94,8 +94,8 @@ pub(crate) fn components_section(
     example!(
         "Navigation",
         "Status bar",
-        "Compact indicators of the current workspace. Values update immediately.",
-        sample_status_items(p)
+        "Hover between indicators. Press the extension count to see a sample notification.",
+        sample_status_items(tx, p)
     );
     example!(
         "Feedback",
@@ -158,9 +158,13 @@ pub(crate) fn components_section(
         "Spring and timing",
         "hover selected row actions layout islands",
     ) {
-        entries.push(super::catalog::details(design, tx, p));
+        if design.query.is_empty() {
+            entries.push(super::showcase::gallery(design, tx, p));
+        } else {
+            entries.push(super::showcase::layout(design, tx, p));
+        }
     }
-    if let Some(results) = super::results::references(design, p) {
+    if let Some(results) = super::results::references(design, tx, p) {
         entries.push(results);
     }
     if let Some(index) = super::directory::directory(design, tx, p) {

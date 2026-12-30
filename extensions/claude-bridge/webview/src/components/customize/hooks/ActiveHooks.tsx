@@ -141,7 +141,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
             title={!sessionId ? 'No connected chat.' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
           />
         )}
-        <div style="position:relative;isolation:isolate">
+        <div data-vertical="" style="position:relative;isolation:isolate">
           <Strip items=".hook-row" />
           {sortedGroups.map(([gkey, g]) => (
             <div key={gkey}>

@@ -43,8 +43,6 @@ pub fn toast() -> Vec<BoxShadow> {
 }
 const MENU_Y: f32 = 4.0;
 const MENU_BLUR: f32 = 16.0;
-/// Keep two blur radii outside a floating strip item during compositing.
-pub(crate) const MENU_BLEED: f32 = MENU_Y + 2.0 * MENU_BLUR;
 
 /// --shadow-dropdown: dark 0 4 16 .5 / light 0 4 16 .16
 pub fn dropdown() -> Vec<BoxShadow> {
@@ -66,9 +64,14 @@ pub fn pop() -> [BoxShadow; 2] {
         inset: false,
     })
 }
+const MINI_Y: f32 = 2.0;
+const MINI_BLUR: f32 = 8.0;
+/// The shadow vertex shader extends each edge by three radii.
+pub(crate) const MINI_BLEED: f32 = MINI_Y + 3.0 * MINI_BLUR;
+
 /// --shadow-mini: dark 0 2 8 .3 / light 0 2 8 .10
 pub fn mini() -> Vec<BoxShadow> {
-    shadow((2.0, 8.0, 0.3), (2.0, 8.0, 0.10))
+    shadow((MINI_Y, MINI_BLUR, 0.3), (MINI_Y, MINI_BLUR, 0.10))
 }
 /// --shadow-bar: dark 0 -4 12 .4 / light 0 -4 12 .10
 pub fn bar() -> Vec<BoxShadow> {

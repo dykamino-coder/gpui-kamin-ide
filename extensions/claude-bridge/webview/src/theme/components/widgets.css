@@ -157,7 +157,7 @@
   display: none; position: fixed;
   padding: 6px;
   background: var(--menu-row-bg); border: 1px solid var(--ring); border-radius: var(--radius-lg);
-  min-width: min(270px, var(--menu-width, 100%)); max-width: var(--menu-width, 100%);
+  min-width: min(max(270px, var(--menu-anchor, 0px)), var(--menu-width, 100%)); max-width: var(--menu-width, 100%);
   width: max-content; overflow-wrap: anywhere; z-index: var(--z-toast-lower);
   /* The width must not depend on the previous left offset when a submenu opens. */
   box-sizing: border-box; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
@@ -174,19 +174,19 @@
 .perm-option:focus-visible,
 .perm-option[aria-expanded="true"] { background: var(--menu-row-bg-highlight); --menu-row-secondary: var(--menu-row-desc-highlight); }
 .perm-option:focus { outline: none; }
-.perm-option:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
-.perm-option-disabled { cursor: default; opacity: 0.5; }
+.perm-option[role]:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+.perm-option-disabled { cursor: default; opacity: var(--disabled-opacity); }
 .perm-option-disabled:hover { background: transparent; --menu-row-secondary: var(--menu-row-desc); }
-.perm-option-icon { width: 16px; text-align: center; color: var(--text-muted); font-size: 16px; }
+.perm-option-icon { width: var(--space-4); text-align: center; color: var(--text-muted); font-size: var(--fs-lg); }
 .perm-option-info { flex: 1; min-width: 0; }
-.perm-option-name { font-size: 13.5px; color: var(--text-primary); font-weight: 450; }
+.perm-option-name { font-size: var(--fs-line); color: var(--text-primary); font-weight: 450; }
 .perm-option-badge {
   margin-left: 6px; padding: 1px 5px; border-radius: var(--radius-xs);
   font-size: var(--fs-xxs); font-weight: 500; color: var(--accent-primary);
   background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
 }
 .perm-option-desc { font-size: 12.3px; line-height: 1.4; color: var(--menu-row-secondary); }
-.perm-option-check { width: 16px; text-align: center; color: var(--text-primary); font-size: 15px; }
+.perm-option-check { width: var(--space-4); text-align: center; color: var(--text-primary); font-size: 15px; }
 
 .send-btn {
   position: relative;
@@ -514,13 +514,6 @@ button.attach-btn { font-size: var(--fs-md); }
 .jsonl-entry-user .entry-text pre::-webkit-scrollbar-thumb:hover {
   background: var(--text-disabled);
 }
-
-/* FilePanel terminal background — dark Windows-Terminal feel on dark
-   theme, slightly softer #262626 on light so the pane doesn't read as a
-   black hole on cream paper. xterm's own theme.background also tracks
-   this via FilePanelTerminal.tsx's render-time `data-theme` check. */
-:root { --term-pane-bg: #0b0c0f; }
-[data-theme="light"] { --term-pane-bg: #262626; }
 
 /* Conversation segment tabs strip — hide the native horizontal scrollbar
    completely. Navigation lives in the chevron buttons rendered next to

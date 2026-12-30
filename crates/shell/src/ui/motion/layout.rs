@@ -101,6 +101,43 @@ pub(crate) fn advance<V: 'static>(window: &Window, cx: &Context<V>) {
     }
 }
 
+/// A local example uses the same trajectory, including a mid-trip reversal.
+/// Sampling it never writes the real window geometry or resizes a guest.
+pub(crate) fn preview(on: bool, window: &mut Window, cx: &mut gpui::App) -> f32 {
+    let to = f32::from(on);
+    if super::large_at_once() {
+        return to;
+    }
+    let now = Instant::now();
+    let state = window.use_keyed_state("design-layout-preview", cx, |_, _| {
+        Cell::new(Trip {
+            start: now,
+            from: to,
+            to,
+        })
+    });
+    let cell = state.read(cx);
+    let trip = cell.get();
+    let shown = trip.sample(now.duration_since(trip.start).as_secs_f32() * 1000.);
+    if trip.to != to {
+        cell.set(Trip {
+            start: now,
+            from: shown,
+            to,
+        });
+    }
+    if (shown - to).abs() * window.scale_factor() * m::ISLAND_RADIUS < 0.5 {
+        cell.set(Trip {
+            start: now,
+            from: to,
+            to,
+        });
+        return to;
+    }
+    super::request(window, window.current_view());
+    shown
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
