@@ -126,7 +126,16 @@ pub(crate) enum Part {
 }
 
 impl Opening {
-    /// Go on by one frame; whether another one is needed.
+    /// The first tick counts too. A transparent first frame paid for
+    /// the entire group without showing any part of the opening.
+    fn begin(&mut self) -> bool {
+        if self.open || self.runs {
+            return false;
+        }
+        self.runs = true;
+        self.advance()
+    }
+
     fn advance(&mut self) -> bool {
         let dt = self.clock.tick();
         self.go_on(dt)
@@ -194,9 +203,7 @@ struct Motor {
 impl Render for Motor {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let mut state = self.bloom.state.borrow_mut();
-        if !state.open && !state.runs {
-            state.runs = true;
-            state.clock.tick();
+        if state.begin() {
             // It may be closed before it has opened.
             let opening = Rc::downgrade(&self.bloom.state);
             go(window, move |_| {
