@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PersistedTabState, TabInfo } from '@kamin/bridge-contracts/types'
-import { failTabsRestore, tabsPersistState, togglePinTab } from './tabs-persist'
+import { applyRestoredState, failTabsRestore, tabsPersistState, togglePinTab } from './tabs-persist'
+import { savedTabsUnread } from './tabs-read'
 import { ghostPinnedTabs, pinnedTabs, tabs } from '../signals/tabs'
 
 const g = globalThis as unknown as { window?: unknown }
@@ -9,6 +10,7 @@ const row = (id: string, conversationId: string) => ({ id, conversationId, label
 
 beforeEach(() => {
   vi.useFakeTimers()
+  savedTabsUnread()
   tabs.value = [row('a', 'conv-a'), row('b', 'conv-b')]
   pinnedTabs.value = new Set()
   ghostPinnedTabs.value = []
@@ -34,4 +36,37 @@ it('a page that could not read the saved pins reads them before it writes, and l
   expect(saved).toHaveLength(1)
   expect(saved[0]!.filter(tab => tab.pinned).map(tab => tab.conversationId).sort()).toEqual(['conv-a', 'conv-b', 'conv-c'])
   expect(tabsPersistState.value.saveError).toBeNull()
+})
+it('a start reply carrying the pins ends the separate read even if every answer to it is lost', async () => {
+  const restoreTabsState = vi.fn(() => new Promise<never>(() => {}))
+  const saveTabsState = vi.fn(async () => ({ ok: true }))
+  g.window = { kaminBridge: { restoreTabsState, saveTabsState } }
+  togglePinTab('b')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(restoreTabsState).toHaveBeenCalledTimes(1)
+  expect(saveTabsState).not.toHaveBeenCalled()
+  applyRestoredState([pin])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(restoreTabsState).toHaveBeenCalledTimes(1)
+  expect(saveTabsState).toHaveBeenCalledTimes(1)
+  expect([...pinnedTabs.peek()].sort()).toEqual(['a', 'b'])
+  expect(tabsPersistState.peek().saveError).toBeNull()
+  expect(tabsPersistState.peek().restoreError).toBeNull()
+})
+
+it('does not retry a pending save under a different account', async () => {
+  let reply!: (rows: PersistedTabState[]) => void
+  const restoreTabsState = vi.fn(() => new Promise<PersistedTabState[]>(resolve => { reply = resolve }))
+  const saveTabsState = vi.fn()
+  g.window = { kaminBridge: { restoreTabsState, saveTabsState } }
+  togglePinTab('b')
+  await vi.advanceTimersByTimeAsync(300)
+  savedTabsUnread()
+  pinnedTabs.value = new Set()
+  applyRestoredState([])
+  reply([pin])
+  await vi.advanceTimersByTimeAsync(70_000)
+  expect(pinnedTabs.peek().size).toBe(0)
+  expect(saveTabsState).not.toHaveBeenCalled()
+  expect(restoreTabsState).toHaveBeenCalledTimes(1)
 })
