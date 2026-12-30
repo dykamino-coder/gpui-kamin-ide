@@ -175,3 +175,22 @@ it('shows a question before work starts and hides elapsed work while a decision 
   expect(box.querySelector('.turn-steps-time')).not.toBeNull()
   expect(box.querySelector('[aria-label="Waiting for you"]')).toBeNull()
 })
+
+it('drops stale activity on disconnect, refusal and retry while retaining the last activity frame', () => {
+  activeTabId.value = 'tab'
+  const change = (status: string, fields = {}) => act(() => {
+    tabs.value = [{ id: 'tab', status, ...fields }] as unknown as typeof tabs.value
+  })
+  change('connected')
+  tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: '' }]])
+  act(() => render(<ActivityStrip rows={[]} />, box))
+  expect(box.textContent).toContain('Working')
+  change('disconnected', { manuallyDisconnected: true })
+  expect(box.textContent).toBe('')
+  change('connecting')
+  expect(box.textContent).toBe('')
+  change('error', { engineRefusal: 'sign-in' })
+  expect(box.textContent).toBe('')
+  change('connected')
+  expect(box.textContent).toContain('Working')
+})

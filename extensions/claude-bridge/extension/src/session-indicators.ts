@@ -67,9 +67,10 @@ export class SessionIndicators {
   // The shell times the working flag. Keep the two inputs independent so
   // resolving a card can resume the clock without a new lifecycle frame.
   private showActivity(tabId: string, row: Row): void {
-    const failed = (row.pending?.bridgeStatus ?? row.last.bridgeStatus) === 'error'
-    const asks = !failed && !!row.asks
-    const working = !failed && !asks && !!row.working
+    const status = row.pending?.bridgeStatus ?? row.last.bridgeStatus
+    const live = !status || status === 'connected'
+    const asks = live && !!row.asks
+    const working = live && !asks && !!row.working
     if ((row.pending?.bridgeAsks ?? row.last.bridgeAsks ?? false) !== asks)
       this.patch(tabId, row).bridgeAsks = asks
     if (row.working !== undefined && (row.pending?.bridgeWorking ?? row.last.bridgeWorking) !== working)

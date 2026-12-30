@@ -1,3 +1,4 @@
+import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
 import { useBridge } from '../../hooks/useBridge'
 import { tabs, activeTabId } from '../../signals/tabs'
@@ -23,7 +24,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
   const activeTab = tabs.value.find((t) => t.id === tabId) ?? null
   const status = (activeTab?.status ?? 'disconnected') as 'connected' | 'connecting' | 'disconnected' | 'error'
   const connected = status === 'connected' || status === 'connecting'
-  const waiting = status !== 'error' && (activeTab?.asks || tabWaiting.value.get(tabId) || hasPendingQuestion(tabId))
+  const waiting = canShowTurnActivity.value && (activeTab?.asks || tabWaiting.value.get(tabId) || hasPendingQuestion(tabId))
   const retryReason = status !== 'connecting' ? undefined
     : activeTab?.refusal === 'session-limit' ? 'Session limit'
     : activeTab?.transportFailure ? shortFailureLabel(activeTab.transportFailure) : undefined

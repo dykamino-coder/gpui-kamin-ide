@@ -1,3 +1,4 @@
+import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
 import { activeTabId, activeSessionTitle, tabs } from '../../signals/tabs'
 import { submissions } from '../../signals/submissions'
@@ -31,10 +32,7 @@ export function ActivityStrip({ rows, results, fold, history }: {
   const tabId = activeTabId.value
   if (!tabId || compactingTabs.value.has(tabId) || generatingImages.value.has(tabId)) return null
   const tab = tabs.value.find(t => t.id === tabId)
-  if (tab?.status === 'error') {
-    // A failure already has a notice. Keep any steps accessible.
-    return fold ? <TurnStepsEntry entry={fold} toolResults={results} /> : null
-  }
+  if (!canShowTurnActivity.value) return null
   const waiting = !!(tab?.asks || tabWaiting.value.get(tabId) || hasPendingQuestion(tabId))
   const working = tabWorking.value.get(tabId)
   // A local submission can precede the first CLI activity frame. The previous
