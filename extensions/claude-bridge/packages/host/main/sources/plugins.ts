@@ -14,8 +14,9 @@ import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { pluginDataDir, splitPluginId } from '../plugins/plugin-id'
 import { collectPluginHooks } from '../plugins/hook-declarations'
 import { assertValidName } from '../validators'
-import { field, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
-import { copyTree } from './tree'
+import { assertCopy, ChangedCopy, field, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
+import { hooksOf, whatRuns } from './settings'
+import { copyTree, readTree } from './tree'
 
 export interface PluginFiles {
   /** The folder of the source: a plugin outside of it stays where it is. */
@@ -48,7 +49,7 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
     const own = objectOf(field(knownMarketplaces(), name))
     return [{
       kind: 'marketplace', id: name, name, description: String(shown.repo ?? shown.url ?? shown.path ?? ''),
-      theirs: mark(entry.source), ours: own.source === undefined ? undefined : mark(own.source),
+      proof: mark([entry, own]), theirs: mark(entry.source), ours: own.source === undefined ? undefined : mark(own.source),
       async take(step) {
         assertValidName(name, 'marketplace name')
         // What Bridge has under this name from before stays usable.
@@ -57,7 +58,10 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
         const copied = isInside(root, from)
         const to = path.join(bridgeHome().marketplaces, name)
         if (copied) await copyTree(from, to, { step })
-        await changeOwn('knownMarketplaces', (known) => put(known, name, { ...entry, installLocation: copied ? to : from } as MarketplaceEntry))
+        await changeOwn('knownMarketplaces', known => {
+          assertCopy(mark, own, objectOf(field(known, name)))
+          put(known, name, { ...entry, installLocation: copied ? to : from } as MarketplaceEntry)
+        })
         return mark(entry.source)
       },
     }]
@@ -74,14 +78,14 @@ const versions = (rows: Row[]): unknown =>
   rows.map((row) => [row.projectPath ?? '', row.version && row.version !== 'unknown' ? row.version : row.gitCommitSha ?? '']).sort()
 
 /** Another copy with the same name may be in use: it stays, and this one gets a name of its own. */
-async function copyFiles(id: string, from: string, { root, form }: PluginFiles, step?: (part: number) => void): Promise<string> {
+async function copyFiles(id: string, from: string, { root, form }: PluginFiles, check: (folder: string) => Promise<void>, step?: (part: number) => void): Promise<string> {
   const { name, marketplace } = splitPluginId(id)
   const parent = cacheParent(name, marketplace)
-  if (!isInside(root, from)) return from
+  if (!isInside(root, from)) { await check(from); return from }
   if (!fs.existsSync(from)) throw new Error(`Its files are not in ${from}`)
   const base = path.join(parent, path.basename(from))
   const to = fs.existsSync(base) ? `${base}-${randomUUID().slice(0, 8)}` : base
-  await copyTree(from, to, { step, change: form && ((copy) => form.change(copy, from)) })
+  await copyTree(from, to, { step, check, change: form && ((copy) => form.change(copy, from)) })
   return to
 }
 
@@ -106,31 +110,58 @@ async function bringValues(id: string, { settings, credentials }: PluginFiles) {
   })
 }
 
-async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows: Row[], own: Row[]): Promise<Found> {
+async function onePlugin(context: Context, files: PluginFiles, id: string, rows: Row[], own: Row[]): Promise<Found> {
   const { name, marketplace } = splitPluginId(id)
+  const { mark } = context
   const { installPath: from } = rows[0]!
   const manifest = files.form ? files.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from))
   const wanted = [
     ...(isObject(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files.installed, one.id).length).map((one) => `plugin/${one.id}`),
   ]
-  const hooks = Object.keys(collectPluginHooks(from, manifest))
+  const events = new Set<string>()
+  const notes = await files.form?.notes(from) ?? []
+  const fingerprints = new Map<string, string>()
+  const inspect = async (folder: string, describe = false) => {
+    const info = files.form ? files.form.manifest(folder) : objectOf(await pluginManifestObjectAsync(folder))
+    const declarations = collectPluginHooks(folder, info)
+    if (describe) {
+      for (const event of Object.keys(declarations)) events.add(event)
+      for (const { matcher, handler } of hooksOf(declarations)) {
+        const label = [rows.length > 1 && folder, matcher, whatRuns(handler)].filter(Boolean).join(' · ')
+        if (label) notes.push(label)
+      }
+    }
+    const script = Object.keys(declarations).length && fs.existsSync(folder) ? (await readTree(folder, context)).print : undefined
+    return mark([info, declarations, script])
+  }
+  for (const { installPath } of rows) fingerprints.set(installPath, await inspect(installPath, true))
+  const hooks = [...events]
+  const proof = mark([rows, own, [...fingerprints], field(objectOf(files.settings.pluginConfigs), id),
+    field(objectOf(files.credentials.pluginSecrets), id)])
+
   const [here, there] = [own[0]?.version, rows[0]!.version]
   return {
-    kind: 'plugin', id, name, needs: wanted, notes: await files.form?.notes(from), ...(hooks.length ? { hooks } : {}),
+    kind: 'plugin', id, name, proof, needs: wanted, notes, ...(hooks.length ? { hooks } : {}),
     ...(here && there && here !== there ? { change: `${here} → ${there}` } : {}),
     off: field(objectOf(files.settings.enabledPlugins), id) === false || undefined,
     description: [marketplace, rows[0]!.version, manifest.description].filter((part) => typeof part === 'string' && part).join(' · '),
     theirs: mark(versions(rows)), ours: own.length ? mark(versions(own)) : undefined,
     async take(step) {
       const moved = new Map<string, string>()
-      for (const { installPath } of rows)
-        if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath, files, step))
+      for (const { installPath } of rows) {
+        if (moved.has(installPath)) continue
+        const check = async (copy: string) => {
+          if (await inspect(copy) !== fingerprints.get(installPath)) throw new ChangedCopy()
+        }
+        moved.set(installPath, await copyFiles(id, installPath, files, check, step))
+      }
       const data = pluginDataDir(id)
       const theirData = files.data && path.join(files.data, path.basename(data))
       if (theirData && fs.existsSync(theirData) && !fs.existsSync(data)) await copyTree(theirData, data)
       await bringValues(id, files)
       await changeOwn('installedPlugins', installed => {
+        assertCopy(mark, own, rowsOf(installed, id))
         const plugins = { ...objectOf(installed.plugins) }
         put(plugins, id, rows.map((row) => ({ ...row, installPath: moved.get(row.installPath) })))
         Object.assign(installed, { version: 2, plugins })

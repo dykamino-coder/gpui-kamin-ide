@@ -49,7 +49,14 @@ export interface SourceItem {
   detail?: string
 }
 
+export interface SourceSelection {
+  operation: string
+  revisions: Record<string, string>
+}
+
 export interface SourceList {
+  /** Opaque fingerprints of the listed source, local copy and effective target. */
+  revisions?: Record<string, string>
   source: SourceId
   items: SourceItem[]
   /** Files that could not be read: what is in them is not in the list. */
@@ -74,6 +81,7 @@ export interface SourceOffer {
 
 /** How far the one transfer is. It belongs to the program: every page hears of it. */
 export interface SourceProgress {
+  operation?: string
   source: SourceId
   done: number
   total: number
@@ -86,6 +94,8 @@ export interface SourceProgress {
 }
 
 export interface SourceTransfer {
+  /** These items changed. Require another choice rather than a blind retry. */
+  review?: string[]
   brought: string[]
   failed: Array<{ key: string; name: string; error: string; detail?: string }>
 }

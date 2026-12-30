@@ -8,6 +8,8 @@ import type { SourcePaths } from './moved-paths'
 export interface Found extends Omit<SourceItem, 'key' | 'state' | 'error'> {
   /** Its name in the source, unique among its kind. */
   id: string
+  /** Additional selection evidence, never sent with the list. */
+  proof?: string
   theirs: string
   /** Missing: Bridge has none. */
   ours?: string
@@ -54,3 +56,11 @@ export const put = (target: Json, name: string, value: unknown): void => {
   Object.defineProperty(target, name, { value, enumerable: true, configurable: true, writable: true })
 }
 export const field = (source: Json, name: string): unknown => Object.hasOwn(source, name) ? source[name] : undefined
+
+/** A local edit after the directory scan must survive the final write too. */
+export class ChangedCopy extends Error {
+  constructor() { super('The source or local copy changed. Review it and select it again.') }
+}
+export function assertCopy(mark: Context['mark'], before: unknown, now: unknown): void {
+  if ((before === undefined) !== (now === undefined) || mark([before]) !== mark([now])) throw new ChangedCopy()
+}

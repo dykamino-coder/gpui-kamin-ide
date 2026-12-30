@@ -12,7 +12,7 @@ import { SourceSummary } from './SourceSummary'
 import { Outcome, SourceTransferBar } from './SourceTransferBar'
 import { QuestionHeader, useQuestionSize } from '../Question'
 import q from '../Question.module.css'
-import { count, wasInUse } from './source-choice'
+import { count, needsChoice, wasInUse } from './source-choice'
 import { useSource } from './useSource'
 import styles from './SourceOffer.module.css'
 
@@ -46,14 +46,15 @@ export function SourceOfferDialog(props: Props): JSX.Element | null {
 
 function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClose }: Props): JSX.Element | null {
   const bridge = useBridge()
-  const view = useSource(from, list, wasInUse)
+  const view = useSource(from, list, item => wasInUse(item) && !needsChoice(item))
   const dialog = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
   const told = useRef<HTMLDivElement>(null)
   // What was offered stays on the plate while it comes and after.
   const selected = () => view.items.filter(({ key }) => view.chosen.has(key) || view.needed.has(key))
   const [offered, setOffered] = useState(selected)
-  const [picking, setPicking] = useState(choosing || !offered.length)
+  const [picking, setPicking] = useState(choosing || !list.items.some(wasInUse))
+  const review = view.items.filter(item => wasInUse(item) && needsChoice(item) && !view.chosen.has(item.key))
   const { result, progress } = view
   const decided = !!result?.brought.length
   const working = !!progress || !!result
@@ -127,11 +128,16 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
                     icon={lost ? 'fa-triangle-exclamation' : result ? 'fa-check' : 'fa-download'}>
                     {view.showProgress ? 'You can close this window and keep working.'
                       : result ? came ? `${count(came, 'item')} ${came === 1 ? 'was' : 'were'} copied to KBridge.` : 'Nothing was copied.'
-                        : offered.length ? `KBridge will copy the items below. Your originals stay in ${from.name}.`
+                        : offered.length || review.length ? `KBridge copies only your selection. Your originals stay in ${from.name}.`
                           : 'Choose the items you want to copy into KBridge.'}
                   </QuestionHeader>
                 </div>
-                {!!offered.length && <SourceSummary items={offered} disabled={working} onOpen={choose} />}
+                {!!offered.length && <SourceSummary items={result ? offered.filter(item => result.brought.includes(item.key)) : offered}
+                  disabled={working} onOpen={choose} />}
+                {!working && review.length > 0 && <>
+                  <p class={styles.review}>Not selected. Review these items individually before bringing them.</p>
+                  <SourceSummary items={review} disabled={false} onOpen={choose} />
+                </>}
                 <div ref={told} class={styles.after}>
                   <p class={view.showProgress || result ? styles.said : undefined}>
                     {replaces && 'Your selection replaces existing versions in KBridge. '}

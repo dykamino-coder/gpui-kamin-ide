@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { expect, it, vi } from 'vitest'
-import { testHome } from './home.test-support'
-import { listSource, takeFromSource } from './transfer'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
+import { listSource } from './transfer'
 
 const { put, json, text, states, keys } = testHome()
 const url = 'https://mcp.example.test/mcp'
@@ -16,7 +16,7 @@ it('brings the connectors of every chat and of one folder', async () => {
   const { items } = await listSource('claude')
   expect(items.map(({ key, description, off }) => [key, description, off])).toEqual([
     ['connector/docs', url, undefined], ['connector/both', 'used', undefined], ['connector/off', 'off', true],
-    ['connector/C:/work/local', 'local --fast — for work', undefined]])
+    ['connector/C:/work/local', 'local --fast — for C:/work', undefined]])
   await takeFromSource('claude', ['connector/docs', 'connector/C:/work/local'])
   expect(json('.kbridge/mcp.json')).toEqual({ mcpServers: { docs: { type: 'http', url } },
     projects: { 'C:/work': { mcpServers: { local: { command: 'local', args: ['--fast'] } } } } })

@@ -3,6 +3,7 @@ import field from '@kamin/bridge-ui/Field.module.css'
 import type { JSX } from 'preact'
 import type { SourceInfo, SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { Button } from '../../ui/Button'
+import { formatReviewText } from '../hooks/hook-approval-display'
 import { canBring, notesOf, sourceName, stateName } from './source-choice'
 import styles from './Sources.module.css'
 
@@ -33,8 +34,8 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
           : <i class={`fas ${item.state === 'same' ? 'fa-check' : 'fa-minus'} ${styles.mark}`} aria-hidden="true" />}
         <span class={styles.text}>
           <span class={styles.name}>{sourceName(item)}</span>
-          {item.description && <span class={item.kind === 'hook' ? styles.command : styles.desc} title={item.description}>{item.description}</span>}
-          {notes.length > 0 && <span class={styles.notes}>{notes.join(' · ')}</span>}
+          {item.description && <span class={item.kind === 'hook' ? styles.command : styles.desc} title={item.description}>{formatReviewText(item.description)}</span>}
+          {notes.length > 0 && <span class={styles.notes}>{notes.map(formatReviewText).join(' · ')}</span>}
           {item.error && <span class={styles.failure}>Was not brought: {item.error}</span>}
           {item.detail && <span class={styles.detail}>{item.detail}</span>}
           {refused && <span class={styles.failure} role="alert">Could not be given up: {refused}</span>}

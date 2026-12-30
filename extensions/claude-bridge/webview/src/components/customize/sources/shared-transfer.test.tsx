@@ -3,14 +3,14 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { SourceItem, SourceList, SourceOffer, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import type { SourceItem, SourceList, SourceOffer, SourceProgress, SourceSelection, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 
 const bridge = vi.hoisted(() => {
   const listeners = new Set<(at: SourceProgress) => void>()
   return {
     getSources: vi.fn(async () => [{ id: 'claude', name: 'Claude Code', folder: '~/.claude' }]),
     listSource: vi.fn<() => Promise<SourceList>>(),
-    takeFromSource: vi.fn<() => Promise<SourceTransfer>>(),
+    takeFromSource: vi.fn<(source: string, keys: string[], selection: SourceSelection) => Promise<SourceTransfer>>(),
     getSourceOffer: vi.fn<() => Promise<SourceOffer>>(),
     putOffSource: vi.fn(async () => {}),
     progress: (at: SourceProgress) => { for (const listener of listeners) listener(at) },
@@ -41,7 +41,11 @@ async function waitForProgress() {
 const show = async (page: preact.JSX.Element) => { await act(() => render(page, root)); await settle() }
 const button = (name: string) => [...root.querySelectorAll('button')].find(({ textContent }) => textContent!.trim() === name)!
 const click = async (name: string) => { await act(() => button(name).click()); await settle() }
-const say = async (progress: SourceProgress) => { await act(() => bridge.progress(progress)); await settle() }
+const operation = () => bridge.takeFromSource.mock.calls.at(-1)?.[2].operation
+const say = async (progress: SourceProgress) => {
+  await act(() => bridge.progress({ operation: operation(), ...progress }))
+  await settle()
+}
 const course = () => root.querySelector('[role=progressbar]')?.textContent
 
 beforeEach(() => {
@@ -92,7 +96,7 @@ it('is not asked about while it runs', async () => {
 it('believes the folder and not a lost answer', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 2, list: listOf(skill('a'), skill('b')) })
   bridge.takeFromSource.mockRejectedValue(new Error('KBridge did not answer in time'))
-  bridge.listSource.mockResolvedValue({ ...listOf(skill('a'), skill('b')), running: at })
+  bridge.listSource.mockImplementation(async () => ({ ...listOf(skill('a'), skill('b')), running: { ...at, operation: operation() } }))
   await show(<SourceOfferModal />)
   await click('Bring 2 items')
   await waitForProgress()
@@ -146,4 +150,28 @@ it('does not flash a waiting sign while opening Sources', async () => {
   bridge.listSource.mockReturnValueOnce(new Promise(() => {}))
   await show(<SourcesPanel />)
   expect(root.querySelector('[role=status], .fa-spin')).toBeNull()
+})
+
+it('does not finish an offer for alpha and beta with a transfer of gamma', async () => {
+  bridge.getSourceOffer.mockResolvedValue({ left: 2, list: listOf(skill('alpha'), skill('beta')) })
+  await show(<SourceOfferModal />)
+  await say({ ...at, operation: 'other', result: { brought: ['skill/gamma'], failed: [] } })
+  expect(button('Bring 2 items')).toBeDefined()
+  expect(button('Done')).toBeUndefined()
+})
+
+it('accepts Retry after the matching terminal event even while the invoke is unresolved', async () => {
+  const list = { ...listOf(skill('a')), revisions: { 'skill/a': 'seen' } }
+  bridge.getSourceOffer.mockResolvedValue({ left: 1, list })
+  bridge.listSource.mockResolvedValue({ ...list, revisions: { 'skill/a': 'replacement' } })
+  await show(<SourceOfferModal />)
+  await click('Bring 1 item')
+  const first = operation()
+  await say({ ...at, result: { brought: [], failed: [{ key: 'skill/a', name: 'a', error: 'busy' }] } })
+  await click('Retry')
+  expect(bridge.takeFromSource).toHaveBeenCalledTimes(2)
+  expect(operation()).not.toBe(first)
+  expect(bridge.takeFromSource.mock.calls[1]?.[2]?.revisions).toEqual(list.revisions)
+  await say({ ...at, operation: first, result: { brought: ['skill/a'], failed: [] } })
+  expect(button('Done')).toBeUndefined()
 })

@@ -1,5 +1,5 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import type { SourceId, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import type { SourceId, SourceProgress, SourceSelection, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { pluginStateChanged } from '../plugins/plugin-state'
 import { inWords } from '../sources/failure'
 import { giveUp, offerFrom, putOff } from '../sources/offer'
@@ -21,14 +21,14 @@ export function registerSourcesIPC({ reload, firstUse, tell }: SourcesHost): voi
   const leaving: SourceId[] = []
   const now = (source: SourceId) => running?.source === source ? { running } : {}
 
-  async function take(source: SourceId, keys: string[]): Promise<SourceTransfer> {
+  async function take(source: SourceId, keys: string[], selection: SourceSelection): Promise<SourceTransfer> {
     if (running) throw new Error('Things are being brought already. Wait until that has ended.')
     let last: SourceProgress = { source, done: 0, total: keys.length, name: '' }
-    const at = (progress: SourceProgress) => { running = last = progress; tell(progress) }
+    const at = (progress: SourceProgress) => { running = last = { ...progress, operation: selection?.operation }; tell(last) }
     at(last)
     let end: Pick<SourceProgress, 'result' | 'error'> = {}
     try {
-      const result = await takeFromSource(source, keys, at)
+      const result = await takeFromSource(source, keys, at, selection?.revisions)
       end = { result }
       return result
     } catch (error) {
@@ -58,5 +58,5 @@ export function registerSourcesIPC({ reload, firstUse, tell }: SourcesHost): voi
     try { await giveUp(source, keys) } catch (error) { throw inWords(error) }
     void reload()
   })
-  ipcMain.handle('sources:take', (_event: IpcMainInvokeEvent, source: SourceId, keys: string[]) => take(source, keys))
+  ipcMain.handle('sources:take', (_event: IpcMainInvokeEvent, source: SourceId, keys: string[], selection: SourceSelection) => take(source, keys, selection))
 }

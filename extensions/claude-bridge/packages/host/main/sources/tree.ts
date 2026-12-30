@@ -105,6 +105,7 @@ async function eachAtOnce<T>(all: readonly T[], work: (one: T) => Promise<void>)
 }
 
 interface CopyOptions {
+  check?: (copy: string) => Promise<void>
   /** What is done to the copy before it gets its name. */
   change?: ((copy: string) => Promise<void>) | undefined
   /** How much of it is there, 0 to 1. */
@@ -112,7 +113,7 @@ interface CopyOptions {
 }
 
 /** Copies a file or a folder and puts it in the place of `to`. */
-export async function copyTree(from: string, to: string, { change, step }: CopyOptions = {}): Promise<void> {
+export async function copyTree(from: string, to: string, { change, step, check }: CopyOptions = {}): Promise<void> {
   const files = await filesOf(from, () => true)
   const total = files.reduce((sum, { size }) => sum + size, 0)
   const part = path.join(incoming(), randomUUID())
@@ -130,6 +131,7 @@ export async function copyTree(from: string, to: string, { change, step }: CopyO
       else await fs.promises.copyFile(full, target)
       step?.((copied += size) / (total || 1))
     })
+    await check?.(part)
     await change?.(part)
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
     const replaced = part + REPLACED

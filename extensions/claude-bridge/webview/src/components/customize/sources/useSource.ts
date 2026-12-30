@@ -2,7 +2,7 @@ import { useLongWait } from '../../../lib/wait-clock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceItem, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { useBridge } from '../../../hooks/useBridge'
-import { neededBy, type SourceFilter } from './source-choice'
+import { neededBy, needsChoice, type SourceFilter } from './source-choice'
 import { ownErrors } from '../../../lib/own-errors'
 
 const text = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -15,6 +15,8 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   const [filter, setFilter] = useState<SourceFilter>('all')
   const [query, setQuery] = useState('')
   const [list, setList] = useState(given)
+  const currentList = useRef(list)
+  currentList.current = list
   const [error, setError] = useState<string>()
   const [reading, setReading] = useState(false)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(given?.items.filter(before).map(({ key }) => key)))
@@ -24,11 +26,12 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
   const [refused, setRefused] = useState<{ key: string; error: string }>()
   const [shown, setShown] = useState<{ key: string }>()
   const runs = useRef(0)
+  const submitted = useRef<Record<string, string>>({})
   const items = list?.items ?? []
   const needed = useMemo(() => neededBy(items, chosen), [list, chosen])
 
   /** Begun here: its answer comes to `take`. */
-  const own = useRef(false)
+  const own = useRef<{ operation: string; keys: string[] } | null>(null)
 
   /** What the list is now; undefined when it could not be read or a later reading took its place. */
   const load = useCallback(async (): Promise<SourceList | undefined> => {
@@ -37,7 +40,9 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
     try {
       const next = await ownErrors(bridge).listSource(source)
       if (run !== runs.current) return
-      const there = new Set(next.items.map(({ key }) => key))
+      // A refresh must not carry a checkmark over a replacement with the same key.
+      const there = new Set(next.items.map(({ key }) => key).filter(key =>
+        !currentList.current?.revisions || next.revisions?.[key] === currentList.current.revisions[key]))
       setList(next)
       setProgress(next.running)
       setChosen(current => new Set([...current].filter(key => there.has(key))))
@@ -50,48 +55,60 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
     }
   }, [bridge, source])
 
-  // One transfer for the whole program: begun in another window, it is shown here all the same.
-  useEffect(() => bridge.onSourceProgress((at) => {
-    if (at.source !== source) return
-    if (!at.result && !at.error) return setProgress(at)
-    if (own.current && !at.result) return
+  function finish(result: SourceTransfer): void {
+    own.current = null
     setProgress(undefined)
-    if (at.error) return setError(at.error)
-    const { brought } = at.result!
-    setResult(at.result)
-    setChosen(current => new Set([...current].filter(key => !brought.includes(key))))
-    if (!own.current) void load()
-  }), [bridge, source, load])
+    setResult(result)
+    const remove = new Set([...result.brought, ...result.review ?? []])
+    setChosen(current => new Set([...current].filter(key => !remove.has(key))))
+  }
 
-  /** What of it came; undefined when no answer tells it. */
-  async function take(keys: string[]): Promise<SourceTransfer | undefined> {
+  // The terminal event can precede the invoke reply. Only one may finish this
+  // operation. Another panel's work never becomes this question's receipt.
+  useEffect(() => bridge.onSourceProgress(at => {
+    if (at.source !== source) return
+    const run = own.current
+    if (run && at.operation !== run.operation) return
+    if (!run && given) return
+    if (!at.result && !at.error) return setProgress(at)
+    if (at.error) {
+      setProgress(undefined)
+      if (run) finish({ brought: [], failed: run.keys.map(key => ({ key, name: key, error: at.error! })) })
+      else setError(at.error)
+    } else if (run) finish(at.result!)
+    else {
+      setProgress(undefined)
+      if (at.result) setResult(at.result)
+    }
+    if (!given || at.result?.review?.length || at.result?.failed.length) void load()
+  }), [bridge, source, load, given])
+
+  async function take(keys: string[], retry = false): Promise<SourceTransfer | undefined> {
     if (own.current || progress || reading) return
-    own.current = true
-    setProgress({ source, done: 0, total: keys.length, name: '' })
+    const operation = crypto.getRandomValues(new Uint32Array(4)).join('-')
+    const run = own.current = { operation, keys }
+    const revisions = retry ? submitted.current : Object.fromEntries(keys.map(key => [key, list?.revisions?.[key] ?? '']))
+    submitted.current = revisions
+    ++runs.current
+    setProgress({ source, operation, done: 0, total: keys.length, name: '' })
     setResult(undefined)
     setRefused(undefined)
     try {
-      const done = await ownErrors(bridge).takeFromSource(source, keys)
-      setResult(done)
-      setChosen(current => new Set([...current].filter(key => !keys.includes(key))))
-      setProgress(undefined)
+      const done = await ownErrors(bridge).takeFromSource(source, keys, { operation, revisions })
+      if (own.current !== run) return
+      finish(done)
       await load()
       return done
     } catch (failure) {
-      // The answer was lost, not the transfer: it goes on without this page, and the folder tells what came.
-      own.current = false
+      if (own.current !== run) return
       const now = await load()
-      if (now?.running) return undefined
-      setProgress(undefined)
+      if (own.current !== run || now?.running?.operation === operation) return
       const came = new Set(now?.items.filter(({ state }) => state === 'same').map(({ key }) => key))
       const failed = keys.filter(key => !came.has(key))
-      setResult({
+      finish({
         brought: keys.filter(key => came.has(key)),
         failed: failed.map(key => ({ key, name: items.find(item => item.key === key)?.name ?? key, error: text(failure) })),
       })
-      return undefined
-    } finally {
-      own.current = false
     }
   }
 
@@ -115,13 +132,21 @@ export function useSource(from: SourceInfo, given?: SourceList, before: (item: S
 
   /** Brings the row of an item into view, whatever is searched for now; without one, the list from its start. */
   function reveal(key?: string): void {
+    if (result?.review?.length) setResult(undefined)
     setFilter('all')
     setQuery('')
     setShown(key === undefined ? undefined : { key })
   }
 
   const keys = [...new Set([...chosen, ...needed.keys()])]
-  return { from, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading: reading, load, chosen, choose, needed, keys, progress, showProgress, result, refused, take, leave }
+  const included = new Set(keys)
+  const byKey = new Map(items.map(item => [item.key, item]))
+  const missing = items.filter(item => included.has(item.key)).flatMap(item => (item.needs ?? []).filter(key => {
+    const other = byKey.get(key)
+    return !included.has(key) && other?.state !== 'same' && (item.kind === 'hook' || item.kind === 'connector' ||
+      item.kind === 'setting' || other && needsChoice(other))
+  }))[0]
+  return { from, missing, filter, setFilter, query, setQuery, shown, reveal, list, items, error, loading: reading, load, chosen, choose, needed, keys, progress, showProgress, result, refused, take, leave }
 }
 
 export type SourceView = ReturnType<typeof useSource>

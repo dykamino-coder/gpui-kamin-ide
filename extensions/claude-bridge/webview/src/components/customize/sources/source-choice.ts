@@ -43,7 +43,11 @@ export function found(item: SourceItem, query: string): boolean {
 export const canBring = ({ state }: SourceItem): boolean => state !== 'same' && state !== 'gone'
 
 /** Replaces nothing of the person's own: may be chosen many at once. */
-export const replacesNothing = ({ state }: SourceItem): boolean => state === 'new' || state === 'changed'
+export const needsChoice = (item: SourceItem): boolean =>
+  runsByItself(item) || item.kind === 'connector' || item.kind === 'setting' || item.kind === 'sign-in'
+
+export const replacesNothing = (item: SourceItem): boolean =>
+  !needsChoice(item) && (item.state === 'new' || item.state === 'changed')
 
 /** Turned on there, so what Bridge used while it still read that folder. */
 export const wasInUse = ({ state, off }: SourceItem): boolean => state === 'new' && !off
@@ -57,7 +61,7 @@ export function neededBy(items: SourceItem[], chosen: ReadonlySet<string>): Map<
   for (const item of open) {
     for (const key of item.needs ?? []) {
       const other = byKey.get(key)
-      if (!other || (other.state !== 'new' && other.state !== 'removed')) continue
+      if (!other || needsChoice(other) || (other.state !== 'new' && other.state !== 'removed')) continue
       const names = needed.get(key)
       if (names) names.push(item.name)
       else {
@@ -73,7 +77,7 @@ export function neededBy(items: SourceItem[], chosen: ReadonlySet<string>): Map<
 export const runsByItself = ({ kind, hooks }: SourceItem): boolean => kind === 'hook' || !!hooks?.length
 
 /** The kinds a person knows by name; the others stand together in one line. */
-const NAMED: readonly SourceItemKind[] = ['plugin', 'hook', 'skill', 'connector']
+const NAMED: readonly SourceItemKind[] = ['plugin', 'hook', 'skill', 'connector', 'setting', 'sign-in']
 
 export interface SummaryLine { title: string; icon: string; about: string; items: SourceItem[] }
 
@@ -82,12 +86,14 @@ export function summaryOf(items: SourceItem[], reviewing = true): SummaryLine[] 
   const groups = GROUPS.map(group => ({ ...group, items: items.filter(({ kind }) => kind === group.kind) })).filter(group => group.items.length > 0)
   const named = groups.filter(({ kind }) => NAMED.includes(kind))
   const others = groups.filter(({ kind }) => !NAMED.includes(kind))
-  const names = (rows: SourceItem[]) => rows.slice(0, 3).map(sourceName).join(', ')
+  const names = (rows: SourceItem[]) => rows.some(needsChoice)
+    ? rows.map(item => [sourceName(item), item.description, ...item.notes ?? []].filter((value): value is string => !!value).map(formatReviewText).join(' · ')).join('\n')
+    : rows.slice(0, 3).map(sourceName).join(', ')
     + (rows.length > 3 ? ` and ${rows.length - 3} more` : '')
   const line = ({ kind, title, icon, items: own }: (typeof groups)[number]): SummaryLine => ({
     title, icon, items: own,
     about: kind === 'hook'
-      ? reviewing ? 'Run commands automatically. Only bring hooks you trust.' : names(own)
+      ? reviewing ? `Only bring hooks you trust.\n${names(own)}` : names(own)
       : reviewing && own.some(runsByItself) && !items.some(item => item.kind === 'hook')
         ? `${names(own)}. Only bring plugins you trust. They can run commands automatically.` : names(own),
   })

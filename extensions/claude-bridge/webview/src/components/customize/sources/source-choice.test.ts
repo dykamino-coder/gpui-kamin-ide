@@ -47,7 +47,7 @@ it('says what bringing it means', () => {
 it('sums up what there is in a few lines, each with its things', () => {
   const lines = summaryOf([item('rule/style'), item('skill/review'), item('hook/1', 'new', { description: 'node guard.mjs' }), item('skill/deploy'), item('agent/tester')])
   expect(lines.map(({ title, about, items: own }) => [title, about, own.length])).toEqual([
-    ['Hooks', 'Run commands automatically. Only bring hooks you trust.', 1], ['Skills', 'review, deploy', 2], ['And more', 'Agents, Rules', 2],
+    ['Hooks', expect.stringContaining('node guard.mjs'), 1], ['Skills', 'review, deploy', 2], ['And more', 'Agents, Rules', 2],
   ])
   expect(summaryOf([item('rule/style')]).map(({ title }) => title)).toEqual(['Rules'])
 })
@@ -74,4 +74,11 @@ it('describes a particular file operation only when the source supplies its matc
   expect(found(write, 'writing')).toBe(true)
   expect(found(write, 'PostToolUse')).toBe(true)
   expect(sourceName(item('hook/b', 'new', { name: 'Custom · x · y' }))).toBe('Custom · x · y')
+})
+
+it('names every server, its target and each project agreement in the short offer', () => {
+  const rows = ['one', 'two', 'three', 'four'].map(name => item('connector/' + name, 'new', { description: 'run-' + name }))
+  const lines = summaryOf([...rows, item('setting/project-connectors', 'new', { notes: ['Project A — Allow all project servers: true'] }), item('rule/a')])
+  expect(lines[0]!.about).toContain('four · run-four')
+  expect(lines.map(line => line.about).join(' ')).toContain('Project A — Allow all project servers: true')
 })

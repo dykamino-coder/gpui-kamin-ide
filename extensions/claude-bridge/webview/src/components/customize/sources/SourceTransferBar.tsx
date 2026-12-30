@@ -39,7 +39,8 @@ export function Outcome({ view, told = false, onShow = view.reveal }: { view: So
       {failed.length > 0 && (
         <div class={styles.buttons}>
           {first && <Button variant="ghost" onClick={() => onShow(first.key)}>Show</Button>}
-          <Button icon="fa-rotate" disabled={view.loading} onClick={() => void view.take(failed.map(({ key }) => key))}>Retry</Button>
+          {result.review?.length ? <Button disabled={view.loading} onClick={() => onShow(result.review![0]!)}>Review changes</Button>
+            : <Button icon="fa-rotate" disabled={view.loading} onClick={() => void view.take(failed.map(({ key }) => key), true)}>Retry</Button>}
         </div>
       )}
     </div>
@@ -64,12 +65,13 @@ interface Props {
 
 /** The end of the list: the result, the course of a transfer, and one button. */
 export function SourceTransferBar({ view, children, onDone, onBring, onLeave, class: extra, start, outcome = true }: Props): JSX.Element {
-  const { progress, keys, chosen, items, result } = view
+  const { progress, keys, chosen, items, result, missing } = view
   // Told elsewhere, a failure has its own buttons there.
   const done = onDone && (outcome ? !!result?.brought.length && !result.failed.length && !keys.length : !!result)
   const free = items.filter(replacesNothing).map(({ key }) => key)
   return (
     <div class={[styles.bar, extra].filter(Boolean).join(' ')}>
+      {missing && <div role="status" class={styles.warning}>Select {missing} first. Its local copy is missing or different.</div>}
       {outcome && <Outcome view={view} />}
       {progress && view.showProgress
         ? (
@@ -89,7 +91,7 @@ export function SourceTransferBar({ view, children, onDone, onBring, onLeave, cl
               : (
                 <>
                   {children}
-                  <Button variant="primary" disabled={!!progress || view.loading || keys.length === 0} onClick={onBring}>
+                  <Button variant="primary" disabled={!!progress || view.loading || !!missing || keys.length === 0} onClick={onBring}>
                     {keys.length ? `Bring ${count(keys.length, 'item')}` : 'Bring'}
                   </Button>
                 </>

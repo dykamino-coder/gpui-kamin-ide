@@ -22,7 +22,7 @@
 .kindText { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .kindName { font-size: var(--fs-sm); font-weight: 560; }
 .size { margin-left: 4px; color: var(--text-muted); font-size: var(--fs-tab); font-weight: 400; font-variant-numeric: tabular-nums; }
-.about { overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--fs-tab); }
+.about { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--fs-tab); }
 .kind > .open { width: auto; font-size: var(--fs-xs); }
 .kind:disabled > .open { visibility: hidden; }
 .after { display: grid; align-items: start; margin-top: var(--space-4); font-size: var(--fs-tab); }
@@ -33,3 +33,5 @@
   .kind { padding: var(--space-3); gap: var(--space-2); }
   .pickHead { padding: var(--space-4); }
 }
+
+.review { margin-block: var(--space-4) var(--space-2); color: var(--text-secondary); font-size: var(--fs-sm); }
