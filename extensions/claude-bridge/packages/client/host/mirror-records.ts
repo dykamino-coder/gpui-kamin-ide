@@ -35,12 +35,12 @@ export function contiguous<T extends { _pos?: number; _posEnd?: number }>(sorted
 
 /** The rows of `sorted` after its last hole. */
 export function newestRun<T extends { _pos?: number; _posEnd?: number }>(sorted: readonly T[]): readonly T[] {
-  let run = sorted
-  for (;;) {
-    const joined = contiguous(run, run[0]?._pos ?? 0)
-    if (joined.length === run.length) return run
-    run = run.slice(joined.length)
+  for (let i = sorted.length - 1; i > 0; i--) {
+    const previous = sorted[i - 1]!
+    const end = previous._posEnd ?? previous._pos! + byteLength(JSON.stringify(previous)) + 1
+    if (sorted[i]!._pos! - end > MAX_APPEND_GAP_BYTES) return sorted.slice(i)
   }
+  return sorted
 }
 
 export interface MirrorCursor {
