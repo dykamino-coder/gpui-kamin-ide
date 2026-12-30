@@ -19,7 +19,7 @@ import type { PersonWaits } from './person-waits'
 export class AntigravityTranscript extends AntigravityProjectionLog {
   private readonly native: NativeTranscriptFile
   private readonly media = new StepMediaReader()
-  private readonly stream = new AntigravityStepStream()
+  private readonly stream = new AntigravityStepStream(() => this.ledger.lastCommitted)
   streaming?: Parameters<AntigravityStepStream['project']>[2]
   thinking?: (index: number) => { thinkingDurationMs?: number; thinkingExpanded?: boolean }
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
@@ -81,11 +81,9 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
   get bytesRead(): number {
     return this.native.bytesRead
   }
-
   get residentSteps(): number {
     return this.ledger.resident + (this.previous?.resident ?? 0)
   }
-
   drain(): void {
     if (this.reload) {
       this.loadCheckpoint()
@@ -239,12 +237,14 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
       turnNote: (uuid, text, level, interrupted = false) => {
         if (this.claimTurnNote(level, interrupted)) write(this.noteEntry(uuid, text, level, interrupted, row))
       },
-      turnStarted: () => this.beginTurn(),
+      turnStarted: (uuid) => {
+        this.stream.turn(uuid, index)
+        this.beginTurn()
+      },
       compactTrigger: () => this.compactTrigger?.() ?? 'auto',
       diagnostic: this.diagnostic,
     } satisfies StepContext
-    if (unfinished) {
-      if (index !== null && !this.ledger.has(index) && this.streaming) this.stream.project(row, context, this.streaming)
-    } else projectStep(row, context)
+    if (!unfinished) return projectStep(row, context)
+    if (index !== null && !this.ledger.has(index) && this.streaming) this.stream.project(row, context, this.streaming)
   }
 }

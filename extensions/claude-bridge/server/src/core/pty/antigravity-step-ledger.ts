@@ -133,6 +133,11 @@ export class StepLedger {
     })
   }
 
+  /** Highest step committed on the current branch, before this batch. */
+  get lastCommitted(): number {
+    return Math.min(this.lastIndex, this.cutoff - 1)
+  }
+
   has(index: number): boolean {
     return this.get(index) !== undefined
   }

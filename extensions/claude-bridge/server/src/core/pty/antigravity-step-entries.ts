@@ -36,7 +36,7 @@ export interface StepContext {
   /** Writes an entry; `chain` false — bookkeeping that does not become the parent. */
   write(entry: AntigravityEntry, chain?: boolean): void
   turnNote(uuid: string, text: string, level: NoteLevel, interrupted?: boolean): void
-  turnStarted(): void
+  turnStarted(uuid: string): void
   compactTrigger?(): 'manual' | 'auto'
   resolvedMedia?: ContentBlock[]
   diagnostic(reason: string): void
@@ -130,18 +130,20 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   switch (kind ?? 'tool') {
     case 'silent':
       return
-    case 'user':
+    case 'user': {
       closeCalls()
       if (ctx.jobs) delete ctx.jobs.renderedFiles
-      ctx.turnStarted()
+      const uuid = id()
+      ctx.turnStarted(uuid)
       write({
-        ...base(id(), 'user'),
+        ...base(uuid, 'user'),
         message: {
           role: 'user',
           content: [{ type: 'text', text: userRequest(text, ctx.modeCommands) }, ...mediaBlocks()],
         },
       })
       return
+    }
     case 'planner': {
       closeCalls()
       const blocks: ContentBlock[] = []

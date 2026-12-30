@@ -7,7 +7,16 @@ export class AntigravityStepStream {
   private releases = new Map<number, () => void>()
   private latest = new Map<number, string>()
 
+  private prompt?: { uuid: string; index: number | null }
+
+  constructor(private readonly lastCommitted: () => number) {}
+
+  turn(uuid: string, index: number | null) {
+    this.prompt = { uuid, index }
+  }
+
   clear(): void {
+    this.prompt = undefined
     for (const index of this.latest.keys()) this.finish(index)
   }
   finish(index: number): void {
@@ -20,11 +29,16 @@ export class AntigravityStepStream {
     row: Record<string, unknown> & { type: string; status: string },
     ctx: StepContext,
     publish: (
-      entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number },
+      entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number; previewQuestion?: string },
       index: number,
     ) => void | (() => void),
   ): void {
     if (ctx.index === null || row.type !== 'PLANNER_RESPONSE') return
+    // An older planner update may trail a new prompt in the database.
+    if (this.prompt?.index != null && ctx.index <= this.prompt.index) return
+    // After reopen, before the first new input, the current parent may
+    // already belong to a newer question than this database snapshot.
+    if (!this.prompt && !this.latest.has(ctx.index) && ctx.index <= this.lastCommitted()) return
     const digest = createHash('sha256').update(JSON.stringify(row)).digest('hex')
     if (this.latest.get(ctx.index) === digest) return
     this.latest.set(ctx.index, digest)
@@ -39,6 +53,7 @@ export class AntigravityStepStream {
         const release = publish(
           {
             ...entry,
+            ...(this.prompt && { previewQuestion: this.prompt.uuid }),
             uuid: `stream-${entry.uuid}`,
             __streaming: true,
             __streamingActiveBlock: entry.message.content.length - 1,
