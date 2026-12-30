@@ -16,6 +16,7 @@ import { loadWebviewHtml, PAGES_DIR } from "./webview-html"
 import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
+import { transferStatusBar } from './transfer-status-bar'
 import { SessionsBridge } from "./sessions-bridge"
 import { installNativeSessionTitles } from "./native-session-titles"
 import type { INVOKE } from '@kamin/bridge-contracts/page-channels'
@@ -68,7 +69,10 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   const openTools = (): void => { void vscode.commands.executeCommand('claudeBridgePlanView.focus') }
 
+  const transfer = transferStatusBar()
+  context.subscriptions.push(transfer)
   const host = new BridgeHost(context, {
+    onTransfer: transfer.show,
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
     onOpenChat: openChat,

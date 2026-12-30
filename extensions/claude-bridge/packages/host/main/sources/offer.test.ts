@@ -95,7 +95,7 @@ it('stops the tools for a chosen hook that did not come, until it is given up', 
   const [hook] = await keys()
   expect((await takeFromSource('claude', [hook!])).failed).toHaveLength(1)
   put('.kbridge/settings.json', {})
-  expect(userSettingsText()).toContain('The hook PreToolUse · Bash you chose is not in Bridge')
+  expect(userSettingsText()).toContain('The hook PreToolUse · Bash you chose is not in KBridge')
   // It is gone from the source: it still has a row, to be given up there.
   put('.claude/settings.json', {})
   expect((await listSource('claude')).items).toEqual([{ key: hook, kind: 'hook', name: 'PreToolUse · Bash', state: 'gone', error: expect.any(String) }])

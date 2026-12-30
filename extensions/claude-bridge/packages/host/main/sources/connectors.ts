@@ -84,7 +84,7 @@ function findSignIns({ mark }: Context, signIns: SignIn[], connectors: Found[], 
     const here = field(objectOf(readOwn('credentials').mcpOAuth), key)
     const needs = connectors.filter(({ id }) => addressOf.get(id) === address(entry.serverUrl)).map(({ id }) => `connector/${id}`)
     return {
-      kind: 'sign-in', id: key, name: String(entry.serverName), description: `Made in Bridge for ${entry.serverUrl}`, needs,
+      kind: 'sign-in', id: key, name: String(entry.serverName), description: `Made in KBridge for ${entry.serverUrl}`, needs,
       theirs: mark(entry), ours: signedIn({ key, entry: objectOf(here), mine: true }) ? mark(here) : undefined,
       async take() {
         await changeOwn('credentials', (own) => put(inside(own, 'mcpOAuth'), key, entry))

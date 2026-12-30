@@ -48,7 +48,7 @@ export interface AboutHook { off?: boolean; notes?: string[] }
 const notRunIn = (event: string): string[] => {
   const all = isHookEvent(event) ? hookSupportRow(event) : []
   const without = all.filter(({ mode }) => mode === 'unavailable').map(({ engine }) => engine)
-  if (without.length === all.length) return ['No engine in Bridge runs it']
+  if (without.length === all.length) return ['No engine in KBridge runs it']
   return without.length ? [`${without.join(' and ')} ${without.length === 1 ? 'does' : 'do'} not run it`] : []
 }
 

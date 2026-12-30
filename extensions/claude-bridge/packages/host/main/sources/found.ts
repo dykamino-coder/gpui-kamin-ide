@@ -13,8 +13,9 @@ export interface Found extends Omit<SourceItem, 'key' | 'state' | 'error'> {
   ours?: string
   /** The id it was brought under before, when the source gave it another. */
   was?: string
-  /** Brings it, in place of Bridge's own. Returns the fingerprint of what is here now. */
-  take(): string | Promise<string>
+  /** Brings it, in place of Bridge's own. Returns the fingerprint of what is here now.
+   *  `step`: how much of its files is there, 0 to 1. */
+  take(step?: (part: number) => void): string | Promise<string>
 }
 
 export interface Context {

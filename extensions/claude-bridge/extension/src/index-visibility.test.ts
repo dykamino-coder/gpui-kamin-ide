@@ -39,6 +39,7 @@ vi.mock('./sessions-bridge', () => ({ SessionsBridge: class { install() {} } }))
 vi.mock('./webview-html', () => ({ loadWebviewHtml: () => '', PAGES_DIR: 'pages' }))
 vi.mock('./editor-context', () => ({ installEditorContext: vi.fn() }))
 vi.mock('./mcp-status-bar', () => ({ installMcpStatusBar: vi.fn() }))
+vi.mock('./transfer-status-bar', () => ({ transferStatusBar: vi.fn(() => ({ dispose() {}, show() {} })) }))
 vi.mock('./native-session-titles', () => ({ installNativeSessionTitles: vi.fn() }))
 
 it('seeds visibility and tracks each retained Customize view until disposal', () => {

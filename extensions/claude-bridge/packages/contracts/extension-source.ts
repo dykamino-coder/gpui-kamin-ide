@@ -56,6 +56,8 @@ export interface SourceList {
   unreadable: Array<{ file: string; error: string }>
   /** What the person has there that Bridge has no place for. */
   stays?: string[]
+  /** The transfer that goes on now. */
+  running?: SourceProgress
 }
 
 /** What to ask a person at a start. */
@@ -66,9 +68,22 @@ export interface SourceOffer {
   list?: SourceList
   /** Bridge was not used here before. */
   fresh?: boolean
+  /** The transfer that goes on now: it was answered. */
+  running?: SourceProgress
 }
 
-export interface SourceProgress { source: SourceId; done: number; total: number; name: string }
+/** How far the one transfer is. It belongs to the program: every page hears of it. */
+export interface SourceProgress {
+  source: SourceId
+  done: number
+  total: number
+  /** What comes now, and how much of it is there (0 to 1). */
+  name: string
+  part?: number
+  /** It has ended with this, or could not run at all. */
+  result?: SourceTransfer
+  error?: string
+}
 
 export interface SourceTransfer {
   brought: string[]

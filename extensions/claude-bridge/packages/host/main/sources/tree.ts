@@ -86,22 +86,50 @@ export async function clearIncoming(): Promise<void> {
   await fs.promises.rm(folder, { recursive: true, force: true })
 }
 
-/** Copies a file or a folder and puts it in the place of `to`. `change`: what is done to the copy before. */
-export async function copyTree(from: string, to: string, change?: (copy: string) => Promise<void>): Promise<void> {
+/** Thousands of small files: most of the time of each is spent waiting for the disk. */
+const AT_ONCE = 16
+
+/** The first failure stops the rest; it is thrown when nothing is being written any more. */
+async function eachAtOnce<T>(all: readonly T[], work: (one: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const ended = await Promise.allSettled(Array.from({ length: Math.min(AT_ONCE, all.length) }, async () => {
+    while (next < all.length) {
+      try { await work(all[next++]!) } catch (error) {
+        next = all.length
+        throw error
+      }
+    }
+  }))
+  const failed = ended.find(({ status }) => status === 'rejected')
+  if (failed) throw (failed as PromiseRejectedResult).reason
+}
+
+interface CopyOptions {
+  /** What is done to the copy before it gets its name. */
+  change?: ((copy: string) => Promise<void>) | undefined
+  /** How much of it is there, 0 to 1. */
+  step?: ((part: number) => void) | undefined
+}
+
+/** Copies a file or a folder and puts it in the place of `to`. */
+export async function copyTree(from: string, to: string, { change, step }: CopyOptions = {}): Promise<void> {
   const files = await filesOf(from, () => true)
+  const total = files.reduce((sum, { size }) => sum + size, 0)
   const part = path.join(incoming(), randomUUID())
   await fs.promises.mkdir(incoming(), { recursive: true })
-  await requireSpace(incoming(), files.reduce((sum, { size }) => sum + size, 0))
+  await requireSpace(incoming(), total)
   try {
     if ((await fs.promises.stat(from)).isDirectory()) await fs.promises.mkdir(part)
-    for (const { full, relative, link } of files) {
+    for (const folder of new Set(files.map(({ relative }) => path.dirname(path.join(part, relative))))) await fs.promises.mkdir(folder, { recursive: true })
+    let copied = 0
+    await eachAtOnce(files, async ({ full, relative, size, link }) => {
       const target = path.join(part, relative)
-      await fs.promises.mkdir(path.dirname(target), { recursive: true })
       // Windows lets anyone link folders, by the whole path, and few people link files.
       if (link?.folder && windows) await fs.promises.symlink(path.join(to, link.to), target, 'junction')
       else if (link && !windows) await fs.promises.symlink(path.relative(path.dirname(path.join(to, relative)), path.join(to, link.to)), target)
       else await fs.promises.copyFile(full, target)
-    }
+      step?.((copied += size) / (total || 1))
+    })
     await change?.(part)
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
     const replaced = part + REPLACED

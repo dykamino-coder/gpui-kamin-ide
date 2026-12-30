@@ -107,7 +107,7 @@ it('lists what there is, what is off there, and what has no place in Bridge', as
   })
   expect(stays).toEqual([
     'the rules about commands (rules)', 'the permissions and the sandbox',
-    'the hooks for Interrupt: no engine in Bridge has such an event',
+    'the hooks for Interrupt: no engine in KBridge has such an event',
     `the skill deploy in ${at('.codex/skills')}: there is another one with this name`,
   ])
 })
@@ -128,7 +128,7 @@ it('opens no sign-in of Codex and changes nothing in its folders', async () => {
 
 it('puts connectors into the form of Bridge, and says what they lose', async () => {
   expect((await items()).get('connector tracker')).toMatchObject({
-    needs: ['skill/deploy'], notes: ['Comes without tool_timeout_sec, disabled_tools: Bridge has no such settings'],
+    needs: ['skill/deploy'], notes: ['Comes without tool_timeout_sec, disabled_tools: KBridge has no such settings'],
   })
   expect((await items()).get('connector wiki')!.notes).toEqual(['If it asks for a sign-in, you sign in again'])
   await bring('skill deploy', 'connector tracker', 'connector docs', 'connector wiki')
@@ -205,5 +205,5 @@ it('is offered as something Bridge never worked with, also after an update', asy
 
 it('stops the tools when a chosen hook of Codex did not come', () => {
   put('.kbridge/sources.json', { codex: { taken: {}, failed: { 'hook/1': { name: 'PreToolUse', error: 'The disk is full.' } } } })
-  expect(userSettingsText()).toContain('The hook PreToolUse you chose is not in Bridge: The disk is full.')
+  expect(userSettingsText()).toContain('The hook PreToolUse you chose is not in KBridge: The disk is full.')
 })

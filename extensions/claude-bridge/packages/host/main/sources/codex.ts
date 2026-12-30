@@ -127,7 +127,7 @@ export async function findInCodex(context: Context): Promise<{ found: Found[]; u
   const { state, ...inConfig } = objectOf(config.hooks)
   const { hooks, about, unknown } = hooksOf(
     [{ file: home.hooks, hooks: objectOf(read(home.hooks, readJsonObject).hooks) }, { file: home.config, hooks: inConfig }], objectOf(state))
-  stays.push(...unknown.map((event) => `the hooks for ${event}: no engine in Bridge has such an event`))
+  stays.push(...unknown.map((event) => `the hooks for ${event}: no engine in KBridge has such an event`))
   const features = objectOf(config.features)
   const disableAllHooks = (features.hooks ?? features.codex_hooks) === false
 

@@ -49,8 +49,11 @@ it('brings the chosen items only and leaves the folder of Claude Code as it was'
   put('.claude/skills/other/SKILL.md', 'Other.')
   const before = snapshot('.claude')
   const seen: string[] = []
-  expect(await takeFromSource('claude', ['skill/review'], ({ done, total, name }) => seen.push(`${done}/${total} ${name}`)))
-    .toEqual({ brought: ['skill/review'], failed: [] })
+  expect(await takeFromSource('claude', ['skill/review'], ({ done, total, name }) => {
+    const said = `${done}/${total} ${name}`
+    // A slow disk is told of more than once, by how much of the item is there.
+    if (seen.at(-1) !== said) seen.push(said)
+  })).toEqual({ brought: ['skill/review'], failed: [] })
   expect(seen).toEqual(['0/1 review', '1/1 '])
   expect(text('.kbridge/skills/review/scripts/run.sh')).toBe('echo run')
   expect(await states()).toEqual({ 'skill review': 'same', 'skill other': 'new' })
@@ -186,4 +189,28 @@ it('keeps fingerprints only, made with a salt that lies elsewhere', async () => 
   expect(kept).not.toContain('hush')
   expect(json('.kbridge/credentials.json').sourcesSalt).toMatch(/^[0-9a-f]{32}$/)
   expect(kept).not.toContain(json('.kbridge/credentials.json').sourcesSalt)
+})
+
+it('tells how much of a large thing is there, and leaves nothing behind when a file of it cannot be read', async () => {
+  for (let n = 0; n < 40; n++) put(`.claude/skills/review/part-${n}.txt`, 'x'.repeat(1000))
+  let clock = 0
+  const now = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 300))
+  const parts: number[] = []
+  await takeFromSource('claude', ['skill/review'], ({ part }) => { if (part) parts.push(part) })
+  now.mockRestore()
+  expect(parts.length).toBeGreaterThan(5)
+  expect(parts).toEqual([...parts].sort((a, b) => a - b))
+  expect(parts.at(-1)).toBe(1)
+
+  put('.claude/skills/other/SKILL.md', 'Other.')
+  for (let n = 0; n < 40; n++) put(`.claude/skills/other/part-${n}.txt`, 'x')
+  const copy = vi.spyOn(fs.promises, 'copyFile').mockImplementation(async (from) => {
+    await new Promise(resolve => setTimeout(resolve, 1))
+    if (String(from).endsWith('part-3.txt')) throw new Error('unreadable')
+  })
+  const { failed } = await takeFromSource('claude', ['skill/other'])
+  copy.mockRestore()
+  expect(failed).toEqual([{ key: 'skill/other', name: 'other', error: 'unreadable' }])
+  expect(fs.readdirSync(at('.kbridge/incoming'))).toEqual([])
+  expect(fs.existsSync(at('.kbridge/skills/other'))).toBe(false)
 })

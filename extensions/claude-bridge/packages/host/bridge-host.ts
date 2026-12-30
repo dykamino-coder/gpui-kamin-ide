@@ -166,7 +166,7 @@ export class BridgeHost extends PageHost {
     const reloadPlugins = registerPluginsIPC({
       reloadPluginRuntime: this.plugins.reload, compatibility: { config, servers: () => connectors.getServers() },
     })
-    registerSourcesIPC(reloadPlugins, configStore.firstUse)
+    registerSourcesIPC({ reload: reloadPlugins, firstUse: configStore.firstUse, tell: at => { this.broadcast('sources:progress', at) } })
     this.releases.push(registerMarketplaceIPC(() => window, reloadPlugins), registerLogsIPC(window), registerExtensionsIPC({
       connectors, folder: getUserCwd, restartPlugins: this.plugins.restart, configStore, getProjectPaths,
       engineOf: (tabId) => tabs.getConnection(tabId)?.getEngine(),

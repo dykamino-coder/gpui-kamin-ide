@@ -10,6 +10,7 @@ import { BridgeHost as BridgeHostCore, type BridgeHostOptions, type InboundMessa
 import { USER_MACHINE_TRAITS, type HostTraits } from "@kamin/bridge-host/main/mcp/host-declaration"
 import type { McpServerManager } from "@kamin/bridge-host/main/mcp/manager"
 import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
+import type { SourceProgress } from '@kamin/bridge-contracts/extension-source'
 
 export type { WebviewRole } from "@kamin/bridge-host/bridge-host"
 
@@ -20,15 +21,18 @@ type KaminHostOptions = Omit<BridgeHostOptions, 'hostTraits' | 'ownMachine' | 'd
   onOpenChat?: () => void
   onOpenPermissionConsole?: (tabId: string) => void
   onRegenerateTitle?: (tabId: string) => void
+  /** How far the things of another program are on their way. */
+  onTransfer?: (at: SourceProgress) => void
   /** What the embedding host is and has; defaults to the user's machine. */
   hostTraits?: HostTraits
 }
 
 export class BridgeHost extends BridgeHostCore {
   private readonly onRegenerateTitle: ((tabId: string) => void) | undefined
+  private readonly onTransfer: ((at: SourceProgress) => void) | undefined
 
   constructor(context: vscode.ExtensionContext, opts: KaminHostOptions = {}) {
-    const { onOpenChat, onOpenPermissionConsole, onRegenerateTitle, hostTraits, ...core } = opts
+    const { onOpenChat, onOpenPermissionConsole, onRegenerateTitle, onTransfer, hostTraits, ...core } = opts
     const defaultProfile = (context as vscode.ExtensionContext & { kaminProfile?: { isDefault: boolean } }).kaminProfile?.isDefault ?? false
     super(context, {
       ...core, hostTraits: hostTraits ?? USER_MACHINE_TRAITS, ownMachine: !hostTraits, defaultProfile,
@@ -38,11 +42,17 @@ export class BridgeHost extends BridgeHostCore {
       prepareConfig: (store) => { if (defaultProfile) store.migrateFromElectron() },
     })
     this.onRegenerateTitle = onRegenerateTitle
+    this.onTransfer = onTransfer
     const tabs = this.getTabManager()
     if (onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id: string) => {
       if (id === tabs.getActiveTabId() && tabs.getConnection(id)?.hasConsole()) onOpenPermissionConsole(id)
     })
     if (onOpenChat) ipcMain.on("bridge:open-chat", () => onOpenChat())
+  }
+
+  override broadcast(channel: string, ...args: unknown[]): void {
+    super.broadcast(channel, ...args)
+    if (channel === 'sources:progress') this.onTransfer?.(args[0] as SourceProgress)
   }
 
   protected override titleRequested(tabId: string): void {

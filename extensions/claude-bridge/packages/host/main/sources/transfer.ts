@@ -83,6 +83,9 @@ export async function listSource(source: SourceId): Promise<SourceList> {
   return { source, items: [...items, ...gone], unreadable, ...(stays?.length ? { stays } : {}) }
 }
 
+/** A large thing takes minutes: how much of it is there is told as often as an eye can follow. */
+const STEP_MS = 250
+
 /** Brings the chosen things, each on its own: one that fails does not stop the others. */
 export function takeFromSource(source: SourceId, keys: readonly string[], progress: (at: SourceProgress) => void = () => {}): Promise<SourceTransfer> {
   return withSourcesLock(async () => {
@@ -95,10 +98,17 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
     for (const [done, item] of items.entries()) {
       const key = keyOf(item.kind, item.id)
       chosen.delete(key)
-      progress({ source, done, total: items.length, name: item.name })
+      const at = { source, done, total: items.length, name: item.name }
+      progress(at)
+      let told = Date.now()
+      const step = (part: number) => {
+        if (Date.now() - told < STEP_MS) return
+        told = Date.now()
+        progress({ ...at, part })
+      }
       try {
         // Another window may have brought it while this one waited.
-        const ours = stateOf(item, takenOf(item, ledger)) === 'same' ? item.ours! : await item.take()
+        const ours = stateOf(item, takenOf(item, ledger)) === 'same' ? item.ours! : await item.take(step)
         await changeLedger(source, ({ taken, failed }) => {
           if (item.was) delete taken[keyOf(item.kind, item.was)]
           taken[key] = { theirs: item.theirs, ours }

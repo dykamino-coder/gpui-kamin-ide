@@ -49,14 +49,14 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
     return [{
       kind: 'marketplace', id: name, name, description: String(shown.repo ?? shown.url ?? shown.path ?? ''),
       theirs: mark(entry.source), ours: own.source === undefined ? undefined : mark(own.source),
-      async take() {
+      async take(step) {
         assertValidName(name, 'marketplace name')
         // What Bridge has under this name from before stays usable.
         if (own.source === undefined) refuseReservedName(name)
         const from = String(entry.installLocation ?? '')
         const copied = isInside(root, from)
         const to = path.join(bridgeHome().marketplaces, name)
-        if (copied) await copyTree(from, to)
+        if (copied) await copyTree(from, to, { step })
         await changeOwn('knownMarketplaces', (known) => put(known, name, { ...entry, installLocation: copied ? to : from } as MarketplaceEntry))
         return mark(entry.source)
       },
@@ -74,14 +74,14 @@ const versions = (rows: Row[]): unknown =>
   rows.map((row) => [row.projectPath ?? '', row.version && row.version !== 'unknown' ? row.version : row.gitCommitSha ?? '']).sort()
 
 /** Another copy with the same name may be in use: it stays, and this one gets a name of its own. */
-async function copyFiles(id: string, from: string, { root, form }: PluginFiles): Promise<string> {
+async function copyFiles(id: string, from: string, { root, form }: PluginFiles, step?: (part: number) => void): Promise<string> {
   const { name, marketplace } = splitPluginId(id)
   const parent = cacheParent(name, marketplace)
   if (!isInside(root, from)) return from
   if (!fs.existsSync(from)) throw new Error(`Its files are not in ${from}`)
   const base = path.join(parent, path.basename(from))
   const to = fs.existsSync(base) ? `${base}-${randomUUID().slice(0, 8)}` : base
-  await copyTree(from, to, form && ((copy) => form.change(copy, from)))
+  await copyTree(from, to, { step, change: form && ((copy) => form.change(copy, from)) })
   return to
 }
 
@@ -122,10 +122,10 @@ async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows
     off: field(objectOf(files.settings.enabledPlugins), id) === false || undefined,
     description: [marketplace, rows[0]!.version, manifest.description].filter((part) => typeof part === 'string' && part).join(' · '),
     theirs: mark(versions(rows)), ours: own.length ? mark(versions(own)) : undefined,
-    async take() {
+    async take(step) {
       const moved = new Map<string, string>()
       for (const { installPath } of rows)
-        if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath, files))
+        if (!moved.has(installPath)) moved.set(installPath, await copyFiles(id, installPath, files, step))
       const data = pluginDataDir(id)
       const theirData = files.data && path.join(files.data, path.basename(data))
       if (theirData && fs.existsSync(theirData) && !fs.existsSync(data)) await copyTree(theirData, data)

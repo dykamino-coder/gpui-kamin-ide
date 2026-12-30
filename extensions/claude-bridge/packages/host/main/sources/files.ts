@@ -72,8 +72,8 @@ export async function findFiles(context: Context, places: Place[], failed: Faile
         kind, id, name: kind === 'instructions' ? id : id.replace(/\.md$/i, ''), description: await describe(about),
         theirs: theirPrint, leadsBack, off,
         ours: fs.existsSync(to) ? (await readTree(to, context)).print : undefined,
-        async take() {
-          await copyTree(from, to)
+        async take(step) {
+          await copyTree(from, to, { step })
           return (await readTree(to, context)).print
         },
       })

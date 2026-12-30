@@ -1,37 +1,62 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import type { SourceId } from '@kamin/bridge-contracts/extension-source'
-import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { SourceId, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 import { pluginStateChanged } from '../plugins/plugin-state'
 import { inWords } from '../sources/failure'
 import { giveUp, offerFrom, putOff } from '../sources/offer'
 import { foundSources, listSource, takeFromSource } from '../sources/transfer'
 
-/** `reload`: what was brought works at once, in the chats that are open too.
- *  `firstUse`: Bridge was not used on this computer before. */
-export function registerSourcesIPC(reload: () => Promise<void>, firstUse = false): void {
-  // An answer that is being carried out is an answer: another page does not ask again.
-  const answered: SourceId[] = []
-  const during = async <T>(source: SourceId, work: Promise<T>): Promise<T> => {
-    answered.push(source)
-    try { return await work } finally { answered.splice(answered.indexOf(source), 1) }
+export interface SourcesHost {
+  /** What was brought works at once, in the chats that are open too. */
+  reload: () => Promise<void>
+  /** Bridge was not used on this computer before. */
+  firstUse?: boolean
+  /** Tells every page, and whoever else shows it, how far a transfer is. */
+  tell: (at: SourceProgress) => void
+}
+
+/** A transfer belongs to the program: no page has to live as long as it, and there is one at a time. */
+export function registerSourcesIPC({ reload, firstUse, tell }: SourcesHost): void {
+  let running: SourceProgress | undefined
+  /** Being put off just now: another page does not ask again. */
+  const leaving: SourceId[] = []
+  const now = (source: SourceId) => running?.source === source ? { running } : {}
+
+  async function take(source: SourceId, keys: string[]): Promise<SourceTransfer> {
+    if (running) throw new Error('Things are being brought already. Wait until that has ended.')
+    let last: SourceProgress = { source, done: 0, total: keys.length, name: '' }
+    const at = (progress: SourceProgress) => { running = last = progress; tell(progress) }
+    at(last)
+    let end: Pick<SourceProgress, 'result' | 'error'> = {}
+    try {
+      const result = await takeFromSource(source, keys, at)
+      end = { result }
+      return result
+    } catch (error) {
+      const said = inWords(error)
+      end = { error: said.message }
+      throw said
+    } finally {
+      running = undefined
+      tell({ ...last, ...end, name: '' })
+      pluginStateChanged('changed')
+      void reload()
+    }
   }
+
   ipcMain.handle('sources:found', () => foundSources())
-  ipcMain.handle('sources:list', (_event: IpcMainInvokeEvent, source: SourceId) => listSource(source))
-  ipcMain.handle('sources:offer', (_event: IpcMainInvokeEvent, source: SourceId) =>
-    answered.includes(source) ? { left: 0 } : offerFrom(source, firstUse))
-  ipcMain.handle('sources:put-off', (_event: IpcMainInvokeEvent, source: SourceId) => during(source, putOff(source)))
+  ipcMain.handle('sources:list', async (_event: IpcMainInvokeEvent, source: SourceId) => {
+    const list = await listSource(source)
+    return { ...list, ...now(source) }
+  })
+  ipcMain.handle('sources:offer', async (_event: IpcMainInvokeEvent, source: SourceId) =>
+    running?.source === source || leaving.includes(source) ? { left: 0, ...now(source) } : offerFrom(source, firstUse))
+  ipcMain.handle('sources:put-off', async (_event: IpcMainInvokeEvent, source: SourceId) => {
+    leaving.push(source)
+    try { await putOff(source) } finally { leaving.splice(leaving.indexOf(source), 1) }
+  })
   ipcMain.handle('sources:leave', async (_event: IpcMainInvokeEvent, source: SourceId, keys: string[]) => {
     try { await giveUp(source, keys) } catch (error) { throw inWords(error) }
     void reload()
   })
-  ipcMain.handle('sources:take', async (event: IpcMainInvokeEvent, source: SourceId, keys: string[]) => {
-    try {
-      return await during(source, takeFromSource(source, keys, (progress) => emitPageEvent(event.sender, 'sources:progress', progress)))
-    } catch (error) {
-      throw inWords(error)
-    } finally {
-      pluginStateChanged('changed')
-      void reload()
-    }
-  })
+  ipcMain.handle('sources:take', (_event: IpcMainInvokeEvent, source: SourceId, keys: string[]) => take(source, keys))
 }
