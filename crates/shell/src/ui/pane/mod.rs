@@ -24,8 +24,10 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 /// The side of a button in a head, and in the row of a path.
-pub(crate) const BUTTON: f32 = 30.0;
+pub(crate) const BUTTON: f32 = m::controls::BUTTON_HEIGHT;
 pub(crate) const SMALL: f32 = 26.0;
+/// Inline actions in single-line fields and rows.
+pub(crate) const INLINE: f32 = m::SPACE_5;
 
 /// The head of a panel over its line.
 pub(crate) fn head(p: &Palette) -> Div {
@@ -139,7 +141,7 @@ pub(crate) fn face(
             .bg(on)
             .child(glyph.text_color(bright)),
         Face::Off => button
-            .opacity(0.4)
+            .opacity(m::controls::DISABLED_OPACITY)
             .cursor(gpui::CursorStyle::OperationNotAllowed)
             .child(glyph.text_color(ink)),
     }
@@ -155,13 +157,26 @@ pub(crate) fn button(
     p: &Palette,
     run: impl Fn(&mut App) + 'static,
 ) -> AnyElement {
+    action(id, icon, tip, side, look, p, move |_, cx| run(cx))
+}
+
+/// Use the event window when an action must hand focus back.
+pub(crate) fn action(
+    id: impl Into<SharedString>,
+    icon: &str,
+    tip: impl Into<SharedString>,
+    side: f32,
+    look: Face,
+    p: &Palette,
+    run: impl Fn(&mut gpui::Window, &mut App) + 'static,
+) -> AnyElement {
     let (id, tip): (SharedString, SharedString) = (id.into(), tip.into());
     let button = face(id.clone(), icon, side, look, p).tooltip(crate::ui::tooltip::tooltip(tip));
     if look == Face::Off {
         // Tab goes past a button that does nothing.
         return button.into_any_element();
     }
-    let button = button.on_press(move |_, cx| run(cx));
+    let button = button.on_press(run);
     crate::ui::focus_ring::focusable(button, &id, m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }
