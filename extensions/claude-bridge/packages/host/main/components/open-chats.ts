@@ -29,7 +29,7 @@ export function publishChangedComponents(tabs: Pick<TabManager, 'listTabs' | 'ge
 
   const started = (): Tab[] => tabs.listTabs().flatMap(({ id }) => {
     const tab = tabs.getTab(id)
-    return tab && tab.waits !== 'dormant' && tab.config.serverUrl && tab.config.token ? [tab] : []
+    return tab && tab.waits !== 'dormant' && tab.waits !== 'manual' && tab.config.serverUrl && tab.config.token ? [tab] : []
   })
 
   const publish = (key: string): void => {

@@ -65,3 +65,13 @@ it('still draws the user own prompt as the user bubble', () => {
   expect(isMainChatUserEntry(entry)).toBe(true)
   act(() => render(null, root))
 })
+
+it.each([
+  ['SYSTEM_MESSAGE: The following is a <SYSTEM_MESSAGE>\n<SYSTEM_MESSAGE>\n[Message] sender=system content=Example\n</SYSTEM_MESSAGE>', undefined],
+  ['<SYSTEM_MESSAGE>[Message] sender=system content=Example</SYSTEM_MESSAGE>', 'submission'],
+  ['<agent-message from="system">Example</agent-message>', 'submission'],
+])('keeps a pasted envelope in the original bubble: %s', (text, submissionId) => {
+  const root = draw({ type: 'user', uuid: 'paste', submissionId, message: { content: text } } as JsonlEntryData)
+  expect(root.querySelector('.user-message-body')?.textContent).toBe(text)
+  act(() => render(null, root))
+})

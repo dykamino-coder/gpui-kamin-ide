@@ -3,7 +3,7 @@ import { NON_RENDERING_ENTRY_TYPES } from '@kamin/bridge-client/transcript'
 import { PureComponent } from 'preact/compat'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
+import { feedKind, hiddenContext } from '@kamin/bridge-client/chat-view'
 import { UserEntry } from './UserEntry'
 import { AssistantEntry, ToolResultUserEntry } from './AssistantEntry'
 import { ToolGroupEntry } from './ToolGroupEntry'
@@ -36,11 +36,11 @@ export function prepareJsonlRow({ entry, toolResults, transcriptScope }: JsonlEn
   const withResults = (draw: (own?: ToolResultMap) => JSX.Element) => () => <RowResults entry={entry} results={toolResults}>{draw}</RowResults>
   if (entry.type === 'tool_group') return toolGroupDraws(entry) ? withResults(own => <ToolGroupEntry entry={entry} toolResults={own} />) : null
   if (isTurnSteps(entry)) return withResults(own => <TurnStepsEntry entry={entry} toolResults={own} />)
-  if (!RENDERABLE_ENTRY_TYPES.has(entry.type)) return null
+  if (!RENDERABLE_ENTRY_TYPES.has(entry.type) || hiddenContext(entry)) return null
   if (entry.type === 'assistant' && !assistantHasVisibleContent(entry)) return null
   if (entry.type === 'system' && !systemEntryDraws(entry)) return null
   if (entry.isCompactSummary && !conversationText(entry)) return null
-  if (entry.type === 'system' && entry.level === 'error') return () => <TurnErrorNotice entry={entry} text={String(entry.content ?? '')} />
+  if (entry.type === 'system' && entry.level === 'error' && entry.subtype !== 'api_error') return () => <TurnErrorNotice entry={entry} text={String(entry.content ?? '')} />
   const taskNotification = taskNotificationText(entry)
   if (taskNotification !== null) return () => <TaskNotificationEntry text={taskNotification} />
   // Generated media remains visible, just as in the turn-fold predicate.
@@ -50,8 +50,9 @@ export function prepareJsonlRow({ entry, toolResults, transcriptScope }: JsonlEn
   }
   // Sidechain provenance identifies service deliveries in the main chat; the
   // selected agent's own transcript is a conversation in its own right.
-  const kind = conversationRecordKind(transcriptScope === 'agent'
-    ? { ...entry, agentId: undefined, subagentId: undefined, isSidechain: false } : entry)
+  const scoped = transcriptScope === 'agent'
+    ? { ...entry, agentId: undefined, subagentId: undefined, isSidechain: false } : entry
+  const kind = feedKind(scoped)
   if (kind === 'teammate' || kind === 'system') return () => <ServiceEntry entry={entry} />
   if (entry.type === 'attachment' && kind === 'human') {
     const wrapped = { ...entry, type: 'user', message: { role: 'user', content: entry.attachment!.prompt } } as JsonlEntryData

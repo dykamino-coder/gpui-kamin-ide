@@ -23,8 +23,9 @@ it.each([
   expect(root.textContent).not.toContain('<task-notification>')
 })
 
-it('keeps the raw fallback for a malformed envelope', () => {
+it('offers details for a malformed envelope', () => {
   show('<task-notification><task-id>9c1d</task-id><status></status></task-notification>')
   expect(root.querySelector('.task-notification-status')).toBeNull()
-  expect(root.textContent).toContain('task-notification')
+  expect(root.textContent).toContain('Task update')
+  expect(root.textContent).not.toContain('<task-id>')
 })

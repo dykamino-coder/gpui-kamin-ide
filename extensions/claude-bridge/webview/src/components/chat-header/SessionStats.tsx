@@ -1,6 +1,7 @@
 import { Button } from '../ui/Button'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { JSX } from 'preact'
+import { costKey, recentCost } from '../../lib/recent-cost'
 import { useComputed } from '@preact/signals'
 import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -45,6 +46,11 @@ const HANDOFF_COMPACT_INSTRUCTIONS =
 export function SessionStats({ variant = 'strip', meters = true }: { variant?: 'strip' | 'pills'; meters?: boolean } = {}): JSX.Element | null {
   const bridge = useBridge()
 
+  const restoredKey = useComputed(() => {
+    const id = activeTabId.value
+    if (id && !costByTab.value.has(id)) return costKey(tabs.value.find(t => t.id === id))
+  })
+  const saved = useComputed(() => recentCost(restoredKey.value))
   const stats = useComputed(() => {
     const id = activeTabId.value
     if (!id) return null
@@ -64,7 +70,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     const tables = engines.value.map(info => `${info.id}:${info.pricing ?? ''}`).join(',')
     // The conversation's cost as the server folds its whole journal; the page
     // sums its loaded records only for a server that does not publish it.
-    const serverCost = costByTab.value.get(id)
+    const serverCost = costByTab.value.get(id) ?? saved.value
     const key = `${JSON.stringify(serverCost ?? null)}|${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session?.autoCompactAt ?? ''}|${session?.contextWindowSize ?? ''}|${session?.contextTokens}|${session?.engine ?? ''}|${session?.observedAt ?? ''}|${tables}`
     if (statsCache.key === key) return statsCache.value
     // While the transcript is still replaying, the segment set and every
@@ -88,12 +94,16 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   })
 
   const s = stats.value
-  if (!s) return null
+  if (!s) return variant === 'pills' && activeTabId.value ? <>
+    <span class="usage-context" style={CHIP_STYLE} title="Waiting for context usage"><span>Context</span> —</span>
+    <span title="Waiting for session cost">—</span>
+  </> : null
 
   // Reverse replay loads newer reports before the usage they cover. A page
   // summing its own records shows a placeholder until history has settled.
   const replayingId = activeTabId.value
-  const costSettling = replayingId ? replayProgressByTab.value.get(replayingId) != null && !costByTab.value.has(replayingId) : false
+  const costSettling = replayingId && !costByTab.value.has(replayingId) && !saved.value &&
+    (replayProgressByTab.value.get(replayingId) != null || (getJsonlEntries(replayingId)[0]?._pos ?? 0) > 0)
 
   const pressure = s.pct === null ? null : s.pct * 100 / (s.autoCompactPercent || 100)
   const band = pressure !== null && pressure >= DANGER_PCT ? 'danger' : pressure !== null && pressure >= WARN_PCT ? 'warn' : 'ok'
@@ -107,6 +117,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
       : 'var(--text-muted)'
   const pctColor = band === 'ok' ? 'var(--text-secondary)' : barColor
   const cost = costDisplay(s)
+  if (saved.value) cost.tooltip = 'Last total from the Bridge server. ' + cost.tooltip
 
   function sendCompact(): void {
     const id = activeTabId.value
@@ -148,7 +159,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     const costText = costSettling ? '…' : cost.text
     return (
       <>
-        <span data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
+        <span class="usage-context" data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
           <span style={CHIP_LABEL_STYLE}>Context</span>
           {meters && (s.pct !== null || switching) && (
             <span aria-hidden="true" style={METER_TRACK_STYLE}>
@@ -164,7 +175,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
           title={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
-          style={`${CHIP_STYLE}max-width:100%;height:auto;min-height:18px`}
+          style={CHIP_STYLE}
         >
           {costSettling
             ? <span>{costText}</span>
@@ -204,7 +215,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
 export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: string }): JSX.Element {
   if (!parts.length) return <span data-cost-empty>{NO_COST_DATA}</span>
   return (
-    <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
+    <span style="display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}

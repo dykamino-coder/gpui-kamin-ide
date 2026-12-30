@@ -128,5 +128,5 @@ it('draws permissions_reset as a quiet status line, never a raw SYSTEM (PERMISSI
   expect(text(node)).not.toContain('System')
   expect(text(node)).not.toContain('permissions_reset')
   expect(systemEntryDraws(entry)).toBe(true)
-  expect(systemEntryDraws({ ...entry, content: '   ' })).toBe(false)
+  expect(text(render(SystemEntry({ entry: { ...entry, content: '   ' } })))).toContain('Chat permissions were reset')
 })

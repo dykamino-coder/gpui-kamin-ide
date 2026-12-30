@@ -1,7 +1,7 @@
 import { Button } from '../ui/Button'
 import { useState } from 'preact/hooks'
 import type { JSX } from 'preact'
-import { turnEndNotice, type TurnEndAction } from '@kamin/bridge-client/chat-view'
+import { plainNotice, turnEndNotice, type TurnEndAction } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useBridge } from '../../hooks/useBridge'
 import { chatMovedOn, offeredRetry, retryTurn } from '../../lib/turn-retry'
@@ -43,6 +43,9 @@ export function ErrorDetails({ text }: { text: string }): JSX.Element {
 export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: string }): JSX.Element {
   const bridge = useBridge()
   const notice = turnEndNotice(entry)
+  const raw = notice?.text || text
+  const message = plainNotice(raw, 'The request failed')
+  const details = notice?.details ?? (raw !== message ? raw : '')
   const kind = notice?.kind
   const limit = kind === 'rate_limit'
   const action = notice?.action ?? 'retry'
@@ -60,7 +63,7 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
       <i class={`fas ${limit ? 'fa-clock' : 'fa-triangle-exclamation'} turn-error-mark`} aria-hidden="true" />
       <span class="turn-error-body">
         {limit && <span class="turn-error-title">Usage limit</span>}
-        <span class="turn-error-text">{notice?.text || text}</span>
+        <span class="turn-error-text">{message}</span>
         {notice?.resets && <span class="turn-error-reset">{resetText(notice.resets)}</span>}
         {tabId && retry
           ? <Button size="compact" class="turn-error-action" onClick={() => retryTurn(bridge, tabId, entry)}
@@ -68,7 +71,7 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
           : action === 'retry'
           ? !chatMovedOn(tabId, entry) && <span class="turn-error-next">{ACTION_LABEL.retry}</span>
           : <Button size="compact" class="turn-error-action" onClick={act}>{ACTION_LABEL[action]}</Button>}
-        {notice?.details && <ErrorDetails key={entry.uuid} text={notice.details} />}
+        {details && <ErrorDetails key={entry.uuid} text={details} />}
       </span>
       {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
     </div>

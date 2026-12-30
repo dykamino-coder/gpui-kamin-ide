@@ -12,6 +12,7 @@ vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     connect = vi.fn()
+    reconnect = () => this.connect()
     setRendererMuted = vi.fn()
     getState = () => ({ status: this.status, authority: 'session', revision: 1 })
     getExtendedState = () => ({ status: this.status })
@@ -78,7 +79,10 @@ describe('a respawn while several chats are on the screen', () => {
     expect(connected()).toEqual([1, 0, 0])
     for (const id of [front, beside, off]) after.attachDormant(id, true) // its page is on the screen
     expect(connected()).toEqual([1, 1, 0])
-    after.switchTab(off) // the person chooses it
+    after.switchTab(off)
+    expect(connected()).toEqual([1, 1, 0])
+    expect(after.listTabs().find(tab => tab.id === off)?.manuallyDisconnected).toBe(true)
+    after.reconnectTab(off)
     expect(connected()).toEqual([1, 1, 1])
   })
 })

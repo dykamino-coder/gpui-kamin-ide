@@ -6,7 +6,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn(), warm: vi.fn() }))
+const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn(), reconnect: vi.fn(), warm: vi.fn() }))
 
 vi.mock('../../hooks/useBridge', () => ({
   useBridge: () => ({
@@ -14,6 +14,7 @@ vi.mock('../../hooks/useBridge', () => ({
     listSkills: async () => [],
     interruptSession: f.stop,
     warmSession: f.warm,
+    reconnectTab: f.reconnect,
     getEditorSelection: vi.fn().mockResolvedValue(null),
   }),
 }))
@@ -75,6 +76,7 @@ beforeEach(async () => {
   })
   f.sent.mockClear()
   f.warm.mockClear()
+  f.reconnect.mockClear()
   toasts.value = []
   id = 'held-send-' + ++serial
   tabs.value = [{ id, status: 'connected', engine: 'claude', dormant: true } as TabInfo]
@@ -197,6 +199,23 @@ describe('Enter while the chat still loads', () => {
     await tick()
     expect(f.sent).toHaveBeenCalledOnce()
     expect(toasts.peek()).toEqual([])
+  })
+
+  it('keeps a manual disconnect through draft edits, then reconnects and sends exactly once', async () => {
+    tabs.value = [{ id, status: 'disconnected', engine: 'claude', manuallyDisconnected: true } as TabInfo]
+    await tick()
+    expect(field().placeholder).toContain('Send')
+    field().focus()
+    await type('wait for me')
+    expect(f.warm).not.toHaveBeenCalled()
+    expect(f.reconnect).not.toHaveBeenCalled()
+    await enter()
+    expect(f.reconnect).toHaveBeenCalledExactlyOnceWith(id)
+    expect(f.sent).not.toHaveBeenCalled()
+    await act(() => { tabs.value = [{ id, status: 'connecting', engine: 'claude' } as TabInfo] })
+    await tick()
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(JSON.stringify(f.sent.mock.calls[0])).toContain('wait for me')
   })
 
   // Live after a restart: Enter came before the wake had connected the

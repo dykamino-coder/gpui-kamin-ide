@@ -12,12 +12,14 @@ const DEBUG_DISCONNECT_PATH =
 
 interface DisconnectButtonProps {
   onClick: () => void
+  disabled?: boolean
 }
 
-export function DisconnectButton({ onClick }: DisconnectButtonProps): JSX.Element {
+export function DisconnectButton({ onClick, disabled }: DisconnectButtonProps): JSX.Element {
   return (
     <Button
-      headerLabel="Disconnect session"
+      size="bare"
+      disabled={disabled}
       onClick={onClick}
     >
       <svg
@@ -29,10 +31,11 @@ export function DisconnectButton({ onClick }: DisconnectButtonProps): JSX.Elemen
         clip-rule="evenodd"
         aria-hidden="true"
         data-icon="debug-disconnect"
-        style="display:inline-block;vertical-align:-0.125em"
+        style="flex:none;font-size:16px;color:var(--text-muted)"
       >
         <path d={DEBUG_DISCONNECT_PATH} />
       </svg>
+      Disconnect
     </Button>
   )
 }

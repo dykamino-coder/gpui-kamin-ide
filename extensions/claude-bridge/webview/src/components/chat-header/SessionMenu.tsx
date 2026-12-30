@@ -20,6 +20,7 @@ import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
 import { MemoryInfoButton } from './MemoryInfoButton'
 import { ChatStatistics } from './ChatStatistics'
+import { DisconnectButton } from './DisconnectButton'
 import { RegenerateTitleButton } from './RegenerateTitleButton'
 import { DownloadJsonlButton } from './DownloadJsonlButton'
 import { errorText, ownErrors } from '../../lib/own-errors'
@@ -115,7 +116,8 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
       <Button size="bare" disabled={pinned === undefined} onClick={() => void run(pinned ? 'unpin' : 'pin')}>
         <i class="fas fa-thumbtack" />{pinned ? 'Unpin session' : 'Pin session'}
       </Button>
-      {connected && <RegenerateTitleButton onClick={() => { close(); bridge.regenerateTitle(tabId) }} />}
+      <RegenerateTitleButton disabled={!connected} onClick={() => { close(); bridge.regenerateTitle(tabId) }} />
+      <DisconnectButton disabled={!connected} onClick={() => { close(); bridge.disconnectTab(tabId) }} />
       {conversationId && <Button size="bare" class="copy-id"
         onClick={() => void copyWithFeedback(conversationId, 'Copied')}>
         <i class="far fa-copy" aria-hidden="true" />Copy conversation ID

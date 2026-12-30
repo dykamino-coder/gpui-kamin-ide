@@ -5,6 +5,8 @@ export function isAgentEngine(value: unknown): value is string {
 }
 
 export const AGENT_ENGINES = ['claude', 'codex', 'antigravity'] as const
+/** Причина отказа запуска движка, независимая от текста сервера. */
+export type EngineRefusalKind = 'sign-in' | 'disabled' | 'limit' | 'unavailable'
 export type KnownAgentEngine = (typeof AGENT_ENGINES)[number]
 /** An engine id as the server's registry names it. Opaque to the client: an
  *  engine the server describes is a full engine here without a client release;
@@ -33,6 +35,7 @@ export interface AgentEngineInfo {
   reportsEffort: boolean
   /** Whether a conversation exposes a terminal console. */
   hasConsole?: boolean
+  consoleLogOnly?: boolean
   supportsUserCommands?: boolean
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean

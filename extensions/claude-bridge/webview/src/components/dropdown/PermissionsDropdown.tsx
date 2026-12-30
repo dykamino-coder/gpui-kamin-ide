@@ -6,6 +6,7 @@ import { DropdownTrigger } from "./DropdownTrigger";
 import { DropdownOption } from "./DropdownOption";
 import { MenuKeys } from "./MenuKeys";
 import { SubmenuRow } from "./SubmenuRow";
+import { openConsole } from "../../lib/open-console";
 import { useBridge } from "../../hooks/useBridge";
 import { activeTabId, tabs } from "../../signals/tabs";
 import { engineInfo } from "../../signals/agent";
@@ -150,7 +151,7 @@ export function PermissionsDropdown(): JSX.Element {
               disabled={!tab || tab.status !== "connected"}
               onClick={() => {
                 close();
-                if (tab) bridge.openPermissionConsole(tab.id);
+                if (tab) openConsole(bridge, tab.id);
               }}
             />
           )}

@@ -23,6 +23,7 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
     case 'codex-models':
       return chat && typeof first === 'string' && (first === chat || page.sameAccount?.(chat, first)) ? frame : undefined
     // Which chat the window has in front is no matter of this page.
+    case 'pty-output':
     case 'editor-selection': return first === chat ? frame : undefined
     case 'tab:switched': return undefined
     case 'tab:list-changed': return { ...frame, args: [only(first, page), ...args.slice(1)] } as HostFrame

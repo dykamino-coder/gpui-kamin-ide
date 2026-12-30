@@ -24,7 +24,7 @@ export function ConnectionErrorNotice({ error, refusal, onRetry }: {
         <Button size="compact" variant="primary" onClick={() => { modelMenuRequest.value = { at: Date.now() } }}>
           Switch engine
         </Button>
-        <Button size="compact" variant="ghost" onClick={onRetry}>Retry</Button>
+        <Button size="compact" variant="ghost" class="engine-retry" onClick={onRetry}>Retry</Button>
       </div>
     </div>
   )

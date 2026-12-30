@@ -162,7 +162,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.getConnection(tabId)?.chooseNewConversation()
   })
   ipcMain.on('session:retry-stored', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.getConnection(tabId)?.retryStoredConversation()
+    const tabs = tm()
+    if (tabs?.getTab(tabId)?.waits === 'manual') tabs.reconnectTab(tabId)
+    else tabs?.getConnection(tabId)?.retryStoredConversation()
   })
 
   ipcMain.on('tab:reconnect', (_event: IpcMainEvent, tabId: string) => {

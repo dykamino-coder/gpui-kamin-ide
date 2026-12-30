@@ -9,6 +9,7 @@ export {
   type AgentEngineInfo,
   type DashboardEngineId,
   type EngineModelInfo,
+  type EngineRefusalKind,
 } from './session/engine-description.js'
 export { ENGINE_ICONS, type EngineBrandIcon } from './session/engine-icons.js'
 export { type ConnectionConfig, type PermissionState } from './session/tab-types.js'

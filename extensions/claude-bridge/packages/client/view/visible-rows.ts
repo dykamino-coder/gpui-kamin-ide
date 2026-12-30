@@ -6,7 +6,7 @@ import { mergeConsecutiveCliEntries } from './cli-command-merge.js'
 import { groupConsecutiveToolCalls, mergeAssistantEntriesByMessageId, surfaceNarrationThinking } from './group-rows.js'
 import { isInvisibleAssistantEntry, isToolResultEntry, RENDERABLE_ENTRY_TYPES } from './row-kinds.js'
 import type { ChatRow, ChatBlock } from './chat-row.js'
-import { conversationRecordKind } from '../session/conversation-records.js'
+import { feedKind, hiddenContext } from './services/index.js'
 import { systemEntryDraws } from './entry-draws.js'
 
 export interface CompactSegmentRange {
@@ -72,6 +72,7 @@ export function entryIsVisible(e: ChatRow, ctx: VisibilityCtx): boolean {
     }
     return false
   }
+  if (hiddenContext(e)) return false
   if (e.type === 'attachment') return true
   if (e.type === 'system') return systemEntryDraws(e)
   if (e.type === 'assistant' && isInvisibleAssistantEntry(e)) return false
@@ -139,7 +140,7 @@ export function buildInterruptSkipFlags(merged: ChatRow[]): {
     if (!flags) continue
     for (let j = i - 1; j >= 0; j--) {
       const row = merged[j]!
-      if (row.type !== 'user' || isInterruptUserEntry(row) || isSkippedUserEntry(row) || conversationRecordKind(row) !== 'human') continue
+      if (row.type !== 'user' || isInterruptUserEntry(row) || isSkippedUserEntry(row) || feedKind(row) !== 'human') continue
       flags.add(row)
       break
     }

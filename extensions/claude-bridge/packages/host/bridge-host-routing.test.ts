@@ -5,6 +5,34 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 
 import { filingHostOf, pageHostOf, settle, submissionsFor } from './bridge-host.test-support'
 
+it('only the panel drawing its own terminal gets live output after hooks take over', async () => {
+  const emit = vi.spyOn(ipc, 'emit')
+  const f = pageHostOf()
+  let bound = 'tab'
+  const a = f.attach('chat', { one: { chat: () => bound } })
+  const b = f.attach('chat', { one: { chat: () => 'other' } })
+  const send = (channel: string, ...args: unknown[]) => a.say({ kind: 'send', channel, args })
+  f.host.broadcast('session:activity', 'tab', { hookDriven: true })
+  const print = () => f.host.broadcast('pty-output', 'tab', 'data')
+  print()
+  await send('pty-attach', 'tab')
+  print()
+  await settle()
+  const output = (page: typeof a) => page.seen.filter(frame => frame.channel === 'pty-output')
+  expect(output(a)).toHaveLength(1)
+  expect(output(b)).toHaveLength(0)
+  await send('pty-drawn', 'tab', null)
+  print()
+  await settle()
+  expect(output(a)).toHaveLength(1)
+  bound = 'other'
+  emit.mockClear()
+  for (const channel of ['pty-input', 'pty-resize', 'pty-attach', 'pty-drawn']) await send(channel, 'tab', 5)
+  expect(emit).not.toHaveBeenCalled()
+  await send('pty-input', 'other', 'x')
+  expect(emit).toHaveBeenCalledOnce()
+})
+
 /** A chat, a tools and a customize page. */
 function fanOut() {
   const f = pageHostOf()

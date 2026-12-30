@@ -46,6 +46,7 @@ export class TabActs {
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
   warmSession(tabId: string): void {
+    if (this.open.byId.get(tabId)?.waits === 'manual') return
     if (!wakeTab(this.open, tabId)) this.connection(tabId)?.warmSession()
   }
 

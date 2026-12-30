@@ -53,6 +53,12 @@ it.each(KNOWN_ENGINES)('classifies terminal refusals for $name without waiting f
   expect(refusal('disconnected')).toBeNull()
 })
 
+it.each(['disabled', 'sign-in', 'limit', 'unavailable'] as const)('prefers a typed %s to legacy wording', kind => {
+  expect(engineRefusal({ ...stopped, engineRefusal: kind })?.kind).toBe(kind)
+  expect(engineRefusal({ ...stopped, engineRefusal: kind, error: 'Reworded' })?.reason).toBe('Reworded')
+  expect(engineRefusal({ ...stopped, engineRefusal: kind, status: 'connected' })).toBeNull()
+})
+
 it('keeps a missing conversation, token admission and live turn limits separate', () => {
   expect(engineRefusal({ ...stopped, resumeNotFound: true })).toBeNull()
   expect(engineRefusal({ ...stopped, refusal: 'session-limit', status: 'connecting' })).toBeNull()

@@ -240,6 +240,7 @@ it('refuses a chat whose list of engines is damaged once: the same start would e
     undefined,
     undefined,
     false,
+    undefined, // Повреждённый журнал не означает отказ движка.
   )
   expect(h.launch).not.toHaveBeenCalled()
 })

@@ -93,7 +93,7 @@ impl Render for RootView {
         // The chats have the whole width under the strip.
         let left = (!zen).then(|| self.left_side(window, cx, p, sidebar_w));
         let sidebar_handle = (!zen).then(|| self.sidebar_handle(cx)).flatten();
-        let top = self.top_strip(p, window, viewport_w);
+        let top = self.top_strip(p, window, viewport_w, cx);
         let status = crate::ui::status_bar::status_bar(
             self.status_counts,
             self.update_available.as_ref().map(|u| u.version.clone()),

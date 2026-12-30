@@ -1,0 +1,42 @@
+/* Поле не меняет свою ширину и не теряет черновик при смене вида. */
+.body, .chat, .feed, .console {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.console {
+  position: absolute;
+  inset: 0;
+  background: var(--term-bg);
+  isolation: isolate;
+  z-index: 1;
+}
+/* До первого текста сохраняем предыдущую картинку, затем обычный знак ожидания. */
+.chat[inert] { pointer-events: none; }
+.console:has([data-awaiting-console]) {
+  animation: reveal var(--zen-quiet) step-end;
+}
+@keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
+.state {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  text-align: center;
+  padding: 0 16px;
+  color: var(--text-secondary);
+}
+
+.log {
+  text-align: center;
+  padding: 4px;
+  color: var(--text-secondary);
+  background: var(--page-ground);
+  font-size: var(--fs-sm);
+}

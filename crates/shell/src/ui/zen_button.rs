@@ -77,6 +77,54 @@ pub(crate) fn zen_button(
         .into_any_element()
 }
 
+/// Две позиции в общей полосе. При сворачивании место возвращается вкладкам.
+pub(super) fn switch(
+    state: &crate::ui::titlebar::TitlebarState,
+    strip: Strip,
+    p: &Palette,
+) -> AnyElement {
+    let choice = |console, id, name: &'static str, width| {
+        let tx = state.tx.clone();
+        let selected = state.zen_console == console;
+        let tip = if console {
+            "Show all consoles"
+        } else {
+            "Show all chats"
+        };
+        let act = move |_: &mut Window, _: &mut App| {
+            let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Console(console)));
+        };
+        let ground = selected.then(|| rgba(p.raise));
+        let ink = if selected {
+            p.text_primary
+        } else {
+            p.text_secondary
+        };
+        let button = strip_button(id, tip, true, ground, Some(strip), p, act)
+            .w(px(width))
+            .px(px(0.0))
+            .text_size(px(m::FS_LINE))
+            .text_color(rgba(ink))
+            .child(name);
+        crate::ui::focus_ring::focusable(
+            button,
+            &format!("tb:{id}"),
+            m::RADIUS_ITEM,
+            rgba(p.accent_primary),
+        )
+    };
+    div()
+        .flex()
+        .flex_shrink_0()
+        .overflow_hidden()
+        .ml(px(m::SPACE_1 * state.switch_width))
+        .w(px(134.0 * state.switch_width))
+        .opacity(state.switch_width)
+        .child(choice(false, "zen-chat", "Chat", 54.0))
+        .child(choice(true, "zen-console", "Console", 80.0))
+        .into_any_element()
+}
+
 struct Enso {
     ink: Rgba,
     /// Being drawn since then.
