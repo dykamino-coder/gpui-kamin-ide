@@ -86,7 +86,7 @@ export class ChatHistoryStore {
 
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return getViewSnapshot.call(this, maxRecords) }
 
-  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return replayJsonlToRenderer.call(this, opts) }
+  replayJsonlToRenderer(opts: { opening?: boolean; mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return replayJsonlToRenderer.call(this, opts) }
 
   async replayFromMirror(
     maxRecords = MIRROR_PAINT_RECORDS,

@@ -73,6 +73,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
   /** The server ends a session with `session:closed`, after its SessionEnd hooks. */
   endsWithReceipt = false
   private shown = false
+  get wasShown(): boolean { return this.shown }
   private resumeTail: ReturnType<typeof rememberTail>
   private readonly frames = new FrameIdentity()
   private readonly resync = new ReconnectResync()

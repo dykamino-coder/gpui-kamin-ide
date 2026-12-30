@@ -214,7 +214,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
     const hasChat = (tabId: string) => !!this.tabManager.getConnection(tabId)
-    const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source), ...args) }
+    const opening = msg.channel === 'jsonl:request-replay' && args[1] === 'open' && typeof args[0] === 'string'
+    const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source, opening), ...args) }
     if (this.submissions) {
       const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)
       if (typeof result !== 'boolean') return result.then(ok => { if (ok && !this.disposed) emit() })
@@ -233,16 +234,17 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   /** What a handler of a page's send gets: `view` names the sender (console
    *  flow), `to` answers that page alone, behind what it was sent before, and
    *  `replay` gives it one chat's transcript through the catch-up. */
-  private viewEvent(view: vscode.Webview) {
+  private viewEvent(view: vscode.Webview, cold = false) {
+    const opening = cold && this.views.get(view)?.role === 'chat'
     return { ...this.event, view, to: this.catchUpSink([view]),
       replay: (tabId: string, mirrorPainted: boolean) =>
-        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted } }) }
+        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted, opening } }) }
   }
 
   private answer(view: vscode.Webview, channel: string | undefined, result: unknown): { result: unknown; after?: () => void } {
     if (channel !== 'view:start') return { result }
     this.feed.restarted(view)
-    const event = this.viewEvent(view)
+    const event = this.viewEvent(view, true)
     return startReply({
       page: this.views.get(view),
       hasChat: tabId => !!this.tabManager.getConnection(tabId),

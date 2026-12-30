@@ -11,6 +11,30 @@ import { signal } from '@preact/signals'
  * belongs to that transcript only, and ends on eviction or tab close. */
 export const completedReplays = new Set<string>()
 
+/** The host has a finished history in hand. Its partial frames belong in
+ * the normal store, but are not yet a screen the reader can use. */
+export const openingTabs = signal<ReadonlySet<string>>(new Set())
+
+export function openingTab(tab: string, waiting: boolean): void {
+  if (openingTabs.peek().has(tab) === waiting) return
+  const next = new Set(openingTabs.peek())
+  if (waiting) next.add(tab)
+  else next.delete(tab)
+  openingTabs.value = next
+}
+
+/** Old-server fallback. A checked prefix can be skipped in the usage
+ * calculation until a replay, eviction, or the loss of another page. */
+export const noUsageBefore = signal<ReadonlyMap<string, number>>(new Map())
+
+export function setUsageStart(tab: string, pos?: number): void {
+  if (noUsageBefore.peek().get(tab) === pos) return
+  const next = new Map(noUsageBefore.peek())
+  if (pos === undefined) next.delete(tab)
+  else next.set(tab, pos)
+  noUsageBefore.value = next
+}
+
 export const tabLoadFailures = signal<ReadonlyMap<string, string>>(new Map())
 
 export function failTabLoad(tabId: string, reason: string): void {

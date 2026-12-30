@@ -17,7 +17,7 @@ import { clearMessageText } from './message-display'
 import { setReplayProgress } from './replay-progress'
 import { forgetResting } from './resting-tail'
 import { forgetStubs } from './stub-sweep'
-import { completedReplays } from './tab-load'
+import { completedReplays, openingTab, setUsageStart } from './tab-load'
 import { clearThinkingExpanded } from './thinking-display'
 import { forgetReplacement, startReplacement } from './transcript-replacement'
 
@@ -51,6 +51,8 @@ export function clearJsonlEntries(tabId: string, anew = false): void {
   clearMessageText(tabId)
   transcriptDrops.clear(tabId)
   clearTaskProjection(tabId)
+  openingTab(tabId, false)
+  setUsageStart(tabId)
   if (anew) completedReplays.add(tabId)
   else completedReplays.delete(tabId)
   clearThinkingExpanded(tabId)

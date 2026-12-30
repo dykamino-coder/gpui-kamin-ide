@@ -38,7 +38,7 @@ export interface CatchUpParts {
   /** One tab's transcript: the view's window of the latest records (a page
    *  that keeps only what it shows), or the connection's full replay (a view
    *  that kept its history and missed only the tail). */
-  transcript?: { tabId: string; source: 'window' | 'replay'; mirrorPainted?: boolean }
+  transcript?: { tabId: string; source: 'window' | 'replay'; mirrorPainted?: boolean; opening?: boolean }
   /** Every message's delivery state, the latest chat state and the open
    *  question cards. With `shown`, a page that shows one chat: the receipts of
    *  the other chats come when they are shown (`receipts`). */
@@ -107,7 +107,7 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
   const behind = missed?.rows.filter(tabId => tabId !== transcript?.tabId) ?? []
   if (behind.length) send('jsonl-missed', behind)
   if (transcript?.source === 'replay') {
-    tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted })
+    tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted, ...(transcript.opening && { opening: true }) })
   }
   else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args)
   if (parts.delivery || parts.receipts) {
