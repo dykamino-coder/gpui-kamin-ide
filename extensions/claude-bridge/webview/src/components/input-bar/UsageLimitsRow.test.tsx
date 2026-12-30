@@ -103,7 +103,7 @@ describe('status row under the chat input', () => {
     expect(container.querySelector('[data-testid="usage-plan-no-data"]')).toBeNull()
   })
 
-  it('drops meters in a 390px panel while keeping both limit values', () => {
+  it('leaves meter visibility to the container without measuring the page or hiding either value', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390)
     try {
       setTabUsage('t1', { ...claudeUsage(), windows: [
@@ -111,7 +111,8 @@ describe('status row under the chat input', () => {
         { id: 'five_hour', label: 'Five hours', percent: 20, resetsAt: null },
       ] })
       show('claude')
-      expect(row().querySelector('[aria-hidden="true"]')).toBeNull()
+      expect(width).not.toHaveBeenCalled()
+      expect(row().querySelectorAll('.usage-plan .usage-meter[aria-hidden="true"]')).toHaveLength(2)
       expect(row().textContent).toContain('34%')
       expect(row().textContent).toContain('20%')
     } finally {

@@ -21,6 +21,7 @@
 }
 .usage-context { min-width: 14em; }
 @container usage (width < 648px) {
+  .usage-meter { display: none; }
   .usage-plan { min-width: 21em; }
   .usage-context { min-width: 10em; }
 }

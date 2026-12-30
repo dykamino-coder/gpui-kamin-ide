@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { usageByTab, usageForEngine } from '../../signals/session-usage'
 import { engineInfo } from '../../signals/agent'
@@ -49,20 +49,6 @@ export function UsageLimitsRow(): JSX.Element | null {
     return () => clearInterval(timer)
   }, [usage])
 
-  const rowRef = useRef<HTMLDivElement>(null)
-  const [meters, setMeters] = useState(false)
-  // Reserve the same slots before the first snapshot and after it.
-  useLayoutEffect(() => {
-    const row = rowRef.current
-    if (!row) return
-    const fit = () => setMeters(row.clientWidth >= 660)
-    fit()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(fit)
-    ro.observe(row)
-    return () => ro.disconnect()
-  }, [tabId])
-
   if (!tabId) return null
   // Context comes from SessionStats (tokens + compact action); the CLI's own
   // context percentage would only duplicate it.
@@ -74,7 +60,6 @@ export function UsageLimitsRow(): JSX.Element | null {
 
   return (
     <div
-      ref={rowRef}
       class="usage-limits-row"
       data-testid="usage-limits-row"
       style={`
@@ -90,12 +75,10 @@ export function UsageLimitsRow(): JSX.Element | null {
         {items.map(item => (
           <span key={item.key} data-tooltip={item.title} title={item.title} style={CHIP_STYLE}>
             <span style={CHIP_LABEL_STYLE}>{item.label}</span>
-            {meters && (
-              <span aria-hidden="true" style={METER_TRACK_STYLE}>
-                <span style={meterFillStyle(item.percent, FILL[item.level])} />
-              </span>
-            )}
-            <span style={`color:${meters || item.level === 'ok' ? VALUE[item.level] : FILL[item.level]};font-weight:500`}>{formatPercent(item.percent)}</span>
+            <span class="usage-meter" aria-hidden="true" style={METER_TRACK_STYLE}>
+              <span style={meterFillStyle(item.percent, FILL[item.level])} />
+            </span>
+            <span style={`color:${VALUE[item.level]};font-weight:500`}>{formatPercent(item.percent)}</span>
             {item.reset && (
               <span class="usage-reset" style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis">{item.reset}</span>
             )}
@@ -108,7 +91,7 @@ export function UsageLimitsRow(): JSX.Element | null {
           </span>
         )}
       </div>
-      <SessionStats variant="pills" meters={meters} />
+      <SessionStats variant="pills" />
     </div>
   )
 }
