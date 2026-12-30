@@ -192,3 +192,33 @@ fn silent_hidden_panel_keeps_its_state_and_retries_only_after_reveal() {
     super::super::browsers::dispose_owner_now(id, &owner);
     webview_editor::close(id);
 }
+
+#[test]
+fn webview_chat_resume_keeps_renderer_and_input_order_across_host_replacement() {
+    use crate::host::webview_documents as pages;
+    let _serial = view_resolution::serial_test();
+    let _cef = super::super::input::test_dispatch::capture();
+    let id = "claudeBridgeChat.resume-fixture";
+    let html = "<html></html><!-- kamin-chat:restored -->";
+    webview_state::bind(id, "fixture");
+    webview_state::begin_document(id);
+    let epoch = webview_state::document(id).unwrap();
+    webview_page::publish(id, "first", Vec::new());
+    pages::stage_html(id, html.into());
+    let bootstrap = webview_state::bootstrap(id) + &webview_page::bootstrap(id);
+    let rev = pages::html_rev(id).unwrap();
+    let (incarnation, _browser) = super::super::browsers::ready_fixture(id, id, rev);
+    webview_page::publish(id, "second", Vec::new());
+    assert!(!pages::resume_chat(id, "<!-- kamin-chat:other -->", "second"));
+    assert!(pages::resume_chat(id, html, "second"));
+    pages::stage_html(id, html.into());
+    assert_eq!(pages::html_rev(id), Some(rev));
+    let batch = super::super::documents::pull(id, id, incarnation, epoch).unwrap();
+    let resume: Value = serde_json::from_str(&batch).unwrap();
+    let seen = renderer(json!({"id":id,"bootstrap":bootstrap,"resume":resume,
+        "transport":include_str!("../host/webview_transport.js")}));
+    assert_eq!(seen["events"], json!(["old","kamin-host-replaced","new"]));
+    assert_eq!(seen["serial"], json!([1,2]));
+    super::super::browsers::dispose_owner_now(id, id);
+    pages::drop_html(id);
+}

@@ -101,7 +101,7 @@ pub fn reload_on_next_html() {
 /// Retain only an explicitly resumable chat of this exact owner. Its HTML
 /// includes a lineage created with the tabs and recovered with them. A cold
 /// document has no target and an explicit reload changes the HTML.
-pub(super) fn resume_chat(owner: &str, html: &str, document: &str) -> bool {
+pub(crate) fn resume_chat(owner: &str, html: &str, document: &str) -> bool {
     let id = super::webview_owner::view_id(owner);
     if (id != CHAT_VIEW_ID && chat_of(&id).is_none()) || !html.contains("<!-- kamin-chat:") {
         return false;

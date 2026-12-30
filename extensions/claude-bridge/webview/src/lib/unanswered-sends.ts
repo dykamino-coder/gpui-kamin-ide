@@ -102,6 +102,10 @@ export function settleSends(bridge: KaminBridgeApi, tabId: string): void {
       const left = settling.get(tabId)! - 1
       if (left) settling.set(tabId, left)
       else settling.delete(tabId)
+      // Another replacement may have arrived during this query. Its tab
+      // notification skipped the in-flight identity. Check it once now.
+      const current = open(tabId)
+      if (current && current.connectionAuthority !== tab.connectionAuthority) settleSends(bridge, tabId)
     })
   }
 }
@@ -150,15 +154,22 @@ async function settle(bridge: KaminBridgeApi, tab: TabInfo, item: Unanswered): P
   const same = (!!item.stay && item.stay === current.connectionAuthority) ||
     (!!item.opened && item.tab === tab.id && item.opened === current.createdAt)
   const age = Date.now() - item.at
-  const why = pending.back || written.get(id)?.back ? 'You pressed Escape.'
+  let why = pending.back || written.get(id)?.back ? 'You pressed Escape.'
     : !same ? 'The chat was reopened.'
     : item.engine !== chatEngine(tab.id) ? 'The agent changed.'
     : age < 0 || age >= AT_ONCE_MS ? 'The one-minute retry window expired.' : ''
   if (!why) {
     written.set(id, { ...pending, stay: current.connectionAuthority })
-    submitFromPage(bridge, current, tab.id, message, id, draft)
-    if ((await admission()).admitted) { written.delete(id); strike(id) }
-    return
+    try {
+      submitFromPage(bridge, current, tab.id, message, id, draft)
+    } catch {
+      why = 'The chat could not send the message.'
+    }
+    if (!why) {
+      if ((await admission()).admitted) { written.delete(id); strike(id); return }
+      if (!written.has(id) || open(tab.id)?.connectionAuthority !== current.connectionAuthority) return
+      why = 'The host did not accept the message.'
+    }
   }
   const port = inputDraftPort()
   if (!port) return

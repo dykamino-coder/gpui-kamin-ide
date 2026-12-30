@@ -5,11 +5,12 @@ const { readFileSync } = require('node:fs');
   const input = JSON.parse(readFileSync(0, 'utf8'));
   const requests = [], window = { addEventListener() {} };
   const context = { window, document: { readyState: 'complete', addEventListener() {} }, TextEncoder,
-    AbortController, console, setTimeout, clearTimeout,
+    AbortController, console, setTimeout, clearTimeout, Event, MessageEvent,
     fetch: (url, request) => {
       const body = JSON.parse(request.body);
       if (body.__kaminReady) return Promise.resolve({ ok: true });
       requests.push({ url, body });
+      if (input.resume) return Promise.resolve({ ok: true, text: async () => 'ok' });
       // Keep the first state POST unresolved throughout teardown.
       return new Promise(() => {});
     } };
@@ -17,7 +18,18 @@ const { readFileSync } = require('node:fs');
   runInNewContext(input.transport.replaceAll('__VIEW__', JSON.stringify(input.id))
     .replaceAll('__STATE_LIMIT__', '1048576').replaceAll(/<\/?script>/g, ''), context);
   const api = window.acquireVsCodeApi();
-  if (input.teardown) {
+  if (input.resume) {
+    const events = [], id = input.id;
+    window.dispatchEvent = e => events.push(e.type === 'message' ? e.data : e.type);
+    api.postMessage('before');
+    window.__kaminDeliver([{owner:id,document:'first',sequence:5,msg:'old'}]);
+    window.__kaminDeliver([...input.resume,
+      {owner:id,document:'first',sequence:6,msg:'late'},
+      {owner:id,document:'second',sequence:1,msg:'new'}]);
+    api.postMessage('after');
+    await new Promise(done => setImmediate(done));
+    process.stdout.write(JSON.stringify({events, serial:requests.filter(r => r.body.msg).map(r => r.body.transportSequence)}));
+  } else if (input.teardown) {
     api.setState({ text: 'first outstanding POST' });
     await Promise.resolve();
     api.setState(input.clear ? undefined : { text: 'last character' });

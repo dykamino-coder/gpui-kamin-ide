@@ -119,6 +119,7 @@ it('waits for a further page when this one gets no answer either', async () => {
   await (await page()).settle()
   expect(stored.size).toBe(1)
   const third = await page()
+  host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
   await third.settle()
   expect(third.submitText).toHaveBeenCalledTimes(1)
   expect(stored.size).toBe(0)
@@ -181,13 +182,40 @@ it('Escape during the admission check wins, even with a new draft already in the
   first.send()
   first.replaceHost('replacement')
   host.input = { text: 'next', attachments: [] }
-  const gate = Promise.withResolvers<{ admitted: boolean }>()
-  host.admission.mockReturnValueOnce(gate.promise)
+  let resolve!: (value: { admitted: boolean }) => void
+  host.admission.mockReturnValueOnce(new Promise(done => { resolve = done }))
   await first.settle()
   first.takeBackSends('tab')
-  gate.resolve({ admitted: false })
+  resolve({ admitted: false })
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(first.submitText).toHaveBeenCalledTimes(1)
   expect(host.input.text).toBe('hello\nnext')
   expect(stored.size).toBe(0)
+})
+
+it('returns an Enter the replacement still cannot accept beside the newer draft', async () => {
+  const first = await page({ createdAt: '2026-01-01' })
+  first.send()
+  host.input = { text: 'newer', attachments: [] }
+  first.replaceHost('replacement')
+  await first.settle()
+  await first.settle()
+  expect(first.submitText).toHaveBeenCalledTimes(2)
+  expect(host.input.text).toBe('hello\nnewer')
+  expect(stored.size).toBe(0)
+})
+
+it('rechecks after another host dies during the admission request', async () => {
+  const first = await page({ createdAt: '2026-01-01' })
+  const id = first.send()
+  let resolve!: (value: { admitted: boolean }) => void
+  host.admission.mockReturnValueOnce(new Promise(done => { resolve = done }))
+    .mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
+  first.replaceHost('replacement')
+  await first.settle()
+  first.replaceHost('next')
+  await first.settle()
+  resolve({ admitted: false })
+  await vi.waitFor(() => { expect(stored.size).toBe(0) })
+  expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft], ['tab', wire, id, draft]])
 })
