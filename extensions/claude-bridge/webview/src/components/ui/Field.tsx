@@ -51,6 +51,13 @@ export function TextArea(props: JSX.IntrinsicElements['textarea']): JSX.Element 
 }
 
 /** Native menu and keyboard handling, with the same focus and height as text fields. */
-export function Select({ compact, ...props }: JSX.IntrinsicElements['select'] & { compact?: boolean }): JSX.Element {
-  return <select {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')} />
+export function Select({ compact, options, children, ...props }: JSX.IntrinsicElements['select'] & {
+  compact?: boolean
+  options?: readonly { value: string; label: string }[]
+}): JSX.Element {
+  return (
+    <select {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')}>
+      {options?.map(({ value, label }) => <option key={value} value={value}>{label}</option>) ?? children}
+    </select>
+  )
 }

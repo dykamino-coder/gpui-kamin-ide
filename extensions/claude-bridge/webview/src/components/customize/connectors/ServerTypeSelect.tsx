@@ -14,12 +14,13 @@ export function ServerTypeSelect({ value, onChange }: Props): JSX.Element {
       <Select
         value={value}
         onChange={(e) => onChange((e.target as HTMLSelectElement).value as ServerType)}
-      >
-        <option value="stdio">stdio (Local process)</option>
-        <option value="http">HTTP (Streamable HTTP)</option>
-        <option value="sse">SSE (Server-Sent Events)</option>
-        <option value="ws">WebSocket</option>
-      </Select>
+        options={[
+          { value: 'stdio', label: 'stdio (Local process)' },
+          { value: 'http', label: 'HTTP (Streamable HTTP)' },
+          { value: 'sse', label: 'SSE (Server-Sent Events)' },
+          { value: 'ws', label: 'WebSocket' },
+        ]}
+      />
     </Field>
   )
 }

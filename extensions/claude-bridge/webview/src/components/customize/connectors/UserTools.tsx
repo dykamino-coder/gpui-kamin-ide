@@ -67,15 +67,11 @@ export function UserTools() {
       <div class={styles.filters}>
         <TextInput type="search" aria-label="Search tools" placeholder="Find a tool by name or purpose"
           value={query} onInput={event => setQuery(event.currentTarget.value)} />
-        <Select aria-label="Tool group" value={category} onChange={event => setCategory(event.currentTarget.value)}>
-          <option value="">All groups</option>
-          {groups.map(id => <option key={id} value={id}>{TOOL_GROUPS[id]}</option>)}
-        </Select>
+        <Select aria-label="Tool group" value={category} onChange={event => setCategory(event.currentTarget.value)}
+          options={[{ value: '', label: 'All groups' }, ...groups.map(value => ({ value, label: TOOL_GROUPS[value] }))]} />
         <Select aria-label="Tools offered through Bridge" value={engine}
-          onChange={event => setEngine(event.currentTarget.value)}>
-          <option value="">All engines</option>
-          {engines.value.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </Select>
+          onChange={event => setEngine(event.currentTarget.value)}
+          options={[{ value: '', label: 'All engines' }, ...engines.value.map(item => ({ value: item.id, label: item.name }))]} />
       </div>
       {!visible.length && <p>No tools match. Try a shorter name or clear the filters.</p>}
       {groups.map(group => {
