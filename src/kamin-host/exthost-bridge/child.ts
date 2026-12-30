@@ -8,6 +8,7 @@ import { noteExit } from "../../exthost/exit-reason.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
 import { settleWithin } from "../../exthost/loader-lifetime.js"
+import { JsonStore } from "../json-store.js"
 import { reviveCommandArg } from "../mcp-uri.js"
 import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_REVEAL_PATH, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
@@ -24,7 +25,7 @@ import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import { shareEditorOptions } from "./editor-options.js"
 import { flushChildStorage } from "./flush-storage.js"
 import {
-  CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, CHILD_WATCHES,
+  CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, HOST_STOP_MS, CHILD_WATCHES,
   type ExtHostSeed,
   HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
@@ -39,6 +40,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   endpoint.handle(CHILD_STOP, async (why) => {
     noteExit(why)
     lifetime.stopping = true
+    JsonStore.startClosing(HOST_STOP_MS)
     if (lifetime.shutdown && !await settleWithin(lifetime.shutdown(), CHILD_STOP_MS)) console.warn("Extension shutdown timed out")
     return await flushChildStorage(true, true)
   })

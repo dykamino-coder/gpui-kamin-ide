@@ -206,47 +206,6 @@ it("fails a drain on disk error and retries the same edit without a new set", as
   expect(read()).toBe(1)
 })
 
-it.each([true, false])("retries a joined last write once at close (disk recovers: %s)", async recovers => {
-  store.set({ revision: 1 })
-  expect(await JsonStore.flushAll()).toBe(true)
-  const gate = barrier()
-  const writer = vi.mocked(writeFile).mockClear().mockImplementationOnce(async () => {
-    await gate.wait
-    throw new Error("transient failure")
-  })
-  if (!recovers) writer.mockRejectedValueOnce(new Error("still failing"))
-  store.set({ revision: 2 })
-  vi.advanceTimersByTime(200)
-  expect(writer).toHaveBeenCalledTimes(1)
-  const first = JsonStore.startClosing()
-  gate.release()
-  await first
-  // Neither the timer nor a live barrier may spend the retry during cleanup.
-  await vi.advanceTimersByTimeAsync(1_000)
-  expect(await JsonStore.flushAll()).toBe(false)
-  expect(writer).toHaveBeenCalledTimes(1)
-  expect(await JsonStore.flushAll(true)).toBe(recovers)
-  expect(writer).toHaveBeenCalledTimes(2)
-  expect(read()).toBe(recovers ? 2 : 1)
-})
-
-it("does not spin or confirm when even the newest edit fails at close", async () => {
-  const gate = barrier()
-  vi.mocked(writeFile).mockImplementationOnce(async () => {
-    await gate.wait
-    throw new Error("old write failed")
-  }).mockRejectedValueOnce(new Error("last write failed")).mockRejectedValueOnce(new Error("retry failed"))
-  store.set({ revision: 1 })
-  vi.advanceTimersByTime(200)
-  store.set({ revision: 2 })
-  const close = JsonStore.flushAll(true)
-  gate.release()
-  expect(await close).toBe(false)
-  expect(await JsonStore.flushAll(true)).toBe(false)
-  expect(writeFile).toHaveBeenCalledTimes(3)
-  expect(existsSync(path)).toBe(false)
-})
-
 it("refuses a live barrier as soon as one store fails while another is blocked", async () => {
   const gate = barrier()
   vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
@@ -264,4 +223,29 @@ it("refuses a live barrier as soon as one store fails while another is blocked",
     expect(await JsonStore.flushAll()).toBe(true)
   }
   expect(read()).toBe(1)
+})
+
+it("retries the newest snapshot while closing, including a joined live write", async () => {
+  vi.resetModules()
+  const { JsonStore: ClosingStore } = await import("./json-store.js")
+  const closing = new ClosingStore(dir, "sessions", { revision: 0 })
+  const gate = barrier()
+  const writer = vi.mocked(writeFile).mockImplementationOnce(async () => {
+    await gate.wait
+    throw new Error("first refusal")
+  }).mockRejectedValueOnce(new Error("second refusal"))
+  closing.set({ revision: 1 })
+  vi.advanceTimersByTime(200)
+  ClosingStore.startClosing(7_500)
+  const result = ClosingStore.flushAll(true)
+  gate.release()
+  await vi.advanceTimersByTimeAsync(50)
+  closing.set({ revision: 2 })
+  expect(writer).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(100)
+  closing.set({ revision: 3 })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(await result).toBe(true)
+  expect(writer.mock.calls.map(call => call[1])).toEqual([1, 2, 3].map(revision => JSON.stringify({ revision })))
+  expect(read()).toBe(3)
 })

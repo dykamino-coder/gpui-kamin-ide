@@ -22,7 +22,7 @@ const FLUSH_DEBOUNCE_MS = 200
 const READ_RETRIES = 3
 const READ_DELAY_MS = 20
 const MAX_RETRY_MS = 6400
-const CLOSE_ATTEMPTS = 2
+const CLOSE_RETRY_MS = 100
 
 export class JsonStore<T extends object> {
   private cache?: T
@@ -34,7 +34,7 @@ export class JsonStore<T extends object> {
   private writing: Promise<void> | undefined
   private warned = false
   private dirty = false
-  private closeAttempts?: number
+  private static closingUntil = 0
   private retryMs = FLUSH_DEBOUNCE_MS
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private active: { tmp: string; renaming: boolean; superseded: boolean } | null = null
@@ -93,15 +93,14 @@ export class JsonStore<T extends object> {
     this.cache = { ...this.get(), ...patch }
     if (this.memoryOnly) { JsonStore.pending.add(this); return }
     this.dirty = true
-    if (this.closeAttempts !== undefined) this.closeAttempts = 0
     this.scheduleFlush()
   }
 
   private scheduleFlush(retry = false): void {
     JsonStore.pending.add(this)
     JsonStore.installExitHook()
-    if (this.flushTimer || this.active || (retry && this.closeAttempts !== undefined)) return
-    const delay = retry ? this.retryMs : FLUSH_DEBOUNCE_MS
+    if (this.flushTimer || this.active) return
+    const delay = retry ? this.retryMs : JsonStore.closingUntil ? 0 : FLUSH_DEBOUNCE_MS
     this.flushTimer = setTimeout(() => { this.flushTimer = null; void this.flush() }, delay)
     if (retry) {
       // A locked file must neither spin every 200 ms nor keep a closing host alive.
@@ -120,20 +119,11 @@ export class JsonStore<T extends object> {
     return this.writing
   }
 
-  /** Start saving alongside child cleanup. Reserve the retry for the final
-   * drain, even if the normal retry timer would have fired during cleanup. */
-  static async startClosing(): Promise<void> {
-    await Promise.all([...JsonStore.pending].map(store => store.flushClosing(1)))
-  }
-
-  private async flushClosing(limit: number): Promise<boolean> {
-    if (this.memoryOnly) return false
-    // Join a live write. A newer set() gets its own budget, even if the
-    // writer loops straight into publishing it before this await returns.
-    this.closeAttempts ??= this.active && !this.dirty ? 1 : 0
-    if (this.writing) await this.writing
-    while (this.dirty && this.closeAttempts < limit) await this.flush()
-    return !this.dirty
+  /** One deadline per process. Existing writers and edits from deactivation
+   * keep publishing alongside cleanup. The supervisor bounds stalled I/O. */
+  static startClosing(ms: number): void {
+    JsonStore.closingUntil = performance.now() + ms
+    for (const store of JsonStore.pending) if (!store.memoryOnly) void store.flush()
   }
 
   /** One writer per destination, including close. Recheck all stores after the
@@ -141,10 +131,7 @@ export class JsonStore<T extends object> {
   static async flushAll(closing = false): Promise<boolean> {
     while (JsonStore.pending.size) {
       const saved = await confirmWrites([...JsonStore.pending].map(async store => {
-        if (closing) return await store.flushClosing(CLOSE_ATTEMPTS)
         if (store.memoryOnly) return false
-        // A concurrent live barrier must not consume the final retry.
-        if (store.closeAttempts && store.dirty && !store.writing) return false
         await store.flush()
         return !store.dirty || !store.warned
       }), closing)
@@ -158,7 +145,6 @@ export class JsonStore<T extends object> {
       const write = { tmp: `${this.path}.${randomUUID()}.tmp`, renaming: false, superseded: false }
       this.active = write
       this.dirty = false
-      if (this.closeAttempts !== undefined) this.closeAttempts++
       const tmp = write.tmp
       try {
         await writeFile(tmp, JSON.stringify(this.cache, null, this.previous ? undefined : 2), { flag: "wx", flush: true, mode: 0o600 })
@@ -180,9 +166,10 @@ export class JsonStore<T extends object> {
         if (!write.superseded) {
           this.dirty = true
           if (!this.warned) notice(this.path, "save failed", "Changes are still in memory. Retrying automatically.", true)
-          else console.warn(`JsonStore(${this.path}): flush failed, will retry:`, err)
+          else if (!JsonStore.closingUntil) console.warn(`JsonStore(${this.path}): flush failed, will retry:`, err)
           this.warned = true
-          break
+          if (performance.now() >= JsonStore.closingUntil) break
+          await new Promise(resolve => setTimeout(resolve, CLOSE_RETRY_MS))
         }
       } finally {
         this.active = null
