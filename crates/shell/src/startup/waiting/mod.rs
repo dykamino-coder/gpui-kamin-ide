@@ -33,27 +33,45 @@ use std::time::Duration;
 /// A shorter wait is not announced.
 const SILENT: Duration = Duration::from_millis(400);
 
-use std::sync::atomic::{AtomicBool, Ordering};
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stage {
+    Waiting,
+    Legacy,
+    Starting,
+}
 
-static LEGACY: AtomicBool = AtomicBool::new(false);
+// Serialize cancellation with taking responsibility for the profile. Never
+// hold this across a disk operation, including the first save warning.
+static STAGE: Mutex<Stage> = Mutex::new(Stage::Waiting);
 
-pub(crate) fn legacy(old: bool) {
-    if LEGACY.swap(old, Ordering::Relaxed) != old {
+pub(crate) fn show(stage: Stage) {
+    let mut current = STAGE.lock().unwrap_or_else(PoisonError::into_inner);
+    if *current != stage {
+        *current = stage;
         window::tell(Tell::Changed);
     }
 }
 
-fn words(old: bool) -> (&'static str, &'static str) {
-    if old {
-        (
-            "An older KaminADE may be using this profile",
-            "Close the older program to continue.",
-        )
-    } else {
-        (
-            "Waiting for this profile",
-            "Cannot open safely yet. Waiting for exclusive access.",
-        )
+impl Stage {
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Legacy => (
+                "An older KaminADE may be using this profile",
+                "Close the older program to continue.",
+            ),
+            Self::Waiting => (
+                "Waiting for this profile",
+                "Cannot open safely yet. Waiting for exclusive access.",
+            ),
+            Self::Starting => (
+                "Starting KaminADE",
+                "Startup continues if you close this window.",
+            ),
+        }
+    }
+
+    fn can_cancel(self) -> bool {
+        self != Self::Starting
     }
 }
 
@@ -145,10 +163,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_old_listener_explains_what_to_close() {
-        assert!(words(true).0.contains("older"));
-        assert!(words(true).1.contains("Close"));
-        assert!(!words(false).0.contains("older"));
+    fn closing_the_notice_only_cancels_a_wait() {
+        assert!(Stage::Legacy.words().0.contains("older"));
+        assert!(Stage::Legacy.words().1.contains("Close"));
+        assert!(Stage::Legacy.can_cancel());
+        assert!(!Stage::Waiting.words().0.contains("older"));
+        assert!(Stage::Waiting.can_cancel());
+        assert!(Stage::Starting.words().0.contains("Starting"));
+        assert!(!Stage::Starting.can_cancel());
     }
 
     #[test]
