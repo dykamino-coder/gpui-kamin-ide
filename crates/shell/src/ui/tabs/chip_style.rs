@@ -29,10 +29,11 @@ const NORMAL: Insets = Insets {
 const GAP: f32 = super::chip_action::GAP;
 pub(super) const MIN_CHROME: f32 = m::SPACE_2 + crate::ui::sessions::mark::SLOT + GAP + m::SPACE_1;
 
+/// The smallest readable gap before the plug is half a spacing unit.
+pub(super) const MAX_PULL: f32 = GAP - m::SPACE_1 / 2.;
+
 /// Keep the tile gap even when the label includes a folder. If both
 /// margins are already tight, only the plug can move closer.
-/// Hover plugs are deliberately excluded: the name starts in the same place
-/// whether or not the pointer is over the tab.
 pub(super) fn insets(width: f32, name: f32, plug: bool) -> Insets {
     let slot = crate::ui::sessions::mark::SLOT;
     let action = if plug {
@@ -50,11 +51,7 @@ pub(super) fn insets(width: f32, name: f32, plug: bool) -> Insets {
     Insets {
         right: trim(NORMAL.right, m::SPACE_1),
         left: trim(NORMAL.left, m::SPACE_2),
-        pull: if plug {
-            missing.min(GAP - m::SPACE_1 / 2.)
-        } else {
-            0.
-        },
+        pull: if plug { missing.min(MAX_PULL) } else { 0. },
     }
 }
 

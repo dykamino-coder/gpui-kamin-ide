@@ -63,6 +63,7 @@ impl RootView {
                         self.switching_to.as_deref(),
                         tabs_w,
                         self.tabs_overflow_open.is_some(),
+                        zen,
                         self.session_select.store.waiting,
                         {
                             let tx = tx.clone();

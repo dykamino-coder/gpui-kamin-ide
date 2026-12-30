@@ -26,7 +26,7 @@ pub(crate) fn chip(
 ) -> AnyElement {
     let full = title.to_string();
     let chip_w = size.width;
-    let space = super::chip_style::insets(chip_w, size.text, is_active && s.open);
+    let space = super::chip_style::insets(chip_w, size.text, s.open);
     let mut tab = super::chip_style::chip_style(s, is_active, first, chip_w, space, p);
     let ink = rgba(if is_active {
         p.text_primary
@@ -125,12 +125,7 @@ pub(crate) fn chip(
         .child(title.label(p).mr(px(-space.pull)))
         .when(s.open, |t| {
             t.child(super::chip_action::disconnect(
-                &s.id,
-                group,
-                tx,
-                p,
-                "tabdc",
-                (!is_active).then_some(super::chip_action::GAP),
+                &s.id, group, tx, p, "tabdc", !is_active,
             ))
         });
     #[allow(clippy::let_and_return)]
