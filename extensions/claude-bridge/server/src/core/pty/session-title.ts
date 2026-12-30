@@ -163,6 +163,7 @@ function stripNoise(text: string): string {
   return promptDisplayText(text)
     .replace(/<bridge_session_context>[\s\S]*?<\/bridge_session_context>/g, ' ')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
+    .replace(/<\/?bash-input>/g, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/https?:\/\/\S+/g, ' ')

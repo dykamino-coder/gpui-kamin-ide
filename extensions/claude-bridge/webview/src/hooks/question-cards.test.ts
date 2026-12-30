@@ -68,6 +68,20 @@ it('an answered card stays until its own receipt, of its own tab and kind', () =
   expect(cards()).toEqual([['b', 'askUser', 'q', false]])
 })
 
+it('a page that was hidden drops what the host has no more, and gives the typed words back', () => {
+  const on = listen()
+  on.onAskUserQuestion('a', { requestId: 'q', question: '?' })
+  on.onAskUserQuestion('b', { requestId: 'q', question: '?' })
+  on.onPermissionRequest('a', { requestId: 'p', toolName: 'Bash', input: {}, category: 'shell' })
+  markAnswered('b', 'askUser', 'q')
+  choiceDraft(activeWidgets.value[0]!.data, 1).answers.value = [{ selected: null, picked: [], text: 'my own words' }]
+  const [, kept] = activeWidgets.value
+  on.onQuestionsStanding([['ask-user-question', 'b', 'q']])
+  expect(cards()).toEqual([['b', 'askUser', 'q', true]])
+  expect(activeWidgets.value[0]).toBe(kept)
+  expect(draftValue(draftOwner('a')).text).toBe('my own words')
+})
+
 it('an answer that did not reach its chat opens that card again, with the reason shown', async () => {
   const { showToast } = await import('../signals/toasts')
   const on = listen()

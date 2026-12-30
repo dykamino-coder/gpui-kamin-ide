@@ -222,6 +222,7 @@ export class WorkspacePresentation {
   keptIds(tabId: string): string[] { return this.submissions.of(tabId).filter(({ receipt }) => receipt.kept).map(({ id }) => id) }
 
   openQuestions(): HostFrame[] { return this.questions.open() }
+  standingQuestions() { return this.questions.standing() }
   unsettledQuestions(tabId: string) { return this.questions.unsettled(tabId) }
 
   submissionDraft(tabId: string, id: string, queuedOnly = false): WorkspaceDraft | undefined {
