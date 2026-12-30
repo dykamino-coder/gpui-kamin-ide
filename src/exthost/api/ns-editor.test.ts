@@ -116,6 +116,22 @@ describe("window editor surface (B5b-2a)", () => {
     expect(editors.activeTextEditor()).toBeUndefined()
   })
 
+  it("gives a reopened path a new editor while a held editor keeps its last text", () => {
+    const open = (content: string) => {
+      docMirror.syncDocOpen({ uri: PATH, languageId: "typescript", version: 1, content })
+      edMirror.setActiveEditor(PATH)
+      return editors.activeTextEditor()
+    }
+    const old = open("before")
+    docMirror.syncDocClose(PATH)
+    const current = open("after")
+    expect(old?.document.isClosed).toBe(true)
+    expect(old?.document.getText()).toBe("before")
+    expect(current).not.toBe(old)
+    expect(current?.document.getText()).toBe("after")
+    expect(editors.activeTextEditor()).toBe(current)
+  })
+
   it("clears active when the editor is dropped", () => {
     docMirror.syncDocOpen({ uri: PATH, languageId: "typescript", version: 1, content: "" })
     edMirror.setActiveEditor(PATH)
