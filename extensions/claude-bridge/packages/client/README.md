@@ -165,8 +165,8 @@ release whose Bridge server you connect to (`<version>` is that server version)
 and install the file:
 
 ```sh
-gh release download kaminide-v<app version> --repo dykamino-coder/gpui-kamin-ide --pattern 'kaminide-bridge-client-*.tgz'
-npm install ./kaminide-bridge-client-<version>.tgz
+gh release download "kaminide-v<app version>" --repo dykamino-coder/gpui-kamin-ide --pattern 'kaminide-bridge-client-*.tgz'
+npm install "./kaminide-bridge-client-<version>.tgz"
 ```
 
 The tarball carries its two dependencies inside (`bundleDependencies`):
@@ -174,6 +174,8 @@ The tarball carries its two dependencies inside (`bundleDependencies`):
 (the question relay contract), so the install needs no registry access to any name.
 
 ## Packing
+
+Run the following command in [packages/client](https://github.com/dykamino-coder/gpui-kamin-ide/tree/main/extensions/claude-bridge/packages/client) in a source checkout.
 
 `node scripts/pack.mjs [--version <semver>] [--out <dir>]` builds `dist/` (ESM
 and declarations of the public entry only, `tsconfig.build.json`) for this
@@ -326,11 +328,11 @@ try {
 Working examples, run by the CI against a real Bridge server
 (`server/src/core/pty/client-library.e2e.test.ts`):
 
-- `examples/headless.ts` (`runHeadless`) — a script: ask, drop the transport,
-  resume the same conversation, ask again, read the conversation back as a
-  history page. Command line: `examples/run-headless.ts`.
-- `examples/browser.ts` + `examples/browser.html` — a chat box on a page; the
-  page owns the DOM, `startChat(view, options)` wires it to a session and
+- [headless.ts](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/headless.ts) (`runHeadless`) asks a question, drops the transport,
+  resumes the conversation, asks again and reads a history page.
+  Run it with [run-headless.ts](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/run-headless.ts).
+- [browser.ts](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/browser.ts) and [browser.html](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/browser.html) implement a chat box.
+  The page owns the DOM. `startChat(view, options)` wires it to a session and
   shows the engine's reply as it streams.
 
 ## Public API
