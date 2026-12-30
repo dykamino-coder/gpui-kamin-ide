@@ -20,7 +20,8 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
     // Списки и вход принадлежат аккаунту. Ответ приходит с id чата, давшего сокет.
     case 'agent-preferences':
     case 'engine-models':
-    case 'codex-models': return frame
+    case 'codex-models':
+      return chat && typeof first === 'string' && (first === chat || page.sameAccount?.(chat, first)) ? frame : undefined
     // Which chat the window has in front is no matter of this page.
     case 'editor-selection': return first === chat ? frame : undefined
     case 'tab:switched': return undefined
@@ -36,6 +37,7 @@ export interface OneChat {
   chat: () => string | undefined
   name?: () => string | undefined
   front?: () => boolean
+  sameAccount?: (a: string, b: string) => boolean
 }
 type Page = { one?: OneChat } | undefined
 

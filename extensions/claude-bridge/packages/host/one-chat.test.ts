@@ -16,7 +16,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 import { pageHostOf, settle, type TestFrame } from './bridge-host.test-support'
 import { answerOfChat, tellChat } from './one-chat'
 
-const ONE = { chat: () => 'a', name: () => 'Harbour' }
+const ONE = { chat: () => 'a', name: () => 'Harbour', sameAccount: (a: string, b: string) => a === 'a' && b === 'b' }
 const LISTED = { id: 'a', name: 'Harbour' }
 function pages() {
   const f = pageHostOf({ tabs: {
@@ -46,6 +46,7 @@ it('passes account replies on a neighbouring socket without its session events',
   const f = pages()
   f.host.broadcast('engine-models', 'b', { engine: 'codex', models: [] })
   f.host.broadcast('agent-preferences', 'b', { defaultEngine: 'codex' })
+  f.host.broadcast('agent-preferences', 'other-account', { defaultEngine: 'codex' })
   f.host.broadcast('session-restarted', 'b', {})
   await settle()
   expect(told(f.own)).toEqual([['engine-models', 'b'], ['agent-preferences', 'b']])

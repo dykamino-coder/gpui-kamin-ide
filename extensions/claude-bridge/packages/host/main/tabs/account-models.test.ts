@@ -52,6 +52,23 @@ it('lists models and sign-in state with no live chat or engine start', () => {
   expect(socket.terminate).toHaveBeenCalledOnce()
 })
 
+it('borrows only a connected chat on this account', () => {
+  const { acts, byId } = fixture()
+  const tab = byId.get('a')!
+  const add = (id: string, token: string) => {
+    const requestEngineModels = vi.fn(() => true)
+    byId.set(id, { ...tab, id, config: { ...tab.config, token }, connection: {
+      getState: () => ({ status: 'connected' }), requestEngineModels,
+    } })
+    return requestEngineModels
+  }
+  const other = add('b', 'other')
+  const own = add('c', tab.config.token)
+  acts.requestEngineModels('a', 'codex', true)
+  expect(other).not.toHaveBeenCalled()
+  expect(own).toHaveBeenCalledWith('codex', true)
+})
+
 it('discards a late reply after the tab is closed', () => {
   const { acts, byId, send } = fixture()
   acts.requestEngineModels('a', 'claude', false)

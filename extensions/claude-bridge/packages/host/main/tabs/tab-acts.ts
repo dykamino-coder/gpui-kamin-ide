@@ -92,6 +92,12 @@ export class TabActs {
     if (before !== chat?.goesTo()?.engine) this.open.tellListChanged()
   }
 
+  sameAccount(first: string, second: string): boolean {
+    const a = this.open.byId.get(first)?.config
+    const b = this.open.byId.get(second)?.config
+    return !!a && !!b && a.serverUrl === b.serverUrl && a.token === b.token
+  }
+
   /** An engine's model list belongs to the account, not to a chat: a chat
    *  without a socket (dormant) asks over another open chat. With none open,
    *  opening its menu is an act in it: it attaches and asks once it is back. */
@@ -101,8 +107,8 @@ export class TabActs {
     const own = tab.connection
     const refused = own.getState().status === 'error'
     if (!refused && own.requestEngineModels(engine, preferences)) return
-    for (const { connection, config } of this.open.byId.values()) {
-      if (connection === own || config.serverUrl !== tab.config.serverUrl || config.token !== tab.config.token) continue
+    for (const [id, { connection }] of this.open.byId) {
+      if (connection === own || !this.sameAccount(tabId, id)) continue
       if (connection.getState().status === 'connected' && connection.requestEngineModels(engine, preferences)) return
     }
     if (refused) return requestAccountModels(this.open, tab, engine, preferences)
