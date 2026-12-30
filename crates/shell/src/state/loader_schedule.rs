@@ -1,8 +1,8 @@
 //! Ограниченная retry-политика провайдера; прогресс не требует display frames.
 
 use super::loader_cover::CoverFrame;
-use crate::ui::webview_skeleton::QUIET;
 use crate::web::PanelLoad;
+use kamin_metrics::WAIT_QUIET as QUIET;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]

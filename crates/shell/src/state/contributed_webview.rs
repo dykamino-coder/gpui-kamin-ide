@@ -77,7 +77,7 @@ impl RootView {
             if self.cover_skip_grace {
                 std::time::Duration::ZERO
             } else {
-                crate::ui::webview_skeleton::QUIET
+                kamin_metrics::WAIT_QUIET
             },
         );
         let covers_chat = d.id == crate::host::webview_documents::CHAT_VIEW_ID;

@@ -23,8 +23,6 @@ use crate::host_link::ShellEvent;
 
 /// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
 const EXPLAIN_AFTER_S: u64 = 3;
-/// A shorter wait is not announced: its sign would only flash.
-pub(crate) const QUIET: Duration = Duration::from_millis(400);
 
 fn card(p: &'static Palette) -> gpui::Div {
     super::webview_body::panel_overlay().child(crate::backdrop::panel_ground(p))
@@ -34,7 +32,7 @@ fn card(p: &'static Palette) -> gpui::Div {
 /// under it, without moving it, why it takes so long.
 pub fn skeleton(view: &str, waited: Duration, attempts: u32, p: &'static Palette) -> AnyElement {
     let card = card(p);
-    if waited < QUIET {
+    if waited < m::WAIT_QUIET {
         return card.into_any_element();
     }
     let seconds = waited.as_secs();

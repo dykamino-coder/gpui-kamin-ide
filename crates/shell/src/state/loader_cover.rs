@@ -37,7 +37,7 @@ pub(super) fn cover_step(
 #[cfg(test)]
 mod cover_tests {
     use super::CoverFrame;
-    use crate::ui::webview_skeleton::QUIET;
+    use kamin_metrics::WAIT_QUIET as QUIET;
     use std::time::{Duration, Instant};
 
     fn step(age_ms: u64, there: bool, quiet: Duration) -> CoverFrame {
