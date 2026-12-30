@@ -18,7 +18,7 @@ import { endUnlessContinued, sleepingChat, wakeConversationSession, type Sleepin
 import type { ChatSocket } from './session-ws-chat'
 import { hibernationFrame } from './session-ws-policy'
 import { publishAttachedState, untilChatTakesInput } from './session-ws-ready'
-import { type Asleep, rememberInSleep } from './session-ws-sleep-state'
+import { type Asleep, rememberInSleep, sleepDetails } from './session-ws-sleep-state'
 import { sessionSockets } from './session-ws-sockets'
 import { bindWokenSession } from './session-ws-wake-binding'
 
@@ -54,12 +54,7 @@ export class SocketSleep {
     const id = socket.authenticatedSessionId
     const session = id ? getSession(id) : undefined
     if (!id || !session || !this.settled || socket.socketGone || !socket.bound) return false
-    lifecycleLog('session_hibernate', {
-      reason,
-      sessionId: id,
-      idleMs: Date.now() - session.lastActivityAt.getTime(),
-      conversationId: session.cliConversationId ?? undefined,
-    })
+    lifecycleLog('session_hibernate', sleepDetails(session, reason))
     sessionSockets.delete(id)
     const { cols, rows } = session.pty
     const pendingEnd = captureSleepingSessionEnd(session, () => socket.ws)
