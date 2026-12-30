@@ -2,7 +2,7 @@ import modal from '@kamin/bridge-ui/Modal.module.css'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList } from '@kamin/bridge-contracts/extension-source'
-import { programDialog, useProgramQuestion } from '../../../lib/program-question'
+import { programDialog, tellDialog, useProgramQuestion } from '../../../lib/program-question'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
@@ -39,16 +39,8 @@ interface Props extends SourceQuestion {
 /** Only the page presenting the list subscribes to its changes and reloads it. */
 export function SourceOfferDialog(props: Props): JSX.Element | null {
   const { from, choosing, onClose, list } = props
-  const bridge = useBridge()
-  const remote = useProgramQuestion({ kind: 'source', id: from.id, requested: !!choosing }, props.open !== false, reply => {
-    if (reply.questionEnd === 'answered') return onClose(reply.left ?? 0)
-    // The shell closed the sheet, possibly while a transfer was in flight.
-    void bridge.getSourceOffer(from.id).then(async offer => {
-      if (offer.running || !offer.list) return onClose(offer.left)
-      await bridge.putOffSource(from.id)
-      onClose(offer.left)
-    }).catch(() => onClose(list.items.filter(item => item.state === 'new').length))
-  })
+  const remote = useProgramQuestion({ kind: 'source', id: from.id, requested: !!choosing }, props.open !== false,
+    reply => onClose(reply.left ?? list.items.filter(item => item.state === 'new').length))
   return remote ? null : <Offer {...props} />
 }
 
@@ -65,7 +57,10 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   const { result, progress } = view
   const decided = !!result?.brought.length
   const working = !!progress || !!result
-  useEffect(() => { onWork?.(working) }, [working])
+  useEffect(() => {
+    onWork?.(working)
+    if (programDialog) tellDialog('working', { busy: working })
+  }, [working])
   // In a small window scroll to a failure, otherwise to the current step.
   useEffect(() => {
     if (view.showProgress || result) (result?.failed.length ? told : head).current?.scrollIntoView({ block: 'nearest' })
@@ -89,8 +84,8 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   async function close(): Promise<void> {
     if (progress || decided) return onClose(0)
     const left = view.items.filter(({ state }) => state === 'new').length
-    const putOff = bridge.putOffSource(from.id).catch(() => {}) // a failed write asks again next start
-    if (programDialog) await putOff
+    if (programDialog) return tellDialog('later', { left })
+    void bridge.putOffSource(from.id).catch(() => {})
     onClose(left)
   }
 

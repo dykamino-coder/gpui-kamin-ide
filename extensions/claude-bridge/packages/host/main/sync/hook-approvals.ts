@@ -2,6 +2,7 @@
 // plugin's and a project's. They run only once the person has allowed them, one
 // by one; a hook that changed asks again. The owner is a plugin id or, for a
 // project, `project:<folder>` (project-hooks.ts).
+import { reviewKey } from '@kamin/bridge-contracts/program-question'
 import crypto from 'crypto'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { livePages } from '../live-pages'
@@ -45,8 +46,9 @@ function approvalEntries(pluginId: string, hooks: HookSettings): PendingPluginHo
       }
     }
   }
-  const later = putOffReviews.get(pluginId) === hookReviewMarker(flat.map(hook => hook.hash))
-  return { pluginId, hooks: flat, approvedHashes: approvedHashes(pluginId) ?? [], ...(later ? { later } : {}) }
+  const approved = approvedHashes(pluginId) ?? []
+  const later = putOffReviews.get(pluginId) === reviewKey({ hooks: flat.map(hook => hook.hash), approved })
+  return { pluginId, hooks: flat, approvedHashes: approved, ...(later ? { later } : {}) }
 }
 
 /** What the owner's hooks are now; null: no such plugin. */
@@ -69,7 +71,7 @@ export async function getPendingHookApproval(pluginId: string, pluginRoot: strin
 }
 
 /** What a review showed when its button was pressed. */
-export interface SeenReview { hooks?: string[]; approved: string[] }
+export interface SeenReview { hooks?: string[]; approved: string[]; program?: boolean }
 
 function assertSeen(pluginId: string, seen: readonly string[], now: readonly string[]): void {
   const [a, b] = [new Set(seen), new Set(now)]
@@ -141,8 +143,8 @@ export async function requestHookApproval(pluginId: string, pluginRoot: string, 
 }
 
 /** "Not now" holds for every page, until the program starts anew or the hooks are others. */
-export function putOffHookReview(owner: string, hashes: string[]): void {
-  putOffReviews.set(owner, hookReviewMarker(hashes))
+export function putOffHookReview(owner: string, hashes: string[], approved = approvedHashes(owner) ?? []): void {
+  putOffReviews.set(owner, reviewKey({ hooks: hashes, approved }))
 }
 
 /** Every page drops this plugin's open review and re-reads what it shows of it. */

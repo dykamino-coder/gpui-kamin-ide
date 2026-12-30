@@ -7,8 +7,19 @@ import { announceHookReview, trackHookUpload } from './hook-approvals'
 
 const uploads = new Map<string, Promise<HookReviewUpload>>()
 
-export function uploadReview(ctx: ForceSyncContext, owner: string): void {
-  uploads.set(owner, upload(ctx, owner))
+type Reporter = (owner: string, result: HookReviewUpload) => void
+let reporter: Reporter | undefined
+export function reportProgramReviews(report: Reporter) {
+  reporter = report
+  return { dispose() { if (reporter === report) reporter = undefined } }
+}
+
+export function uploadReview(ctx: ForceSyncContext, owner: string, program = false): void {
+  const attempt = upload(ctx, owner)
+  uploads.set(owner, attempt)
+  // Capture this decision's actual upload before another review replaces it.
+  if (program) void attempt.then(result => reporter?.(owner, result),
+    () => reporter?.(owner, { ok: false, error: 'Upload failed' }))
 }
 
 /** How the upload of the owner's last review ended. */

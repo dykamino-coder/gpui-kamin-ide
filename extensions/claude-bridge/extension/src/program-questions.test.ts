@@ -28,14 +28,15 @@ function setup() {
   const modal = { webview, show: vi.fn(), closable: true, onDidDispose: end.listen, dispose: () => end.send('disposed') }
   const createModal = vi.fn(() => modal as unknown as Modal)
   const detached = vi.fn()
-  const questions = new ProgramQuestions({ createModal } as never, { attach: () => ({ dispose: detached }) } as never, {} as never)
+  const deferQuestion = vi.fn(async () => {})
+  const questions = new ProgramQuestions({ createModal } as never, { deferQuestion, attach: () => ({ dispose: detached }) } as never, {} as never)
   const chat = page()
   const zen = page()
   for (const view of [chat, zen]) questions.listen(view as unknown as Webview)
   const programQuestion = { kind: 'hooks', id: 'project:a"><script>', requested: true }
   chat.send({ programQuestion, ticket: 'a' })
   zen.send({ programQuestion, ticket: 'b' })
-  return { webview, chat, zen, createModal, end, modal, detached }
+  return { webview, chat, zen, createModal, end, modal, detached, deferQuestion, questions, programQuestion }
 }
 
 it('opens one review for two chats and waits for content before showing', () => {
@@ -71,4 +72,29 @@ it('bounds the preferred size of a long review', () => {
   expect(modal.show).toHaveBeenLastCalledWith({ width: 650, height: 930 })
   webview.send({ programDialog: 'ready', height: 5000 })
   expect(modal.show).toHaveBeenLastCalledWith({ width: 650, height: 4096 })
+})
+
+it('defers the displayed version once even when its page leaves and does not await the write', () => {
+  const { webview, deferQuestion, end, programQuestion, chat, detached } = setup()
+  deferQuestion.mockReturnValue(new Promise(() => {}))
+  const review = { hooks: ['A'], approved: ['old'] }
+  webview.send({ programDialog: 'review', review })
+  end.send('closed')
+  expect(deferQuestion).toHaveBeenCalledExactlyOnceWith(programQuestion, review)
+  expect(chat.postMessage).toHaveBeenCalledWith(expect.objectContaining({ questionEnd: 'dismissed', revision: '[["A"],["old"]]' }))
+  expect(detached).toHaveBeenCalledOnce()
+})
+
+it('acknowledges each ticket, retrying a refused end without asking twice', async () => {
+  vi.useFakeTimers()
+  try {
+    const { chat, webview, programQuestion, createModal, questions } = setup()
+    chat.send({ ticket: 'other', programQuestion: { ...programQuestion, requested: false } })
+    chat.postMessage.mockResolvedValueOnce(false)
+    webview.send({ programDialog: 'done' })
+    await vi.advanceTimersByTimeAsync(150)
+    expect(chat.postMessage.mock.calls.map(call => (call as unknown as [{ticket: string}])[0].ticket)).toEqual(['a', 'other', 'a'])
+    expect(createModal).toHaveBeenCalledOnce()
+    questions.dispose()
+  } finally { vi.useRealTimers() }
 })

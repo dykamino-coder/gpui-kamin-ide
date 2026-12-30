@@ -7,6 +7,10 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+const send = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/webview-api', async original => ({
+  ...await original<object>(), sendToProgram: send,
+}))
 const toasts = vi.hoisted(() => ({ showToast: vi.fn() }))
 vi.mock('../../../signals/toasts', () => toasts)
 
@@ -17,6 +21,7 @@ const approval = (pluginId: string) => ({
 })
 let container: HTMLDivElement
 let listed: ReturnType<typeof approval>[]
+let awaiting: (item: ReturnType<typeof approval>) => void
 let reviewed: (pluginId: string) => void
 
 beforeEach(async () => {
@@ -26,7 +31,7 @@ beforeEach(async () => {
   document.body.append(container)
   listed = [approval('t188cx@t188local'), approval('t188ok@t188local')]
   window.kaminBridge = {
-    onPluginHooksAwaitingApproval: () => () => {},
+    onPluginHooksAwaitingApproval: (fn: typeof awaiting) => { awaiting = fn; return () => {} },
     onPluginHooksReviewed: (listener: typeof reviewed) => { reviewed = listener; return () => {} },
     hooksListPendingPluginApprovals: vi.fn(async (owner?: string) => listed.filter(item => !owner || item.pluginId === owner)),
     hooksSetPluginApproval: vi.fn(async () => ({ ok: true })),
@@ -270,4 +275,34 @@ it('puts a review off until its hooks are others', async () => {
   reviewed('another@local')
   await settle()
   expect(title()).toBe('Allow commands from t188cx@t188local?')
+})
+
+it.each(['dismissed', 'answered'])('keeps B when a reply for A says %s', async questionEnd => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  document.documentElement.dataset.programQuestions = ''
+  send.mockClear()
+  listed = [approval('sample')]
+  try {
+    act(() => render(<PluginHookApprovalModal />, container))
+    await settle()
+    const ticket = send.mock.calls[0]![0].ticket
+    listed = [approval('sample')]
+    listed[0]!.hooks[0]!.hash = 'B'
+    await act(async () => awaiting({ ...listed[0]! }))
+    await act(async () => { window.dispatchEvent(new MessageEvent('message', { data: { ticket, questionEnd } })) })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1]![0].ticket).not.toBe(ticket)
+    expect(window.kaminBridge.hooksPutOffReview).not.toHaveBeenCalled()
+  } finally { delete document.documentElement.dataset.programQuestions }
+})
+
+it('sends Not now without blocking on a page write or reading the initial review twice', async () => {
+  const { PluginHookApprovalModal } = await import('./PluginHookApprovalModal')
+  send.mockClear()
+  act(() => render(<PluginHookApprovalModal requestedOnly initial={listed[0]!} />, container))
+  await settle()
+  act(() => button('Not now').click())
+  expect(send).toHaveBeenCalledWith({ programDialog: 'later' })
+  expect(window.kaminBridge.hooksPutOffReview).not.toHaveBeenCalled()
+  expect(window.kaminBridge.hooksListPendingPluginApprovals).not.toHaveBeenCalled()
 })

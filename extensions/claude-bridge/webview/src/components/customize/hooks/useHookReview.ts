@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { tellDialog, useProgramQuestion } from '../../../lib/program-question'
-import { type PendingApproval, hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
+import { type PendingApproval, hookSet, versionOf, hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import { tellUploaded } from './review-notices'
 import { withSaveTimeout } from './save-timeout'
@@ -17,26 +17,32 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
   // Keep the last review visible while its decision is being acknowledged.
   const pending = queue[0] ?? (savingId && initial ? initial : null)
   const saving = pending !== null && savingId === pending.pluginId
+  const revision = pending ? hookSet(pending) : undefined
   const remote = useProgramQuestion(pending ? { kind: 'hooks', id: pending.pluginId, requested: requestedOnly } : null,
     known, reply => {
       if (!pending) return
-      if (reply.questionEnd === 'dismissed') void decideLater(pending)
-      else setQueue(current => current.filter(item => item.pluginId !== pending.pluginId))
-    })
+      // A later event may already have replaced this version in the chat.
+      setQueue(current => current.filter(item => item.pluginId !== pending.pluginId ||
+        hookSet(item) !== (reply.revision ?? revision)))
+      void reread().catch(() => {})
+    }, revision)
+  useLayoutEffect(() => {
+    if (initial) tellDialog('review', { review: versionOf(initial) })
+  }, [initial])
   useEffect(() => {
     if (initial && !pending && !savingId) tellDialog('done')
   }, [!!pending, savingId])
   useEffect(() => { if (initial) tellDialog('saving', { busy: !!savingId }) }, [!!savingId])
   async function save(hashes: string[], failure: string): Promise<void> {
     if (!pending) return
-    const { pluginId, hooks, approvedHashes = [] } = pending
+    const { pluginId } = pending
     const saved = () => setSavingId(id => (id === pluginId ? null : id))
     setSavingId(pluginId)
     try {
-      const result = await withSaveTimeout(ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
+      const result = await withSaveTimeout(ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { ...versionOf(pending), ...(initial && { program: true }) }))
       if (!result?.ok) throw new Error(result?.error || failure)
-      void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), hookOwner(pending.pluginId).name, hashes.length)
-      setQueue(current => current.filter(item => item.pluginId !== pluginId))
+      if (!initial) void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), hookOwner(pending.pluginId).name, hashes.length)
+      setQueue(current => current.filter(item => item.pluginId !== pluginId || hookSet(item) !== revision))
       saved()
     } catch (err) {
       saved() // not after the recovery read below: it may take a second timeout
@@ -44,6 +50,12 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
       // The host may have written the store even though we never saw the reply.
       // Re-read the pending set so a save that did land still closes the modal
       // instead of asking the user to redo a decision the bridge already has.
+      if (initial) {
+        // A changed declaration needs a fresh page, never reuse the old checks.
+        const current = await withSaveTimeout(bridge.hooksListPendingPluginApprovals(pluginId)).catch(() => null)
+        if (current && (!current[0] || hookSet(current[0]) !== revision)) tellDialog('done')
+        return
+      }
       try {
         await withSaveTimeout(reread())
       } catch { /* keep the queue as-is — the toast already asked for a retry */ }
@@ -52,10 +64,8 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
 
   function notNow(): void {
     if (!pending || saving) return
-    if (initial) {
-      setSavingId(pending.pluginId)
-      void decideLater(pending).finally(() => setSavingId(null))
-    } else void decideLater(pending)
+    if (initial) return tellDialog('later')
+    void decideLater(pending)
     if (requestedOnly || waitingHooks(pending).length === 0) return
     showToast({ type: 'info', title: hookOwner(pending.pluginId).name, message: 'Its hooks do not run until you allow them. You will be asked again at the next start.' })
   }
