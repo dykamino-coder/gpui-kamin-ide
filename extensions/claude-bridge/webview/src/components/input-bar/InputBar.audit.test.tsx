@@ -121,8 +121,12 @@ it('opens the keyboard picker from the real composer before passive effects, nav
     key('ArrowUp')
     expect(document.activeElement).toBe(buttons[0])
     key('ArrowDown')
-    key(finish)
-    expect(f.sent).toHaveBeenLastCalledWith(
+    f.sent.mockClear()
+    // jsdom dispatches the key but omits the button's native activation.
+    const activate = key(finish)
+    expect(activate).toBe(finish === 'Enter')
+    if (activate) (document.activeElement as HTMLButtonElement).click()
+    expect(f.sent).toHaveBeenCalledExactlyOnceWith(
       bridge,
       activeTabId.peek(),
       finish === 'Enter' ? '/rewind pick middle' : '/rewind cancel picker',
