@@ -1,6 +1,7 @@
 import { computed, signal } from '@preact/signals'
 import type { AskUserQuestionCard, StandingQuestion } from '@kamin/bridge-contracts/api-prompts'
 import type { ElicitationRequest, KaminBridgeApi, PermissionRequest } from '@kamin/bridge-contracts/types'
+import { keptOnItsWay, keptSettled } from '../lib/kept-answers'
 import { clearStreamRetry } from './stream-retry'
 
 export type WidgetType = 'elicitation' | 'permission' | 'askUser' | 'mcpElicitation'
@@ -104,6 +105,7 @@ export function showQuestion<Type extends WidgetType>(tabId: string, type: Type,
 /** The answer left this view: the card waits, disabled, for the receipt. */
 export function markAnswered(tabId: string, type: WidgetType, requestId: string): void {
   const receiptDue = performance.now() + 30_000
+  keptOnItsWay(tabId, type, requestId, true)
   activeWidgets.value = activeWidgets.value.map(widget =>
     same(widget, tabId, type, requestId) ? { ...widget, resolved: true, receiptDue } : widget)
 }
@@ -142,6 +144,7 @@ export function watchReceipts() {
 /** The answer did not reach the card's chat: the card can be answered again. */
 export function reopenQuestion(tabId: string, type: WidgetType, requestId: string): boolean {
   if (!activeWidgets.value.some(widget => same(widget, tabId, type, requestId) && widget.resolved && !widget.closed)) return false
+  keptOnItsWay(tabId, type, requestId, false)
   activeWidgets.value = activeWidgets.value.map(widget =>
     same(widget, tabId, type, requestId) && !widget.closed ? { ...widget, resolved: false, receiptDue: undefined } : widget)
   return true
@@ -158,7 +161,9 @@ export function settleQuestion(tabId: string | undefined, requestId: string, typ
   }
   const next = activeWidgets.value.filter(widget => !(widget.requestId === requestId &&
     (type === undefined || widget.type === type) && (tabId === undefined || tabOf(widget) === tabId)))
-  if (next.length !== activeWidgets.value.length) activeWidgets.value = next
+  if (next.length === activeWidgets.value.length) return
+  for (const widget of activeWidgets.value) if (!next.includes(widget)) keptSettled(tabOf(widget), widget.type, requestId)
+  activeWidgets.value = next
 }
 
 /** A closed tab's questions have no one left to answer them. */

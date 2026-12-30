@@ -3,20 +3,18 @@
 // it goes to the chat's input, as a queued message does.
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { RefObject } from 'preact'
-import { schemaField, schemaProperties } from '../components/widgets/schema-answer'
-import { typedAnswers, typedForm } from '../components/widgets/question-draft'
+import { typedWords } from '../components/widgets/question-draft'
 import { activeWidgets, cardTab, type ActiveWidget, type WidgetType } from '../signals/widgets'
 import { returnToDraft } from './draft-owner'
+import { forgetKept, takeLeft } from './kept-answers'
+import { tabs } from '../signals/tabs'
 
 /** The words typed into the card. A connector's form holds values for the
  *  connector, not words for the chat. */
 function typedText({ type, data }: ActiveWidget): string {
-  if (type === 'askUser') return typedAnswers(data).filter(text => text.trim()).join('\n')
+  if (type === 'askUser') return typedWords(data)
   if (type !== 'elicitation' || data.request.connector || data.request.toolName === 'elicitation') return ''
-  const { response, fields } = typedForm(data)
-  const asked = Object.entries(schemaProperties(data.request.requestedSchema) ?? {})
-  const words = asked.length ? asked.filter(([key, field]) => schemaField(key, field).type === 'text').map(([key]) => fields[key] ?? '') : [response]
-  return words.filter(text => text.trim()).join('\n')
+  return typedWords(data)
 }
 
 const given = new WeakSet<object>()
@@ -24,11 +22,19 @@ const given = new WeakSet<object>()
 /** Call before the card goes. An answer that was sent stays an answer. */
 export function returnTyped(tabId: string, type: WidgetType, requestId: string): void {
   const card = activeWidgets.peek().find(widget => widget.requestId === requestId && widget.type === type && widget.data?.tabId === tabId)
-  if (!card || card.resolved || given.has(card.data)) return
+  if (!card) return
   const text = typedText(card)
-  if (!text) return
+  forgetKept(tabId, type, requestId)
+  if (!text || card.resolved || given.has(card.data)) return
   given.add(card.data)
   returnToDraft(tabId, `question:${crypto.randomUUID()}`, { text, attachments: [] })
+}
+
+/** A card can go while no page of the chat is there. Call when the host has said which ones stand. */
+export function returnLeft(): void {
+  const open = (tabId: string): boolean => tabs.peek().some(tab => tab.id === tabId)
+  for (const { tabId, words } of takeLeft(activeWidgets.peek(), open))
+    returnToDraft(tabId, `question:${crypto.randomUUID()}`, { text: words, attachments: [] })
 }
 
 interface Leave {
