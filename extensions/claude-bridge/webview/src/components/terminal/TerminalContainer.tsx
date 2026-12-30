@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import { requestedConsole } from '../../lib/open-console'
 import { useEffect, useRef } from 'preact/hooks'
 import { useTerminal } from '../../hooks/useTerminal'
 import { useTerminalResize } from '../../hooks/useTerminalResize'
@@ -21,12 +22,13 @@ interface TerminalContainerProps {
   /** Inset the xterm host like the native terminal `.session`; FitAddon
    *  includes the normal-screen scrollbar inside these symmetric bounds. */
   fill?: boolean
+  zen?: boolean
 }
 
-export function TerminalContainer({ tabId, active, fill = false }: TerminalContainerProps): JSX.Element {
-  const { containerRef, terminalRef, fitAddonRef, hasOutput } = useTerminal(tabId)
-
+export function TerminalContainer({ tabId, active, fill = false, zen = false }: TerminalContainerProps): JSX.Element {
   const tab = tabs.value.find(item => item.id === tabId)
+  const logOnly = zen && engineInfo(tab?.engine).consoleLogOnly === true
+  const { containerRef, terminalRef, fitAddonRef, hasOutput } = useTerminal(tabId, zen, logOnly)
   const atSessionLimit = waitingForSessionSlot(tab)
   // No CLI runs until the user writes: a restored chat, or one the server put to sleep.
   const asleep = tab?.status === 'disconnected' ? tab.dormant === true : tabHibernation.value.get(tabId) === 'asleep'
@@ -36,12 +38,15 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
 
   useTerminalResize({ containerRef, terminalRef, fitAddonRef, tabId })
   // After useTerminal has registered the terminal that takes the answer.
-  useEffect(() => askConsole(tabId), [tabId])
+  useEffect(() => {
+    askConsole(tabId)
+    if (zen && requestedConsole(tabId)) terminalRef.current?.focus()
+  }, [tabId, zen])
 
   useEffect(() => {
     // Only the standalone native Console hosts the explicit permission action.
     // An engine whose console changes the mode (registry `consoleModeHint`).
-    if (!fill || !active || isBrowserHost() || !engineInfo(tab?.engine).consoleModeHint || !tab?.sessionId || !terminalRef.current) return
+    if (zen || !fill || !active || isBrowserHost() || !engineInfo(tab?.engine).consoleModeHint || !tab?.sessionId || !terminalRef.current) return
     const sessionId = tab.sessionId
     const current = (id: unknown, runtime: unknown) => {
       const live = tabs.value.find(t => t.id === id)
@@ -53,7 +58,7 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
     const focus = sub('permission-console:focus', (id, runtime) => { if (current(id, runtime)) terminalRef.current?.focus() })
     ready(tabId, sessionId)
     return () => { offered(); focus() }
-  }, [active, fill, tabId, tab?.engine, tab?.sessionId])
+  }, [zen, active, fill, tabId, tab?.engine, tab?.sessionId])
 
   // Repaint immediately when this terminal becomes active (session switch). While
   // display:none, xterm skips rendering and its size is stale; without this the
@@ -85,12 +90,13 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
   return (
     <div
       class={styles.terminalArea}
+      data-awaiting-console={zen && !hasOutput ? '' : undefined}
       style={active ? undefined : 'display:none'}
     >
       <div
         ref={containerRef}
         class={styles.xtermContainer}
-        style={fill ? 'inset:8px 14px 10px 14px' : undefined}
+        style={fill || zen ? 'inset:8px 14px 10px 14px' : undefined}
       />
       {(atSessionLimit || tab?.status === 'error' || !hasOutput) && (
         <div class={styles.connecting} role="status">
@@ -105,7 +111,7 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
             // the GPU process and the shell ~9.6 s CPU a minute, and a sleeping
             // chat waits for the user, not for a connect.
             <span>{engineInfo(tab?.engine).cliName} starts when you send a message.</span>
-          ) : waitingForOutput ? (
+          ) : waitingForOutput && !zen ? (
             <span>{engineInfo(tab?.engine).cliName} is connected. Waiting for console output.</span>
           ) : tab?.status === 'disconnected' ? (
             <span>Not connected.</span>

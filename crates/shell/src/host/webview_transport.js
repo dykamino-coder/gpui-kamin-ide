@@ -191,6 +191,9 @@
   if(V.indexOf('claudeBridgeChat.')===0)window.__kaminStands=function(){
     fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminStands:true,__view:V,document:d})}).catch(function(){});
   };
+  if(V.indexOf('claudeBridgeChat.')===0)window.__kaminShowConsoles=function(){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminShowConsoles:true,__view:V,document:d})}).catch(function(){});
+  };
   if(V.indexOf('claudeBridgeChat.')===0)window.addEventListener('wheel',function(e){
     if(e.defaultPrevented||e.ctrlKey||!e.deltaY)return;
     for(var t=e.target;t&&t.nodeType===1;t=t.parentElement){

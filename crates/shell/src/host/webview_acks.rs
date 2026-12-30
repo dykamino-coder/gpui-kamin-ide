@@ -40,6 +40,9 @@ pub(super) fn canvas(value: &Value) -> Option<ZenEvent> {
         return Some(ZenEvent::Wheel(down.clamp(-2000.0, 2000.0) as f32));
     }
     let view = value["__view"].as_str()?;
+    if value["__kaminShowConsoles"] == true && view.starts_with("claudeBridgeChat.") {
+        return Some(ZenEvent::Console(true));
+    }
     (value["__kaminStands"] == true).then(|| ZenEvent::Stands(view.to_owned()))
 }
 
