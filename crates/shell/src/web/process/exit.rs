@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 mod barrier;
 pub(crate) mod hurry;
+pub(crate) mod limit;
 
 static OPEN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);

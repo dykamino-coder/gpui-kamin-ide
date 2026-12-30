@@ -77,7 +77,9 @@ mod tests {
 
     #[test]
     fn an_end_is_told_once_and_only_when_something_was_not_saved() {
-        let path = crate::test_temp::dir("not-saved").join("closing.lock");
+        let dir = crate::test_temp::dir("not-saved");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("closing.lock");
         let file = File::create(&path).unwrap();
         write(&file, &[CHATS, LAYOUT]).unwrap();
         // The program died here.

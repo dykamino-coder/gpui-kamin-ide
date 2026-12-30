@@ -1,4 +1,11 @@
 use super::*;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Priorities belong to the whole process: these tests go one by one.
+fn turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn base(thread: u32) -> i32 {
     let all = Snapshot::take().unwrap().threads();
@@ -7,6 +14,7 @@ fn base(thread: u32) -> i32 {
 
 #[test]
 fn a_background_thread_ends_as_an_ordinary_one() {
+    let _turn = turn();
     let (tell, told) = mpsc::channel();
     let (end, ends) = mpsc::channel::<()>();
     let worker = std::thread::spawn(move || {
@@ -25,6 +33,18 @@ fn a_background_thread_ends_as_an_ordinary_one() {
 }
 
 #[test]
+fn an_exit_that_gave_way_ends_as_an_ordinary_program() {
+    let _turn = turn();
+    // SAFETY: the pseudo handle of this process.
+    let class = || unsafe { GetPriorityClass(GetCurrentProcess()) };
+    give_way();
+    let waits = class();
+    now();
+    assert_eq!(waits, BELOW_NORMAL_PRIORITY_CLASS.0);
+    assert_eq!(class(), NORMAL_PRIORITY_CLASS.0);
+}
+
+#[test]
 fn an_exit_that_hangs_is_hurried_for_a_bounded_time() {
     let passes = std::cell::Cell::new(0);
     let pass = || passes.set(passes.get() + 1);
@@ -37,6 +57,7 @@ fn an_exit_that_hangs_is_hurried_for_a_bounded_time() {
 
 #[test]
 fn an_idle_child_of_the_same_program_becomes_ordinary() {
+    let _turn = turn();
     use std::os::windows::{io::AsRawHandle as _, process::CommandExt as _};
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([

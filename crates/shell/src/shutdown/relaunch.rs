@@ -47,31 +47,10 @@ pub(super) fn ended(missing: &[&str]) {
     }
 }
 
-/// The steps of the exit have their own limits, together about 20 s. This one
-/// is for a window loop or a step that does not come to its end at all.
-#[cfg(not(test))]
-fn limit_exit() {
-    const EXIT: Duration = Duration::from_secs(30);
-    static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| {
-        let ends = std::thread::Builder::new().name("exit-limit".into());
-        let spawned = ends.spawn(|| {
-            std::thread::sleep(EXIT);
-            crate::web::startup_log(format!("[exit] not over after {EXIT:?}, ends here"));
-            crate::web::flush_startup_log(Duration::from_millis(100));
-            crate::web::end_now();
-        });
-        if let Err(error) = spawned {
-            crate::web::startup_log(format!("[exit] no thread to limit the exit: {error}"));
-        }
-    });
-}
-
 pub(crate) fn closing() {
     // From here on this window takes no folder and no focus.
     crate::win_integration::instance::withdraw();
-    #[cfg(not(test))]
-    limit_exit();
+    crate::web::limit_exit();
     static LOCKED: OnceLock<()> = OnceLock::new();
     // A probe may hold a short shared lock. Retry at window-closed and
     // shutdown if it raced the first attempt, without blocking the UI.

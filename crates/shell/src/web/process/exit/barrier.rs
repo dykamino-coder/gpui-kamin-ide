@@ -44,8 +44,7 @@ pub(super) fn finish(save_and_stop_host: impl FnOnce() -> bool) {
     guarded(SHUTDOWN, cef::shutdown, || {
         log("[exit] CEF did not return, releasing the profile".into());
         crate::web::flush_startup_log(Duration::from_millis(100));
-        super::hurry::now();
-        std::process::exit(0);
+        super::hurry::end_now();
     });
     log(format!(
         "[exit] CEF stopped in {} ms",

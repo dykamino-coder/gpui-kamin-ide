@@ -57,7 +57,6 @@ fn give_way() {}
 
 /// Ends the process where it stands: no code of a library runs any more, and
 /// the job takes the host with it.
-#[cfg_attr(test, allow(dead_code, reason = "a test must not end its process"))]
 pub(crate) fn end_now() {
     now();
     #[cfg(windows)]
@@ -83,7 +82,8 @@ pub(crate) fn now() {
     };
     let own = std::process::id();
     let children = snapshot.children(own);
-    for pid in &children {
+    // The program itself too: it may have given way before.
+    for pid in children.iter().chain([&own]) {
         set_class(*pid, NORMAL_PRIORITY_CLASS);
     }
     for (thread, pid, base) in snapshot.threads() {
