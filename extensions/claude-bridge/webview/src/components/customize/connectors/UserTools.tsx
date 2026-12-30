@@ -15,7 +15,7 @@ const icons: Record<Group, string> = {
 }
 
 const needs = {
-  always: '', bash: 'Requires Bash', powershell: 'Requires PowerShell',
+  always: '', bash: '', powershell: '',
   shell: 'Requires Bash or PowerShell', git: 'Requires Git', preview: 'Browser workspace with previews enabled',
 }
 
@@ -26,7 +26,7 @@ function ToolRow({ name }: { name: ClientToolName }) {
   const supported = engines.value.filter(engine => offeredByBridge(name, engine.id))
   const coverage = tool.route === 'native-search' ? 'Engine only · outside Bridge'
     : !supported.length ? 'No listed engine'
-    : supported.length === engines.value.length ? 'All listed engines'
+    : supported.length === engines.value.length ? ''
     : supported.map(engine => engine.name).join(', ')
 
   return (
@@ -38,7 +38,7 @@ function ToolRow({ name }: { name: ClientToolName }) {
       </div>
       <div class={styles.access}>
         <strong>{effect}</strong>
-        <span>{coverage}</span>
+        {coverage && <span>{coverage}</span>}
       </div>
     </li>
   )
@@ -63,7 +63,7 @@ export function UserTools() {
         <span role="status">{visible.length} of {BUILTIN_TOOLS.length}</span>
       </div>
       <p>What agents can do on your computer or in a workspace. Your setup and permissions can limit access in a chat.</p>
-      <p>Engines: {engines.value.map(item => item.name).join(', ')}</p>
+      <p>Unless noted, tools are available to {engines.value.map(item => item.name).join(', ')}.</p>
       <div class={styles.filters}>
         <TextInput type="search" aria-label="Search tools" placeholder="Find a tool by name or purpose"
           value={query} onInput={event => setQuery(event.currentTarget.value)} />

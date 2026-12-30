@@ -33,7 +33,7 @@ export function HomeSyncSettings({ onChanged, onKnown }: { onChanged: () => void
   const where = view.server || 'the Bridge server'
 
   return (
-    <div style="display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
+    <div style="display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
       <Switch
         checked={view.enabled}
         disabled={busy}

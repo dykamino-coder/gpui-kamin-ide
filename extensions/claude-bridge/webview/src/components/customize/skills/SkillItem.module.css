@@ -8,11 +8,11 @@
 }
 
 .item:hover {
-  background: var(--bg-mantle);
+  background: var(--bg-raised);
 }
 
 .active {
-  background: var(--bg-mantle);
+  background: var(--bg-surface);
 }
 
 .icon {

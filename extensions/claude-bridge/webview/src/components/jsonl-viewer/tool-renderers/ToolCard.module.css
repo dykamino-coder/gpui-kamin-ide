@@ -5,7 +5,7 @@
   overflow: hidden;
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-md);
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
 }
 /* An open call is a card already: its parts lie in it edge to edge. */
 :global(.block-tool-use) .card { border: 0; border-radius: 0; background: transparent; }

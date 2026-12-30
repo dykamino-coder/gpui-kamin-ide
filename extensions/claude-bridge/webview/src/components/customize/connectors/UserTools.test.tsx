@@ -11,6 +11,8 @@ it('lists the whole contract and filters by qualified name, effect and engine', 
   act(() => render(<UserTools />, root))
   const names = () => [...root.querySelectorAll('code')].map(node => node.textContent)
   expect(names().sort()).toEqual(Object.keys(CLIENT_TOOLS).sort())
+  expect(root.textContent).not.toContain('All listed engines')
+  expect(root.textContent).not.toContain('Requires PowerShell')
   const input = root.querySelector('input')!
   function find(value: string) {
     input.value = value

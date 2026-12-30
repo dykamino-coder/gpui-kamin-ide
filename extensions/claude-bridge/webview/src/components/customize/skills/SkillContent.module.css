@@ -1,5 +1,5 @@
 .content {
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border-radius: var(--radius-sm);
   padding: 16px 20px;
   font-size: var(--fs-sm);

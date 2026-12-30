@@ -110,6 +110,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: var(--bg-primary);
+  background: var(--bg-pop);
   z-index: 6;
 }

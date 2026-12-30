@@ -99,7 +99,7 @@ export function LogsPanel(): JSX.Element {
         <FilterChip label={`All (${entries.length})`} active={filter === 'all'} onClick={() => setFilter('all')} />
         <FilterChip label={`Errors (${counts.error})`} active={filter === 'error'} color="var(--accent-red)" onClick={() => setFilter('error')} />
         <FilterChip label={`Warnings (${counts.warn})`} active={filter === 'warn'} color="var(--accent-yellow)" onClick={() => setFilter('warn')} />
-        <FilterChip label={`Info (${counts.info})`} active={filter === 'info'} color="var(--accent-primary)" onClick={() => setFilter('info')} />
+        <FilterChip label={`Info (${counts.info})`} active={filter === 'info'} onClick={() => setFilter('info')} />
         <TextInput compact aria-label="Filter log"
           class={styles.search}
           type="text"
@@ -143,12 +143,12 @@ function FilterChip({ label, active, color, onClick }: { label: string; active: 
 }
 
 function LogRow({ entry, expanded, onToggle }: { entry: LogEntry; expanded: boolean; onToggle: () => void }): JSX.Element {
-  const levelColor = entry.level === 'error' ? 'var(--accent-red)' : entry.level === 'warn' ? 'var(--accent-yellow)' : 'var(--accent-primary)'
+  const levelColor = entry.level === 'error' ? 'var(--accent-red)' : entry.level === 'warn' ? 'var(--accent-yellow)' : 'var(--text-secondary)'
   const hasDetail = Boolean(entry.stack)
   return (
     <div class={`${styles.row} ${expanded ? styles.rowExpanded : ''}`} onClick={hasDetail ? onToggle : undefined}>
       <span class={styles.time}>{fmtTime(entry.ts)}</span>
-      <span class={styles.level} style={`color:${levelColor}`}>{entry.level.toUpperCase()}</span>
+      <span class={styles.level} style={`color:${levelColor}`}>{entry.level}</span>
       <span class={styles.source}>{entry.source}</span>
       <span class={styles.msg}>{entry.message}</span>
       {hasDetail && <i class={`fas ${expanded ? 'fa-chevron-down' : 'fa-chevron-right'} ${styles.arrow}`} />}

@@ -96,7 +96,7 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
         </Button>
         <div class={styles.settings}>
           {hasUserConfig && (
-            <Button variant="ghost" size="icon" icon="fa-cog" aria-label="Configure plugin options"
+            <Button size="icon" icon="fa-cog" aria-label="Configure plugin options"
               onClick={() => setShowOptions(true)} title="Configure plugin options" />
           )}
         </div>

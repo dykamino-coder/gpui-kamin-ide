@@ -35,11 +35,11 @@ export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element
   const lines = reason.split('\n').filter(l => l.trim())
   const head = lines[0] ?? (ok ? 'Goal reached' : 'Goal not reached yet')
   const rest = lines.slice(1).join('\n')
-  const accent = ok ? 'var(--success, #4ade80)' : 'var(--warning, #fbbf24)'
+  const accent = ok ? 'var(--accent-green)' : 'var(--accent-yellow)'
 
   return (
     <div
-      style={`border:1px solid color-mix(in srgb, ${accent} 35%, transparent);border-radius:10px;background:color-mix(in srgb, ${accent} 7%, transparent);padding:10px 12px;margin:6px 0`}
+      style="border:1px solid var(--line);border-radius:var(--radius-md);background:var(--bg-raised);padding:10px 12px;margin:6px 0"
     >
       <div style="display:flex;align-items:center;gap:8px">
         <i

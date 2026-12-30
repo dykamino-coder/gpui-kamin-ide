@@ -1,6 +1,7 @@
 // Atomic chip primitives + the host-resolution helper used across the Hooks
 // tab (active hook detail, library card, log row).
 
+import { DetailTag } from '../shared/DetailTag'
 import type { JSX } from 'preact'
 
 interface HookHandlerLike {
@@ -9,82 +10,40 @@ interface HookHandlerLike {
 }
 
 export function EventChip({ event }: { event: string }): JSX.Element {
-  const colorMap: Record<string, string> = {
-    PreToolUse: 'var(--accent-primary)',
-    PostToolUse: 'var(--accent-primary)',
-    PostToolUseFailure: 'var(--accent-primary)',
-    UserPromptSubmit: 'var(--accent-purple)',
-    SessionStart: 'var(--accent-purple)',
-    SessionEnd: 'var(--accent-purple)',
-    Stop: 'var(--accent-purple)',
-    StopFailure: 'var(--accent-red)',
-    SubagentStart: 'var(--accent-yellow)',
-    SubagentStop: 'var(--accent-yellow)',
-    PreCompact: 'var(--accent-orange)',
-    PostCompact: 'var(--accent-orange)',
-    PermissionRequest: 'var(--accent-red)',
-    PermissionDenied: 'var(--accent-red)',
-    Notification: 'var(--accent-teal)',
-    WorktreeCreate: 'var(--accent-green)',
-    WorktreeRemove: 'var(--accent-green)',
-    FileChanged: 'var(--accent-green)',
-    CwdChanged: 'var(--accent-green)',
-  }
-  const c = colorMap[event] ?? 'var(--accent-primary)'
-  return (
-    <span style={`font-size:var(--fs-xs);padding:1px 8px;border-radius:999px;background:color-mix(in srgb, ${c} 14%, transparent);color:${c};font-weight:600;letter-spacing:0.02em`}>
-      {event}
-    </span>
-  )
+  return <DetailTag>{event}</DetailTag>
 }
 
 export function TypeChip({ type }: { type: string }): JSX.Element {
   const icons: Record<string, string> = { command: 'fa-terminal', prompt: 'fa-wand-magic-sparkles', agent: 'fa-robot', http: 'fa-globe', mcp_tool: 'fa-plug' }
-  return (
-    <span style="display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-muted-medium);color:var(--text-secondary);font-weight:600">
-      <i class={`fas ${icons[type] ?? 'fa-cog'}`} /> {type}
-    </span>
-  )
+  return <DetailTag icon={icons[type] ?? 'fa-cog'}>{type}</DetailTag>
 }
 
 export function HostChip({ host }: { host: 'local' | 'server' | 'http' | 'auto' }): JSX.Element {
-  const conf: Record<string, { color: string; icon: string; label: string; tooltip: string }> = {
-    local: { color: 'var(--accent-orange)', icon: 'fa-bolt', label: 'Local', tooltip: 'Runs on your local machine via the VSIX bridge host — has access to files, git, npm, IDE' },
-    server: { color: 'var(--accent-primary)', icon: 'fa-server', label: 'Server', tooltip: 'Runs inside the bridge container — limited to JSON transformations and HTTP calls' },
-    http: { color: 'var(--accent-green)', icon: 'fa-globe', label: 'HTTP', tooltip: 'POSTs to external URL' },
-    auto: { color: 'var(--text-muted)', icon: 'fa-shuffle', label: 'Auto', tooltip: 'Bridge picks default based on event/matcher' },
+  const conf: Record<string, { icon: string; label: string; tooltip: string }> = {
+    local: { icon: 'fa-bolt', label: 'Local', tooltip: 'Runs on your local machine via the VSIX bridge host — has access to files, git, npm, IDE' },
+    server: { icon: 'fa-server', label: 'Server', tooltip: 'Runs inside the bridge container — limited to JSON transformations and HTTP calls' },
+    http: { icon: 'fa-globe', label: 'HTTP', tooltip: 'POSTs to external URL' },
+    auto: { icon: 'fa-shuffle', label: 'Auto', tooltip: 'Bridge picks default based on event/matcher' },
   }
   const c = conf[host] ?? conf.auto!
-  return (
-    <span data-tooltip={c.tooltip} style={`display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:color-mix(in srgb, ${c.color} 14%, transparent);color:${c.color};font-weight:600`}>
-      <i class={`fas ${c.icon}`} /> {c.label}
-    </span>
-  )
+  return <DetailTag icon={c.icon} tooltip={c.tooltip}>{c.label}</DetailTag>
 }
 
 export function SourceChip({ source }: { source: { kind: string; pluginId?: string; projectPath?: string } }): JSX.Element {
-  const map: Record<string, { color: string; icon: string; label: string }> = {
-    user: { color: 'var(--accent-primary)', icon: 'fa-user', label: 'User' },
-    project: { color: 'var(--accent-yellow)', icon: 'fa-folder-tree', label: 'Project' },
-    plugin: { color: 'var(--accent-purple)', icon: 'fa-puzzle-piece', label: 'Plugin' },
-    library: { color: 'var(--accent-teal)', icon: 'fa-box-archive', label: 'Library' },
-    bridge: { color: 'var(--accent-rosewater)', icon: 'fa-bridge', label: 'Bridge' },
+  const map: Record<string, { icon: string; label: string }> = {
+    user: { icon: 'fa-user', label: 'User' },
+    project: { icon: 'fa-folder-tree', label: 'Project' },
+    plugin: { icon: 'fa-puzzle-piece', label: 'Plugin' },
+    library: { icon: 'fa-box-archive', label: 'Library' },
+    bridge: { icon: 'fa-bridge', label: 'Bridge' },
   }
   const c = map[source.kind] ?? map.user!
   const tooltip = source.pluginId ? `${c.label}: ${source.pluginId}` : source.projectPath ? `${c.label}: ${source.projectPath}` : c.label
-  return (
-    <span data-tooltip={tooltip} style={`display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:color-mix(in srgb, ${c.color} 14%, transparent);color:${c.color};font-weight:600`}>
-      <i class={`fas ${c.icon}`} /> {c.label}
-    </span>
-  )
+  return <DetailTag icon={c.icon} tooltip={tooltip}>{c.label}</DetailTag>
 }
 
 export function CategoryChip({ category }: { category: string }): JSX.Element {
-  return (
-    <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-muted-medium);color:var(--text-muted);font-weight:600;letter-spacing:0.04em">
-      {category}
-    </span>
-  )
+  return <DetailTag>{category}</DetailTag>
 }
 
 /** Resolve which host badge to display next to a hook in the Active / Library

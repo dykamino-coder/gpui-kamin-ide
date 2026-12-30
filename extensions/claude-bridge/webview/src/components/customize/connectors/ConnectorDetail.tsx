@@ -45,7 +45,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
       <div class={styles.header}>
         <h2>{server.name}</h2>
         <div class={styles.meta}>
-          <span class={styles.badge}>{server.type.toUpperCase()}</span>
+          <span class={styles.badge}>{server.type}</span>
           <span>
             {server.type === 'http' || server.type === 'sse'
               ? server.url || ''
@@ -55,13 +55,13 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
 
         {server.sourceType === 'user' && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgeConfig}`}>~/.kbridge/mcp.json</span>
+            <span class={styles.badge}>~/.kbridge/mcp.json</span>
             <span>Yours, for every chat</span>
           </div>
         )}
         {server.sourceType === 'plugin' && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgePlugin}`}>
+            <span class={styles.badge}>
               Plugin: {server.pluginName || 'unknown'}
             </span>
             {server.marketplace && (
@@ -77,7 +77,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         )}
         {server.autoDiscovered && !server.sourceType && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgeAuto}`}>Auto-discovered</span>
+            <span class={styles.badge}>Auto-discovered</span>
           </div>
         )}
 
