@@ -41,6 +41,7 @@ export interface TabInfo extends PermissionState {
    *  pending reconnect (see ConnectionStatusBadge). */
   nextRetryAt?: number
   retryAttempt?: number
+  engineRefusal?: ConnectionState['engineRefusal']
   transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
   workspaceSyncFailed?: boolean

@@ -60,6 +60,7 @@ export function tabInfo(tab: Tab): TabInfo {
     nextRetryAt: connection.nextRetryAt,
     retryAttempt: connection.retryAttempt,
     refusal: connection.refusal,
+    engineRefusal: connection.engineRefusal,
     transportFailure: connection.transportFailure,
     workspaceSyncFailed: connection.workspaceSyncFailed,
     effort: tab.effort,

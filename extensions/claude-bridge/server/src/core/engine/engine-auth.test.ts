@@ -118,6 +118,7 @@ describe('ChatGPT sign-in state', () => {
   it('reports a missing codex binary as signed out with the reason', async () => {
     expect(await codexEngineAuth(codex({ available: false }), true)).toEqual({
       loggedIn: false,
+      engineRefusal: 'unavailable',
       reason: 'ChatGPT is unavailable: codex is not installed on this Bridge server',
     })
   })
@@ -212,6 +213,7 @@ it('excludes a disabled signed-in engine from fallback and main-agent selection'
   expect(await mainAgentRefusal('codex', deps)).toBe('ChatGPT is disabled by the administrator.')
   expect((await engineAuthState(deps, true)).codex).toEqual({
     loggedIn: false,
+    engineRefusal: 'disabled',
     reason: 'ChatGPT is disabled by the administrator.',
   })
 })

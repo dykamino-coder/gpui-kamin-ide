@@ -12,7 +12,7 @@ import type { SessionConfig } from '../types/pty'
 import { EngineConfigurationError } from './engine-driver'
 import { SessionAdmissionError } from './session-admission'
 import { conversationIdentityStamp } from './session-conversation-identity'
-import { retryOpening, sendConfigurationError } from './session-error'
+import { EngineUnavailableError, retryOpening, sendConfigurationError } from './session-error'
 import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
 import { UnreadableManifestError } from '../conversation/manifest'
@@ -197,7 +197,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       // Opening again would end the same way: the client shows why and waits.
       if (err instanceof EngineDisabledError || err instanceof UnreadableManifestError) {
         resumeEnd = err instanceof EngineDisabledError ? 'engine_disabled' : 'failed'
-        ctx.sendError(ctx.ws, err.message, undefined, undefined, false)
+        ctx.sendError(ctx.ws, err.message, undefined, undefined, false, err instanceof EngineDisabledError ? 'disabled' : undefined)
         return
       }
       resumeEnd = 'failed'
@@ -207,6 +207,8 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         storageFailure(err) ?? `Failed to resume session: ${errMsg}`,
         err instanceof SessionAdmissionError && err.kind === 'token' ? 4002 : undefined,
         'Max sessions reached',
+        true,
+        err instanceof EngineUnavailableError ? 'unavailable' : undefined,
       )
     } finally {
       releaseResumeLock()

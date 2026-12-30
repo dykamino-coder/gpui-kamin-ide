@@ -3,6 +3,7 @@
 // and interrupt; CodexSessionBinding does the rest of the PTY's work.
 // JsonlWatcher follows the projected journal while Codex resumes from its own
 // rollout.
+import { EngineUnavailableError } from './session-error'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import type { WebSocket as WS } from 'ws'
@@ -68,9 +69,9 @@ export async function createCodexSession(
   // A server without a working codex refuses the chat with the reason instead
   // of a raw spawn error (the selector already shows the group as unavailable).
   const availability = await startupStep(signal, 'Checking Codex availability', () => deps.runtime.availability())
-  if (!availability.available) throw new Error(`ChatGPT is unavailable: ${availability.reason}`)
+  if (!availability.available) throw new EngineUnavailableError(`ChatGPT is unavailable: ${availability.reason}`)
   const host = await startupStep(signal, 'Starting Codex host', () => deps.runtime.host()).catch((error: unknown) => {
-    throw new Error(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
+    throw new EngineUnavailableError(`ChatGPT is unavailable: ${codexUnavailableReason(error)}`, { cause: error })
   })
   signal?.throwIfAborted()
   const roles = codexAgentRoles(

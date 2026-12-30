@@ -58,7 +58,7 @@ export class AntigravityStartGuard {
     if (signedOut) observeAntigravitySignIn(false)
     // A signed-out account refuses every next start the same way: the
     // client keeps the reason instead of starting a session per retry.
-    this.stop(error, error, signedOut ? { retry: false } : {})
+    this.stop(error, error, signedOut ? { retry: false, engineRefusal: 'sign-in' } : { engineRefusal: 'unavailable' })
   }
 
   // agy reports its own questions (the folder trust dialog, a permission) as
@@ -95,7 +95,7 @@ export class AntigravityStartGuard {
 
   /** Ends the chat with `error`. A fatal error detaches the client: its unsent
    *  messages return with `unsent` while its socket still receives receipts. */
-  stop(error: string, unsent = error, extra: { retry?: false } = {}, beforeError = () => {}): void {
+  stop(error: string, unsent = error, extra: { retry?: false; engineRefusal?: 'sign-in' | 'unavailable' } = {}, beforeError = () => {}): void {
     const { chat } = this
     const { session } = chat
     if (!session) return

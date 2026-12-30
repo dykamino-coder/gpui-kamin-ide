@@ -33,6 +33,7 @@ export interface EngineModelsPayload {
 /** Whether this Bridge server can run chats on an engine: signed in, signed
  *  out (with the reason) or not known yet (null — nothing is disabled). */
 export interface EngineAuth {
+  engineRefusal?: import('./engine-types.js').EngineRefusalKind
   loggedIn: boolean | null
   reason: string | null
 }
@@ -71,6 +72,7 @@ export interface ConnectionState {
   /** Which attempt the pending retry will be. Retries never stop, so this is
    *  what shows the loop is alive. */
   retryAttempt?: number
+  engineRefusal?: import('./engine-types.js').EngineRefusalKind
   transportFailure?: import('./transport-failure.js').TransportFailure
   /** Why the server keeps refusing this tab, from an allowlisted close code
    *  (BR-05B). Stays set across retries until the tab connects. */
