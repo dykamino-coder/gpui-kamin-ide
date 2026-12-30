@@ -11,12 +11,13 @@ import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import type { PluginCatalog } from '../plugins/catalog'
 import { pluginStateChanged } from '../plugins/plugin-state'
 import { collectPluginHooks, type HookSettings } from '../plugins/hook-declarations'
+import { hookCopies, hookScope, type HookScope } from './hook-scope'
 import { approvedHashes, hashPluginHook } from './plugin-hooks'
 import { openedProjects, projectHookOwner, projectOfOwner, readProjectHooks } from './project-hooks'
 
 export interface PendingPluginHookApproval {
   pluginId: string
-  hooks: Array<{ event: string; matcher?: string; handler: any; hash: string }>
+  hooks: Array<{ event: string; matcher?: string; handler: any; hash: string; installation?: string; engines?: string[] }>
   approvedHashes: string[]
   /** The person put this review off: no page opens it by itself in this run. */
   later?: boolean
@@ -36,16 +37,33 @@ async function pluginHooks(pluginId: string, pluginRoot: string, catalog?: Plugi
   return collectPluginHooks(pluginRoot, manifest)
 }
 
-function approvalEntries(pluginId: string, hooks: HookSettings): PendingPluginHookApproval {
+function entries(hooks: HookSettings, scope?: HookScope): PendingPluginHookApproval['hooks'] {
   const flat: PendingPluginHookApproval['hooks'] = []
   for (const [event, matchers] of Object.entries(hooks)) {
     if (!Array.isArray(matchers)) continue
-    for (const m of matchers as Array<{ matcher?: string; hooks: any[] }>) {
-      for (const handler of m.hooks ?? []) {
-        flat.push({ event, matcher: m.matcher, handler, hash: hashPluginHook(event, m.matcher, handler) })
+    for (const m of matchers as Array<{ matcher?: string; hooks: unknown[]; engines?: string[] }>) {
+      if (!Array.isArray(m?.hooks)) continue
+      for (const handler of m.hooks) {
+        const hash = hashPluginHook(event, m.matcher, handler, scope, m.engines)
+        flat.push({ event, matcher: m.matcher, handler, hash, installation: scope?.installation, engines: m.engines })
       }
     }
   }
+  return flat
+}
+
+async function pluginApproval(id: string, folder: string, catalog?: PluginCatalog) {
+  const groups = await Promise.all(hookCopies(id, folder).map(async row => {
+    const root = row.installPath!
+    const hooks = await pluginHooks(id, root, catalog)
+    if (!Object.keys(hooks).length) return []
+    return entries(hooks, await hookScope(row))
+  }))
+  return approvalEntries(id, groups.flat())
+}
+
+function approvalEntries(pluginId: string, rows: PendingPluginHookApproval['hooks']): PendingPluginHookApproval {
+  const flat = [...new Map(rows.map(row => [row.hash, row])).values()]
   const approved = approvedHashes(pluginId) ?? []
   const later = putOffReviews.get(pluginId) === reviewKey({ hooks: flat.map(hook => hook.hash), approved })
   return { pluginId, hooks: flat, approvedHashes: approved, ...(later ? { later } : {}) }
@@ -54,9 +72,9 @@ function approvalEntries(pluginId: string, hooks: HookSettings): PendingPluginHo
 /** What the owner's hooks are now; null: no such plugin. */
 async function currentApproval(owner: string): Promise<PendingPluginHookApproval | null> {
   const projectPath = projectOfOwner(owner)
-  if (projectPath !== null) return approvalEntries(projectHookOwner(projectPath), await readProjectHooks(projectPath))
+  if (projectPath !== null) return approvalEntries(projectHookOwner(projectPath), entries(await readProjectHooks(projectPath)))
   const plugin = (await listEnabledInstalledPlugins()).find(candidate => candidate.key === owner)
-  return plugin ? approvalEntries(owner, await pluginHooks(owner, plugin.installPath)) : null
+  return plugin ? pluginApproval(owner, plugin.installPath) : null
 }
 
 function waiting(approval: PendingPluginHookApproval): PendingPluginHookApproval | null {
@@ -67,7 +85,7 @@ function waiting(approval: PendingPluginHookApproval): PendingPluginHookApproval
 }
 
 export async function getPendingHookApproval(pluginId: string, pluginRoot: string, catalog?: PluginCatalog): Promise<PendingPluginHookApproval | null> {
-  return waiting(approvalEntries(pluginId, await pluginHooks(pluginId, pluginRoot, catalog)))
+  return waiting(await pluginApproval(pluginId, pluginRoot, catalog))
 }
 
 /** What a review showed when its button was pressed. */
@@ -79,10 +97,11 @@ function assertSeen(pluginId: string, seen: readonly string[], now: readonly str
   throw new Error(`The hook review of ${pluginId} changed after it was opened. Nothing was saved.`)
 }
 
-export async function getHookApprovalReviewMarker(pluginId: string, seen?: SeenReview): Promise<string | null> {
+export async function getHookApprovalReviewMarker(pluginId: string, seen?: SeenReview, selected: string[] = []): Promise<string | null> {
   const approval = await currentApproval(pluginId)
   const hooks = approval?.hooks.map(hook => hook.hash) ?? []
   if (seen?.hooks) assertSeen(pluginId, seen.hooks, hooks)
+  if (selected.some(hash => !hooks.includes(hash))) throw new Error('This command was not in the current review.')
   return approval ? hookReviewMarker(hooks) : null
 }
 

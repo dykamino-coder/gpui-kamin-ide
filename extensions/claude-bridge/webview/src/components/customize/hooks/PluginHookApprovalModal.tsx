@@ -11,6 +11,7 @@ import { QuestionHeader, useQuestionSize } from '../Question'
 import q from '../Question.module.css'
 import { CopyDeclaration } from './CopyDeclaration'
 import { hookCondition } from './hook-condition'
+import { engineName } from '../../../lib/engine-icon'
 import { HookSummaryLine } from './HookSummaryLine'
 import styles from './PluginHookApprovalModal.module.css'
 import { useDialogFocus } from '../../../lib/dialog-focus'
@@ -142,6 +143,10 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
                       <span data-hook-body>
                         <span data-hook-name class={styles.condition}>{condition}</span>
                         <HookSummaryLine handler={h.handler} event={h.event} />
+                        {(h.installation || h.engines) && <span class={styles.scope}>
+                          {h.engines?.length ? h.engines.map(engineName).join(', ') : 'All engines'}
+                          {h.installation && ` · ${formatReviewText(h.installation)}`}
+                        </span>}
                         {danger && <span class={styles.alert}>Dangerous command</span>}
                         {!reviewable && <span class={styles.alert}>Invalid — can’t be allowed</span>}
                       </span>

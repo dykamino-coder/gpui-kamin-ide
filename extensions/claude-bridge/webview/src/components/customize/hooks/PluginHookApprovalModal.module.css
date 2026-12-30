@@ -38,3 +38,10 @@
   .actions { grid-template-columns: 1fr auto; }
   .actions > button:last-child { grid-column: 1 / -1; }
 }
+
+.scope {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--fs-tab);
+  overflow-wrap: anywhere;
+}

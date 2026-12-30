@@ -96,6 +96,8 @@ export interface HooksApi {
         matcher?: string
         handler: Record<string, unknown>
         hash: string
+        installation?: string
+        engines?: string[]
       }>
       approvedHashes: string[]
       /** Put off in this run of the program: no page opens it by itself. */
@@ -120,6 +122,8 @@ export interface HooksApi {
         matcher?: string
         handler: Record<string, unknown>
         hash: string
+        installation?: string
+        engines?: string[]
       }>
       approvedHashes?: string[]
     }) => void,

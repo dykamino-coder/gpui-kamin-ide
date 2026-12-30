@@ -15,7 +15,8 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
   const { queue, setQueue, reread, known, decideLater } = useHookApprovalQueue(requestedOnly, initial)
   const [savingId, setSavingId] = useState<string | null>(null)
   // Keep the last review visible while its decision is being acknowledged.
-  const pending = queue[0] ?? (savingId && initial ? initial : null)
+  const head = queue[0] ?? (savingId && initial ? initial : null)
+  const pending = head && { ...head, hooks: [...new Map(head.hooks.map(row => [row.hash, row])).values()] }
   const saving = pending !== null && savingId === pending.pluginId
   const revision = pending ? hookSet(pending) : undefined
   const remote = useProgramQuestion(pending ? { kind: 'hooks', id: pending.pluginId, requested: requestedOnly } : null,

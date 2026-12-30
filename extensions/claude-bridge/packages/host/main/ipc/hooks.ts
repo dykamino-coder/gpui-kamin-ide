@@ -274,7 +274,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   ipcMain.handle('hooks:set-plugin-approval', async (_e, pluginId: string, hashes: string[], seen?: SeenReview) => {
     try {
       const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
-      const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen)
+      const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen, hashes)
       await changeJsonAtomic(approvalsFile, parsed => {
         parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
         return true

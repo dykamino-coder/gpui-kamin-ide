@@ -1,4 +1,5 @@
 // What is installed in Bridge, with its switches and options.
+import path from 'node:path'
 import fs from 'node:fs'
 import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
 import { bridgeHome } from '../bridge-home'
@@ -58,4 +59,11 @@ export const emptyOption = (value: unknown): boolean =>
 export function savedPluginOptions(id: string, read: (file: string) => any = readPluginJson): { options: Record<string, unknown>; secrets: Record<string, unknown> } {
   const { settings, credentials } = bridgeHome()
   return { options: fields(read(settings)?.pluginConfigs?.[id]?.options), secrets: fields(read(credentials)?.pluginSecrets?.[id]) }
+}
+
+/** The install a chat in `cwd` uses: this folder's own, else the person's. */
+export function installFor(rows: readonly InstalledRow[], cwd: string | undefined): InstalledRow | undefined {
+  const present = rows.filter(row => row.installPath)
+  return present.find(row => cwd && typeof row.projectPath === 'string' && path.relative(cwd, row.projectPath) === '')
+    ?? present.find(row => !row.projectPath && (!row.scope || row.scope === 'user' || row.scope === 'managed'))
 }

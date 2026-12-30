@@ -14,7 +14,7 @@ import type { ApprovalHandler } from './hook-approval-display'
 
 export interface PendingApproval {
   pluginId: string
-  hooks: Array<{ event: string; matcher?: string; handler: ApprovalHandler; hash: string }>
+  hooks: Array<{ event: string; matcher?: string; handler: ApprovalHandler; hash: string; installation?: string; engines?: string[] }>
   approvedHashes?: string[]
   /** Put off in another page. */
   later?: boolean
