@@ -27,12 +27,20 @@ export function watchFeedEdges(
   let geometry = clear
   let band = 0
   let scale = 1
+  let previousTop = 0
   function extent(distance: number): number {
     return Math.max(0, Math.min(band, Math.round(distance * scale)))
   }
   function scroll(top: number, gap: number): void {
     const above = extent(top)
-    const below = extent(gap)
+    // ownScroll disables browser anchoring while following the tail. A resize
+    // can precede the pin's write, or that write can take several frames. The
+    // temporary gap is not a scroll away from the end. A reader moving up
+    // releases this guard on the first pixel, even within the pin threshold.
+    const following = last.height > 0 && !last.below && top >= previousTop &&
+      panel.style.overflowAnchor === 'none'
+    previousTop = top
+    const below = following ? 0 : extent(gap)
     const next = above || below ? geometry : clear
     if (last.above === above && last.below === below && last.height === next.height &&
       last.top === next.top && last.bottom === next.bottom) return
