@@ -48,6 +48,8 @@ export interface ViewRegistration {
   extensionId: string
   provider: WebviewViewProvider
   extensionRoot: string | undefined
+  /** `retainContextWhenHidden`: its page lives on while hidden. */
+  retained: boolean
   generation: string
 }
 

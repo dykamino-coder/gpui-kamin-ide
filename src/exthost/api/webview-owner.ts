@@ -52,8 +52,8 @@ export function resolveMountedProvider(provider: WebviewViewProvider, view: unkn
 }
 
 /** Provider replacement preserves the renderer's mounted lifetime. */
-export function registerMountedProvider(route: MessageOwner, owners: Map<string, { extensionId: string; providerPath: string | undefined }>, mounted: Map<string, boolean>, resolve: (id: string) => void, viewId: string, provider: WebviewViewProvider, extensionRoot: string | undefined, extensionId: string): { dispose: () => void } {
-  const registration = { provider, extensionRoot, extensionId, generation: randomUUID() }
+export function registerMountedProvider(route: MessageOwner, owners: Map<string, { extensionId: string; providerPath: string | undefined }>, mounted: Map<string, boolean>, resolve: (id: string) => void, viewId: string, provider: WebviewViewProvider, extensionRoot: string | undefined, extensionId: string, retained: boolean): { dispose: () => void } {
+  const registration = { provider, extensionRoot, extensionId, retained, generation: randomUUID() }
   owners.set(viewId, { extensionId, providerPath: extensionRoot })
   if (route.views.has(viewId)) disposeOwnedMessage(route, viewId)
   route.views.set(viewId, registration)

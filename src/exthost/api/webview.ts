@@ -124,10 +124,10 @@ export class Webviews {
 
   /** `window.registerWebviewViewProvider(viewId, provider)` — store the provider;
    *  it's invoked when the renderer first shows the view (resolveView). */
-  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string, extensionId = "", scope?: "window"): { dispose: () => void } {
+  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string, extensionId = "", scope?: "window", retained = false): { dispose: () => void } {
     this.workspace.scope(viewId, scope === "window")
     return registerMountedProvider(this.messageOwner(), this.viewOwners, this.mountedViews,
-      id => { this.resolveView(id) }, viewId, provider, extensionRoot, extensionId)
+      id => { this.resolveView(id) }, viewId, provider, extensionRoot, extensionId, retained)
   }
 
   /** Renderer asks to show a webview VIEW (its sidebar body mounted). Resolve it
@@ -183,12 +183,12 @@ export class Webviews {
         state.html = v; state.revision = revision
         resolvedHtml.set(stateKey, { html: v, roots: roots.fsPaths, revision })
       },
-      // d.ts (twice): "You cannot send messages to a hidden webview, even with
-      // retainContextWhenHidden enabled" — so a hidden VIEW always refuses.
+      // As a panel (webview-panel.ts): a hidden view takes posts when it is
+      // retained, for its page may wait for an answer. One that is closed refuses.
       // Said in the log like the queue's refusals: the first, then at 10, 100...
       postMessage: (msg: unknown): Promise<boolean> => {
         const document = `${identity.generation}:${state.revision}`
-        if (isCurrent() && state.visible) return enqueuePost(viewId, msg, stateKey, document)
+        if (isCurrent() && (state.visible || registration.retained)) return enqueuePost(viewId, msg, stateKey, document)
         const refused = ++state.refused
         if (/^10*$/.test(String(refused))) {
           refusedLog(viewId, stateKey, document, isCurrent() ? "view hidden" : "view not current", refused > 1 ? { refused } : {})

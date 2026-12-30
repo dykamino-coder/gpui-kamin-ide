@@ -58,7 +58,7 @@ export function createEditorPanel(host: PanelHost, id: string, owner: string, vi
       // contradicts itself here (postMessage@10018 allows "hidden webviews
       // that set retainContextWhenHidden"; the option note@10076 says never).
       // We follow the postMessage doc, which is what real VS Code does and
-      // what retaining is FOR. Views differ (no retained DOM) and refuse.
+      // what retaining is FOR.
       if (state.disposed || (!state.visible && !panelOptions.retainContextWhenHidden)) return Promise.resolve(false)
       return enqueuePost(id, msg, owner, `${owner}:${state.revision}`)
     },
