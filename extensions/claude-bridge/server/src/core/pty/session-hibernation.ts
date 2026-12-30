@@ -16,6 +16,7 @@ import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionWork, type SessionWork } from './session-work'
 import { sessions } from './session-core'
 import type { PtySession } from '../types/pty'
+import type { SleepReason } from '../logging/lifecycle-fields'
 import { pluginReloadPending, pluginsPending } from './session-plugin-change'
 import { boundSessionDeadline } from './session-policy'
 import { sessionPolicyChanged } from './session-use'
@@ -138,7 +139,7 @@ export interface HibernationHandle {
   /** The awake session bound to this socket, if any. */
   awakeSessionId(): string | null
   /** Stop the CLI; false when the socket is busy (startup, switch) or gone. */
-  hibernate(): boolean
+  hibernate(reason: SleepReason): boolean
   pluginWait?(id: string, waiting: boolean): void
 }
 const handles = new Set<HibernationHandle>()
@@ -168,7 +169,7 @@ export function registerHibernationHandle(handle: HibernationHandle) {
       handle.pluginWait?.(session.id, blocked)
     }
     if (!pending && config.idleMs <= 0) return
-    if (!blocker) sleep({ handle, session })
+    if (!blocker) sleep({ handle, session }, pending ? 'plugin-change' : pressure ? 'capacity' : 'idle')
     else if (blocker === 'recent') return session.lastActivityAt.getTime() + idleMs
     else if (blocker === 'scheduled-wakeup') return session.scheduledWakeupAt! + SCHEDULED_WAKEUP_MARGIN_MS
   })
@@ -198,9 +199,9 @@ function candidates(now: number, minIdleMs: number): Candidate[] {
   }
   return out.sort((a, b) => a.session.lastActivityAt.getTime() - b.session.lastActivityAt.getTime())
 }
-function sleep(candidate: Candidate): boolean {
+function sleep(candidate: Candidate, reason: SleepReason): boolean {
   try {
-    return candidate.handle.hibernate()
+    return candidate.handle.hibernate(reason)
   } catch (err) {
     warnLog('Hibernation failed', { sessionId: candidate.session.id, error: String(err) })
     return false
@@ -226,7 +227,7 @@ export function makeRoomForOneMore(now = Date.now(), config = hibernationConfig(
   if (excess <= 0) return
   for (const candidate of candidates(now, config.evictIdleMs)) {
     // The bound counts CLI processes; a ChatGPT chat holds none.
-    if (!runsNoCli(candidate.session) && sleep(candidate) && --excess <= 0) return
+    if (!runsNoCli(candidate.session) && sleep(candidate, 'capacity') && --excess <= 0) return
   }
 }
 

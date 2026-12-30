@@ -20,6 +20,7 @@ import {
   wakePoolState,
   type BlockerDeps,
 } from './session-hibernation'
+import { comparePlugins, launchWithPlugins, pluginConsumers } from './session-plugin-change'
 import { noteScheduledWakeups } from './scheduled-wakeup'
 
 const MIN = 60_000
@@ -138,6 +139,32 @@ describe('the idle deadline of an open chat', () => {
     vi.advanceTimersByTime(MIN)
     expect(slept).toEqual(['old', 'fresh'])
     offs.forEach((off) => off())
+  })
+
+  it('identifies a plugin refresh as the reason even ten seconds after launch', async () => {
+    const chat = session('new', 0)
+    h.sessions.set(chat.id, chat)
+    const launch = { config: { bearerHash: 'sample' }, sessionId: chat.id } as any
+    const driver = {
+      userConfiguration: { pluginsAtLaunch: true },
+      launch: () => {
+        launch.pluginsLinked('first')
+        return chat
+      },
+    }
+    await launchWithPlugins(driver as any, launch)
+    const handle = handleFor(chat.id, [])
+    const stop = vi.spyOn(handle, 'hibernate')
+    const off = registerHibernationHandle(handle)
+    try {
+      vi.advanceTimersByTime(10_500)
+      expect(stop).not.toHaveBeenCalled()
+      comparePlugins(pluginConsumers('sample', undefined, [chat as any])[0]!, 'changed')
+      vi.advanceTimersByTime(1)
+      expect(stop.mock.calls).toEqual([['plugin-change']])
+    } finally {
+      off()
+    }
   })
 
   it('comes sooner while more CLIs run than allowed, and only until the bound holds', () => {

@@ -81,6 +81,25 @@ it.each(['claude', 'codex', 'antigravity'])(
   },
   90_000,
 )
+it.each(['claude', 'codex', 'antigravity'])(
+  'opens a visible %s console without submitting a turn, even with another warm from typing',
+  async (engine) => {
+    const id = await conversation(engine, 'remember the harbour')
+    const chat = await open(id)
+    await asleep(chat)
+    await chat.entry((e) => e.type === 'user')
+    const from = chat.frames.length
+    chat.send({ type: 'session:warm' })
+    chat.send({ type: 'session:warm' })
+    await chat.next((f) => f.type === 'session:restarted', 30_000, from)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(turns(chat)).toBe(1)
+    expect(await sessions()).toHaveLength(1)
+    expect(chat.frames.filter((f) => f.type === 'session:restarted')).toHaveLength(1)
+  },
+  90_000,
+)
+
 it('keeps a model change and a message made while the engine starts', async () => {
   const id = await conversation('codex', 'remember the harbour')
   const chat = await open(id)
