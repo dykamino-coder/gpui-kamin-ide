@@ -13,6 +13,12 @@ import styles from './CompactConfig.module.css'
 import { CaCertificateField } from './CaCertificateField'
 import { changedSettings, hasConflict, networkChanged } from './settings-edit'
 
+const proxyFields = [
+  { key: 'httpProxy', label: 'HTTP Proxy', placeholder: 'http://proxy:8080' },
+  { key: 'httpsProxy', label: 'HTTPS Proxy', placeholder: 'http://proxy:8080' },
+  { key: 'noProxy', label: 'NO_PROXY', placeholder: '127.0.0.1,localhost,::1' },
+] as const
+
 export function CompactConfig() {
   const config = useSignal<ServerConfig | null>(null)
   const settingsForm = useSignal<ProxySettings | null>(null)
@@ -167,45 +173,21 @@ export function CompactConfig() {
               <i class="fa-solid fa-shield-halved" /> Network / Proxy
             </h4>
             <div class={styles.proxyForm}>
-              <div class={field.field}>
-                <label class={field.label} for="config-httpProxy">
-                  HTTP Proxy
-                </label>
-                <input
-                  id="config-httpProxy"
-                  class={fieldClass('httpProxy')}
-                  type="text"
-                  placeholder="http://proxy:8080"
-                  value={form.httpProxy || ''}
-                  onInput={(e) => updateForm({ httpProxy: (e.target as HTMLInputElement).value || null })}
-                />
-              </div>
-              <div class={field.field}>
-                <label class={field.label} for="config-httpsProxy">
-                  HTTPS Proxy
-                </label>
-                <input
-                  id="config-httpsProxy"
-                  class={fieldClass('httpsProxy')}
-                  type="text"
-                  placeholder="http://proxy:8080"
-                  value={form.httpsProxy || ''}
-                  onInput={(e) => updateForm({ httpsProxy: (e.target as HTMLInputElement).value || null })}
-                />
-              </div>
-              <div class={field.field}>
-                <label class={field.label} for="config-noProxy">
-                  NO_PROXY
-                </label>
-                <input
-                  id="config-noProxy"
-                  class={fieldClass('noProxy')}
-                  type="text"
-                  placeholder="127.0.0.1,localhost,::1"
-                  value={form.noProxy || ''}
-                  onInput={(e) => updateForm({ noProxy: (e.target as HTMLInputElement).value || null })}
-                />
-              </div>
+              {proxyFields.map(({ key, label, placeholder }) => (
+                <div key={key} class={field.field}>
+                  <label class={field.label} for={`config-${key}`}>
+                    {label}
+                  </label>
+                  <input
+                    id={`config-${key}`}
+                    class={fieldClass(key)}
+                    type="text"
+                    placeholder={placeholder}
+                    value={form[key] || ''}
+                    onInput={(e) => updateForm({ [key]: (e.target as HTMLInputElement).value || null })}
+                  />
+                </div>
+              ))}
               <CaCertificateField
                 caCert={form.caCert}
                 onStored={(result) => {
