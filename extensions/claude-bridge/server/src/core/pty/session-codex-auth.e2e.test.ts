@@ -1,5 +1,5 @@
-import { port, runtimeMod, claudeMonitor, createChat, say, rpcCalls } from './session-codex-fixture.test-support'
-import { Client, text, type Frame } from '../../../test-support/session-client'
+import { port, runtimeMod, claudeMonitor, createChat } from './session-codex-fixture.test-support'
+import { Client, type Frame } from '../../../test-support/session-client'
 import { describe, expect, it } from 'vitest'
 
 // The selector disables an engine the server is not signed in to; sign-in and
@@ -8,17 +8,12 @@ describe('engine sign-in in the model selector', () => {
   const prefs = (client: Client, pred: (f: Frame) => boolean, from: number) =>
     client.next((f) => f.type === 'agent:preferences' && pred(f), 10_000, from)
 
-  it('uses the fallback engine defaults for the first turn, including effort', async () => {
+  it('refuses the selected engine before the first turn instead of starting another one', async () => {
     claudeMonitor.record({ loggedIn: false })
     const client = await Client.open(port)
-    const created = await createChat(client, { engine: 'claude', model: 'opus', effort: 'high' })
-    expect(created).toMatchObject({ type: 'session:created', engine: 'codex' })
-    await say(client, 'fallback', 'first')
-    const answer = await client.entry((e) => text(e).startsWith('echo: fallback'))
-    expect(text(answer)).toBe('echo: fallback [model=gpt-fake effort=medium]')
-    expect(rpcCalls('turn/start').at(-1)?.effort).not.toBe('high')
-    expect(created.effort).toBe('medium')
-    client.send({ type: 'session:end' })
+    const reply = await createChat(client, { engine: 'claude', model: 'opus', effort: 'high' })
+    expect(reply).toMatchObject({ type: 'session:error', engineRefusal: 'sign-in' })
+    expect(client.frames.some(f => f.type === 'session:created')).toBe(false)
     client.close()
   }, 30_000)
 
@@ -31,12 +26,10 @@ describe('engine sign-in in the model selector', () => {
     registerCodexAccountRoutes(dashboard, () => runtimeMod.codexRuntime())
     claudeMonitor.record({ loggedIn: false })
     const client = await Client.open(port)
-    // Main agent Claude, Claude signed out, ChatGPT signed in → a ChatGPT chat, with the reason.
-    const created = await createChat(client, { engine: 'claude', token: 'tok-b' })
+    // An explicit pick still works when the main agent is signed out.
+    const created = await createChat(client, { engine: 'codex', token: 'tok-b' })
     expect(created).toMatchObject({ type: 'session:created', engine: 'codex' })
-    expect(created.engineNotice).toContain(
-      'Claude is not signed in on this Bridge server. This chat runs ChatGPT instead',
-    )
+    expect(created.engineNotice).toBeUndefined()
     expect(await prefs(client, () => true, 0)).toMatchObject({
       defaultEngine: 'claude',
       auth: { claude: { loggedIn: false, reason: 'Claude is not signed in on this Bridge server.' } },
