@@ -15,6 +15,7 @@ import { warnLog } from '../logging'
 import { readHistoryPage } from './jsonl-page'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
+import { holdUnfinished } from './unfinished-answer'
 import { latestTurnMessage } from './submission-receipts'
 
 export const TURN_INTERRUPTED = 'turn_interrupted'
@@ -74,6 +75,7 @@ export function interruptedTurn(
   works = sessionWork(session) === 'turn',
 ): (() => void) | undefined {
   if (!works) return undefined
+  const held = holdUnfinished(session)
   const retry = latestTurnMessage(session)
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
@@ -95,6 +97,6 @@ export function interruptedTurn(
     } catch (error) {
       warnLog('The interrupted-turn notice was not saved', { sessionId: session.id, error: String(error) })
     }
-    sendToClient(session.ws, { type: 'jsonl:entries', entries: [entry] })
+    sendToClient(session.ws, { type: 'jsonl:entries', entries: [...held.saved, entry] })
   }
 }
