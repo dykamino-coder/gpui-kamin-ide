@@ -9,6 +9,7 @@ type Picture = { src: string; alt: string }
 
 function ImageDialog({ src, alt, close }: Picture & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(false)
   useEscapeLayer(true, escapePriority.dialog, close, () => dialog.current)
   useLayoutEffect(() => {
@@ -18,14 +19,16 @@ function ImageDialog({ src, alt, close }: Picture & { close: () => void }) {
   }, [])
   return createPortal(
     <dialog class="chat-image-dialog" ref={dialog} aria-label={alt} onCancel={close}
-      onClick={e => { if (e.target === e.currentTarget) close() }}>
+      onClick={e => { if (e.target === e.currentTarget || e.target === viewport.current) close() }}>
       <Button size="icon" class="chat-image-close" aria-label="Close image" onClick={close}>
         <i class="fas fa-xmark" aria-hidden="true" />
       </Button>
-      <Button size="bare" class="chat-image-zoom" aria-label={zoom ? 'Fit image' : 'View actual size'}
-        aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
-        <img src={src} alt={alt} />
-      </Button>
+      <div class="chat-image-viewport" ref={viewport}>
+        <Button size="bare" class="chat-image-zoom" aria-label={zoom ? 'Fit image' : 'View actual size'}
+          aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+          <img src={src} alt={alt} />
+        </Button>
+      </div>
     </dialog>, document.body)
 }
 

@@ -131,12 +131,18 @@ it.each(['assistant', 'user', 'composer'])('opens %s images, zooms and consumes 
     const dialog = document.querySelector('dialog[open]')!
     expect(dialog.querySelector('img')?.src).toBe(src)
     const zoom = dialog.querySelector<HTMLButtonElement>('.chat-image-zoom')!
+    const viewport = dialog.querySelector('.chat-image-viewport')!
+    expect(viewport.contains(zoom)).toBe(true)
+    expect(dialog.querySelector('.chat-image-close')?.parentElement).toBe(dialog)
     act(() => zoom.click())
     expect(zoom.getAttribute('aria-pressed')).toBe('true')
     const esc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
     act(() => { document.dispatchEvent(esc) })
     document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape' }))
     expect(esc.defaultPrevented).toBe(true)
+    expect(document.querySelector('dialog')).toBeNull()
+    act(() => root.querySelector<HTMLButtonElement>('.chat-image-thumb')!.click())
+    act(() => document.querySelector<HTMLElement>('.chat-image-viewport')!.click())
     expect(document.querySelector('dialog')).toBeNull()
     expect(remove).not.toHaveBeenCalled()
   } finally {

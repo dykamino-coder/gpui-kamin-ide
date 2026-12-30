@@ -16,7 +16,7 @@
   "crates/shell/src/ui/titlebar_buttons": {"action.rs":{"control .cursor_pointer(":1}},
   "extensions/claude-bridge/webview/src/browser": {"browser-effects.ts":{"colour rgba(0":1}},
   "extensions/claude-bridge/webview/src/browser/shell": {"PanelDock.tsx":{"control role=\"tab\"":1},"SessionTabs.tsx":{"control role=\"tab\"":2,"control role=\"menuitem\"":3}},
-  "extensions/claude-bridge/webview/src/components/common": {"chat-image.css":{"colour rgb(0":1},"ChatImage.tsx":{"control <dialog":1}},
+  "extensions/claude-bridge/webview/src/components/common": {"ChatImage.tsx":{"control <dialog":1}},
   "extensions/claude-bridge/webview/src/components/customize/connectors": {"AddServerForm.tsx":{"control <option":2},"ServerTypeSelect.tsx":{"control <option":4}},
   "extensions/claude-bridge/webview/src/components/customize/hooks": {"ActiveHooks.tsx":{"duration duration: 5000":1},"FormSelect.tsx":{"control <button":1},"hook-approval-queue.ts":{"duration duration: 12":1},"HookEditor.tsx":{"duration duration: 5000":3},"HooksLibraryAndLog.tsx":{"duration duration: 5000":2},"PluginHookApprovalModal.tsx":{"control <input":1},"save-timeout.ts":{"duration 15s":1}},
   "extensions/claude-bridge/webview/src/components/customize/plugins": {"PluginCardActions.tsx":{"duration duration: 12":1},"PluginOptionsModal.tsx":{"control <option":2},"PluginsPanel.tsx":{"duration duration: 5000":1}},
