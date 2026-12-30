@@ -4,17 +4,19 @@
 // startup, or while a broken connector keeps failing, they come in bursts that
 // kept the page's thread busy. One report is sent per interval, with the state
 // as it is then.
+import type { CatalogLookup, readCatalogs } from './folder-catalog'
+
 const NOTIFY_MIN_INTERVAL_MS = 200
 
 interface Source {
   /** Sends the list of connectors to the page; false when the page is gone. */
   showServers(): boolean
   /** Identity by content of what the chats are offered: the same number of tools with another schema is a change. */
-  catalogKey(): string
+  catalogs(): ReturnType<typeof readCatalogs>
   /** A connector is connecting: its kept tools are out of the catalog until it is up. */
   connecting(): boolean
   /** Hands the catalog to the chats; undefined while nobody listens. */
-  offer(): (() => void) | null
+  offer(): ((lookup: CatalogLookup) => void) | null
 }
 
 export class CatalogPublication {
@@ -50,10 +52,7 @@ export class CatalogPublication {
 
   /** Offers the catalog now (a connect, a switch, a list the connector changed). */
   readonly offerNow = (): void => {
-    const offer = this.disposed ? null : this.source.offer()
-    if (!offer) return
-    this.offered = this.source.catalogKey()
-    offer()
+    this.publish(true)
   }
 
   /** A change without a call of its own: a removed connector, a re-scan, kept
@@ -61,7 +60,16 @@ export class CatalogPublication {
    *  the CLI during the very call that starts it; the end of the connect
    *  publishes what has gathered. */
   private offerChanged(): void {
-    if (!this.source.connecting() && this.source.catalogKey() !== this.offered) this.offerNow()
+    if (!this.source.connecting()) this.publish(false)
+  }
+
+  private publish(force: boolean): void {
+    const offer = this.disposed ? null : this.source.offer()
+    if (!offer) return
+    const { key, lookup } = this.source.catalogs()
+    if (!force && key === this.offered) return
+    this.offered = key
+    offer(lookup)
   }
 
   dispose(): void {

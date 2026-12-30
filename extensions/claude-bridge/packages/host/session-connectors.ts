@@ -5,13 +5,14 @@ import { setExternalMcpManager } from './main/mcp/executor'
 import { McpServerManager } from './main/mcp/manager'
 import { mcpStartup } from './main/mcp/startup'
 import type { TabManager } from './main/tab-manager'
-import type { ConnectionManager } from './main/ws/kaminide-tab'
+import type { Tab } from './main/tabs/tab'
+import type { CatalogLookup } from './main/mcp/folder-catalog'
 
 export class SessionConnectors {
   readonly manager: McpServerManager
   private readonly startup: ReturnType<typeof mcpStartup>
 
-  constructor(window: BrowserWindow, tabs: TabManager) {
+  constructor(window: BrowserWindow, private readonly tabs: TabManager) {
     this.manager = new McpServerManager(window)
     const folderOf = (tabId: string) => tabs.getTab(tabId)?.config.cwd
     setExternalMcpManager(this.manager, folderOf)
@@ -21,29 +22,28 @@ export class SessionConnectors {
       if (process.env.KAMIN_DISABLE_EXTERNAL_MCP !== '1') await this.manager.initAll()
     })
     tabs.hooks.whenExternalToolsReady = this.startup.beforeAdmission
-    tabs.hooks.getExternalToolSchemas = cwd => this.schemas(cwd)
-    this.manager.onToolsChanged = () => {
+    tabs.hooks.getExternalToolSchemas = cwd => this.manager.catalog(cwd).tools
+    this.manager.onToolsChanged = lookup => {
       for (const { id } of tabs.listTabs()) {
-        const connection = tabs.getConnection(id)
-        if (connection?.getExtendedState().status === 'authenticated') this.offer(connection, folderOf(id))
+        const tab = tabs.getTab(id)
+        if (tab?.connection.getExtendedState().status === 'authenticated') this.offer(tab, lookup)
       }
     }
   }
 
   /** Always, with no tools too: the server tells "no servers" from "a server
    *  failed" by `servers` (start-report.ts). */
-  offer(connection: ConnectionManager, cwd?: string): void {
-    connection.sendRaw({ type: 'mcp:register-external-tools', tools: this.schemas(cwd), servers: this.manager.getStartReports(cwd) })
-    connection.sendRaw({ type: 'mcp:register-external-content', ...this.manager.getExternalContentCatalog(cwd) })
+  offer(tab: Tab, lookup: CatalogLookup = folder => this.manager.catalog(folder)): void {
+    const { connection, id, config } = tab
+    if (this.tabs.getConnection(id) !== connection) return
+    const { tools, servers, content } = lookup(config.cwd)
+    connection.sendRaw({ type: 'mcp:register-external-tools', tools, servers })
+    if (this.tabs.getConnection(id) === connection)
+      connection.sendRaw({ type: 'mcp:register-external-content', ...content })
   }
 
   dispose(): void {
     this.startup.dispose()
     this.manager.dispose()
-  }
-
-  private schemas(cwd?: string) {
-    return this.manager.getExternalToolSchemas(cwd)
-      .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
   }
 }

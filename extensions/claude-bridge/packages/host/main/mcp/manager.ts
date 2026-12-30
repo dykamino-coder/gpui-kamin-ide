@@ -21,7 +21,8 @@ import { testConnection } from './connection-test'
 import { callConnectorTool } from './connector-call'
 import { ConnectorChanges } from './connector-changes'
 import { ConnectorContent } from './connector-content'
-import { contentCatalog, type ExternalContentCatalog } from './content-catalog'
+import type { ExternalContentCatalog } from './content-catalog'
+import { FolderCatalog, readCatalogs, type CatalogLookup } from './folder-catalog'
 import { LazyTools } from './lazy-tools'
 import * as oauthBridge from './oauth-bridge'
 import type { OAuthServerMetadata } from './oauth-flow'
@@ -30,7 +31,6 @@ import { migrateLegacyConnectors, saveConnector } from './own-connectors'
 import { ProjectConsent, awaitsConsent } from './project-consent'
 import { handleServerFrame, type MessageHandlerCtx } from './server-frames'
 import { serverInfo } from './server-info'
-import { startReport } from './start-report'
 import { SwitchedOff } from './switched-off'
 import { appendLog, clearTestLog, getTestLog, type McpTestLogEntry } from './test-log'
 import { errorResult } from './tool-result'
@@ -47,7 +47,7 @@ export class McpServerManager {
   /** @internal */
   readonly servers = new Map<string, McpServerState>()
   /** Callback invoked whenever the set of connected tools changes */
-  onToolsChanged: (() => void) | null = null
+  onToolsChanged: ((lookup: CatalogLookup) => void) | null = null
 
   private readonly lazy = new LazyTools()
   private readonly views = new ToolViews(this.servers, (state, toStart) => this.lazy.of(state, toStart))
@@ -55,8 +55,7 @@ export class McpServerManager {
   private readonly consent = new ProjectConsent()
   private readonly publication = new CatalogPublication({
     showServers: () => this.showServers(),
-    catalogKey: () => JSON.stringify(this.views.all().map(folder =>
-      [this.getExternalToolSchemas(folder), this.getExternalContentCatalog(folder), this.getStartReports(folder)])),
+    catalogs: () => readCatalogs(this.views.all(), folder => this.catalog(folder)),
     connecting: () => [...this.servers.values()].some(state => state.status === 'connecting'),
     offer: () => this.onToolsChanged,
   })
@@ -169,24 +168,23 @@ export class McpServerManager {
   }
   // ─── Tool schema export ───────────────────────────────
 
-  /**
-   * Get full tool schemas of the connectors a chat with this folder sees.
-   * Used to register external tools with the server so Claude CLI can see them.
-   */
+  catalog(folder?: string): FolderCatalog {
+    return new FolderCatalog(this.views, this.lazy, folder)
+  }
+
   getExternalToolSchemas(folder?: string): ExternalToolSchema[] {
-    return this.views.schemas(folder)
+    return this.catalog(folder).schemas
   }
 
   /** How far each connector of the view got in starting. */
   getStartReports(folder?: string): McpServerStart[] {
-    return [...this.views.visible(folder).values()].flatMap(state =>
-      (state.config.enabled && startReport(state, this.lazy.of(state)?.length)) || [])
+    return this.catalog(folder).servers
   }
 
   /** Flatten external MCP resources/prompts into the bridge's single MCP
    * server namespace while retaining enough routing metadata for read/get. */
   getExternalContentCatalog(folder?: string): ExternalContentCatalog {
-    return contentCatalog(this.views.visible(folder))
+    return this.catalog(folder).content
   }
 
   readCatalogResource(uri: string, templateServerId?: string, signal?: AbortSignal, folder?: string): Promise<unknown> {
