@@ -51,11 +51,9 @@ export function carryAppended(from: Rows, to: Rows, added: ReadonlyMap<string, n
 export function carryInserted(from: Rows, to: Rows, added: ReadonlyMap<string, number>, at: number): void {
   handOver(from, to, (index) => {
     const offset = to.length - from.length
-    for (let i = at; i < from.length; i++) {
-      const row = from[i]!
-      const id = row.message?.id
-      if (row.type === 'assistant' && id) index.set(id, i + offset)
-    }
+    // The index already holds the last position of every answer. Shift those
+    // positions without opening messages on pages the reader already has.
+    for (const [id, i] of index) if (i >= at) index.set(id, i + offset)
     for (const [id, i] of added) index.set(id, at + i - from.length)
   })
 }
