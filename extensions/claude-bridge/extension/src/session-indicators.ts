@@ -2,11 +2,16 @@ import * as kaminide from 'kaminide'
 
 interface Indicators {
   bridgeStatus?: string
+  /** Why the chat has a problem, in the words of its card; empty without one. */
+  bridgeProblem?: string
   bridgeWorking?: boolean
   /** A card of the chat waits for the person, who does not see it. */
   bridgeAsks?: boolean
 }
-const KEYS = ['bridgeStatus', 'bridgeWorking', 'bridgeAsks'] as const
+const KEYS = ['bridgeStatus', 'bridgeProblem', 'bridgeWorking', 'bridgeAsks'] as const
+
+/** It is read in a tooltip. */
+const LONGEST_PROBLEM = 300
 
 interface Row {
   owner: string
@@ -32,10 +37,12 @@ export class SessionIndicators {
     return row
   }
 
-  status(tabId: string, status: string): void {
+  status(tabId: string, status: string, error?: string): void {
     const row = this.row(tabId)
-    if (row && (row.pending?.bridgeStatus ?? row.last.bridgeStatus) !== status)
-      this.patch(tabId, row).bridgeStatus = status
+    if (!row) return
+    if ((row.pending?.bridgeStatus ?? row.last.bridgeStatus) !== status) this.patch(tabId, row).bridgeStatus = status
+    const problem = status === 'error' ? (error ?? '').slice(0, LONGEST_PROBLEM) : ''
+    if ((row.pending?.bridgeProblem ?? row.last.bridgeProblem ?? '') !== problem) this.patch(tabId, row).bridgeProblem = problem
   }
 
   activity(tabId: string, working: boolean, hookDriven: boolean): void {
@@ -79,7 +86,7 @@ export class SessionIndicators {
     if (!closed || !row || (row.last.bridgeStatus === 'disconnected' && !row.last.bridgeWorking && !row.last.bridgeAsks)) return
     if (!kaminide.sessions.all.some(session => session.id === row.owner)) return
     void kaminide.sessions.updateSession(row.owner, {
-      metadata: { bridgeStatus: 'disconnected', bridgeWorking: false, ...(row.last.bridgeAsks ? { bridgeAsks: false } : {}) },
+      metadata: { bridgeStatus: 'disconnected', bridgeWorking: false, ...(row.last.bridgeProblem ? { bridgeProblem: '' } : {}), ...(row.last.bridgeAsks ? { bridgeAsks: false } : {}) },
     }).catch(error => console.warn('[sessions] Could not reset closed session indicators', error))
   }
 

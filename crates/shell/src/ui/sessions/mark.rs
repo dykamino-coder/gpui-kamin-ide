@@ -4,7 +4,9 @@
 
 use crate::colors::{mix, parse_hex, rgba, tint};
 use crate::ui::icon::ui_icon;
-use crate::ui::sessions::status_dot::{WAITING_TIP, bridge_status, waits_for_person, working};
+use crate::ui::sessions::status_dot::{
+    WAITING_TIP, bridge_status, problem, waits_for_person, working,
+};
 use gpui::prelude::*;
 use gpui::{AnyElement, Rgba, SharedString, div, px};
 use kamin_model::Session;
@@ -41,41 +43,40 @@ fn sign(s: &Session, ink: Rgba, p: &Palette, pin: bool) -> AnyElement {
         }
     };
     let side = if own.is_some() { 13.0 } else { SLOT };
-    let (glyph, tip): (AnyElement, _) = if pin {
+    let (glyph, tip): (AnyElement, Option<SharedString>) = if pin {
         (
             ui_icon("pin", if own.is_some() { side } else { 14.0 })
                 .text_color(ink)
                 .into_any_element(),
             None,
         )
+    } else if let Some(reason) = problem(s) {
+        (alert(SLOT, p), Some(reason.to_owned().into()))
     } else if waits_for_person(s) {
         let full = ui_icon("message-square-full", side).text_color(ink);
-        (full.into_any_element(), Some(WAITING_TIP))
+        (full.into_any_element(), Some(WAITING_TIP.into()))
     } else if working(s) {
         let color = if own.is_some() {
             ink
         } else {
             rgba(p.accent_primary)
         };
-        (dot(color, 8.0), Some("Working…"))
+        (dot(color, 8.0), Some("Working…".into()))
     } else {
         let (tip, share) = match bridge_status(s) {
-            Some("error") => (Some("Error"), 1.0),
             Some("connecting") => (Some("Connecting…"), 0.5),
             Some("connected") => (Some("Online"), 1.0),
             Some("disconnected") => (Some("Offline"), 0.6),
             _ => (None, 0.75),
         };
-        let color = if tip == Some("Error") {
-            rgba(p.accent_red)
-        } else if own.is_some() {
+        let color = if own.is_some() {
             // A tile is small: its glyph keeps the full ink
             ink
         } else {
             tint(ink, share)
         };
         let icon = ui_icon("message-square", side).text_color(color);
-        (icon.into_any_element(), tip)
+        (icon.into_any_element(), tip.map(SharedString::from))
     };
     div()
         .id(SharedString::from(format!("smark-{pin}-{}", s.id)))
@@ -98,6 +99,38 @@ fn dot(color: Rgba, side: f32) -> AnyElement {
         .rounded_full()
         .bg(color)
         .into_any_element()
+}
+
+/// An exclamation mark on a disc of its own: it is read on a tile of any colour,
+/// also of a red one, and without a tile.
+pub(crate) fn alert(side: f32, p: &Palette) -> AnyElement {
+    let ink = alert_ink(rgba(p.accent_red));
+    let unit = side / 16.0;
+    let stroke = |high: f32| {
+        div()
+            .w(px(2.0 * unit))
+            .h(px(high * unit))
+            .rounded(px(unit))
+            .bg(ink)
+    };
+    div()
+        .size(px(side))
+        .rounded_full()
+        .bg(rgba(p.accent_red))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(1.5 * unit))
+        .child(stroke(5.5))
+        .child(stroke(2.0))
+        .into_any_element()
+}
+
+/// The red of the dark theme is light, that of the light theme is dark.
+fn alert_ink(red: Rgba) -> Rgba {
+    let light = 0.3 * red.r + 0.59 * red.g + 0.11 * red.b > 0.5;
+    gpui::rgb(if light { 0x1c_0d0d } else { 0xff_ffff })
 }
 
 /// Glyph and ground of a tile. On the picture of the dark theme the ground
@@ -142,6 +175,16 @@ mod tests {
                 let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
                 assert!(contrast >= 3.0, "{hex} light={light}: {contrast}");
             }
+        }
+    }
+
+    #[test]
+    fn a_problem_is_read_in_both_themes() {
+        for red in [0xff_8080, 0xc9_3636] {
+            let red = gpui::rgb(red);
+            let (a, b) = (luminance(super::alert_ink(red), 0.0), luminance(red, 0.0));
+            let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(contrast >= 4.5, "{contrast}");
         }
     }
 

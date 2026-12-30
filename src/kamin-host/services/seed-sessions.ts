@@ -25,6 +25,7 @@ export function reconcile(store: JsonStore<Persisted>) {
   for (const { metadata } of state.sessions) {
     delete metadata?.bridgeWorking
     delete metadata?.bridgeStatus
+    delete metadata?.bridgeProblem
     delete metadata?.bridgeAsks
   }
   // Keep the active session open in both the sidebar and the file panel.
