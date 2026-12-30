@@ -206,6 +206,22 @@ it("fails a drain on disk error and retries the same edit without a new set", as
   expect(read()).toBe(1)
 })
 
+it("does not spin or confirm when even the newest edit fails at close", async () => {
+  const gate = barrier()
+  vi.mocked(writeFile).mockImplementationOnce(async () => {
+    await gate.wait
+    throw new Error("old write failed")
+  }).mockRejectedValueOnce(new Error("last write failed"))
+  store.set({ revision: 1 })
+  vi.advanceTimersByTime(200)
+  store.set({ revision: 2 })
+  const close = JsonStore.flushAll(true)
+  gate.release()
+  expect(await close).toBe(false)
+  expect(writeFile).toHaveBeenCalledTimes(2)
+  expect(existsSync(path)).toBe(false)
+})
+
 it("refuses a live barrier as soon as one store fails while another is blocked", async () => {
   const gate = barrier()
   vi.mocked(writeFile).mockImplementationOnce(async (...args) => {

@@ -33,6 +33,7 @@ export class JsonStore<T extends object> {
   private writing: Promise<void> | undefined
   private warned = false
   private dirty = false
+  private unattempted = false
   private retryMs = FLUSH_DEBOUNCE_MS
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private active: { tmp: string; renaming: boolean; superseded: boolean } | null = null
@@ -91,6 +92,7 @@ export class JsonStore<T extends object> {
     this.cache = { ...this.get(), ...patch }
     if (this.memoryOnly) { JsonStore.pending.add(this); return }
     this.dirty = true
+    this.unattempted = true
     this.scheduleFlush()
   }
 
@@ -124,6 +126,9 @@ export class JsonStore<T extends object> {
       const saved = await confirmWrites([...JsonStore.pending].map(async store => {
         if (store.memoryOnly) return false
         await store.flush()
+        // Joining a failed older save did not attempt the final edit.
+        // Give each new snapshot its own chance, never spin on the same one.
+        while (closing && store.unattempted) await store.flush()
         return !store.dirty || !store.warned
       }), closing)
       if (!saved) return false
@@ -136,6 +141,7 @@ export class JsonStore<T extends object> {
       const write = { tmp: `${this.path}.${randomUUID()}.tmp`, renaming: false, superseded: false }
       this.active = write
       this.dirty = false
+      this.unattempted = false
       const tmp = write.tmp
       try {
         await writeFile(tmp, JSON.stringify(this.cache, null, this.previous ? undefined : 2), { flag: "wx", flush: true, mode: 0o600 })
@@ -194,6 +200,7 @@ export class JsonStore<T extends object> {
     if (this.flushTimer) clearTimeout(this.flushTimer)
     this.flushTimer = null
     this.dirty = false
+    this.unattempted = false
     JsonStore.pending.delete(this)
     return true
   }
