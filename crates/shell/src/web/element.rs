@@ -42,7 +42,11 @@ pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoEle
         .accept_drag(id.clone())
         .relative()
         .size_full()
-        .key_context("webview")
+        .key_context(if id == crate::host::webview_documents::CHAT_VIEW_ID {
+            "webview Chat"
+        } else {
+            "webview"
+        })
         .when_some(fh, |el, fh| el.track_focus(&fh))
         .cursor(super::cursors::style(&id))
         .child(frame)

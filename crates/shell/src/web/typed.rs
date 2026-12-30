@@ -74,7 +74,7 @@ fn send_char(id: &str, ch: char, mods: u32) {
         unmodified_character: code,
         focus_on_editable_field: 0,
     };
-    super::input::on_browser(id, move |host| host.send_key_event(Some(&event)));
+    super::held::send(id, move |host| host.send_key_event(Some(&event)));
 }
 
 /// Вставить символ композицией: поставить и сразу подтвердить. Диапазон
@@ -82,7 +82,7 @@ fn send_char(id: &str, ch: char, mods: u32) {
 /// byref-параметры и с NULL молча выходит.
 fn commit_composition(id: &str, ch: char) {
     let text = ch.to_string();
-    super::input::on_browser(id, move |host| {
+    super::held::send(id, move |host| {
         use cef::ImplBrowserHost;
         let s = cef::CefString::from(text.as_str());
         let none = cef::Range {

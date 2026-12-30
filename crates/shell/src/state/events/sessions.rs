@@ -2,6 +2,7 @@
 use crate::host_link::ShellEvent;
 use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
+mod choice;
 mod retry;
 mod snapshot;
 
@@ -49,7 +50,7 @@ impl RootView {
                 if self.zen_shown() {
                     self.zen_front(&id);
                 } else if prev.as_ref().is_some_and(|pv| *pv != id) {
-                    self.chat_cover = Some((std::time::Instant::now(), None));
+                    self.chat_comes();
                 }
                 if let Some(snap) = self.sessions.as_mut() {
                     snap.active_session_id = Some(id.clone());
@@ -84,7 +85,7 @@ impl RootView {
                     }
                     self.sync_editor_owner(cx);
                     self.switching_to = None;
-                    self.chat_cover = None;
+                    self.chat_stays_away();
                     self.cover_target = None;
                     self.pending_view_resolve = false;
                 }
@@ -100,9 +101,7 @@ impl RootView {
                     return;
                 }
                 self.cover_expect_fresh = false;
-                if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
-                    *cleared = Some(std::time::Instant::now());
-                }
+                self.chat_is_there();
             }
             ShellEvent::OpenSessionMenu(data, x, y) => {
                 self.session_menu = Some(crate::ui::context_menu::SessionMenu { data, x, y });

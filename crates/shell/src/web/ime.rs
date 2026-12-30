@@ -11,7 +11,7 @@ use std::sync::{LazyLock, Mutex};
 use cef::ImplBrowserHost;
 use gpui::{App, Bounds, InputHandler, Pixels, Point, UTF16Selection, Window};
 
-use super::input::on_browser;
+use super::held::send;
 
 #[derive(Clone, Default)]
 struct Field {
@@ -79,13 +79,13 @@ pub(crate) fn compose(id: &str, text: &str, caret: Option<usize>) {
     let was = with(id, |field| std::mem::replace(&mut field.marked, len));
     if len == 0 {
         if was.is_some_and(|len| len > 0) {
-            on_browser(id, |host| host.ime_cancel_composition());
+            send(id, |host| host.ime_cancel_composition());
         }
         return;
     }
     let text = text.to_string();
     let caret = caret.map_or(len, |caret| caret.min(len)) as u32;
-    on_browser(id, move |host| {
+    send(id, move |host| {
         let underline = cef::CompositionUnderline {
             size: std::mem::size_of::<cef::sys::_cef_composition_underline_t>(),
             range: cef::Range {
@@ -123,7 +123,7 @@ pub(crate) fn commit(id: &str, text: &str) {
         return;
     }
     let text = text.to_string();
-    on_browser(id, move |host| {
+    send(id, move |host| {
         let text = cef::CefString::from(text.as_str());
         host.ime_commit_text(Some(&text), Some(&AT_CARET), 0);
     });
@@ -219,7 +219,7 @@ impl InputHandler for PageText {
 
     fn unmark_text(&mut self, _: &mut Window, _: &mut App) {
         if with(&self.id, |field| std::mem::take(&mut field.marked)).is_some_and(|len| len > 0) {
-            on_browser(&self.id, |host| host.ime_finish_composing_text(0));
+            send(&self.id, |host| host.ime_finish_composing_text(0));
         }
     }
 

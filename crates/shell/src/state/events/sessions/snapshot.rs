@@ -45,9 +45,7 @@ impl RootView {
                 match showing.filter(|_| snap.active_session_id == self.cover_target) {
                     Some(false) => self.cover_expect_fresh = false,
                     Some(true) if !self.cover_expect_fresh => {
-                        if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
-                            *cleared = Some(std::time::Instant::now());
-                        }
+                        self.chat_is_there();
                     }
                     _ => {}
                 }

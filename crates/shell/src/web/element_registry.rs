@@ -19,8 +19,10 @@ pub(super) fn focus_handle_of(id: &str) -> Option<gpui::FocusHandle> {
     FOCUS_HANDLES.lock().ok()?.get(id).cloned()
 }
 
-pub fn focus_mounted_view(id: &str, window: &mut gpui::Window, cx: &mut gpui::App) {
-    if super::visibility::is_visible(id) && super::browsers::exists(id) {
+/// Whether the page is there and has the keyboard now.
+pub fn focus_mounted_view(id: &str, window: &mut gpui::Window, cx: &mut gpui::App) -> bool {
+    let there = super::visibility::is_visible(id) && super::browsers::exists(id);
+    if there {
         let handle = FOCUS_HANDLES
             .lock()
             .unwrap()
@@ -30,6 +32,7 @@ pub fn focus_mounted_view(id: &str, window: &mut gpui::Window, cx: &mut gpui::Ap
         window.focus(&handle, cx);
         super::focus::focus_view(id);
     }
+    there
 }
 
 pub(super) fn p_bg() -> gpui::Rgba {

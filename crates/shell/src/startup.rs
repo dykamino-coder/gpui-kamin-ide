@@ -101,6 +101,8 @@ pub fn configure(cx: &mut gpui::App) {
         gpui::KeyBinding::new("ctrl-z", actions::UndoFileOp, shell_keys),
         gpui::KeyBinding::new("f2", actions::RenameActiveSession, shell_keys),
         gpui::KeyBinding::new("f2", actions::RenameActiveSession, Some("Zen > webview")),
+        // A chosen chat has the keyboard at once; its tab is renamed as before.
+        gpui::KeyBinding::new("f2", actions::RenameActiveSession, Some("Chat")),
     ]);
     // Тема gpui-component: полный сет + оверрайды палитры KaminIDE
     // (общая точка с Appearance-переключателем — theme_sync).

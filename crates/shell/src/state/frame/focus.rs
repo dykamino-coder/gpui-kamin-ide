@@ -15,9 +15,14 @@ impl RootView {
     pub(crate) fn frame_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.pending_keyboard_view.take() {
             #[cfg(windows)]
-            crate::web::focus_mounted_view(&view, window, cx);
+            let taken = crate::web::focus_mounted_view(&view, window, cx);
             #[cfg(not(windows))]
-            let _ = view;
+            let taken = true;
+            // Behind Customize the page comes on the screen with this frame.
+            if !taken && matches!(self.chat_cover, Some((_, None))) {
+                self.pending_keyboard_view = Some(view);
+                window.request_animation_frame();
+            }
         }
         // Апдейт готов к установке: закрываем окно ШТАТНО — main() после
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.

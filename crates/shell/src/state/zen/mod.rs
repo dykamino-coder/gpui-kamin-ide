@@ -155,10 +155,10 @@ impl RootView {
             self.zen.comes = true;
             self.zen.reveal = None;
             self.zen.arrival = Arrival::Began(Instant::now());
-            self.chat_cover = None;
+            self.chat_stays_away();
         } else if active.is_some() && !self.usual_page_follows() {
             // It is told already, and shows another chat until it has this one.
-            self.chat_cover = Some((std::time::Instant::now(), None));
+            self.chat_comes();
             self.reset_cover_retry();
             self.cover_target = active;
             self.schedule_loader_tick(cx);

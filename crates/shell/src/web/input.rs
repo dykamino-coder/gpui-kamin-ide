@@ -131,6 +131,9 @@ pub(crate) fn click(
     mods: u32,
 ) {
     let Some(kind) = button(b) else { return };
+    if super::held::drops_click(id, up) {
+        return;
+    }
     let event = MouseEvent {
         x: x.round() as i32,
         y: y.round() as i32,

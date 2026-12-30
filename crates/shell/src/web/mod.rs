@@ -188,7 +188,7 @@ pub(crate) fn execute_menu_command(id: &str, cmd: i32) {
     context_menu::execute(id, cmd);
 }
 
-pub(crate) use focus::{blur_all, blur_if_outside};
+pub(crate) use focus::{blur_all, blur_if_outside, held};
 pub(crate) use occlusion::covered as covered_by_overlay;
 pub(crate) use occlusion::{begin_frame as begin_overlay_frame, cover as cover_overlay};
 

@@ -1,6 +1,8 @@
 //! Клавиши в страницу: коды для сочетаний и текст для ввода.
 
-use super::input::{FLAG_ALT_GR, FLAG_SHIFT, modifiers, on_browser};
+#[cfg(feature = "probe")]
+use super::input::on_browser;
+use super::input::{FLAG_ALT_GR, FLAG_SHIFT, modifiers};
 use super::key_codes::{char_vk, windows_key_code};
 use cef::ImplBrowserHost;
 
@@ -59,7 +61,7 @@ pub(super) fn press(id: &str, vk: i32, mods: u32, up: bool) {
         unmodified_character: 0,
         focus_on_editable_field: 0,
     };
-    on_browser(id, move |host| host.send_key_event(Some(&event)));
+    super::held::send(id, move |host| host.send_key_event(Some(&event)));
 }
 
 fn text(id: &str, keystroke: &gpui::Keystroke, mods: u32) {
