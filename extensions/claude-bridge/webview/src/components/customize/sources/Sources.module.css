@@ -19,11 +19,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  padding: 0 16px 0 8px;
+  padding: 0 16px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--divider-soft);
+  /* The filter is as wide as its words: a share of its own width counts as nothing there. */
+  --panel-tab-margin: 6px 0;
+  --panel-tab-padding: 11px;
+  --panel-tab-flex: 1 0 auto;
 }
-.tools > :first-child { border-bottom: none !important; }
 .tools .search {
   flex: 1 1 140px;
   max-width: 260px;
@@ -80,7 +83,7 @@
   color: var(--text-secondary);
   font-size: var(--fs-xs);
 }
-.state[data-state='new'], .state[data-state='changed'] { background: color-mix(in srgb, var(--accent-primary) 14%, transparent); color: var(--accent-primary); }
+.state[data-state='changed'] { background: color-mix(in srgb, var(--accent-primary) 14%, transparent); color: var(--accent-primary); }
 .state[data-state='both'], .state[data-state='kept'] { background: var(--tint-yellow-soft); color: var(--text-primary); }
 .state[data-state='same'] { background: transparent; color: var(--text-disabled); }
 .leave { flex-shrink: 0; }
@@ -131,7 +134,7 @@
 @media (max-width: 480px) {
   .choice { flex-basis: calc(100% - 110px); }
   .leave { margin-left: 25px; }
-  .tools .search { flex-basis: 100%; max-width: none; margin-left: 8px; }
+  .tools .search { flex-basis: 100%; max-width: none; margin-left: 0; }
 }
 @media (max-width: 360px) {
   .actions > :global(button):last-child { flex: 1 1 auto; justify-content: center; }
