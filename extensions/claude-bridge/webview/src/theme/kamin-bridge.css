@@ -35,3 +35,14 @@ html[data-program-dialog] #root {
   background: transparent;
   --kamin-head: 0px;
 }
+
+/* Secondary labels stand directly on the picture in an extension sheet.
+   Use strong ink here without changing the colour of the native glass. */
+html[data-program-dialog] [role="dialog"] {
+  --text-muted: color-mix(in srgb, var(--text-primary) 90%, var(--page-ground));
+  --text-secondary: var(--text-primary);
+}
+html[data-program-dialog] input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}

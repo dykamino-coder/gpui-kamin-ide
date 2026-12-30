@@ -4,7 +4,7 @@ import { sendToProgram } from './webview-api'
 
 export const programDialog = globalThis.document?.documentElement.dataset.programDialog
 
-export function tellDialog(programDialog: 'ready' | 'saving' | 'failed' | 'done', data?: { busy?: boolean; left?: number }): void {
+export function tellDialog(programDialog: 'ready' | 'saving' | 'failed' | 'done', data?: { height?: number; busy?: boolean; left?: number }): void {
   sendToProgram({ programDialog, ...data })
 }
 

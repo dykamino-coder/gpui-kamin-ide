@@ -11,4 +11,4 @@ export type QuestionReply = { questionEnd: QuestionEnd; ticket: string; left?: n
 
 export type ProgramFrame =
   | { programQuestion: ProgramQuestion; ticket: string }
-  | { programDialog: 'ready' | 'saving' | 'failed' | 'done'; busy?: boolean; left?: number }
+  | { programDialog: 'ready' | 'saving' | 'failed' | 'done'; height?: number; busy?: boolean; left?: number }

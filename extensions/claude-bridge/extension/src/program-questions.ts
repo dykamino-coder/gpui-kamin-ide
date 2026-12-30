@@ -69,7 +69,10 @@ export class ProgramQuestions {
         switch (message?.programDialog) {
           case 'ready':
             clearTimeout(timeout)
-            dialog.show(source ? { width: 820, height: 620 } : { width: 720, height: 536 })
+            dialog.show({
+              width: 650,
+              height: Number.isFinite(message.height) ? Math.ceil(Math.max(160, Math.min(680, message.height))) : 520,
+            })
             break
           case 'saving': dialog.closable = !message.busy; break
           case 'done':

@@ -43,8 +43,8 @@ it('opens one review for two chats and waits for content before showing', () => 
   expect(createModal).toHaveBeenCalledTimes(1)
   expect(webview.html).not.toContain('<script>')
   expect(modal.show).not.toHaveBeenCalled()
-  webview.send({ programDialog: 'ready' })
-  expect(modal.show).toHaveBeenCalledTimes(1)
+  webview.send({ programDialog: 'ready', height: 393.5 })
+  expect(modal.show).toHaveBeenCalledWith({ width: 650, height: 394 })
   webview.send({ programDialog: 'saving', busy: true })
   expect(modal.closable).toBe(false)
   webview.send({ programDialog: 'done' })
@@ -62,4 +62,10 @@ it.each([['closed', 'dismissed'], ['unshown', 'local']])('handles a dialog that 
 it('leaves older hosts on the embedded page', () => {
   const questions = new ProgramQuestions(undefined, {} as never, {} as never)
   expect(questions.mark('<html lang="en">')).toBe('<html lang="en">')
+})
+
+it('bounds the preferred size of a long review', () => {
+  const { webview, modal } = setup()
+  webview.send({ programDialog: 'ready', height: 5000 })
+  expect(modal.show).toHaveBeenCalledWith({ width: 650, height: 680 })
 })

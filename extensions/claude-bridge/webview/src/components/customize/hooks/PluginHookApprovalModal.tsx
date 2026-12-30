@@ -1,3 +1,4 @@
+import { useLongWait } from '../../../lib/wait-clock'
 import { type PendingApproval, hookOwner } from './hook-approval-queue'
 import { useHookReview } from './useHookReview'
 import modal from '@kamin/bridge-ui/Modal.module.css'
@@ -5,13 +6,15 @@ import field from '@kamin/bridge-ui/Field.module.css'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { QuestionHeader, useQuestionSize } from '../Question'
+import q from '../Question.module.css'
 import { CopyDeclaration } from './CopyDeclaration'
 import { HookSummaryLine } from './HookSummaryLine'
 import styles from './PluginHookApprovalModal.module.css'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import {
-  approvalSelectionKey, eventHint, formatHookDeclaration, formatReviewText,
+  approvalSelectionKey, hookCondition, handlerTypeLabel, formatHookDeclaration, formatReviewText,
   handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
 
@@ -30,6 +33,7 @@ const EMPTY_SELECTION = new Set<string>()
  *  when asked by name. */
 export function PluginHookApprovalModal({ requestedOnly = false, initial }: { requestedOnly?: boolean; initial?: PendingApproval } = {}): JSX.Element | null {
   const { pending, known, saving, save, notNow } = useHookReview(requestedOnly, initial)
+  const showSaving = useLongWait(saving)
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -51,6 +55,7 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
 
   // One focus session spans the entire queue. Switching its head must not
   // restore/re-capture a button in the preceding dialog as the return target.
+  useQuestionSize(dialogRef, open)
   useDialogFocus(open, dialogRef)
   // A saving program dialog leaves Escape to the native recovery action.
   useEscapeLayer(open && !(initial && saving), escapePriority.dialog, notNow, () => dialogRef.current)
@@ -64,7 +69,9 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
   const approveSelected = (): Promise<void> => save(Array.from(selected), 'Approval could not be saved')
   const rejectAll = (): Promise<void> => save([], 'Rejection could not be saved')
 
-  const count = pending.hooks.length
+  const commands = pending.hooks.every(h => handlerTypeLabel(h.handler) === 'command')
+  const noun = commands ? 'command' : 'hook'
+  const amount = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`
   const owner = hookOwner(pending.pluginId)
   const reviewableHashes = pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)
   const allSelected = reviewableHashes.length > 0 && reviewableHashes.every(hash => selected.has(hash))
@@ -91,138 +98,74 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
         role="dialog"
         aria-modal="true"
         aria-labelledby="plugin-hook-approval-title"
-        aria-describedby="plugin-hook-approval-description"
+        aria-describedby="plugin-hook-approval-title-description"
         tabIndex={-1}
-        class={[modal.modal, styles.review].join(' ')}
+        class={`${modal.modal} ${q.sheet}`}
       >
-        <div class={modal.header} style="display:block">
-          <h2 id="plugin-hook-approval-title" class={modal.title} style="margin-bottom:var(--space-2)">
-            Allow hooks from {owner.project ? 'the project ' : ''}{owner.name}?
-          </h2>
-          <p id="plugin-hook-approval-description" style="margin:0;color:var(--text-secondary);font-size:var(--fs-sm);line-height:var(--lh-base)">
+        <div class={q.body}>
+          <QuestionHeader id="plugin-hook-approval-title" icon="fa-shield-halved"
+            title={`Allow ${noun}s from ${owner.project ? 'the project ' : ''}${owner.name}?`}>
             {owner.project
-              ? <>The settings in <code>{owner.folder}</code> want</>
-              : 'This plugin wants'} to run {count === 1 ? 'a command' : `${count} commands`} automatically
-            during your chats. Allow only what you trust; nothing runs until you allow it.
-            {owner.project && ' If the project changes a command, you are asked again.'}
-          </p>
-        </div>
-
-        <div class={[modal.body, styles.list].join(' ')}>
-          {pending.hooks.map((h, index) => {
-            const danger = looksDangerous(h.handler)
-            const reviewable = isReviewableHandler(h.handler)
-            const matcher = h.matcher ? formatReviewText(h.matcher) : ''
-            const hint = eventHint(h.event)
-            const timeout = handlerTimeout(h.handler)
-            const open = expanded.has(h.hash)
-            const checkboxId = `plugin-hook-${h.hash}`
-            return (
-              <div
-                key={h.hash}
-                style={`padding:var(--space-3) 0;${index > 0 ? 'border-top:1px solid var(--tint-surface-soft);' : ''}min-width:0`}
-              >
-                {/* Grid, not a flex row: the event name and Details share the
-                    first line, and everything else spans the full width under
-                    the name, so a narrow chat panel neither overlaps the name
-                    with Details nor wraps the description one word per line. */}
-                <div
-                  data-hook-row
-                  style="display:grid;grid-template-columns:15px minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:2px;align-items:start;min-width:0"
-                >
-                  <input
-                    id={checkboxId}
-                    type="checkbox" class={field.checkbox}
-                    checked={selected.has(h.hash)}
-                    disabled={saving || !reviewable}
-                    onChange={(e) => { toggle(h.hash, e.currentTarget.checked) }}
-                    style="grid-column:1;grid-row:1;margin-top:3px"
-                  />
-                  <label
-                    for={checkboxId}
-                    data-hook-name
-                    style="grid-column:2;grid-row:1;min-width:0;cursor:pointer;font-size:var(--fs-sm);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere;line-height:var(--lh-base)"
-                  >
-                    {h.event}
-                  </label>
-                  <Button variant="ghost" size="compact"
-                    aria-expanded={open}
-                    onClick={() => { toggleDetails(h.hash) }}
-                    style="grid-column:3;grid-row:1"
-                  >
-                    {open ? 'Hide' : 'Details'}
-                  </Button>
-                  <label
-                    for={checkboxId}
-                    data-hook-body
-                    style="grid-column:2 / -1;grid-row:2;min-width:0;cursor:pointer"
-                  >
-                    {(hint || matcher || timeout || danger || !reviewable) && (
-                      <div style="display:flex;gap:2px var(--space-2);align-items:baseline;flex-wrap:wrap;min-width:0">
-                        {(hint || matcher) && (
-                          <span style="font-size:var(--fs-xs);color:var(--text-muted);overflow-wrap:anywhere">
-                            {hint}{matcher ? `${hint ? ', ' : ''}for ${matcher}` : ''}
-                          </span>
-                        )}
-                        {timeout && <span style="font-size:var(--fs-xs);color:var(--text-muted);white-space:nowrap">· up to {timeout}s</span>}
-                        {danger && (
-                          <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600;white-space:nowrap">
-                            Dangerous command
-                          </span>
-                        )}
-                        {!reviewable && (
-                          <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600;white-space:nowrap">
-                            Invalid — can’t be allowed
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <HookSummaryLine handler={h.handler} event={h.event} />
-                  </label>
-                </div>
-                {open && (
-                  <div style="margin:var(--space-2) 0 0 calc(15px + var(--space-3));position:relative">
-                    <pre style="
-                      margin:0;font-size:var(--fs-xs);color:var(--text-primary);
-                      font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word;
-                      background:var(--bg-raised);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);
-                      max-height:220px;overflow:auto;user-select:text;
-                    ">
-                      {formatHookDeclaration(h.handler)}
-                    </pre>
-                    <CopyDeclaration disabled={saving} pluginId={pending.pluginId} handler={h.handler} />
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-
-        <div class={modal.footer}>
-          <Button variant="ghost" size="compact"
-            onClick={() => setSelection({
-              approvalKey: pendingApprovalKey,
-              hashes: allSelected ? new Set() : new Set(reviewableHashes),
-            })}
-            disabled={saving || reviewableHashes.length === 0}
-            style="margin-right:auto"
-          >
-            {allSelected ? 'Clear selection' : 'Select all'}
-          </Button>
-          <div data-hook-actions class={styles.actions}>
-            <Button variant="ghost" onClick={notNow} disabled={saving}>
-              Not now
-            </Button>
-            <Button variant="secondary" onClick={rejectAll} disabled={saving}>
-              Reject all
-            </Button>
-            <Button variant="primary"
-              onClick={approveSelected}
-              disabled={saving || selected.size === 0}
+              ? <>Choose which {noun}s in <code>{owner.folder}</code> may run automatically. Changes require approval again.</>
+              : <>This plugin can run {noun}s automatically during chats. Choose which to allow on this computer.</>}
+          </QuestionHeader>
+          <div class={styles.picker}>
+            <span>{amount(pending.hooks.length)}</span>
+            <Button variant="ghost" size="compact"
+              onClick={() => setSelection({
+                approvalKey: pendingApprovalKey,
+                hashes: allSelected ? new Set() : new Set(reviewableHashes),
+              })}
+              disabled={saving || !reviewableHashes.length}
             >
-              {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}
+              {allSelected ? 'Clear selection' : 'Select all'}
             </Button>
           </div>
+          <div class={q.plate}>
+            {pending.hooks.map(h => {
+              const danger = looksDangerous(h.handler)
+              const reviewable = isReviewableHandler(h.handler)
+              const matcher = h.matcher ? formatReviewText(h.matcher) : ''
+              const timeout = handlerTimeout(h.handler)
+              const shown = expanded.has(h.hash)
+              const condition = hookCondition(h.event, matcher)
+              const details = shown ? 'Hide details' : 'Show details'
+              return (
+                <div key={h.hash} class={q.entry}>
+                  <div data-hook-row class={styles.row}>
+                    <label>
+                      <input type="checkbox" class={`${field.checkbox} ${field.compact}`}
+                        checked={selected.has(h.hash)} disabled={saving || !reviewable}
+                        onChange={event => toggle(h.hash, event.currentTarget.checked)} />
+                      <span data-hook-body>
+                        <span data-hook-name class={styles.condition}>{condition}</span>
+                        <HookSummaryLine handler={h.handler} event={h.event} />
+                        {danger && <span class={styles.alert}>Dangerous command</span>}
+                        {!reviewable && <span class={styles.alert}>Invalid — can’t be allowed</span>}
+                      </span>
+                    </label>
+                    <Button variant="ghost" size="icon" icon={shown ? 'fa-chevron-up' : 'fa-chevron-down'}
+                      aria-expanded={shown} aria-label={`${details}: ${condition}`} data-tooltip={details}
+                      onClick={() => toggleDetails(h.hash)} />
+                  </div>
+                  {shown && (
+                    <div class={styles.details}>
+                      <div>{formatReviewText(h.event)}{matcher && ` · ${matcher}`}{timeout && ` · up to ${timeout}s`}</div>
+                      <pre>{formatHookDeclaration(h.handler)}</pre>
+                      <CopyDeclaration disabled={saving} pluginId={pending.pluginId} handler={h.handler} />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+        <div data-hook-actions class={`${q.footer} ${styles.actions}`}>
+          <Button variant="ghost" class={q.start} onClick={rejectAll} disabled={saving}>Reject all</Button>
+          <Button onClick={notNow} disabled={saving}>Not now</Button>
+          <Button variant="primary" onClick={approveSelected} disabled={saving || !selected.size}>
+            {showSaving ? 'Saving…' : selected.size ? `Allow ${amount(selected.size)}` : 'Allow selected'}
+          </Button>
         </div>
       </div>
     </div>

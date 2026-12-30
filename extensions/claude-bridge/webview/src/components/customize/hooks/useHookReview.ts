@@ -24,9 +24,7 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
       else setQueue(current => current.filter(item => item.pluginId !== pending.pluginId))
     })
   useEffect(() => {
-    if (!initial) return
-    if (pending && !savingId) tellDialog('ready')
-    else if (!savingId) tellDialog('done')
+    if (initial && !pending && !savingId) tellDialog('done')
   }, [!!pending, savingId])
   useEffect(() => { if (initial) tellDialog('saving', { busy: !!savingId }) }, [!!savingId])
   async function save(hashes: string[], failure: string): Promise<void> {
