@@ -14,6 +14,8 @@ struct Pending {
     incarnation: u64,
     document: u64,
     started: Instant,
+    /// Its answer came and was not taken: another fault than a silent page.
+    answered: bool,
     done: Continuation,
 }
 impl Pending {
@@ -68,6 +70,7 @@ pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'sta
                 incarnation,
                 document,
                 started: Instant::now(),
+                answered: false,
                 done: Box::new(done),
             },
         );
@@ -103,7 +106,8 @@ fn take_completed(
 ) -> Option<Pending> {
     Some({
         let mut pending = PENDING.lock().unwrap();
-        let p = pending.get(id)?;
+        let p = pending.get_mut(id)?;
+        p.answered = true;
         let document = message["document"].as_u64()?;
         if p.owner != owner
             || p.incarnation != incarnation
@@ -206,9 +210,10 @@ pub(super) fn watchdog() {
             continue;
         }
         super::startup_log(format!(
-            "[wv:state-handoff-failed] view={} token={} renderer-retained",
+            "[wv:state-handoff-failed] view={} token={} answered={} renderer-retained",
             serde_json::json!(id),
-            p.token
+            p.token,
+            p.answered
         ));
         if super::browsers::token(&id) == Some(p.incarnation) {
             super::browsers::execute_script(
