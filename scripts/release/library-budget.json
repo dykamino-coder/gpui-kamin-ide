@@ -145,7 +145,7 @@
    "packages/contracts/call-end.ts": 167,
    "packages/contracts/chat-menu.ts": 887,
    "packages/contracts/chat-preview.ts": 1682,
-   "packages/contracts/circular-buffer.ts": 2371,
+   "packages/contracts/circular-buffer.ts": 2389,
    "packages/contracts/claude-chat-commands.ts": 6815,
    "packages/contracts/client-tools.ts": 2992,
    "packages/contracts/codex-chat-commands.ts": 1474,
@@ -707,10 +707,10 @@
   }
  },
  "client": {
-  "packed": 210944,
-  "jsGzip": 97280,
+  "packed": 211968,
+  "jsGzip": 98304,
   "modules": {
-   "dist/chat-view.js": 93057,
+   "dist/chat-view.js": 95694,
    "dist/chunk-3HDBNTCH.js": 1641,
    "dist/chunk-AUBRDLAR.js": 961,
    "dist/chunk-JBLZU4WC.js": 148,
