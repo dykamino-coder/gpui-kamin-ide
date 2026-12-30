@@ -24,7 +24,7 @@ function shown() {
 }
 
 function CanvasBody({ tabId, feed, children }: Body) {
-  const [console, show] = useState(shown)
+  const [showConsole, show] = useState(shown)
   useLayoutEffect(() => {
     const sync = () => show(shown())
     window.addEventListener('kamin-zen-console', sync)
@@ -39,23 +39,23 @@ function CanvasBody({ tabId, feed, children }: Body) {
   const asleep = tab?.dormant || tabHibernation.value.get(tabId) === 'asleep'
   const refusal = activeEngineRefusal.value
   const info = engineInfo(tab?.engine)
-  const live = console && !!info.hasConsole && !refusal && !asleep && tab?.status === 'connected'
+  const live = showConsole && !!info.hasConsole && !refusal && !asleep && tab?.status === 'connected'
   // Пока нет терминала, остаются обычные действия чата, в том числе пробуждение
   // первым сообщением, повтор запуска, смена движка и выбор истории.
   return (
     <div class={styles.body}>
       <div class={styles.chat} inert={live}>
         <div class={styles.feed}>
-          <div class={styles.feed} inert={console} style={console && !live ? 'visibility:hidden' : undefined}>{feed}</div>
-        {console && !live && (
-          <div class={styles.state} role="status">
-            {refusal || tab?.status === 'error' ? 'Console paused' :
-              asleep ? 'This chat is asleep. Send a message to start the console.' :
-              !info.hasConsole ? `${info.name} has no console. Continue in chat.` :
-              tab?.status === 'connecting' ? <WaitingCue compact title="Connecting to session…" /> :
-              'Console disconnected. Reconnect in the chat header.'}
-          </div>
-        )}
+          <div class={styles.feed} inert={showConsole} style={showConsole && !live ? 'visibility:hidden' : undefined}>{feed}</div>
+          {showConsole && !live && (
+            <div class={styles.state} role="status">
+              {refusal || tab?.status === 'error' ? 'Console paused' :
+                asleep ? 'This chat is asleep. Send a message to start the console.' :
+                !info.hasConsole ? `${info.name} has no console. Continue in chat.` :
+                tab?.status === 'connecting' ? <WaitingCue compact title="Connecting to session…" /> :
+                'Console disconnected. Reconnect in the chat header.'}
+            </div>
+          )}
         </div>
         {children}
       </div>
