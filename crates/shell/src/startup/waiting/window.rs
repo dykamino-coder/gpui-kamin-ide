@@ -4,7 +4,7 @@
 use super::Tell;
 use super::picture::{CROSS, Wear};
 use super::stand::stand;
-use super::words::prepare;
+use super::words::{Picture, prepare};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc;
@@ -17,6 +17,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 const TOLD_OPENED: u32 = WM_APP;
 const TOLD_OVER: u32 = WM_APP + 1;
+const TOLD_CHANGED: u32 = WM_APP + 2;
 /// The first picture of the program does not come: the window goes all the same.
 const LATE: u32 = 5_000;
 
@@ -25,8 +26,7 @@ static SHOWN: AtomicIsize = AtomicIsize::new(0);
 static OPENED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    /// The picture with its words, ready for the screen.
-    static READY: RefCell<Option<(HDC, i32, i32)>> = const { RefCell::new(None) };
+    static READY: RefCell<Option<Picture>> = const { RefCell::new(None) };
 }
 
 pub(super) fn shown() -> bool {
@@ -40,6 +40,7 @@ pub(super) fn tell(what: Tell) {
             TOLD_OPENED
         }
         Tell::Over => TOLD_OVER,
+        Tell::Changed => TOLD_CHANGED,
     };
     let hwnd = SHOWN.load(Ordering::Acquire);
     if hwnd != 0 {
@@ -93,7 +94,12 @@ pub(super) fn come_forward() {
 }
 
 unsafe fn open(class: &HSTRING) -> Option<HWND> {
-    let layout = crate::layout_store::on_disk();
+    // The owner may be stuck reading the disk. Do not follow it there.
+    let layout = if crate::shutdown::owner().is_some() {
+        crate::layout_store::on_disk()
+    } else {
+        serde_json::Value::Null
+    };
     let (x, y, w, h, maximized) = unsafe { stand(layout.get("windowBounds")) };
     unsafe {
         let module = GetModuleHandleW(None).ok()?;
@@ -132,7 +138,7 @@ unsafe fn open(class: &HSTRING) -> Option<HWND> {
             );
         }
         let ready = prepare(&Wear::kept(&layout), hwnd, w, h);
-        READY.set(ready.map(|dc| (dc, w, h)));
+        READY.set(ready);
         Some(hwnd)
     }
 }
@@ -143,14 +149,19 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
             WM_PAINT => {
                 let mut paint = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut paint);
-                if let Some((from, w, h)) = READY.with_borrow(|ready| *ready) {
-                    let _ = BitBlt(dc, 0, 0, w, h, Some(from), 0, 0, SRCCOPY);
-                }
+                READY.with_borrow(|ready| {
+                    if let Some(picture) = ready {
+                        picture.paint(dc);
+                    }
+                });
                 let _ = EndPaint(hwnd, &paint);
             }
             WM_ERASEBKGND => return LRESULT(1),
             WM_LBUTTONUP if on_cross(hwnd, l) => call_off(),
             WM_CLOSE => call_off(),
+            TOLD_CHANGED => {
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
             TOLD_OPENED => {
                 let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
                 let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, keep);
@@ -185,7 +196,6 @@ unsafe fn on_cross(hwnd: HWND, l: LPARAM) -> bool {
 /// nothing yet; what it has started ends with it.
 fn call_off() {
     if !OPENED.load(Ordering::Acquire) {
-        crate::web::startup_log("[launch] called off by the person".into());
         crate::web::exit::hurry::end_now();
     }
 }

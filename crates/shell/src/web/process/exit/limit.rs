@@ -15,8 +15,7 @@ pub(crate) fn limit_exit() {
         let ends = std::thread::Builder::new().name("exit-limit".into());
         let spawned = ends.spawn(|| {
             std::thread::sleep(EXIT);
-            crate::web::startup_log(format!("[exit] not over after {EXIT:?}, ends here"));
-            crate::web::flush_startup_log(Duration::from_millis(100));
+            // A stalled writer or logger must not be on this last path.
             super::hurry::end_now();
         });
         if let Err(error) = spawned {

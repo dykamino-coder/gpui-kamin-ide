@@ -190,6 +190,35 @@ fn an_accepted_attach_lets_the_host_run() {
 }
 
 #[cfg(windows)]
+#[test]
+fn the_profile_stays_busy_until_the_last_host_exits() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let name = format!("host-profile-{}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let open = || {
+        std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .share_mode(1)
+            .open(&path)
+    };
+    let file = open().unwrap();
+    let mut child = start_owned(&mut fake("silent"), |child| {
+        crate::job::hold_profile(child, &file)
+    })
+    .unwrap();
+    drop(file);
+    let refused = open().is_err();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(refused);
+    drop(open().unwrap());
+    std::fs::remove_file(path).unwrap();
+}
+
+#[cfg(windows)]
 fn process_alive(pid: u32) -> bool {
     let out = Command::new("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH"])

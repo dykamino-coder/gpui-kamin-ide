@@ -32,7 +32,11 @@ impl Wear {
         };
         Self {
             palette,
-            ground: crate::backdrop::kept_pixels(layout, dark),
+            ground: if layout.is_null() {
+                None
+            } else {
+                crate::backdrop::kept_pixels(layout, dark)
+            },
         }
     }
 }
