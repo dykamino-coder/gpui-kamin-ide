@@ -5,14 +5,14 @@
 // `.vscode/settings.json` (VS Code's own location, so the file round-trips
 // with a real editor). Flat dotted keys throughout — the vscode-api layer
 // (ns-config.ts) handles section prefixing and sub-tree reconstruction.
-import { readFileSync, unwatchFile, watchFile } from "node:fs"
+import { existsSync, readFileSync, unwatchFile, watchFile } from "node:fs"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { parse as parseJsonc, type ParseError } from "jsonc-parser"
-import type { WorkspaceObservation } from "../../exthost/host-services.js"
+import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
 import { trackWrite } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
-import { OpenFolders } from "./open-folders.js"
-import { readSettings, settingsPath, writeSetting } from "./settings-file.js"
+import { renameWithRetry } from "../rename.js"
 import { repairConfig } from "./store-repairs.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
 
@@ -39,7 +39,9 @@ export function registerConfigDefaults(values: Record<string, unknown>): void {
   for (const [k, v] of Object.entries(values)) defaults.set(k, v)
 }
 
-export const openSettings = new OpenFolders(settingsPath, async path => (await readSettings(path)) ?? "{}")
+function settingsPath(folder: string): string {
+  return join(folder, ".vscode", "settings.json")
+}
 
 // Poll the path, not a file handle. Atomic save, deletion and a missing
 // .vscode directory at startup must all leave the subscription intact.
@@ -55,7 +57,7 @@ function replaceLayer(next: Record<string, unknown>): void {
   if (changed.length) fire(changed)
 }
 
-let refreshCurrent: ((cached?: string) => void) | undefined
+let refreshCurrent: (() => void) | undefined
 
 function followFolder(folder: string | null): void {
   stopWatching?.()
@@ -70,13 +72,12 @@ function followFolder(folder: string | null): void {
   let initial = true
   let warned: string | undefined
   let retry: NodeJS.Timeout | undefined
-  const refresh = (cached?: string) => {
+  const refresh = () => {
     if (refreshCurrent !== refresh || getWorkspaceFolder().path !== folder) return
     clearTimeout(retry)
-    const ready = cached ?? (initial ? openSettings.get(folder) : undefined)
     let text: string
     try {
-      text = ready ?? readFileSync(path, "utf8")
+      text = readFileSync(path, "utf8")
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         // watchFile only reports stat changes. Unlocking a file need not change its stat.
@@ -87,7 +88,6 @@ function followFolder(folder: string | null): void {
       }
       text = "{}"
     }
-    if (ready === undefined) openSettings.remember(folder, text)
     const first = initial
     initial = false
     const errors: ParseError[] = []
@@ -106,13 +106,10 @@ function followFolder(folder: string | null): void {
     replaceLayer(object ? value as Record<string, unknown> : {})
   }
   refreshCurrent = refresh
-  const stop = openSettings.listen(folder, refresh)
-  const changed = () => { refresh() }
-  if (!stop) watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, changed)
+  watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, refresh)
   stopWatching = () => {
     clearTimeout(retry)
-    if (stop) stop()
-    else unwatchFile(path, changed)
+    unwatchFile(path, refresh)
   }
   refresh()
 }
@@ -168,43 +165,39 @@ function writeGlobalLayer(layer: Record<string, unknown>, key: string, value: un
 // original and the second rename would silently drop the first's key. Chain
 // every write onto the previous so they apply one-at-a-time.
 let wsWriteQueue: Promise<unknown> = Promise.resolve()
-// Two straight sets queued together should both succeed. Only a successful
-// write to this exact key advances their common starting value. A caller
-// that actually read a value always keeps its own precondition instead.
-const pending = new Map<string, { value: unknown; count: number }>()
-function writeWorkspaceSetting(folder: string, key: string, value: unknown, observed?: WorkspaceObservation): Promise<void> {
-  const publish = (text: string) => {
-    openSettings.remember(folder, text)
-    if (folder === getWorkspaceFolder().path) refreshCurrent?.(text)
-  }
-  const run = trackWrite(() => {
-    const id = `${folder}\0${key}`
-    const base = pending.get(id) ?? { value: readWorkspace()[key], count: 0 }
-    pending.set(id, base)
-    base.count++
-    return wsWriteQueue.then(async () => {
-      try {
-        await writeSetting(folder, key, value, observed ? observed.value : base.value, publish)
-        base.value = value
-        await openSettings.refreshAliases(folder)
-      } finally {
-        if (--base.count === 0) pending.delete(id)
-      }
-    })
-  })
+let wsTmpSeq = 0
+
+async function doWriteWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
+  const p = settingsPath(folder)
+  // Settings use flat dotted keys (`"editor.fontSize"`), not nested objects,
+  // so the json-path is a single segment — the literal dotted key.
+  const original = existsSync(p) ? await readFile(p, "utf8") : "{}"
+  const edits = modify(original, [key], value, { formattingOptions: { insertSpaces: true, tabSize: 2 } })
+  const updated = applyEdits(original, edits)
+  await mkdir(dirname(p), { recursive: true })
+  const tmp = `${p}.${String(process.pid)}.${String(++wsTmpSeq)}.tmp` // unique — no interleave
+  await writeFile(tmp, updated)
+  await renameWithRetry(tmp, p)
+}
+
+/** Point-write one setting into `.vscode/settings.json` via jsonc-parser's edit
+ *  API (PRESERVES comments/formatting). `undefined` removes the key. Serialized
+ *  + atomic. The same reader handles external changes and our writes. */
+function writeWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
+  const run = trackWrite(() => wsWriteQueue.then(() => doWriteWorkspaceSetting(folder, key, value)))
   wsWriteQueue = run.catch(() => { /* keep the chain alive past a failed write */ })
   return run
 }
 
 /** Write a value at a layer. target 1 = Global, ≥2 = Workspace. `undefined`
  *  resets (removes) the key from that layer. */
-export async function updateConfig(key: string, value: unknown, target: number, observed?: WorkspaceObservation): Promise<void> {
+export async function updateConfig(key: string, value: unknown, target: number): Promise<void> {
   const WORKSPACE_TARGET_FLOOR = 2 // ConfigurationTarget.Workspace / WorkspaceFolder
   if (target >= WORKSPACE_TARGET_FLOOR) {
     const folder = getWorkspaceFolder().path
     if (!folder) throw new Error("No workspace open: cannot write workspace configuration")
-    if (observed && observed.folder !== folder) throw new Error("Workspace changed. Read the setting again.")
-    await writeWorkspaceSetting(folder, key, value, observed)
+    await writeWorkspaceSetting(folder, key, value)
+    if (folder === getWorkspaceFolder().path) refreshCurrent?.()
     return
   } else {
     globalStore?.set({ values: writeGlobalLayer(globalValues(), key, value) })

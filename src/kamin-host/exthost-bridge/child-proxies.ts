@@ -77,7 +77,7 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       registerDefaults: (values) => { config.registerConfigDefaults(values) },
       getAll: () => config.getAllConfig(),
       inspect: (key) => config.inspectConfig(key),
-      update: config.updateConfig,
+      update: (key, value, target) => config.updateConfig(key, value, target),
       onDidChange: (fn) => config.onConfigChange(fn),
     },
     documents: docs,

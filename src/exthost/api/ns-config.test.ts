@@ -30,7 +30,7 @@ beforeAll(() => {
     registerDefaults: (v) => { registerConfigDefaults(v) },
     getAll: () => getAllConfig(),
     inspect: (k) => inspectConfig(k),
-    update: updateConfig,
+    update: (k, val, t) => updateConfig(k, val, t),
     onDidChange: (fn) => onConfigChange(fn),
   }
   // Stub only the surface buildConfiguration touches (config + getFolderPath);
@@ -96,18 +96,6 @@ describe("getConfiguration layers (B2)", () => {
     await cfg.getConfiguration("reset").update("k", undefined, 1)
     expect(cfg.getConfiguration("reset").get("k")).toBe("def")
   })
-})
-
-it("keeps the caller's version when a poll completes between read and update", async () => {
-  const section = cfg.getConfiguration("reader")
-  await section.update("list", ["one"], 2)
-  const list = section.get<string[]>("list") ?? []
-  const path = join(folder, ".vscode", "settings.json")
-  const latest = { "reader.list": ["one", "two"] }
-  writeFileSync(path, JSON.stringify(latest))
-  await vi.waitFor(() => { expect(getAllConfig()["reader.list"]).toEqual(latest["reader.list"]) }, { timeout: 3000 })
-  await expect(section.update("list", [...list, "three"], 2)).rejects.toThrow("changed on disk")
-  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(latest)
 })
 
 describe("JSONC settings.json (B2)", () => {

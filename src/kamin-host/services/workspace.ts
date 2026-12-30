@@ -77,12 +77,6 @@ export function setWorkspaceFolderMirror(path: string | null): void {
  *  caller's job for dialogs; we still refuse paths that don't exist. */
 export function setWorkspaceFolder(path: string | null): WorkspaceFolderState {
   if (path !== null && !existsSync(path)) return current
-  return publishWorkspaceFolder(path)
-}
-
-/** Already validated by the caller. The new folder and its listeners
- * advance in the same turn, including when the disk is unavailable. */
-export function publishWorkspaceFolder(path: string | null): WorkspaceFolderState {
   const next = path === null ? null : normalize(path)
   const changed = next !== current.path
   store?.set({ path: next })
