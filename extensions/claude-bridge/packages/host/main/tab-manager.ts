@@ -199,7 +199,9 @@ export class TabManager {
 
   /** Explicit Disconnect publishes an empty list to all attached views. */
   disconnectAll(): void {
+    const folders = this.getDistinctCwds()
     this.dispose()
+    for (const cwd of folders) this.onProjectClosed?.(cwd)
     this.open.tellListChanged()
   }
 
