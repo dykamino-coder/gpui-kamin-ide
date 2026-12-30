@@ -32,6 +32,7 @@ impl RootView {
                 crate::web::held::arrived(&view, chat);
             }
         }
+        self.open_chat_takes_keys(window, cx);
         // Апдейт готов к установке: закрываем окно ШТАТНО — main() после
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.
         if self.allow_removal(cx) {
