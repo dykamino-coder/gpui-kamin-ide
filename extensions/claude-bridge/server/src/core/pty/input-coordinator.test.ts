@@ -191,7 +191,7 @@ describe('PTY input coordinator', () => {
     (['claude', 'codex', 'antigravity'] as const).flatMap((engine) =>
       ['clear', 'paste', 'enter'].map((phase) => ({ engine, phase })),
     ),
-  )('$engine captures the input owner before $phase can paint its own selection', ({ engine, phase }) => {
+  )('$engine checks ownership when $phase paints an unidentified selection', ({ engine, phase }) => {
     const f = fakePty()
     f.session.engine = engine
     const before = { kind: 'composer' as const, revision: 2, panel: 0, returned: 0, draft: '' }
@@ -211,9 +211,17 @@ describe('PTY input coordinator', () => {
     const prepared = vi.fn()
     submitCoordinatedText(f.session, '/rewind', accepted, () => ({ text: '/rewind', accepted: prepared }))
     finishSubmission(f, '/rewind')
-    expect(prepared).toHaveBeenCalledOnce()
-    expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
-    expect(accepted.mock.calls[0]![1]).not.toBe(before)
+    if (engine === 'antigravity' && phase !== 'enter') {
+      // No evidence that this panel is a completion for /rewind.
+      vi.advanceTimersByTime(3000)
+      expect(f.writes).not.toContain('\r')
+      expect(prepared).not.toHaveBeenCalled()
+      expect(accepted).toHaveBeenCalledExactlyOnceWith(false)
+    } else {
+      expect(prepared).toHaveBeenCalledOnce()
+      expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
+      expect(accepted.mock.calls[0]![1]).not.toBe(before)
+    }
     clearSessionInputState(f.session)
   })
 

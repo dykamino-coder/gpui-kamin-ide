@@ -1,3 +1,4 @@
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { PtySession } from '../types/pty'
 import type { InputSurface } from './terminal-input-screen'
 import { registeredTimers } from '../utils/registered-timers'
@@ -22,6 +23,22 @@ export function showsPaste(row: string, body: string): boolean {
   if (plain(row) === plain(body)) return true
   const lines = /^\[Pasted text #\d+ \+(\d+) lines\]$/.exec(row)
   return !!lines && body.includes('\n') && Number(lines[1]) === body.split('\n').length
+}
+
+/** A newly opened picker can only take our Enter for its own selected
+ * completion. A footer without a selection does not establish ownership. */
+export function ownsPaste(before?: InputSurface, now?: InputSurface, pasted?: string | false): boolean {
+  if (!before || !now) return false
+  if (before.panel === now.panel) return true
+  return !!(
+    pasted &&
+    now.panel === before.panel + 1 &&
+    now.kind === 'panel' &&
+    now.complete &&
+    now.draft === pasted.trim() &&
+    now.completion &&
+    TERMINAL_COMMAND.exec(pasted)?.[1] === now.completion.slice(1)
+  )
 }
 
 /** Waits until the CLI took the paste. PTY traffic can be unrelated to it

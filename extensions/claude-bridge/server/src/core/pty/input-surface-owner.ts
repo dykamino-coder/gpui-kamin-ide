@@ -1,6 +1,7 @@
 import type { TerminalCursor } from './terminal-frame'
 import { parseInputRegions, type TerminalInputGrammar } from './terminal-input-regions'
 import { registeredTimers } from '../utils/registered-timers'
+import { footerChanged } from './input-footer'
 import { moveRowProof } from './terminal-row-move'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.input-surface-owner')
@@ -11,6 +12,7 @@ export interface InputSurface {
   panel: number
   returned: number
   draft?: string
+  completion?: string
   complete?: boolean
   shown?: string // The editor's text in an unproven frame: one that lost a row repaints only what changed.
 }
@@ -165,20 +167,6 @@ export class InputSurfaceOwner {
       this.painted.clear()
       return
     }
-    // Native CLIs replace only the status below an unchanged editor when a
-    // turn starts. That proves a busy input target, never an idle return. An
-    // incomplete editor/panel invalidates this proof until a full frame.
-    const busyFooter =
-      confirmed &&
-      this.facts.complete === true &&
-      !this.synchronizing &&
-      (this.owner === 'composer' || this.owner === 'busy') &&
-      regions.kind === 'busy' &&
-      regions.top === confirmed.top &&
-      regions.bottom === confirmed.bottom &&
-      regions.footerRows.join() === confirmed.footerRows.join() &&
-      regions.footerRows.every((row) => this.painted.has(row)) &&
-      [...this.painted].every((row) => row < regions.top || row > regions.bottom)
     // A row-diff renderer (agy) writes only rows whose text changes. When a
     // tool row pushes its editor down by two rows, the old bottom rule is the
     // new top rule: the paint passes over it with a bare line feed. A row of
@@ -198,7 +186,7 @@ export class InputSurfaceOwner {
       written.some((other) => other < row) &&
       written.some((other) => other > row)
     const complete =
-      busyFooter ||
+      (!this.synchronizing && footerChanged(this.facts, confirmed, regions, this.painted)) ||
       // The editor and each line of the service area must be freshly painted.
       // A blank row beside those lines is no part of the proof: a renderer that
       // writes only changed cells skips it when the dialog it replaces was blank
@@ -219,6 +207,10 @@ export class InputSurfaceOwner {
       kind: regions.kind,
       revision: this.outputRevision,
       panel,
+      completion:
+        regions.kind === 'panel' && regions.footerRows[0]! > regions.bottom
+          ? this.grammar.completion?.(regions.footerRows.map((row) => frame.lines[row]!))
+          : undefined,
       returned: this.facts.returned + (regions.kind === 'composer' && wasPanel ? 1 : 0),
       draft: regions.draft,
       complete: true,

@@ -8,6 +8,8 @@ export interface TerminalInputGrammar {
   prompt: RegExp
   footer: (lines: readonly string[]) => 'composer' | 'busy' | 'panel' | undefined
   panel?: (lines: readonly string[]) => { top: number; bottom: number } | undefined
+  /** The selected slash command below the editor, if the CLI shows one. */
+  completion?: (footer: readonly string[]) => string | undefined
   clippedComposer?: boolean
   editsInPlace?: boolean // Only the edited rows repaint, without refreshing the frame.
   /** The editor's upper rule may carry a title ("──── name ─"). */
