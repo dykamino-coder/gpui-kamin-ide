@@ -17,7 +17,7 @@ import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
-import { PromptTextarea } from './PromptTextarea'
+import { ComposerPrompt } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
 import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
@@ -26,7 +26,6 @@ import { sendHint, SendButton } from './SendButton'
 import type { SendMode } from './SendButton'
 import { AttachButton } from './AttachButton'
 import { VoiceButton } from './VoiceButton'
-import { ScrollDownPill } from './ScrollDownPill'
 import { InputControls } from './InputControls'
 import { SlashAutocomplete } from './SlashAutocomplete'
 import { ActiveFileStatusBar } from './ActiveFileStatusBar'
@@ -344,10 +343,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
             ))}
           </div>
         )}
-        <div class="composer-prompt">
-          <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
-          <ScrollDownPill />
-        </div>
+        <ComposerPrompt textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
         <div class="composer-actions">
           <AttachButton />
           <VoiceButton voiceState={voiceState} onToggle={voiceHandlers.toggle} />
