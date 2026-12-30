@@ -67139,6 +67139,13 @@ function takeFromSource(source, keys, progress = () => {
     const byKey = new Map(found.map((item2) => [keyOf3(item2.kind, item2.id), item2]));
     const items2 = found.filter(({ kind, id }) => chosen.has(keyOf3(kind, id)));
     const result = { brought: [], failed: [] };
+    const record7 = async (change) => {
+      try {
+        await changeLedger(source, change);
+      } catch (error) {
+        result.warning ??= "KBridge could not save the import history. " + inWords(error).message;
+      }
+    };
     for (const [done, item2] of items2.entries()) {
       const key2 = keyOf3(item2.kind, item2.id);
       chosen.delete(key2);
@@ -67163,7 +67170,7 @@ function takeFromSource(source, keys, progress = () => {
       }
       try {
         const ours = stateOf(item2, takenOf(item2, ledger)) === "same" ? item2.ours : await item2.take(step);
-        await changeLedger(source, ({ taken: taken2, failed: failed2 }) => {
+        await record7(({ taken: taken2, failed: failed2 }) => {
           if (item2.was) delete taken2[keyOf3(item2.kind, item2.was)];
           taken2[key2] = { theirs: item2.theirs, ours };
           delete failed2[key2];
@@ -67173,18 +67180,18 @@ function takeFromSource(source, keys, progress = () => {
         if (error instanceof ChangedCopy) (result.review ??= []).push(key2);
         const failure3 = { name: item2.name, ...explain(error) };
         result.failed.push({ key: key2, ...failure3 });
-        await changeLedger(source, ({ failed: failed2 }) => {
+        await record7(({ failed: failed2 }) => {
           failed2[key2] = failure3;
         });
       }
     }
     for (const key2 of chosen) {
       result.failed.push({ key: key2, name: key2.slice(key2.indexOf("/") + 1), error: "It is no longer there." });
-      await changeLedger(source, ({ failed: failed2 }) => {
+      await record7(({ failed: failed2 }) => {
         delete failed2[key2];
       });
     }
-    await changeLedger(source, (kept2) => {
+    await record7((kept2) => {
       Object.assign(kept2, { offered: true, left: 0 });
     });
     progress({ source, done: items2.length, total: items2.length, name: "" });
@@ -71672,19 +71679,21 @@ init_host_compat();
 init_failure();
 function registerSourcesIPC({ reload, firstUse, tell: tell3 }) {
   let running2;
+  const receipts = /* @__PURE__ */ new Map();
   const leaving2 = [];
   const now = (source) => running2?.source === source ? { running: running2 } : {};
   async function take(source, keys, selection2) {
+    if (!selection2?.operation || !selection2.revisions) throw new Error("Refresh the source and choose the items again.");
     if (running2) throw new Error("Things are being brought already. Wait until that has ended.");
     let last = { source, done: 0, total: keys.length, name: "" };
     const at2 = (progress) => {
-      running2 = last = { ...progress, operation: selection2?.operation };
+      running2 = last = { ...progress, operation: selection2.operation };
       tell3(last);
     };
     at2(last);
     let end = {};
     try {
-      const result = await takeFromSource(source, keys, at2, selection2?.revisions);
+      const result = await takeFromSource(source, keys, at2, selection2.revisions);
       end = { result };
       return result;
     } catch (error) {
@@ -71693,15 +71702,20 @@ function registerSourcesIPC({ reload, firstUse, tell: tell3 }) {
       throw said2;
     } finally {
       running2 = void 0;
-      tell3({ ...last, ...end, name: "" });
+      const receipt = { ...last, ...end, name: "" };
+      receipts.set(source, receipt);
+      tell3(receipt);
       pluginStateChanged("changed");
       void reload();
     }
   }
   ipcMain.handle("sources:found", () => foundSources());
   ipcMain.handle("sources:list", async (_event, source) => {
-    const list2 = await listSource(source);
-    return { ...list2, ...now(source) };
+    const before = receipts.get(source);
+    let list2 = await listSource(source);
+    const receipt = receipts.get(source);
+    if (before !== receipt) list2 = await listSource(source);
+    return { ...list2, ...now(source), receipt };
   });
   ipcMain.handle("sources:offer", async (_event, source) => running2?.source === source || leaving2.includes(source) ? { left: 0, ...now(source) } : offerFrom(source, firstUse));
   ipcMain.handle("sources:put-off", async (_event, source) => {
@@ -86255,7 +86269,7 @@ var ProgramQuestions = class {
   api;
   host;
   context;
-  listening = /* @__PURE__ */ new Set();
+  listening = /* @__PURE__ */ new Map();
   entries = /* @__PURE__ */ new Map();
   mark(html) {
     return typeof this.api?.createModal === "function" ? html.replace("<html ", "<html data-program-questions ") : html;
@@ -86263,26 +86277,33 @@ var ProgramQuestions = class {
   listen(view) {
     if (!this.api?.createModal) return { dispose() {
     } };
-    this.listening.add(view);
+    const tickets = /* @__PURE__ */ new Set();
+    this.listening.set(view, tickets);
     const subscription = view.onDidReceiveMessage((message) => {
       if (!message?.programQuestion || message.__kaminReplayed || typeof message.ticket !== "string") return;
       const { kind, id, requested } = message.programQuestion;
       if (kind !== "source" && kind !== "hooks" || typeof id !== "string" || !id || id.length > 32768) return;
+      if (tickets.has(message.ticket)) return;
+      tickets.add(message.ticket);
       this.ask(view, message.ticket, { kind, id, requested: requested === true });
     });
     return { dispose: () => {
       subscription.dispose();
       this.listening.delete(view);
       for (const { waiting: waiting5 } of this.entries.values()) {
-        for (const [ticket, page] of waiting5) if (page === view) waiting5.delete(ticket);
+        for (const request2 of waiting5) if (request2.page === view) waiting5.delete(request2);
       }
     } };
   }
   async reply(page, result) {
     let delay3 = 100;
-    while (this.listening.has(page)) {
+    const tickets = this.listening.get(page);
+    while (tickets && this.listening.get(page) === tickets) {
       try {
-        if (await page.postMessage(result)) return;
+        if (await page.postMessage(result)) {
+          tickets.delete(result.ticket);
+          return;
+        }
       } catch {
       }
       await new Promise((resolve3) => setTimeout(resolve3, delay3).unref());
@@ -86292,11 +86313,12 @@ var ProgramQuestions = class {
   ask(view, ticket, question) {
     const key2 = JSON.stringify([question.kind, question.id]);
     const existing = this.entries.get(key2);
+    const request2 = { ticket, page: view };
     if (existing) {
-      existing.waiting.set(ticket, view);
+      existing.waiting.add(request2);
       return;
     }
-    const waiting5 = /* @__PURE__ */ new Map([[ticket, view]]);
+    const waiting5 = /* @__PURE__ */ new Set([request2]);
     let review;
     let transferring = false;
     const finish = (questionEnd, left) => {
@@ -86305,7 +86327,7 @@ var ProgramQuestions = class {
         void this.host.deferQuestion(question, review).catch(() => vscode10.window.showWarningMessage("Could not postpone the question. You may be asked again."));
       }
       const revision3 = review && JSON.stringify([[...review.hooks].sort(), [...review.approved].sort()]);
-      for (const [ticket2, page] of waiting5) void this.reply(page, { questionEnd, ticket: ticket2, left, revision: revision3 });
+      for (const { ticket: ticket2, page } of waiting5) void this.reply(page, { questionEnd, ticket: ticket2, left, revision: revision3 });
       waiting5.clear();
     };
     let modal;
