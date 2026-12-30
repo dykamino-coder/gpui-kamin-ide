@@ -48,5 +48,5 @@ const root = document.getElementById('root') ?? (() => {
 // Chat = MainPanel (grows) + optional plan/todos aside, laid out in a row.
 root.style.cssText = 'display:flex;flex-direction:row;height:100vh;width:100%;overflow:hidden'
 // The panel has no shell around the chat: a draft problem is shown above the input.
-render(<ChatRoot renderAboveInput={() => <DraftNotice problemsOnly />} />, root)
+render(<ChatRoot renderAboveInput={() => <DraftNotice />} />, root)
 notifyHostReady()

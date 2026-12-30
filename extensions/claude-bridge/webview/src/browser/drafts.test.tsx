@@ -46,7 +46,7 @@ it('names a missing model of a recovered draft until another is picked, and tell
   engineCatalogs.value = { claude: { engine: 'claude', models: [{ id: 'here', model: 'here' }] } } as unknown as typeof engineCatalogs.value
   chat('gone-model')
   activeTabId.value = 'recovered'
-  act(() => render(<DraftNotice problemsOnly />, root))
+  act(() => render(<DraftNotice />, root))
   told()
   expect(root.textContent).toContain('The model gone-model is unavailable. Choose another before sending. The original chat closed.')
   chat('here')
@@ -123,7 +123,7 @@ it('why a message came back is said until the message is sent again', async () =
   connectDrafts()
   activeTabId.value = 'returned-chat'
   const unbind = bindOwnedDraft('returned-chat', () => {})
-  act(() => render(<DraftNotice problemsOnly />, root))
+  act(() => render(<DraftNotice />, root))
   act(() => f.listeners.get('workspace:draft:notice')!('returned-chat', 'Not sent: the session ended.'))
   act(() => writeDraft(draftOwner('returned-chat'), { text: 'again, please', attachments: [] }))
   expect(root.textContent).toContain('Not sent: the session ended.')
@@ -145,7 +145,7 @@ async function refusedIntoInput(id: string) {
   connectDrafts()
   activeTabId.value = id
   const unbind = bindOwnedDraft(id, () => {})
-  act(() => render(<DraftNotice problemsOnly />, root))
+  act(() => render(<DraftNotice />, root))
   await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
   const refused = { text: 'the refused message', attachments: [] }
   act(() => f.listeners.get('workspace:draft:state')!(id, { revision: 2, value: refused, over: 1, returned: [{ revision: 2, value: refused }] }))

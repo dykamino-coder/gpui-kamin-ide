@@ -1,6 +1,8 @@
 import { Button } from '../../components/ui/Button'
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { LoadingCue } from '../../components/common/LoadingCue'
+import { activeTabId } from '../../signals/tabs'
+import { initializing, initFailure } from '../../signals/ui'
 import { hostConsoles } from '../../signals/terminal-cold'
 
 const loadConsole = () => import('../../components/terminal/TerminalPanel')
@@ -26,7 +28,9 @@ function usePanel<T extends object>(requested: boolean, load: () => Promise<T>) 
 export function WorkspaceConsole({ requested }: { requested: boolean }) {
   // Buffer PTY output before the first reveal, including while xterm downloads.
   useLayoutEffect(hostConsoles, [])
-  const { panel, pending } = usePanel(requested, loadConsole)
+  const empty = !activeTabId.value && !initializing.value && !initFailure.value
+  const { panel, pending } = usePanel(requested && !empty, loadConsole)
+  if (empty) return <div class="ws-console-empty"><i class="fas fa-terminal" aria-hidden="true" />Open a chat to see its console output here.</div>
   return panel ? <panel.TerminalPanel visible={requested} showResizeHandle={false} fill /> : requested ? pending : null
 }
 

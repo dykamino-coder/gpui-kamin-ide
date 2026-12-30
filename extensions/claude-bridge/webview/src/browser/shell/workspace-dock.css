@@ -65,3 +65,21 @@
 .ws-compact .ws-panel-content { grid-area: 1 / 1; }
 .ws-compact .ws-agent-sections { padding-top: 8px; }
 .ws-compact :is(.ws-dock-split, .ws-slot-header) { display: none; }
+
+.ws-welcome, .ws-console-empty {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  overflow: auto;
+  text-align: center;
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+.ws-welcome h1, .ws-welcome p { margin: 0; }
+.ws-welcome p { max-width: 32ch; color: var(--text-secondary); line-height: 1.5; text-wrap: balance; }
+.ws-welcome-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.ws-console-empty { color: var(--text-muted); font-size: var(--fs-sm); text-wrap: balance; }
+.ws-console-empty i { font-size: var(--fs-2xl); }

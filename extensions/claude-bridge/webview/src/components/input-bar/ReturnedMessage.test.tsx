@@ -40,7 +40,7 @@ beforeEach(async () => {
   connectDrafts()
   unbind = bindOwnedDraft(tab, (value) => { input = value.text })
   act(() => render(<>
-    <DraftNotice problemsOnly />
+    <DraftNotice />
     <KeptRefusalNotice bridge={{ resolveKeptRefusal: settle } as never} tabId={tab} input={() => input} />
   </>, root))
   await settled()

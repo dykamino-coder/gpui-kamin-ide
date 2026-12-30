@@ -56,7 +56,7 @@ function ChatPanelContents(): JSX.Element {
 // shows whichever is active. Runs its own bridge listeners (separate iframe).
 // A mounted Preact node links back to its parents. Keeping one in the root
 // props can hold the previous chat trees across every switch.
-export function ChatRoot({ renderAboveInput }: { renderAboveInput?: () => ComponentChildren } = {}): JSX.Element {
+export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { renderAboveInput?: () => ComponentChildren; Empty?: () => JSX.Element } = {}): JSX.Element {
   const bridge = useBridge()
   const { isDragging } = useDragDrop()
   const promptDebounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
@@ -102,7 +102,7 @@ export function ChatRoot({ renderAboveInput }: { renderAboveInput?: () => Compon
           ) : initFailure.value ? (
             <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
           ) : (
-            <NoSessionEmptyContent />
+            <Empty />
           )}
         </div>
         {overlays}

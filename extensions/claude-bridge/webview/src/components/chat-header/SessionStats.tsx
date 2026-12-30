@@ -95,10 +95,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   })
 
   const s = stats.value
-  if (!s) return variant === 'pills' && activeTabId.value ? <>
-    <span class="usage-context" style={CHIP_STYLE} title="Waiting for context usage"><span>Context</span> —</span>
-    <span title="Waiting for session cost">—</span>
-  </> : null
+  if (!s) return null
 
   // Reverse replay loads newer reports before the usage they cover. A page
   // summing its own records shows a placeholder until history has settled.
