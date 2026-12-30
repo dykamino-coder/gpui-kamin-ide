@@ -64,11 +64,6 @@ test('headless host starts with an external auth policy, guards /preview/state a
   socket.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'headless-test', channel: 'get-version', args: [] }))
   assert.equal((await next(frame => frame.kind === 'invoke-reply' && frame.id === 1)).result, ready.version)
 
-  socket.send(JSON.stringify({ kind: 'invoke', id: 3, generation: 'headless-test', channel: 'tools:available', args: [] }))
-  const tools = (await next(frame => frame.kind === 'invoke-reply' && frame.id === 3)).result
-  assert.ok(Array.isArray(tools) && tools.includes('Read'))
-  assert.ok(tools.every(name => typeof name === 'string'))
-
   child.send('mount')
   const mounted = (await preview(value => value.available)).args[0]
   assert.equal(mounted.descriptor.name, 'demo')
@@ -80,6 +75,11 @@ test('headless host starts with an external auth policy, guards /preview/state a
   socket.send(JSON.stringify({ kind: 'send', channel: 'layout:set', args: [{ sidebarWidth: 387 }] }))
   socket.send(JSON.stringify({ kind: 'invoke', id: 2, generation: 'headless-test', channel: 'layout:get', args: [] }))
   assert.equal((await next(frame => frame.kind === 'invoke-reply' && frame.id === 2)).result.sidebarWidth, 387)
+  socket.send(JSON.stringify({ kind: 'invoke', id: 3, generation: 'headless-test', channel: 'tools:available', args: [] }))
+  const tools = (await next(frame => frame.kind === 'invoke-reply' && frame.id === 3)).result
+  assert.ok(Array.isArray(tools) && tools.includes('Read'))
+  assert.ok(tools.every(name => typeof name === 'string'))
+
   socket.terminate()
   child.send('shutdown')
   assert.deepEqual(await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve('timeout'), 10_000))]), [0, null])
