@@ -102,7 +102,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry))
     this.idle = new SessionIdleTracker((rawTitle, status) => {
       this.permissions.retryPermissionChoice()
-      if (attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
+      if (status !== 'command' && attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
     })
   }
 
