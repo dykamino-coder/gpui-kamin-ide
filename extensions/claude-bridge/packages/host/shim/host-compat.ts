@@ -74,6 +74,9 @@ ipcMain.setMaxListeners(0)
 // text file is the editor itself; what it cannot show goes to its own program.
 // Both reject with the reason.
 export const shell = {
+  async trashItem(p: string, recursive: boolean): Promise<void> {
+    await vscode.workspace.fs.delete(vscode.Uri.file(p), { recursive, useTrash: true })
+  },
   async openPath(p: string): Promise<void> {
     try { await vscode.window.showTextDocument(vscode.Uri.file(p)) }
     catch (error) { if (await vscode.env.openExternal(vscode.Uri.file(p)) === false) throw error }

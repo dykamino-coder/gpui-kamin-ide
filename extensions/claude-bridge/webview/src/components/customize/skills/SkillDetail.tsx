@@ -33,7 +33,7 @@ export function SkillDetail({ skill, onDeleted }: Props): JSX.Element {
 
       <p class={styles.description}>{skill.description}</p>
 
-      <SkillActions path={skill.path} onDeleted={skill.canDelete ? onDeleted : undefined} />
+      <SkillActions path={skill.path} name={skill.name} onDeleted={skill.canDelete ? onDeleted : undefined} />
 
       {failed && <PanelError message={failed} onRetry={retry} kept />}
       {text && <SkillContent content={text} />}

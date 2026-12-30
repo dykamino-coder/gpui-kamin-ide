@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { trash } from './trash.js'
 
 /** Browser-owned effects. The caller must implement these; no success stubs. */
 export interface WorkspaceEnvironment {
@@ -52,6 +53,7 @@ export const Uri = {
 }
 
 export const workspace = {
+  fs: { delete: trash },
   get workspaceFolders() {
     if (!root) throw new Error('Workspace root is not configured')
     return [{ uri: Uri.file(root) }]
