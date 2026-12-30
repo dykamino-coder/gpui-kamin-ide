@@ -7,6 +7,7 @@ import { WorkspaceMenu } from './shell/WorkspaceMenu'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import { Mark } from '../components/common/Mark'
 import { ChatRoot } from '../roots/ChatRoot'
+import { WorkspaceWelcome } from './shell/WorkspaceWelcome'
 import { WorkspaceConsole, useSettingsPanels } from './shell/DeferredPanels'
 import { AgentsPanel, type AgentSection } from './shell/AgentsPanel'
 import { CommandPalette, type WorkspaceCommand } from './shell/CommandPalette'
@@ -109,12 +110,12 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     <div class="ws-body">
       <nav class="ws-rail" aria-label="Workspace navigation">
         <Strip items=".ws-rail > button" />
-        <Button size="bare" class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-gear" /></Button>
+        <Button size="bare" class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-sliders" /></Button>
         <Button size="bare" class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></Button>
         <Button size="bare" class="ws-icon" aria-label="More workspace actions" buttonRef={moreButton} aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></Button>
         {more && <WorkspaceMenu class="ws-more-menu" label="More workspace actions" opener={moreButton.current} close={() => setMore(false)}>
           <ActionItem icon="fas fa-terminal" onPick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</ActionItem>
-          <ActionItem icon="fas fa-gear" onPick={() => { showSettings(); setMore(false) }}>Settings</ActionItem>
+          <ActionItem icon="fas fa-sliders" onPick={() => { showSettings(); setMore(false) }}>Settings</ActionItem>
           <ActionItem icon="fas fa-right-from-bracket" onPick={signOut}>Sign out</ActionItem>
         </WorkspaceMenu>}
       </nav>
@@ -126,7 +127,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       <main class="ws-main" data-workspace-draft={draftProgress} hidden={compact && drawer}>
         <DraftNotice />
         {shellError.value && <div class="ws-layout-error" role="status">{shellError.value}</div>}
-        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
+        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot Empty={WorkspaceWelcome} />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>
       <nav class="ws-right-rail" aria-label="Panels">

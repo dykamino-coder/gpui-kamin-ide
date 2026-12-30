@@ -39,7 +39,7 @@ export interface CustomizeSection {
  * never drift out of sync. Order here is the canonical order everywhere.
  */
 export const SECTIONS: CustomizeSection[] = [
-  { panel: 'settings', icon: 'fas fa-gear', label: 'Settings', desc: 'Model, effort, permissions', Component: SettingsPanel },
+  { panel: 'settings', icon: 'fas fa-sliders', label: 'Settings', desc: 'Model, effort, permissions', Component: SettingsPanel },
   { panel: 'skills', icon: 'fas fa-wand-magic-sparkles', label: 'Skills', desc: 'Custom slash commands', Component: SkillsPanel, ownScroll: true },
   { panel: 'agents', icon: 'fas fa-users', label: 'Agents', desc: 'Available subagents', Component: AgentsPanel, ownScroll: true },
   { panel: 'mcp', icon: 'fas fa-plug', label: 'MCP Servers', desc: 'External tool servers', Component: ConnectorsPanel, ownScroll: true },
