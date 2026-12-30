@@ -15,11 +15,15 @@
 // then, as a service row with the same `promptId`, the text it stands for. The
 // chat shows what the person typed, and leaves that text among the steps.
 import type { ChatRow, ChatBlock } from './chat-row.js'
+import { skillReloadPart } from '@kamin/bridge-submissions'
 
 const COMMAND = /<command-name>/i
 const OUTPUT_ONLY = /^\s*(?:<(local-command-stdout|local-command-stderr)>[\s\S]*?<\/\1>\s*)+$/i
 const LOCAL_OUTPUT = /<local-command-(?:stdout|stderr)>/i
 const WINDOW_MS = 2000
+
+const localCommand = (row: ChatRow) => row.type === 'system' && row.subtype === 'local_command'
+const canQuiet = (row: ChatRow) => !row.submissionId && row.level !== 'error' && row.level !== 'warning'
 
 function entryText(entry: ChatRow): string {
   // System entries store content directly, user/assistant in message.content
@@ -66,16 +70,23 @@ function isOutputOf(head: ChatRow, next: ChatRow, nextText: string): boolean {
   return OUTPUT_ONLY.test(nextText)
 }
 
-/** The server types this one itself when skills change (claude-launch.ts). */
-const MAINTENANCE = /<command-name>\s*\/reload-skills\s*</i
+// Old local-command records can be plain lines. They carry no author, so
+// keep the success as one notice even when both halves have no prompt id.
+function legacyPair(head: ChatRow, text: string, next: ChatRow | undefined): boolean {
+  if (!next || !localCommand(head) || !localCommand(next) || next.bridgeMaintenance || !canQuiet(next)) return false
+  if (head.level === 'warning' || head.level === 'error' || skillReloadPart(text, true) !== 'echo') return false
+  if (skillReloadPart(entryText(next), true) !== 'success') return false
+  const id = promptIdOf(head)
+  if (id || promptIdOf(next)) return id === promptIdOf(next)
+  return !!head.timestamp && !!next.timestamp && Math.abs(Date.parse(next.timestamp) - Date.parse(head.timestamp)) <= WINDOW_MS
+}
 
 /** The echo alone confirms a request, not its outcome. Keep unexpected
  *  output and errors available in the ordinary command renderer. */
-export function reloadNotice(text: string): string | undefined {
-  if (!MAINTENANCE.test(text) || /<local-command-stderr>\s*[^<\s]/i.test(text)) return
-  const output = text.match(/<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/i)?.[1]?.trim()
-  if (!output) return 'Skill reload requested'
-  if (/^Reloaded skills\b/i.test(output)) return 'Skills reloaded'
+export function reloadNotice(text: string, local: boolean): string | undefined {
+  const part = skillReloadPart(text, local)
+  if (part === 'echo') return 'Skill reload requested'
+  if (part === 'complete' || (local && part === 'success')) return 'Skills reloaded'
 }
 /** The compaction card says the same with its numbers. */
 const COMPACTED = /<local-command-stdout>\s*Compacted\b/i
@@ -92,7 +103,7 @@ export function isCommandAnswer(entry: ChatRow): boolean {
   if (isUnknownCommand(entry)) return true
   if (entry.type !== 'system' || entry.subtype !== 'local_command' || typeof entry.content !== 'string') return false
   const text = entry.content
-  return /<local-command-(stdout|stderr)>\s*[^\s<]/i.test(text) && !MAINTENANCE.test(text) && !COMPACTED.test(text)
+  return /<local-command-(stdout|stderr)>\s*[^\s<]/i.test(text) && !reloadNotice(text, true) && !COMPACTED.test(text)
 }
 
 /** Merge each command row with its output rows into a single entry. */
@@ -102,6 +113,12 @@ export function mergeConsecutiveCliEntries(entries: ChatRow[]): ChatRow[] {
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!
     const text = entryText(entry)
+    if (entry.bridgeMaintenance && canQuiet(entry) && (entry.type === 'user' || localCommand(entry)) &&
+      skillReloadPart(text, localCommand(entry))) continue
+    if (legacyPair(entry, text, entries[i + 1])) {
+      result.push({ ...entry, content: entryText(entries[++i]!) })
+      continue
+    }
     if ((entry.type !== 'user' && entry.type !== 'system') || !text || !COMMAND.test(text)) {
       result.push(entry)
       continue
@@ -113,6 +130,7 @@ export function mergeConsecutiveCliEntries(entries: ChatRow[]): ChatRow[] {
     let merged = text
     while (i + 1 < entries.length) {
       const next = entries[i + 1]!
+      if (next.bridgeMaintenance || !canQuiet(next)) break
       const nextText = entryText(next)
       if (!isOutputOf(entry, next, nextText)) break
       merged += '\n' + nextText

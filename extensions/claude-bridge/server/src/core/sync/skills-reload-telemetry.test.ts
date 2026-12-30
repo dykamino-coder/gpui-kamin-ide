@@ -26,6 +26,9 @@ vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { createSyncRoutes } from './routes'
 import { recordSkillsSnapshot } from './skills-reload-telemetry'
+import { noteSubmissionRows } from '../pty/submission-receipts'
+import { flushRowReceipts } from '../pty/attachment-storage'
+import { promptProjection } from '../pty/attachment-rows'
 import {
   clearSessionInputState,
   notifySessionAttachmentChanged,
@@ -114,6 +117,31 @@ afterAll(() => {
 })
 
 describe('BR-08 actual sync to PTY diagnostic correlation', () => {
+  it('confirms the local command only after the sync writes Enter', async () => {
+    Object.assign(session, { settingsDir: fixture.root, detachedAt: null })
+    await post('user', { 'demo/SKILL.md': 'test skill' })
+    const row = (uuid: string, content: string) => ({
+      type: 'system' as const,
+      subtype: 'local_command',
+      uuid,
+      content,
+      timestamp: new Date().toISOString(),
+    })
+    const old = row('old', '/reload-skills')
+    noteSubmissionRows(session, [old])
+    setSessionPromptReady(session, true)
+    vi.advanceTimersByTime(0)
+    complete()
+    const rows = [row('echo', '/reload-skills'), row('result', 'Reloaded skills: 1 skill available')]
+    noteSubmissionRows(session, rows)
+    await flushRowReceipts(fixture.root)
+    expect([old, ...rows].map(promptProjection(fixture.root)).map((r) => r.bridgeMaintenance)).toEqual([
+      undefined,
+      true,
+      true,
+    ])
+  })
+
   it('correlates a deferred changed snapshot with reattach and actual Enter, without private data', async () => {
     const since = Date.now()
     await post('user', { 'private-skill/SKILL.md': 'synthetic confidential body' })
