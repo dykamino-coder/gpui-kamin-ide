@@ -117,6 +117,29 @@ describe('agent engine on the client connection', () => {
     expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine, model })
   })
 
+  it('rejects a 6.3.289 substitution before admission, including on Retry, then honours a pick', async () => {
+    const { m, internal, frames, socket } = manager({ engine: 'antigravity', model: 'gemini-4-neon-high' })
+    const reason = 'Antigravity is not signed in on this Bridge server. Ask an administrator to sign in from the dashboard.'
+    const engineNotice = reason + ' This chat runs Claude instead; check Antigravity in the Bridge dashboard.'
+    const session = internal.session
+    const replay = vi.spyOn(session.core.desk, 'flush')
+    for (let i = 0; i < 2; i++) {
+      await session.start.begin(socket)
+      expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine: 'antigravity', model: 'gemini-4-neon-high' })
+      session.dispatchMessage({ type: 'session:created', sessionId: 'wrong', engine: 'claude', engineNotice })
+      expect(frames.at(-1)).toEqual({ type: 'session:end' })
+      expect(m.getEngine()).toBe('antigravity')
+      expect(m.getState()).toMatchObject({ status: 'error', error: reason })
+      expect(m.canSubmit()).toBe(false)
+      expect(replay).not.toHaveBeenCalled()
+    }
+    const open = vi.spyOn(session.core, 'openNow').mockImplementation(() => {})
+    session.engine.changeModel('gpt-5.5', 'codex')
+    expect(open).toHaveBeenCalledOnce()
+    await session.start.begin(socket)
+    expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine: 'codex', model: 'gpt-5.5' })
+  })
+
   it('does not carry an initial pick into a fallback engine on reconnect', async () => {
     const { internal, frames, socket } = manager({ engine: 'antigravity', model: 'gemini-4-neon-high' })
     internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'claude', model: 'claude-sonnet-5-5' })

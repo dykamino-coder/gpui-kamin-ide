@@ -26,6 +26,8 @@ export class TabStart<S extends TabSocket> {
   private opensAsleep = false
   /** The socket that has said how the chat starts. */
   private said: S | null = null
+  /** Until the first turn, opening this same chat is still a create on the wire. */
+  private requested: AgentEngine | undefined
 
   constructor(private readonly tab: TabSession<S>) {
     this.hooks = new ConfigHandshake<S>({
@@ -74,6 +76,7 @@ export class TabStart<S extends TabSocket> {
     this.said = sock
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() }
     const resumeId = tab.identity.resumeTarget()
+    this.requested = resumeId ? undefined : policyFields.engine
     if (resumeId) {
       const taskOwner = tools.mcp.owner
       const attach = this.mayStayAsleep()
@@ -95,12 +98,33 @@ export class TabStart<S extends TabSocket> {
     tab.link.armEstablish()
   }
 
+  /** Older servers substitute a signed-in engine at create. Reject it before
+   *  adoption, queue replay or recording a new engine on the tab. A resume
+   *  instead follows the engine of its stored transcript. */
+  accepts(engine?: AgentEngine, notice?: string): boolean {
+    const requested = this.requested
+    this.requested = undefined
+    if (!requested || !engine || requested === engine) return true
+    const { tab } = this
+    const reason = notice?.split(' This chat runs ')[0]?.trim()
+    const error = reason || 'The server did not open the selected engine.'
+    tab.core.sendRaw({ type: 'session:end' })
+    tab.core.refused(error, false)
+    tab.failSession(error, false, reason ? undefined : 'unavailable')
+    return false
+  }
+
   /** The person acts in a stored chat that has no session, without a word to its
    *  engine: they pick another one. The chat opens with no engine, now, whatever
    *  its last start ended with; a start of the engine they leave is not waited for. */
   openAsleep(): void {
     const { tab } = this
-    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return
+    if (tab.connection.authenticated || tab.identity.hold) return
+    if (!tab.identity.resumeTarget()) {
+      // An empty refused chat can still be moved by an explicit pick.
+      if (tab.engine.leaves() && tab.core.heldRefusal && !tab.core.staysClosed()) tab.core.openNow()
+      return
+    }
     this.asleep = true
     // A socket on its way says so in its start.
     if (tab.ws && tab.ws !== this.said) return
@@ -147,6 +171,7 @@ export class TabStart<S extends TabSocket> {
     const basePrompt = this.basePrompt()
     const host = tab.tools.catalog ??= tab.tabHooks.hostTools?.current
     const { token, cwd, engine } = tab.config
+    this.requested = undefined
     tab.link.send(sessionStartFrame({ token, cwd, conversationId, fields: {
       ...(engine ? { engine } : {}),
       ...this.hookFields(),

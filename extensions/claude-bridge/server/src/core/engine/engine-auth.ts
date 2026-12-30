@@ -1,8 +1,7 @@
 // Which agent engines this Bridge server is signed in to.
 //
-// The model selector disables the models of an engine the server cannot run
-// (no sign-in, or no codex binary), refuses it as the main agent, and a new
-// chat whose engine is signed out opens on the signed-in one instead. Clients
+// The model selector disables engines this server cannot run. A requested
+// engine stays with its chat even before it has a transcript. Clients
 // get the state with `agent:preferences` and a fresh copy after every sign-in
 // or sign-out (`claude:account-updated` / `codex:account-updated`).
 //
@@ -287,7 +286,6 @@ const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number)
   claude: async (deps, waitMs) => claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs)),
   codex: (deps) => codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null })),
   // Last observed sign-in of the shared account (the probe never starts agy).
-  // Signed out → new chats fall back like Claude's, with the administrator hint.
   antigravity: async () => {
     // Only what a session saw refuses a chat: the dashboard's token-file check
     // is a guess about agy's storage and must not lock out a signed-in account.
@@ -302,33 +300,15 @@ function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number
   return disabled ? Promise.resolve(disabled) : ENGINE_STATE[engine](deps, waitMs)
 }
 
-export interface EngineChoice {
-  engine: AgentEngineId
-  /** Told to the user when the chat runs on another engine than asked. */
-  notice: string | null
-}
-
-/** Engine for a brand-new chat: the requested one, or — when it is signed out —
- *  the first other registered engine that is signed in. With none signed in
- *  (or their state unknown) the request stands and fails with its own reason. */
-export async function chooseEngineForNewChat(
-  requested: AgentEngineId,
-  deps: EngineAuthDeps,
-  waitMs = 3000,
-): Promise<EngineChoice> {
-  const own = await engineState(requested, deps, waitMs)
-  if (own.loggedIn !== false) return { engine: requested, notice: null }
-  for (const other of AGENT_ENGINES) {
-    if (other === requested) continue
-    const alt = await engineState(other, deps, waitMs)
-    if (alt.loggedIn !== true) continue
-    const asked = engineDisplayName(requested)
-    return {
-      engine: other,
-      notice: `${own.reason ?? `${asked} is not signed in.`} This chat runs ${engineDisplayName(other)} instead; check ${asked} in the Bridge dashboard.`,
-    }
+/** Even a reopened chat uses create until its first turn produces a transcript.
+ *  An engine named by the client must not be substituted. */
+export async function newChatRefusal(engine: AgentEngineId, deps: EngineAuthDeps) {
+  const state = await engineState(engine, deps, 3000)
+  if (state.loggedIn !== false) return null
+  return {
+    kind: state.engineRefusal ?? ('sign-in' as const),
+    reason: state.reason ?? `${engineDisplayName(engine)} is not signed in.`,
   }
-  return { engine: requested, notice: null }
 }
 
 /** Why `engine` cannot be the main agent, or null when it can. */
