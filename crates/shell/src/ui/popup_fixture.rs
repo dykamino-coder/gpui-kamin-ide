@@ -57,7 +57,7 @@ impl Render for Fixture {
                     x,
                     y,
                 },
-                true,
+                context_menu::Unpinned::default(),
                 tx,
             ),
             4 => web_menu::web_menu(

@@ -9,6 +9,7 @@ mod hold;
 mod lane;
 mod order;
 mod places;
+mod rename;
 mod stay;
 mod wheel;
 
@@ -88,7 +89,7 @@ impl RootView {
             ZenEvent::Toggle => self.set_zen(!self.zen.on, cx),
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {
-                    self.apply_sessions(ShellEvent::ActivateSession(id.clone()), cx);
+                    self.apply_sessions(ShellEvent::ActivateSession(id), cx);
                 }
                 // It is under the pointer: the canvas stays where it is.
                 self.zen.reveal = None;

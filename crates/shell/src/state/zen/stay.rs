@@ -139,7 +139,7 @@ pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyEleme
             div()
                 .relative()
                 .h(px(kamin_metrics::PANEL_HEAD))
-                .pl(px(40.0))
+                .pl(px(super::rename::NAME))
                 .flex()
                 .items_center()
                 .text_size(px(kamin_metrics::FS_SM))

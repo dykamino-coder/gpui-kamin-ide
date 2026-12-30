@@ -80,8 +80,9 @@ mod tests {
     #[test]
     fn the_wheel_stays_with_the_canvas_only_after_it_moved_it() {
         let turn = Turn::default();
-        assert!(!turn.lasts());
+        let heard = turn.clone();
+        assert!(!heard.lasts());
         turn.note();
-        assert!(turn.clone().lasts());
+        assert!(heard.lasts());
     }
 }

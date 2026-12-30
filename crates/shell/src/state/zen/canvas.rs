@@ -2,7 +2,6 @@
 
 use super::head::{BUTTONS, ring};
 use super::hold::Held;
-use super::lane::LANE;
 use super::order::ordered;
 use super::places::{Place, places};
 use crate::activity::DynView;
@@ -12,6 +11,7 @@ use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, MouseButton, MouseDownEvent, SharedString, Window, div, px};
+use kamin_metrics as m;
 use kamin_model::Session;
 use kamin_theme::Palette;
 use std::time::Instant;
@@ -22,7 +22,7 @@ const NEAR: f32 = 200.0;
 impl RootView {
     /// The canvas in the window: x, y, width, height.
     pub(super) fn zen_area(&self) -> [f32; 4] {
-        let top = kamin_metrics::TITLEBAR_HEIGHT;
+        let top = m::TITLEBAR_HEIGHT;
         let (w, h) = self.last_frame_viewport;
         [0.0, top, w, (h - top).max(0.0)]
     }
@@ -38,7 +38,7 @@ impl RootView {
         let open = self.zen_open();
         let ids = open.iter().map(|session| session.id.clone()).collect();
         let order = ordered(ids, &self.zen.order);
-        let laid = places(order.len(), w, h, LANE);
+        let laid = places(order.len(), w - m::RIGHT_RAIL_WIDTH, h, m::gap());
         let active = self.active_session().cloned();
         let comes = std::mem::take(&mut self.zen.comes);
         let known = |id: &String| self.zen.stand.iter().any(|(chat, _)| chat == id);
@@ -127,12 +127,14 @@ impl RootView {
             .child(
                 div()
                     .id("zen")
+                    .key_context("Zen")
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.zen.scroll)
                     .child(canvas),
             )
-            .children(self.zen_lane(laid.height, p, cx))
+            .children((top > 0.0).then(|| crate::ui::card::cut(p, m::RIGHT_RAIL_WIDTH)))
+            .child(self.zen_lane(laid.height, p, cx))
             .child(self.zen_turns())
             .into_any_element()
     }
@@ -158,7 +160,7 @@ impl RootView {
             && !place.seen(at, height)
         {
             self.zen
-                .scroll_to(place.reveal(at, height).min(whole - height));
+                .scroll_to(place.reveal(at, height, m::gap()).min(whole - height));
         }
     }
 
@@ -173,6 +175,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let view = chat_view_of(&session.id);
+        let name = self.zen_name_field(&session.id, p);
         crate::host::connect::register_dynamic_webview(&view);
         let page = self.contributed_webview_section(
             &DynView {
@@ -186,6 +189,8 @@ impl RootView {
             cx,
         );
         let active = self.active_session() == Some(&session.id);
+        let stands = |(id, place): &(String, Place)| *id == session.id && *place == at;
+        let loose = held || !self.zen.stand.iter().any(stands);
         let page = div()
             .relative()
             .size_full()
@@ -194,18 +199,19 @@ impl RootView {
                 chat.child(super::stay::cover(session.name.clone(), veil, p))
             })
             .into_any_element();
-        let (id, name) = (session.id.clone(), view.clone());
+        let (id, of) = (session.id.clone(), view.clone());
         let press = cx.listener(move |this, e: &MouseDownEvent, _, _| {
             if e.button != MouseButton::Left {
                 return;
             }
             let [_, top, ..] = this.zen_area();
             let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
-            if y - top + this.zen.scrolled() - at.y <= kamin_metrics::PANEL_HEAD {
-                if x > at.x + at.w - BUTTONS {
+            if y - top + this.zen.scrolled() - at.y <= m::PANEL_HEAD {
+                let renames = this.renaming_session.as_ref() == Some(&id);
+                if renames || x > at.x + at.w - BUTTONS {
                     return; // the buttons do their own: a closed chat is not chosen
                 }
-                this.zen_press(&id, &name, (x, y));
+                this.zen_press(&id, &of, (x, y));
             }
             let _ = this
                 .tx
@@ -219,13 +225,21 @@ impl RootView {
             .w(px(at.w))
             .h(px(at.h))
             .when(held, |chat| {
-                chat.shadow_2xl().rounded(px(kamin_metrics::card_radius()))
+                // A wider one is a larger part of the window to paint anew.
+                chat.shadow(crate::ui::shadows::card_popup())
+                    .rounded(px(m::card_radius()))
             })
             .capture_any_mouse_down(press)
             // The wheel over a chat scrolls the chat.
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-            .child(crate::ui::card::standing(p, ring(session, active, p), page))
+            .child(crate::ui::card::chat(
+                p,
+                ring(session, active, p),
+                (loose, at.x > 0.0),
+                page,
+            ))
             .child(self.zen_head(session, view, active, p))
+            .children(name)
             .into_any_element()
     }
 }

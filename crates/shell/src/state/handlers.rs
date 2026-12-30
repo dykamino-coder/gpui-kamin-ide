@@ -78,6 +78,14 @@ impl RootView {
                 if this.rename_tree_row(window, cx) {
                     return;
                 }
+                // The chats of the Zen mode have the keyboard themselves.
+                if this.zen_shown() {
+                    let snap = this.sessions.as_ref();
+                    if let Some(id) = snap.and_then(|snap| snap.active_session_id.clone()) {
+                        let _ = this.tx.try_send(ShellEvent::BeginRename(id));
+                    }
+                    return;
+                }
                 // `onKeyDown` висит на САМОЙ строке (`SessionItem.tsx:98`):
                 // F2 переименовывает строку ПОД ФОКУСОМ, а не активную
                 // сессию. Фокуса на строке нет — F2 не делает ничего
@@ -164,7 +172,7 @@ impl RootView {
             } else if let Some(id) = this.renaming_session.take() {
                 this.rename_input = None;
                 // Как Enter: фокус возвращается строке, а не мёртвому инпуту.
-                this.modal_focus_return = Some(format!("srow:{id}"));
+                this.leave_rename(&id);
             }
             cx.notify();
         }))

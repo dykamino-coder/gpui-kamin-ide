@@ -59,9 +59,22 @@ pub(crate) fn panel_ground(p: &'static Palette) -> gpui::Canvas<()> {
 /// A surface with round corners that takes the place of the picture. Only its
 /// rim needs the arithmetic of corners; the middle is a plain rectangle.
 pub(crate) fn surface(corners: Corners<Pixels>, p: &'static Palette) -> [AnyElement; 2] {
+    ground(corners, true, p)
+}
+
+/// The same over other things and on the move. The picture under it stays
+/// whole: cut anew for each place, all of it would be painted again.
+pub(crate) fn moving(corners: Corners<Pixels>, p: &'static Palette) -> [AnyElement; 2] {
+    ground(corners, false, p)
+}
+
+fn ground(corners: Corners<Pixels>, stands: bool, p: &'static Palette) -> [AnyElement; 2] {
     let rim = canvas(
         // Every prepaint of a frame comes before its paint.
         move |bounds, window, _| {
+            if !stands {
+                return;
+            }
             // A panel that scrolled under a bar hides nothing there: it is cut
             // off, and the bar has corners the picture is seen in.
             let seen = middle(bounds, corners).intersect(&window.content_mask().bounds);

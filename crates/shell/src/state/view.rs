@@ -178,14 +178,8 @@ impl Render for RootView {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .when(!zen, |sheet| sheet.children(crate::ui::card::sheet(p)))
-                    .child(
-                        gpui::div()
-                            .relative()
-                            .flex_shrink_0()
-                            .when(zen, |sheet| sheet.children(crate::ui::card::sheet(p)))
-                            .child(top),
-                    )
+                    .children(crate::ui::card::sheet(p))
+                    .child(top)
                     .child(body)
                     .when(!zen, |column| column.child(status))
                     .children(sidebar_handle),

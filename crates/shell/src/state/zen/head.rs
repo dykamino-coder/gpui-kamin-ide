@@ -112,12 +112,13 @@ fn head_button(
 }
 
 /// The outline of a chat and its width: the colour says which chat it is, the
-/// strength that it is the one in use. Without a colour it is a quiet line.
-pub(super) fn ring(session: &Session, active: bool, p: &Palette) -> (Rgba, f32) {
+/// strength that it is the one in use. Without a colour it has only the line
+/// of a panel.
+pub(super) fn ring(session: &Session, active: bool, p: &Palette) -> Option<(Rgba, f32)> {
     match (own_color(session, p), active) {
-        (Some(color), true) => (color, 2.0),
-        (Some(color), false) => (tint(color, 0.8), 1.0),
-        (None, true) => (rgba(p.accent_primary), 2.0),
-        (None, false) => (rgba(p.ring), 1.0),
+        (Some(color), true) => Some((color, 2.0)),
+        (Some(color), false) => Some((tint(color, 0.8), 1.0)),
+        (None, true) => Some((rgba(p.accent_primary), 2.0)),
+        (None, false) => None,
     }
 }
