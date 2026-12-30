@@ -122,9 +122,13 @@ export class ViewFrames<V extends object> {
   }
 
   forgetChat(view: V, tabId: unknown): void {
-    this.waiting.get(view)?.delete(tabId as string)
-    this.states.get(view)?.delete(tabId as string)
-    this.missed.get(view)?.rows.delete(tabId as string)
+    if (typeof tabId !== 'string') return
+    this.held.get(view)?.delete(tabId)
+    this.waiting.get(view)?.delete(tabId)
+    this.states.get(view)?.delete(tabId)
+    const missed = this.missed.get(view)
+    missed?.rows.delete(tabId)
+    missed?.consoles.delete(tabId)
   }
 
   /** `view` did not get this frame. Lost console output and rows are not sent

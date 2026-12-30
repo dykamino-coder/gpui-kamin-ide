@@ -59356,7 +59356,9 @@ var JsonlBatcher = class {
   // cache on demand when the tab is first shown (JsonlViewer's empty-store
   // replay request), so nothing is lost — only the unwatched firehose.
   muted = false;
-  withheld = false;
+  // Count only. The cache already holds the rows. A replay or a subagent
+  // needs the full catch-up, even when it arrived between two live batches.
+  withheld = 0;
   mainBatch = new EntryQueue();
   // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
   // an explicit `draining` flag drifted out of sync with the timer it described.
@@ -59401,17 +59403,18 @@ var JsonlBatcher = class {
     if (muted) this.sendWipe();
     this.muted = muted;
   }
-  /** Entries were withheld while muted (since the last call): a view that had
-   *  this tab's transcript is now behind. */
+  get missedMainRows() {
+    return this.withheld;
+  }
   takeWithheld() {
     const withheld = this.withheld;
-    this.withheld = false;
-    return withheld;
+    this.withheld = 0;
+    return withheld > 0;
   }
-  queueMain(entries3) {
+  queueMain(entries3, replay = false) {
     if (entries3.length === 0) return;
     if (this.muted) {
-      this.withheld = true;
+      this.withheld = replay ? Infinity : this.withheld + entries3.length;
       return;
     }
     this.mainBatch.append(entries3);
@@ -59498,7 +59501,7 @@ var JsonlBatcher = class {
   queueSubagent(cacheKey, agentName2, agentId, entries3) {
     if (entries3.length === 0) return;
     if (this.muted) {
-      this.withheld = true;
+      this.withheld = Infinity;
       return;
     }
     const slot = this.subagentBatch.get(cacheKey) ?? { agentName: agentName2, agentId, entries: new EntryQueue() };
@@ -59931,7 +59934,7 @@ function transcriptFrame(msg, ctx) {
       const entries3 = msg.entries;
       ctx.pushJsonlCache(entries3, msg.replay === true);
       ctx.streams?.reconcile(entries3);
-      ctx.batcher.queueMain(entries3);
+      ctx.batcher.queueMain(entries3, msg.replay === true);
       if (ctx.isRendererMuted?.()) ctx.withheldRows?.(entries3);
       if (msg.replay !== true) ctx.noteLiveRows?.(entries3);
       break;
@@ -60813,6 +60816,30 @@ var TabHooks = class {
 // ../packages/client/host/tab-session.ts
 init_attention();
 init_page_events();
+
+// ../packages/client/host/muted-tail.ts
+init_page_events();
+function rememberTail(history) {
+  const { historyId, cachedJsonlStatus: status } = history;
+  const start2 = history.cachedJsonlEntries.length;
+  if (!start2 || !status?.replayComplete || history.replaying) return;
+  return (count) => {
+    if (count > MAX_ENTRIES_PER_IPC || history.historyId !== historyId || history.replaying || history.cachedJsonlStatus !== status || history.cachedJsonlEntries.length !== start2 + count) return false;
+    const rows3 = history.chatWindow.tail(count);
+    if (rows3.length !== count || rows3.some((row2, i) => row2 !== history.cachedJsonlEntries[start2 + i])) return false;
+    if (!rows3.every(plainMessage)) return false;
+    history.host.replayHandoff();
+    history.batcher.flushMain();
+    history.batcher.flushSubagent();
+    emitPageEvent(history.window.webContents, "jsonl-entries", history.tabId, rows3);
+    return true;
+  };
+}
+function plainMessage(row2) {
+  if (!row2.uuid || row2.isSidechain || row2.agentId || row2.subagentId || row2.isMeta || row2.type !== "user" && row2.type !== "assistant") return false;
+  const content = row2.message?.content;
+  return typeof content === "string" || Array.isArray(content) && content.every((block) => block?.type === "text");
+}
 
 // ../packages/client/host/left-cards.ts
 init_asked_calls();
@@ -63354,6 +63381,7 @@ var TabSession = class {
   /** The server ends a session with `session:closed`, after its SessionEnd hooks. */
   endsWithReceipt = false;
   shown = false;
+  resumeTail;
   frames = new FrameIdentity();
   resync = new ReconnectResync();
   help;
@@ -63370,14 +63398,19 @@ var TabSession = class {
   setMuted(muted) {
     const { history } = this;
     const returning = !muted && this.muted && this.shown;
-    const behind = !muted && history.batcher.takeWithheld();
+    if (muted && !this.muted && this.shown) this.resumeTail = rememberTail(history);
     this.muted = muted;
     history.batcher.setMuted(muted);
     if (muted) return;
+    const resume = this.resumeTail;
+    this.resumeTail = void 0;
     this.shown = true;
+    const count = history.batcher.missedMainRows;
+    const behind = history.batcher.takeWithheld();
     const withheld = history.streams.takeWithheld();
-    if (returning && behind) history.replayJsonlToRenderer();
-    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
+    if (!returning) return;
+    if (behind && !resume?.(count)) return history.replayJsonlToRenderer();
+    for (const entry of withheld) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, entry);
   }
   socketOpened(sock) {
     this.console.opened();
@@ -63385,7 +63418,7 @@ var TabSession = class {
     this.idle.armSettle();
     if (this.resync.opened(!this.muted)) {
       try {
-        emitPageEvent(this.window.webContents, "bridge:reconnected");
+        emitPageEvent(this.window.webContents, "bridge:reconnected", this.tabId);
       } catch {
       }
     }
@@ -63403,6 +63436,7 @@ var TabSession = class {
     const { connection, link, history, tools } = this;
     const next = nextState(connection.state, state, this.identity.hold !== null, link.intentional);
     if (next.status !== "authenticated" || next.sessionId !== connection.state.sessionId) {
+      this.resumeTail = void 0;
       history.stopImageProgress();
       history.streams.clearCompaction();
     }
@@ -80203,9 +80237,13 @@ var ViewFrames = class {
     if (ids?.delete(told2.receipt.id) && !ids.size) chats3.delete(told2.tabId);
   }
   forgetChat(view, tabId) {
+    if (typeof tabId !== "string") return;
+    this.held.get(view)?.delete(tabId);
     this.waiting.get(view)?.delete(tabId);
     this.states.get(view)?.delete(tabId);
-    this.missed.get(view)?.rows.delete(tabId);
+    const missed = this.missed.get(view);
+    missed?.rows.delete(tabId);
+    missed?.consoles.delete(tabId);
   }
   /** `view` did not get this frame. Lost console output and rows are not sent
    *  again from here: the view is told, and asks for the chats it draws. */

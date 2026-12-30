@@ -143,11 +143,14 @@ export function digestOf(
 /** Background updates at a time: many chats attached at once (a server
  *  start) build their digests a few at a time, not all together. */
 const BACKGROUND_LIMIT = 2
-const queued: string[] = []
+// A waiting read covers all appends until it starts. Once it starts a later
+// append can need another read, even while this one is still in flight.
+const queued = new Set<string>()
 let active = 0
 function drain(): void {
-  while (active < BACKGROUND_LIMIT && queued.length) {
-    const file = queued.shift()!
+  while (active < BACKGROUND_LIMIT && queued.size) {
+    const file = queued.values().next().value!
+    queued.delete(file)
     active++
     void digestOf(file).finally(() => {
       active--
@@ -159,10 +162,10 @@ function drain(): void {
 /** The log grew: bring its digest along shortly (appends close together are
  *  read in one pass). */
 export function noteAppended(file: string): void {
-  if (timers.has(file)) return
+  if (timers.has(file) || queued.has(file)) return
   const t = setTimeout(() => {
     timers.delete(file)
-    queued.push(file)
+    queued.add(file)
     drain()
   }, APPEND_DELAY_MS)
   t.unref?.()
@@ -172,6 +175,7 @@ export function noteAppended(file: string): void {
 /** The log is gone (deleted chat): drop its digest and sidecar. */
 export function forgetDigest(file: string): void {
   cache.delete(file)
+  queued.delete(file)
   const t = timers.get(file)
   if (t) clearTimeout(t)
   timers.delete(file)
@@ -203,7 +207,7 @@ export function resetDigestsForTests(): void {
   running.clear()
   for (const t of timers.values()) clearTimeout(t)
   timers.clear()
-  queued.length = 0
+  queued.clear()
   digestStats.builds = 0
   digestStats.resumes = 0
   digestStats.bytesParsed = 0
