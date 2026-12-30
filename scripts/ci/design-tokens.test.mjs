@@ -98,3 +98,9 @@ test('pressing a page action does not resize its text or replace its theme colou
     assert.doesNotMatch(palette, /--pill-hover\s*:/)
   }
 })
+
+test('an unsaved dashboard field returns its single border to focus', () => {
+  const read = name => readFileSync(new URL('../../extensions/claude-bridge/' + name, import.meta.url), 'utf8')
+  assert.match(read('packages/ui/Field.module.css'), /\.input\[data-dirty\]:not\(:focus\)\s*\{\s*border-color:/)
+  assert.doesNotMatch(read('server/src/ui/src/components/config/CompactConfig.module.css'), /border-color:[^;]*!important/)
+})

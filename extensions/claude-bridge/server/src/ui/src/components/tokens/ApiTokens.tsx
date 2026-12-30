@@ -1,4 +1,5 @@
-import { action, field } from '../shared/controls'
+import { FormField } from '../shared/FormField'
+import { action } from '../shared/controls'
 import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { copyText } from '@kamin/bridge-ui/copy-text'
@@ -36,7 +37,7 @@ async function fetchTokens() {
 }
 
 async function handleCreate() {
-  if (!newName.value.trim()) return
+  if (creating.value || !newName.value.trim()) return
   creating.value = true
   try {
     await callJson('tokens.create', { json: { name: newName.value.trim() } })
@@ -162,31 +163,37 @@ export function ApiTokens() {
             >
               Cancel
             </button>
-            <button class={action.primary} onClick={handleCreate} disabled={creating.value || !newName.value.trim()}>
+            <button
+              class={action.primary}
+              form="create-token"
+              type="submit"
+              aria-busy={creating.value}
+              disabled={creating.value || !newName.value.trim()}
+            >
               {creating.value ? 'Creating...' : 'Create'}
             </button>
           </>
         }
       >
-        <div class={field.field}>
-          <label class={field.label} for="token-name">
-            Name
-          </label>
-          <input
+        <form
+          id="create-token"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleCreate()
+          }}
+        >
+          <FormField
             id="token-name"
-            class={field.input}
-            type="text"
-            placeholder="e.g. My Laptop, John, Work PC"
+            label="Name"
             value={newName.value}
-            onInput={(e) => {
-              newName.value = (e.target as HTMLInputElement).value
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleCreate()
-            }}
+            required
             autoFocus
+            placeholder="e.g. My Laptop, John, Work PC"
+            onEdit={(value) => {
+              newName.value = value
+            }}
           />
-        </div>
+        </form>
       </Modal>
     </div>
   )

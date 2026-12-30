@@ -5,6 +5,7 @@ share. It needs a DOM and no framework.
 
 | Import | What it does |
 |---|---|
+| `field` | Links a field to a label, required state and help or error text |
 | `switch` | Native toggle button props shared by labelled rows and dashboard cards. The owner commits the new value. |
 | `controls.css` | Focus, press, release, switch track and reduced motion on all three surfaces |
 | `strip` | Moves the hover and selection independently, returns the listener cleanup |

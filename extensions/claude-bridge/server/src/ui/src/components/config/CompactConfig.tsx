@@ -1,3 +1,4 @@
+import { FormField } from '../shared/FormField'
 import { action, field } from '../shared/controls'
 import { githubReleaseBase } from '@kamin/bridge-contracts/download-mirror'
 import { DownloadMirrors } from './DownloadMirrors'
@@ -26,6 +27,7 @@ export function CompactConfig() {
   const saving = useSignal(false)
   const saved = useSignal(false)
   const error = useSignal('')
+  const mirrorError = useSignal('')
   const restart = useSignal(false)
 
   useEffect(() => {
@@ -53,23 +55,22 @@ export function CompactConfig() {
   const changed = form && savedSettings.value ? changedSettings(savedSettings.value, form) : {}
   function updateForm(patch: Partial<ProxySettings>) {
     if (!settingsForm.value) return
+    if ('githubReleasesMirror' in patch) mirrorError.value = ''
     saved.value = false
     settingsForm.value = { ...settingsForm.value, ...patch }
-  }
-
-  function fieldClass(key: keyof ProxySettings): string {
-    return key in changed ? `${field.input} ${styles.dirty}` : field.input
   }
 
   async function save(reset = false) {
     const base = savedSettings.value
     if (!form || !base || saving.value) return
+    mirrorError.value = ''
     if (!reset && 'githubReleasesMirror' in changed) {
       try {
         changed.githubReleasesMirror = githubReleaseBase(changed.githubReleasesMirror)
       } catch (e) {
         saved.value = false
-        error.value = (e as Error).message
+        error.value = ''
+        mirrorError.value = (e as Error).message
         return
       }
     }
@@ -135,37 +136,25 @@ export function CompactConfig() {
           </h4>
           <fieldset class={styles.editable} disabled={saving.value}>
             <div class={styles.settingsGrid}>
-              <div class={field.field}>
-                <label class={field.label} for="config-logLevel">
-                  Log Level
-                </label>
-                <select
-                  id="config-logLevel"
-                  class={fieldClass('logLevel')}
-                  value={form.logLevel}
-                  onChange={(e) => updateForm({ logLevel: (e.target as HTMLSelectElement).value })}
-                >
-                  <option value="error">error</option>
-                  <option value="warn">warn</option>
-                  <option value="info">info</option>
-                  <option value="debug">debug</option>
-                  <option value="verbose">verbose</option>
-                </select>
-              </div>
-              <div class={field.field}>
-                <label class={field.label} for="config-maxRequests">
-                  DB Max Requests
-                </label>
-                <input
-                  id="config-maxRequests"
-                  class={fieldClass('maxRequests')}
-                  type="number"
-                  min="100"
-                  step="100"
-                  value={form.maxRequests}
-                  onInput={(e) => updateForm({ maxRequests: parseInt((e.target as HTMLInputElement).value) || 1000 })}
-                />
-              </div>
+              <FormField
+                id="config-logLevel"
+                type="select"
+                label="Log Level"
+                value={form.logLevel}
+                dirty={'logLevel' in changed}
+                options={['error', 'warn', 'info', 'debug', 'verbose']}
+                onEdit={(logLevel) => updateForm({ logLevel })}
+              />
+              <FormField
+                id="config-maxRequests"
+                type="number"
+                label="DB Max Requests"
+                min={100}
+                step={100}
+                value={String(form.maxRequests)}
+                dirty={'maxRequests' in changed}
+                onEdit={(value) => updateForm({ maxRequests: parseInt(value) || 1000 })}
+              />
             </div>
 
             {/* Network / Proxy */}
@@ -174,19 +163,15 @@ export function CompactConfig() {
             </h4>
             <div class={styles.proxyForm}>
               {proxyFields.map(({ key, label, placeholder }) => (
-                <div key={key} class={field.field}>
-                  <label class={field.label} for={`config-${key}`}>
-                    {label}
-                  </label>
-                  <input
-                    id={`config-${key}`}
-                    class={fieldClass(key)}
-                    type="text"
-                    placeholder={placeholder}
-                    value={form[key] || ''}
-                    onInput={(e) => updateForm({ [key]: (e.target as HTMLInputElement).value || null })}
-                  />
-                </div>
+                <FormField
+                  key={key}
+                  id={`config-${key}`}
+                  label={label}
+                  placeholder={placeholder}
+                  dirty={key in changed}
+                  value={form[key] || ''}
+                  onEdit={(value) => updateForm({ [key]: value || null })}
+                />
               ))}
               <CaCertificateField
                 caCert={form.caCert}
@@ -203,6 +188,7 @@ export function CompactConfig() {
             <DownloadMirrors
               value={form.githubReleasesMirror}
               dirty={'githubReleasesMirror' in changed}
+              error={mirrorError.value}
               onChange={(githubReleasesMirror) => updateForm({ githubReleasesMirror })}
             />
           </fieldset>

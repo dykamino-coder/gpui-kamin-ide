@@ -1,13 +1,8 @@
 import { cloneElement, isValidElement, type JSX, type ComponentChildren, type Ref, type VNode } from 'preact'
 import { useId } from 'preact/hooks'
 import styles from '@kamin/bridge-ui/Field.module.css'
-
-export interface FieldBinding {
-  id: string
-  'aria-describedby'?: string
-  'aria-required'?: true
-  'aria-invalid'?: true
-}
+import { bindField, type FieldBinding } from '@kamin/bridge-ui/field'
+export type { FieldBinding }
 
 interface Props {
   htmlFor?: string
@@ -30,10 +25,9 @@ export function Field({ htmlFor, label, required, hint, error, children }: Props
   const unique = useId()
   const message = error || hint
   let target: JSX.IntrinsicElements['label']['htmlFor'] = htmlFor
-  const binding: FieldBinding = { id: htmlFor || unique }
-  if (message) binding['aria-describedby'] = unique + '-message'
-  if (required) binding['aria-required'] = true
-  if (error) binding['aria-invalid'] = true
+  const binding = bindField(htmlFor || unique, {
+    message: message ? unique + '-message' : undefined, required, invalid: !!error,
+  })
   if (typeof children === 'function') {
     target = binding.id
     children = children(binding)

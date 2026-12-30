@@ -26,6 +26,8 @@
   font-size: var(--fs-sm);
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
+/* Focus takes precedence over an unsaved edit. Never add an outer ring. */
+.input[data-dirty]:not(:focus) { border-color: var(--accent-yellow); }
 .input[aria-invalid="true"]:not(:focus) { border-color: var(--accent-red); }
 /* The border is already part of the field. Focusing it never changes its size. */
 button.input:focus, .input:focus {

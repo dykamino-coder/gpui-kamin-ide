@@ -2,7 +2,7 @@
 // Login Screen — Sidebar Auth variant (V10)
 // ============================================================================
 
-import { field } from '../shared/controls'
+import { FormField } from '../shared/FormField'
 import { useState } from 'preact/hooks'
 import { login, loginError, loginLoading } from '../../signals/auth'
 import { BridgeLogo } from '../shared/BridgeLogo'
@@ -14,7 +14,7 @@ export function Login() {
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault()
-    if (!username.trim() || !password.trim()) return
+    if (loginLoading.value || !username.trim() || !password.trim()) return
     await login(username.trim(), password.trim())
   }
 
@@ -48,39 +48,30 @@ export function Login() {
         <form class={styles.formSide} onSubmit={handleSubmit}>
           <h3 class={styles.formTitle}>Sign in</h3>
 
-          <div class={field.field}>
-            <label class={field.label} htmlFor="admin-user">
-              Username
-            </label>
-            <input
-              class={field.input}
-              id="admin-user"
-              type="text"
-              autoComplete="username"
-              placeholder="admin"
-              value={username}
-              onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
-              autoFocus
-            />
-          </div>
-
-          <div class={field.field}>
-            <label class={field.label} htmlFor="admin-password">
-              Password
-            </label>
-            <input
-              class={field.input}
-              id="admin-password"
-              type="password"
-              autoComplete="current-password"
-              placeholder="Enter password"
-              value={password}
-              onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
-            />
-          </div>
+          <FormField
+            id="admin-user"
+            label="Username"
+            autoComplete="username"
+            placeholder="admin"
+            value={username}
+            onEdit={setUsername}
+            required
+            autoFocus
+          />
+          <FormField
+            id="admin-password"
+            type="password"
+            label="Password"
+            autoComplete="current-password"
+            placeholder="Enter password"
+            value={password}
+            onEdit={setPassword}
+            required
+            describe={loginError.value ? 'sign-in-error' : undefined}
+          />
 
           {loginError.value && (
-            <div class={styles.error}>
+            <div class={styles.error} role="alert" id="sign-in-error">
               <i class="fa-solid fa-circle-exclamation" />
               {loginError.value}
             </div>
@@ -88,6 +79,7 @@ export function Login() {
 
           <button
             class="ade-submit"
+            aria-busy={loginLoading.value}
             type="submit"
             disabled={loginLoading.value || !username.trim() || !password.trim()}
           >
