@@ -87,46 +87,33 @@ pub fn bg_surfaces(stops: &[Color], dark: bool, editor_bg: Option<Color>) -> Sur
         .filter(|s| lightness(*s) > le)
         .collect();
 
-    let (mut backdrop, panel, mut surface, mut overlay);
-    if dark {
-        backdrop = lo;
-        panel = darker
-            .last()
-            .or(lighter.first())
-            .copied()
-            .unwrap_or_else(|| mixc(editor_bg.unwrap_or(lo), BLACK, PANEL_NUDGE));
-        surface = lighter
-            .iter()
-            .find(|s| !close(**s, panel))
-            .or(lighter.first())
-            .copied()
-            .or(editor_bg)
-            .unwrap_or(panel);
-        overlay = lighter
-            .iter()
-            .rev()
-            .find(|s| !close(**s, panel))
-            .copied()
-            .unwrap_or(surface);
+    let (mut backdrop, pole, raised) = if dark {
+        (lo, BLACK, &lighter)
     } else {
-        backdrop = hi;
-        panel = darker
-            .last()
-            .or(lighter.first())
-            .copied()
-            .unwrap_or_else(|| mixc(editor_bg.unwrap_or(hi), WHITE, PANEL_NUDGE));
-        surface = darker
-            .iter()
-            .find(|s| !close(**s, panel))
-            .or(darker.first())
-            .copied()
-            .or(editor_bg)
-            .unwrap_or(panel);
-        overlay = darker.first().copied().unwrap_or(surface);
+        (hi, WHITE, &darker)
+    };
+    let panel = darker
+        .last()
+        .or(lighter.first())
+        .copied()
+        .unwrap_or_else(|| mixc(editor_bg.unwrap_or(backdrop), pole, PANEL_NUDGE));
+    let mut surface = raised
+        .iter()
+        .find(|s| !close(**s, panel))
+        .or(raised.first())
+        .copied()
+        .or(editor_bg)
+        .unwrap_or(panel);
+    let mut overlay = if dark {
+        lighter.iter().rev().find(|s| !close(**s, panel))
+    } else {
+        darker.first()
     }
+    .copied()
+    .unwrap_or(surface);
     // Backdrop ОБЯЗАН отличаться от панелей (editor==sideBar у многих тем)
     if (lightness(backdrop) - lightness(panel)).abs() < MIN_SEP {
-        backdrop = mixc(panel, if dark { BLACK } else { WHITE }, BACKDROP_NUDGE);
+        backdrop = mixc(panel, pole, BACKDROP_NUDGE);
     }
     // Кап подъёма карточек/поповеров над редактором (HC-темы)
     let anchor = editor_bg.unwrap_or(panel);
@@ -144,5 +131,37 @@ pub fn bg_surfaces(stops: &[Color], dark: bool, editor_bg: Option<Color>) -> Sur
         surface: Some(surface),
         surface_hover: Some(surface_hover),
         overlay: Some(overlay),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_modes_share_a_panel_but_raise_surfaces_in_opposite_directions() {
+        let [low, panel, editor, high, hover, top] =
+            [0.43, 0.48, 0.5, 0.53, 0.56, 0.61].map(|t| mixc(BLACK, WHITE, t));
+        let stops = [low, panel, editor, high, hover, top];
+        for (dark, surface, over, active) in [(true, high, top, hover), (false, low, low, low)] {
+            let layers = bg_surfaces(&stops, dark, Some(editor));
+            assert!(close(layers.panel.unwrap(), panel));
+            assert!(close(layers.surface.unwrap(), surface));
+            assert!(close(layers.overlay.unwrap(), over));
+            assert!(close(layers.surface_hover.unwrap(), active));
+        }
+    }
+
+    #[test]
+    fn an_equal_stop_is_neither_lighter_nor_darker_than_the_editor() {
+        let editor = mixc(BLACK, WHITE, 0.5);
+        for (dark, pole) in [(true, BLACK), (false, WHITE)] {
+            let layers = bg_surfaces(&[editor], dark, Some(editor));
+            assert!(close(
+                layers.panel.unwrap(),
+                mixc(editor, pole, PANEL_NUDGE)
+            ));
+            assert!(close(layers.surface.unwrap(), editor));
+        }
     }
 }
