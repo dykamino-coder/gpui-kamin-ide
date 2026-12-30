@@ -27,6 +27,7 @@ interface Unanswered {
 }
 const KEY = 'kbridge.unanswered', KEPT = 64, AT_ONCE_MS = 60_000
 const sending = new Set<string>()
+const settling = new Map<string, number>()
 /** Written by this page: a receipt for any other message costs no storage read. */
 const written = new Set<string>()
 const open = (tabId: string): TabInfo | undefined => tabs.peek().find(tab => tab.id === tabId)
@@ -68,6 +69,9 @@ export function takeBackSends(tabId: string): void {
   if (list.some(item => item.chat === chat)) write(list.map(item => item.chat === chat ? { ...item, back: true } : item))
 }
 
+/** A message of an earlier page is on its way again and the host has not answered yet. */
+export const settlingSends = (tabId: string): boolean => settling.has(tabId)
+
 /** Settles what the pages before this one could not learn the fate of. */
 export function settleSends(bridge: KaminBridgeApi, tabId: string): void {
   const tab = open(tabId)
@@ -76,16 +80,31 @@ export function settleSends(bridge: KaminBridgeApi, tabId: string): void {
   for (const item of read()) {
     if (item.chat !== chat || written.has(item.id) || sending.has(item.id) || item.account !== tab.account) continue
     sending.add(item.id)
+    settling.set(tabId, (settling.get(tabId) ?? 0) + 1)
     void settle(bridge, tab, item).catch(error => {
       console.warn('[bridge] a sent message waits for the next page', error)
-    }).finally(() => sending.delete(item.id))
+    }).finally(() => {
+      sending.delete(item.id)
+      const left = settling.get(tabId)! - 1
+      if (left) settling.set(tabId, left)
+      else settling.delete(tabId)
+    })
   }
 }
 
 /** For the chat in front of the person: when it is opened, and when its page is shown again. */
 export function settleShownChat(bridge: KaminBridgeApi): void {
   let chat: string | undefined
-  const now = () => { if (chat && !document.hidden) settleSends(bridge, chat) }
+  // Struck while this page was still loading (the shell's script hears it first).
+  const early = window as { __kaminEscaped?: boolean }
+  const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') early.__kaminEscaped = true }
+  document.addEventListener('keydown', escape, true)
+  const now = () => {
+    if (!chat || document.hidden) return
+    document.removeEventListener('keydown', escape, true)
+    if (early.__kaminEscaped) { delete early.__kaminEscaped; takeBackSends(chat) }
+    settleSends(bridge, chat)
+  }
   effect(() => {
     const id = activeTabId.value
     if (!id || id === chat || !tabs.value.some(tab => tab.id === id)) return

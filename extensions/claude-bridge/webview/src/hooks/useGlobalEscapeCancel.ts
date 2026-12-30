@@ -41,7 +41,7 @@ import { cliPanelHeld } from '../lib/cli-panel'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
-import { takeBackSends } from '../lib/unanswered-sends'
+import { settlingSends, takeBackSends } from '../lib/unanswered-sends'
 import { inputDraftPort } from '../lib/input-draft-port'
 import { wholeDraft } from '@kamin/bridge-client/composer'
 import { abortStreamingForTab } from '../signals/jsonl'
@@ -81,7 +81,7 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // heard readiness yet still stops the running turn.
       const isBusy = turnBusy(tabId)
       const panel = cliPanelHeld(tabId)
-      const shouldCancel = isBusy || queued.length > 0 || held
+      const shouldCancel = isBusy || queued.length > 0 || held || settlingSends(tabId)
       if (!shouldCancel) return false
 
       // Freeze the chat's streamed answer, then stop the turn for real and take

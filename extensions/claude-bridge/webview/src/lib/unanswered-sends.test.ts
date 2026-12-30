@@ -139,3 +139,15 @@ it('joins what was typed since, and is not doubled when the input was never clea
   await (await page({ connectionAuthority: 'opened-2' })).settle()
   expect(host.input).toEqual(draft)
 })
+
+it('is still held while it goes out again, so that an Escape reaches it', async () => {
+  (await page()).send()
+  const next = await page()
+  let answer: (value: unknown) => void = () => {}
+  host.admission.mockReturnValue(new Promise(resolve => { answer = resolve }))
+  await next.settle()
+  expect(next.settlingSends('tab')).toBe(true)
+  answer({ admitted: true })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(next.settlingSends('tab')).toBe(false)
+})

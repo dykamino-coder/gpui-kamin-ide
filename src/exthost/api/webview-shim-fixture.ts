@@ -32,6 +32,7 @@ export function fixture(loading = false, address = { id: 'test', owner: 'owner',
     /* replaced by the DOM listener when loading */
   }
   const window = {
+    addEventListener() {},
     __kaminInitialState: { saved: true },
     __kaminDocument: 1,
     __kaminTarget: { owner: address.owner, document: address.document },

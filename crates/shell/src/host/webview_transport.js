@@ -61,7 +61,7 @@
     function typing(el){return el&&el.tagName==='TEXTAREA'}
     function key(e){
       if(typing(document.activeElement)||e.ctrlKey||e.metaKey||(e.altKey&&!e.getModifierState('AltGraph')))return;
-      if(e.key.length===1)keys+=e.key;else if(e.key==='Backspace')keys=keys.slice(0,-1);else return;
+      if(e.key.length===1)keys+=e.key;else if(e.key==='Backspace')keys=keys.slice(0,-1);else if(e.key==='Escape')window.__kaminEscaped=true;else return;
       e.preventDefault();
     }
     function focus(e){
