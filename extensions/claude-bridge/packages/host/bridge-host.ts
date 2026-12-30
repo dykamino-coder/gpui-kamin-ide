@@ -75,7 +75,7 @@ export class BridgeHost extends PageHost {
   constructor(context: vscode.ExtensionContext, opts: BridgeHostOptions) {
     const storageDir = context.globalStorageUri.fsPath
     initBridgeState(storageDir, { isDefaultProfile: !!opts.defaultProfile })
-    super(sink => new TabManager(sink), { partedPosts: opts.partedPosts })
+    super(sink => new TabManager(sink, storageDir), { partedPosts: opts.partedPosts })
     const window = this.sink
     const tabs = this.tabManager
     // Let vendored code that broadcasts via BrowserWindow.getAllWindows()

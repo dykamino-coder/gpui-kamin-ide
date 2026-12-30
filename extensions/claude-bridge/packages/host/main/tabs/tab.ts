@@ -24,7 +24,7 @@ export interface Tab {
   /** Why the tab has no connection of its own yet. `dormant`: restored, it must
    *  not attach to a server session until the user acts. `syncing`: its start
    *  owns the first connect until the user and project sync settles. */
-  waits?: 'dormant' | 'syncing'
+  waits?: 'dormant' | 'syncing' | 'manual'
   /** A card of the chat waits for the person, who does not see it. */
   asks?: boolean
 }
@@ -65,6 +65,7 @@ export function tabInfo(tab: Tab): TabInfo {
     workspaceSyncFailed: connection.workspaceSyncFailed,
     effort: tab.effort,
     model: tab.model,
+    manuallyDisconnected: tab.waits === 'manual' || undefined,
     dormant: tab.waits === 'dormant' || undefined,
     asks: tab.asks || undefined,
     engine: tab.connection.getEngine(),

@@ -1,6 +1,7 @@
 import type { JSX, RefObject } from 'preact'
 import { useRef, useEffect, useState } from 'preact/hooks'
 import { tabPromptReady, mcpLoading } from '../../signals/connection'
+import { tabHibernation } from '../../signals/ui'
 import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -52,13 +53,14 @@ export function PromptTextarea({
 
   const resumeNotFound = tab?.resumeNotFound === true
   const paused = activeEngineRefusal.value !== null
+  const manual = tab?.manuallyDisconnected
+  const asleep = tab?.dormant || (tabId && connStatus === 'connected' && tabHibernation.value.get(tabId) === 'asleep')
   const placeholder = paused ? 'Chat paused. You can still draft a message.' : resumeNotFound
     ? ''
-    : isBusy
-      ? 'Type to queue message... (will send when ready)'
-      : tab?.dormant
-        ? 'Type to continue this conversation (it connects when you start typing)'
-        : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
+    : manual ? 'Disconnected. Send a message or reconnect to continue.'
+    : asleep ? 'Chat asleep. Type to wake it.'
+    : isBusy ? 'Type to queue message... (will send when ready)'
+    : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
 
   // The chat may occupy a narrow dock inside a wide window.
   const [size, setSize] = useState<'tiny' | 'compact' | 'wide'>('wide')
@@ -74,8 +76,9 @@ export function PromptTextarea({
   const tiny = size === 'tiny'
   const hint = paused && size !== 'wide' ? (tiny ? 'Draft…' : 'Chat paused. Draft a message…')
     : size === 'wide' || resumeNotFound ? placeholder
+    : manual ? (tiny ? 'Send to reconnect' : 'Disconnected. Send to reconnect…')
+    : asleep ? (tiny ? 'Type to wake…' : 'Chat asleep. Type to wake…')
     : isBusy ? (tiny ? 'Queue…' : 'Queue a message…')
-    : tab?.dormant ? (tiny ? 'Continue…' : 'Continue this chat…')
     : tab?.refusal === 'session-limit' && connStatus !== 'connected' ? (tiny ? 'Session limit' : 'Session limit reached')
     : isDisconnected ? (connStatus === 'connecting' ? 'Connecting…' : 'Disconnected…')
     : tiny ? (isPromptReady ? 'Message…' : 'Working…')

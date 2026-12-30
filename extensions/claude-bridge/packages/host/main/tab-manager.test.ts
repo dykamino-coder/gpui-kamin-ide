@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
@@ -15,7 +18,10 @@ vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
   getExtendedState = () => ({ status: this.status })
 } }))
 vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
-vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
+vi.mock('fs', async (original) => ({
+  ...await original<typeof import('node:fs')>(),
+  default: { appendFileSync: vi.fn() },
+}))
 import { TabManager } from './tab-manager'
 import { resetSyncTimers, syncUserData, syncProjectData, type SyncResult } from './sync/sync-client'
 import type { ConnectionConfig } from '../shared/types'
@@ -25,9 +31,43 @@ afterEach(() => {
   vi.mocked(syncUserData).mockReset()
   vi.mocked(syncProjectData).mockReset()
 })
-function manager() {
-  return new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
+function manager(storage?: string) {
+  return new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any, storage)
 }
+
+it('keeps a manual disconnect across switches, Zen, wake requests and restarts until explicit reconnect', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tab-choice-'))
+  try {
+    const cfg = { ...config, conversationId: 'ours', token: 'one' }
+    const first = manager(root)
+    const a = first.resumeSession(cfg, { background: true })
+    first.disconnectTab(a)
+    first.switchTab(a)
+    expect(first.getConnection(a)!.connect).not.toHaveBeenCalled()
+    first.dispose()
+    const next = manager(root)
+    const b = next.resumeSession(cfg)
+    next.acts.showBeside(b, true)
+    next.switchTab(b)
+    next.attachDormant(b, true)
+    next.acts.warmSession(b)
+    expect(next.listTabs()[0]).toMatchObject({ manuallyDisconnected: true })
+    expect(next.getConnection(b)!.connect).not.toHaveBeenCalled()
+    for (const other of [{ ...cfg, token: 'two' }, { ...cfg, conversationId: 'other' }]) {
+      const separate = manager(root)
+      const id = separate.resumeSession(other)
+      expect(separate.getConnection(id)!.connect).toHaveBeenCalledOnce()
+      separate.dispose()
+    }
+    next.reconnectTab(b)
+    expect(next.getConnection(b)!.connect).toHaveBeenCalledOnce()
+    next.dispose()
+    const last = manager(root)
+    const c = last.resumeSession(cfg)
+    expect(last.getConnection(c)!.connect).toHaveBeenCalledOnce()
+    last.dispose()
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 describe('tab-owned close cleanup', () => {
   for (const conversationId of [undefined, 'known-conversation']) {
