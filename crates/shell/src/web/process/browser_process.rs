@@ -15,6 +15,9 @@ cef::wrap_browser_process_handler! {
         fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {
             let Some(line) = command_line else { return };
             let kind = CefString::from(&line.switch_value(Some(&"type".into()))).to_string();
+            if kind == "renderer" {
+                crate::web::diag_sink::emit_line("[cef] page process starts".into());
+            }
             if kind != "gpu-process" {
                 return;
             }

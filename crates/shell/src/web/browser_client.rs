@@ -149,6 +149,9 @@ cef::wrap_request_handler! {
             let url = target_url.map(|url| url.to_string()).unwrap_or_default();
             super::links::open_beside(&self.id, &url, user_gesture != 0) as i32
         }
+        fn on_render_view_ready(&self, _browser: Option<&mut Browser>) {
+            super::browsers::answered(&self.id, self.incarnation);
+        }
         /// Renderer этого вью умер (падение, OOM, убит системой).
         ///
         /// Сам ребёнок в этот момент записать о себе уже ничего не может —

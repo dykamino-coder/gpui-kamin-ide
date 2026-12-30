@@ -3,7 +3,13 @@ use super::{Phase, Runtime};
 use std::time::Instant;
 impl<T> Runtime<T> {
     pub fn loaded(&mut self, id: &str, token: u64, now: Instant) {
-        if self.entries.get(id).is_some_and(|e| e.external) {
+        if !self.current(id, token) {
+            return;
+        }
+        let e = self.entries.get_mut(id).unwrap();
+        e.loaded = true;
+        e.started = now;
+        if e.external {
             self.proof(id, token, true, false, now);
         }
     }
@@ -16,6 +22,7 @@ impl<T> Runtime<T> {
             || url.starts_with("https://kamin.localhost/"));
         e.js = false;
         e.frame = false;
+        e.loaded = false;
         e.ready_at = None;
         crate::web::respawn::RECOVERY.changed();
         e.started = now;
@@ -53,6 +60,7 @@ fn hidden_time_does_not_expire_the_first_frame_on_wake() {
         .request("chat", "owner", None, false, start)
         .unwrap();
     runtime.created("chat", token, (), start).unwrap();
+    runtime.answered("chat", token, start);
     runtime.defer_sleeping(&["chat".into()].into(), start);
     let wake = start + DEADLINE * 4;
     runtime.defer_sleeping(&Default::default(), wake);

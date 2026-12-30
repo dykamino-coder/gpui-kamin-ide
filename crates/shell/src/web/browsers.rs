@@ -1,10 +1,12 @@
 //! Реестр экземпляров CEF. Вызовы CEF всегда вне блокировки автомата.
+mod progress;
 mod recovery;
 mod registry;
 
 pub(crate) use super::browser_size::{resize, resize_pending, scale_of, wanted_size};
 use super::runtime::Runtime;
 use cef::*;
+pub(super) use progress::{answered, loaded, navigating, proof};
 pub(super) use recovery::{Failure, failed, watchdog};
 pub(super) use registry::{publish, serve, with_owner};
 use std::sync::LazyLock;
@@ -61,12 +63,6 @@ pub(super) fn accelerated(id: &str) -> bool {
 }
 pub(crate) fn panel_load(id: &str) -> super::PanelLoad {
     RUNTIME.lock().unwrap().panel_load(id)
-}
-pub(super) fn proof(id: &str, token: u64, js: bool, frame: bool) {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .proof(id, token, js, frame, Instant::now());
 }
 pub(super) fn changed(id: &str) -> bool {
     let revision = crate::host::webview_documents::html_rev(id);
@@ -180,18 +176,6 @@ pub(crate) fn ids() -> Vec<String> {
 }
 pub(super) fn reapable() -> Vec<String> {
     RUNTIME.lock().unwrap().reapable()
-}
-pub(super) fn loaded(id: &str, incarnation: u64) {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .loaded(id, incarnation, Instant::now());
-}
-pub(super) fn navigating(id: &str, incarnation: u64, url: &str) {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .navigating(id, incarnation, url, Instant::now());
 }
 fn close_handle(browser: Option<Browser>) {
     if let Some(browser) = browser {

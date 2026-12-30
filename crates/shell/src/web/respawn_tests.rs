@@ -1,5 +1,6 @@
 //! Прежние инварианты восстановления перенесены с глобального плана в автомат экземпляра.
 //! Глобальная миграция удалена: отказ и бюджет принадлежат только своему renderer.
+use super::retry::STABLE;
 use super::*;
 
 #[test]
@@ -9,7 +10,8 @@ fn host_audit_healthy_and_young_renderers_are_not_restarted() {
     let healthy = r.request("healthy", "owner", None, false, now).unwrap();
     r.created("healthy", healthy, (), now).unwrap();
     r.proof("healthy", healthy, true, true, now);
-    r.request("young", "owner", None, false, now).unwrap();
+    let young = r.request("young", "owner", None, false, now).unwrap();
+    r.answered("young", young, now);
     assert!(
         r.overdue(now + DEADLINE - Duration::from_millis(1))
             .is_empty()
