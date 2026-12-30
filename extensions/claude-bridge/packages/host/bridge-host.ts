@@ -198,8 +198,9 @@ export class BridgeHost extends PageHost {
       signedIn?.(connection)
       const info = tabs.listTabs().find(({ id }) => tabs.getConnection(id) === connection)
       const tab = info && tabs.getTab(info.id)
-      if (tab) this.plugins.started(tab)
-      this.connectors.offer(connection, tab?.config.cwd)
+      if (!tab || tab.connection !== connection) return
+      this.plugins.started(tab)
+      this.connectors.offer(tab)
     }
   }
 
