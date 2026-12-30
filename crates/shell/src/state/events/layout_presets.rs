@@ -126,26 +126,13 @@ impl RootView {
                 self.persist_layout_patch(patch);
             }
             ShellEvent::ApplyLayoutPreset(name) => {
-                let presets = crate::layout_store::load_presets();
-                if let Some(pr) = presets.iter().find(|p| p.name == name) {
-                    // Патч, НЕ полная замена файла: replace_layout стирал
-                    // все вне-схемные ключи (открытые файлы, тему, раскладку
-                    // тулов, порядок чипов) одним кликом (аудит персиста, P0).
-                    let mut patch = pr.snapshot.clone();
-                    // A preset saved before a top card had its own flag
-                    // shows that card, in the file as on screen.
-                    if let Some(obj) = patch.as_object_mut() {
-                        obj.entry("rightPanelTopVisible").or_insert(true.into());
-                        obj.entry("filePanelTopVisible").or_insert(true.into());
-                    }
-                    if let Ok(snap) =
-                        serde_json::from_value::<kamin_model::LayoutSnapshot>(patch.clone())
-                    {
-                        self.layout = snap.chosen();
-                        if let Some(obj) = patch.as_object_mut() {
-                            obj.insert("look".into(), self.layout.look.into());
-                        }
-                    }
+                if let Some(pr) = crate::layout_store::load_presets()
+                    .into_iter()
+                    .find(|p| p.name == name)
+                    && let Some((layout, patch)) = crate::layout_store::preset_patch(pr.snapshot)
+                {
+                    self.layout = layout;
+                    self.file_w_live = None;
                     crate::layout_store::save_patch(patch);
                 }
             }
