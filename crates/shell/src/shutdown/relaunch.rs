@@ -2,6 +2,7 @@
 //! It is released when all is saved; the OS does it at the end of a process,
 //! including after a crash.
 use super::note;
+use crate::startup::waiting;
 use std::{
     fs::File,
     io,
@@ -50,7 +51,7 @@ pub(super) fn ended(missing: &[&str]) {
 pub(crate) fn closing() {
     // From here on this window takes no folder and no focus.
     crate::win_integration::instance::withdraw();
-    crate::web::limit_exit();
+    crate::web::exit::limit::limit_exit();
     static LOCKED: OnceLock<()> = OnceLock::new();
     // A probe may hold a short shared lock. Retry at window-closed and
     // shutdown if it raced the first attempt, without blocking the UI.
@@ -70,7 +71,8 @@ pub(crate) fn closing() {
 use std::time::{Duration, Instant};
 // Layout 1.5s + page worker 5s + browsers 2.6s + cookies 1s +
 // page state 1s + host 8s. After a failed save: until the end of the process.
-const LIMIT: Duration = Duration::from_secs(25);
+// The whole exit ends after 30 s; the person sees a window meanwhile.
+const LIMIT: Duration = Duration::from_secs(35);
 const POLL: Duration = Duration::from_millis(25);
 
 fn retry(
@@ -111,9 +113,11 @@ fn bounded(path: &Path, deadline: Instant, busy: impl FnOnce()) -> io::Result<bo
     retry(deadline, || file.try_lock_shared(), busy)
 }
 
+/// The first start in the row becomes the program, and has the window of the
+/// wait. The others bring that window forward and wait behind it.
 fn turn(path: &Path, deadline: Instant) -> io::Result<File> {
     let guard = prepare(&path.with_file_name("starting.lock"))?;
-    retry(deadline, || guard.try_lock(), || {})?;
+    retry(deadline, || guard.try_lock(), waiting::again)?;
     Ok(guard)
 }
 
@@ -125,13 +129,18 @@ pub(crate) fn listening() {
 }
 
 pub(crate) fn forward(probe: impl FnOnce() -> bool) -> bool {
+    let taken = take_turn(probe);
+    waiting::settled();
+    taken
+}
+
+fn take_turn(probe: impl FnOnce() -> bool) -> bool {
     let deadline = Instant::now() + LIMIT;
     crate::web::wait_for_predecessor();
     let closing = path();
     let start = (|| -> io::Result<_> {
-        bounded(&closing, deadline, || {})?;
         let ticket = turn(&closing, deadline)?;
-        bounded(&closing, deadline, || {})?;
+        bounded(&closing, deadline, waiting::begin)?;
         Ok(ticket)
     })();
     let ticket = match start {

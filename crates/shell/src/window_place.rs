@@ -94,6 +94,7 @@ pub(crate) fn remember(window: &Window, cx: &App) {
         "h": f32::from(bounds.size.height),
         "maximized": maximized,
         "display": display,
+        "device": crate::startup::waiting::device(window),
     });
     let changed = LAST.with_borrow_mut(|last| last.replace(place.clone()).as_ref() != Some(&place));
     if changed && parse(&place).is_some() {

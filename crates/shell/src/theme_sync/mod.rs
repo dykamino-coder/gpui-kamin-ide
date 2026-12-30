@@ -51,15 +51,26 @@ pub(crate) fn theme_cache_path() -> std::path::PathBuf {
 /// The theme the last run was left in, unless it was one of the two palettes of
 /// the program: its id, whether it is dark, the whole document.
 pub(crate) fn kept_theme() -> Option<(String, bool, serde_json::Value)> {
-    let id = crate::layout_store::load_raw_key("contributedThemeId")?;
-    let id = id.as_str()?.to_string();
-    let dark = crate::layout_store::load_raw_key("contributedThemeDarkUi")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+    theme_of(crate::layout_store::load_raw_key, kept_text)
+}
+
+/// The same as it is on the disk now.
+pub(crate) fn theme_on_disk(layout: &serde_json::Value) -> Option<(bool, serde_json::Value)> {
+    let text = || std::fs::read_to_string(theme_cache_path()).ok();
+    let (_, dark, theme) = theme_of(|key| layout.get(key).cloned(), text)?;
+    Some((dark, theme))
+}
+
+fn theme_of(
+    get: impl Fn(&str) -> Option<serde_json::Value>,
+    text: impl FnOnce() -> Option<String>,
+) -> Option<(String, bool, serde_json::Value)> {
+    let id = get("contributedThemeId")?.as_str()?.to_string();
+    let dark = get("contributedThemeDarkUi").and_then(|v| v.as_bool());
     // Ours may be newer than what was kept of it.
     let ours = crate::theme::skins::document_of(&id);
-    let kept = kept_text().and_then(|text| serde_json::from_str(&text).ok());
-    Some((id, dark, ours.or(kept)?))
+    let kept = text().and_then(|text| serde_json::from_str(&text).ok());
+    Some((id, dark.unwrap_or(true), ours.or(kept)?))
 }
 
 /// Before the first frame. `false`: the palettes of the program are worn.

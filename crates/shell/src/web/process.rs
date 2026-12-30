@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod browser_process;
-pub(super) mod exit;
+pub(crate) mod exit;
 
 use cef::rc::*;
 use cef::*;
