@@ -232,7 +232,7 @@ fn only_the_inside_of_each_page_edge_loses_coverage() {
         let panel = sprite(background, None, 0.0, 32.0);
         let mut feed = sprite(foreground, Some(KEYS[0]), 0.0, 32.0);
         let base = frame(r, [panel, feed]);
-        feed.pattern = gpui::size(gpui::ScaledPixels(6.0), gpui::ScaledPixels(26.0));
+        feed.pattern = gpui::size(gpui::ScaledPixels(6.5), gpui::ScaledPixels(26.5));
         let faded = frame(r, [panel, feed]);
         for y in 0..SIDE {
             let before = rgb(&base, 16, y);

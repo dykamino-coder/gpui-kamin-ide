@@ -15,8 +15,8 @@ pub(super) struct Edges {
     height: i32,
     top: i32,
     bottom: i32,
-    above: bool,
-    below: bool,
+    above: i32,
+    below: i32,
 }
 
 pub(crate) fn enabled(id: &str) -> bool {
@@ -27,23 +27,26 @@ pub(crate) fn enabled(id: &str) -> bool {
 }
 
 impl Edges {
-    fn pixels(self, height: i32) -> Option<Range<DevicePixels>> {
+    fn pixels(self, height: i32) -> Option<[Range<DevicePixels>; 2]> {
         // A resize and its page frame can reach the window in either order.
         if self.height.abs_diff(height) > 1
             || self.top < 0
             || self.bottom > self.height
             || self.bottom.saturating_sub(self.top) < 64
-            || !(self.above || self.below)
+            || !(0..=32).contains(&self.above)
+            || !(0..=32).contains(&self.below)
+            || self.above + self.below == 0
         {
             return None;
         }
-        let top = if self.above { self.top } else { -height };
-        let bottom = if self.below { self.bottom } else { height * 2 };
-        Some(DevicePixels(top)..DevicePixels(bottom))
+        Some([
+            DevicePixels(self.top)..DevicePixels(self.top + self.above),
+            DevicePixels(self.bottom - self.below)..DevicePixels(self.bottom),
+        ])
     }
 }
 
-pub(crate) fn interval(id: &str, height: i32) -> Option<Range<DevicePixels>> {
+pub(crate) fn interval(id: &str, height: i32) -> Option<[Range<DevicePixels>; 2]> {
     if !enabled(id) {
         return None;
     }
@@ -91,19 +94,27 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(edges.pixels(720), None);
-        edges.below = true;
+        edges.below = 6;
         assert_eq!(
             edges.pixels(720),
-            Some(DevicePixels(-720)..DevicePixels(601))
+            Some([
+                DevicePixels(57)..DevicePixels(57),
+                DevicePixels(595)..DevicePixels(601)
+            ])
         );
-        edges.above = true;
-        assert_eq!(edges.pixels(720), Some(DevicePixels(57)..DevicePixels(601)));
-        edges.below = false;
+        edges.above = 32;
+        edges.below = 0;
         assert_eq!(
             edges.pixels(720),
-            Some(DevicePixels(57)..DevicePixels(1440))
+            Some([
+                DevicePixels(57)..DevicePixels(89),
+                DevicePixels(601)..DevicePixels(601)
+            ])
         );
         assert_eq!(edges.pixels(600), None);
+        edges.above = 33;
+        assert_eq!(edges.pixels(720), None);
+        edges.above = 1;
         edges.bottom = 12;
         assert_eq!(edges.pixels(720), None);
     }

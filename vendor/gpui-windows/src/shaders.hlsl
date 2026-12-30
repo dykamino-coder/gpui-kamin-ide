@@ -1997,12 +1997,15 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(KeyedSpriteFragmentInput inpu
     float distance = quad_sdf(local_position, sprite.bounds, sprite.corner_radii);
     float coverage = sprite.opacity * saturate(0.5 - distance)
         * corner_clip_coverage(sprite.corner_clip, input.position.xy);
-    // Keyed pages do not tile. Pattern holds the feed's vertical interval.
-    // Outside it (header, composer) and for the empty interval, keep all ink.
-    // Scale both blend sources only after reconstructing subpixel coverage.
+    // Keyed pages do not tile. Each pattern component carries the boundary
+    // pixel and a six-bit strip length. Reveal the same gradient progressively
+    // as the page scrolls, without moving its clip over the header or composer.
     float y = local_position.y - sprite.bounds.origin.y;
-    float edge = min(y - sprite.pattern.x, sprite.pattern.y - y);
-    coverage *= edge < 0.0 ? 1.0 : smoothstep(0.0, min(32.0, sprite.bounds.size.y * 0.035), edge);
+    float2 bounds = floor(sprite.pattern);
+    float2 inward = float2(y - bounds.x, bounds.y - y);
+    float width = min(32.0, sprite.bounds.size.y * 0.035);
+    float2 depth = min(width, frac(sprite.pattern) * 64.0) - inward;
+    coverage *= min(inward.x, inward.y) < 0.0 ? 1.0 : smoothstep(0.0, width, width - max(depth.x, depth.y));
     float solid = coverage * (1.0 - min(kept.r, min(kept.g, kept.b)));
     output.foreground = float4((page - key * kept) * coverage, solid);
     output.alpha = float4(1.0 - coverage * (1.0 - kept), 1.0 - solid);

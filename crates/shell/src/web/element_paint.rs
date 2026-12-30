@@ -100,7 +100,7 @@ pub(super) fn paint(
             bottom_left: unless(bottom_gap, corners.bottom_left),
             bottom_right: unless(right_gap || bottom_gap, corners.bottom_right),
         };
-        let fade = if mismatched || ground.is_none() || super::menu_open() {
+        let fade = if mismatched || ground.is_none() {
             None
         } else {
             crate::host::webview_state::feed_edges::interval(id, crop_h)
