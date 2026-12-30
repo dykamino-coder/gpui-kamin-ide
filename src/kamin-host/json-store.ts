@@ -22,6 +22,7 @@ const FLUSH_DEBOUNCE_MS = 200
 const READ_RETRIES = 3
 const READ_DELAY_MS = 20
 const MAX_RETRY_MS = 6400
+const CLOSE_ATTEMPTS = 2
 
 export class JsonStore<T extends object> {
   private cache?: T
@@ -33,8 +34,7 @@ export class JsonStore<T extends object> {
   private writing: Promise<void> | undefined
   private warned = false
   private dirty = false
-  private unattempted = false
-  private closeRetryUsed = false
+  private closeAttempts?: number
   private retryMs = FLUSH_DEBOUNCE_MS
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private active: { tmp: string; renaming: boolean; superseded: boolean } | null = null
@@ -93,15 +93,14 @@ export class JsonStore<T extends object> {
     this.cache = { ...this.get(), ...patch }
     if (this.memoryOnly) { JsonStore.pending.add(this); return }
     this.dirty = true
-    this.unattempted = true
-    this.closeRetryUsed = false
+    if (this.closeAttempts !== undefined) this.closeAttempts = 0
     this.scheduleFlush()
   }
 
   private scheduleFlush(retry = false): void {
     JsonStore.pending.add(this)
     JsonStore.installExitHook()
-    if (this.flushTimer || this.active) return
+    if (this.flushTimer || this.active || (retry && this.closeAttempts !== undefined)) return
     const delay = retry ? this.retryMs : FLUSH_DEBOUNCE_MS
     this.flushTimer = setTimeout(() => { this.flushTimer = null; void this.flush() }, delay)
     if (retry) {
@@ -121,21 +120,32 @@ export class JsonStore<T extends object> {
     return this.writing
   }
 
+  /** Start saving alongside child cleanup. Reserve the retry for the final
+   * drain, even if the normal retry timer would have fired during cleanup. */
+  static async startClosing(): Promise<void> {
+    await Promise.all([...JsonStore.pending].map(store => store.flushClosing(1)))
+  }
+
+  private async flushClosing(limit: number): Promise<boolean> {
+    if (this.memoryOnly) return false
+    // Join a live write. A newer set() gets its own budget, even if the
+    // writer loops straight into publishing it before this await returns.
+    this.closeAttempts ??= this.active && !this.dirty ? 1 : 0
+    if (this.writing) await this.writing
+    while (this.dirty && this.closeAttempts < limit) await this.flush()
+    return !this.dirty
+  }
+
   /** One writer per destination, including close. Recheck all stores after the
    * slowest one settles, since another may have been edited in the meantime. */
   static async flushAll(closing = false): Promise<boolean> {
     while (JsonStore.pending.size) {
       const saved = await confirmWrites([...JsonStore.pending].map(async store => {
+        if (closing) return await store.flushClosing(CLOSE_ATTEMPTS)
         if (store.memoryOnly) return false
-        // Parent and child can each drain more than once during shutdown.
-        // Allow one retry per final snapshot across those passes, whether
-        // the timer or the drain started its first attempt.
-        if (closing && store.closeRetryUsed && !store.writing) return !store.dirty
+        // A concurrent live barrier must not consume the final retry.
+        if (store.closeAttempts && store.dirty && !store.writing) return false
         await store.flush()
-        while (closing && store.dirty && !store.closeRetryUsed) {
-          store.closeRetryUsed = !store.unattempted
-          await store.flush()
-        }
         return !store.dirty || !store.warned
       }), closing)
       if (!saved) return false
@@ -148,7 +158,7 @@ export class JsonStore<T extends object> {
       const write = { tmp: `${this.path}.${randomUUID()}.tmp`, renaming: false, superseded: false }
       this.active = write
       this.dirty = false
-      this.unattempted = false
+      if (this.closeAttempts !== undefined) this.closeAttempts++
       const tmp = write.tmp
       try {
         await writeFile(tmp, JSON.stringify(this.cache, null, this.previous ? undefined : 2), { flag: "wx", flush: true, mode: 0o600 })
@@ -207,7 +217,6 @@ export class JsonStore<T extends object> {
     if (this.flushTimer) clearTimeout(this.flushTimer)
     this.flushTimer = null
     this.dirty = false
-    this.unattempted = false
     JsonStore.pending.delete(this)
     return true
   }

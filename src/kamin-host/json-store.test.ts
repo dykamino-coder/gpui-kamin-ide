@@ -218,9 +218,14 @@ it.each([true, false])("retries a joined last write once at close (disk recovers
   store.set({ revision: 2 })
   vi.advanceTimersByTime(200)
   expect(writer).toHaveBeenCalledTimes(1)
-  const close = JsonStore.flushAll(true)
+  const first = JsonStore.startClosing()
   gate.release()
-  expect(await close).toBe(recovers)
+  await first
+  // Neither the timer nor a live barrier may spend the retry during cleanup.
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(await JsonStore.flushAll()).toBe(false)
+  expect(writer).toHaveBeenCalledTimes(1)
+  expect(await JsonStore.flushAll(true)).toBe(recovers)
   expect(writer).toHaveBeenCalledTimes(2)
   expect(read()).toBe(recovers ? 2 : 1)
 })

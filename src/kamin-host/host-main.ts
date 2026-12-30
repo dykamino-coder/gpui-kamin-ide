@@ -151,7 +151,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
     // now and collect any final changes from deactivation before exiting.
     const child = exthost.dispose(leaving)
     const deadline = setTimeout(() => { JsonStore.exitAfterDrain(false) }, HOST_STOP_MS)
-    void Promise.all([child, JsonStore.flushAll(true)]).then(async ([childSaved]) => {
+    void Promise.all([child, JsonStore.startClosing()]).then(async ([childSaved]) => {
       const saved = await disposeServices(true)
       clearTimeout(deadline)
       ws.close()

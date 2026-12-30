@@ -34,7 +34,8 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
   const sessions = join(root, "sessions.json")
   const attempts = join(root, "attempts")
   const preload = join(root, "fail-first.cjs")
-  if (mode === "late") {
+  const sessionEdit = mode === "late" || mode === "recover"
+  if (sessionEdit) {
     writeFileSync(sessions, JSON.stringify({
       projects: [{ id: "project", createdAt: 1 }],
       sessions: [{ id: "demo", name: "persisted", projectId: "project", open: true, createdAt: 1, lastOpened: 1 }],
@@ -48,7 +49,8 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
         if (String(file).startsWith(${JSON.stringify(`${sessions}.`)}) &&
             String(file).endsWith(".tmp") && JSON.parse(bytes).sessions[0].name === "last") {
           fs.appendFileSync(attempts, "x")
-          if (fs.statSync(attempts).size === 1) throw Object.assign(Error("refused once"), { code: "EIO" })
+          const refuse = ${mode === "recover"} ? !fs.existsSync(${JSON.stringify(done)}) : fs.statSync(attempts).size === 1
+          if (refuse) throw Object.assign(Error("refused"), { code: "EIO" })
         }
         return write(file, bytes, ...rest)
       }
@@ -60,7 +62,9 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     const mode = ${JSON.stringify(mode)}
     const ready = ${JSON.stringify(ready)}
     const done = ${JSON.stringify(done)}
+    const edit = () => require("kaminide").sessions.updateSession("demo", { name: "last", pinned: true })
     exports.activate = context => {
+      if (mode === "recover") return edit().then(row => fs.writeFileSync(ready, JSON.stringify(row)))
       if (mode === "panel") {
         const { window, commands } = require("vscode")
         context.subscriptions.push(window.registerWebviewViewProvider("fixture.view", { resolveWebviewView() {} }))
@@ -81,10 +85,11 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     }
     if (mode !== "panel") exports.deactivate = async () => {
       if (mode === "idle" || fs.existsSync(done)) return
-      if (mode === "late") {
-        const row = await require("kaminide").sessions.updateSession("demo", { name: "last", pinned: true })
-        return fs.writeFileSync(done, JSON.stringify(row))
+      if (mode === "recover") {
+        await new Promise(resolve => setTimeout(resolve, 90))
+        return fs.writeFileSync(done, "disk available")
       }
+      if (mode === "late") return fs.writeFileSync(done, JSON.stringify(await edit()))
       fs.writeFileSync(done, "begin")
       if (mode === "reason") return fs.writeFileSync(done, String(require("kaminide").exitReason()))
       if (mode === "hung") await new Promise(() => {})
@@ -94,7 +99,7 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     }
   `)
   const host = spawn(process.execPath, [
-    ...mode === "late" ? ["--require", preload] : [],
+    ...sessionEdit ? ["--require", preload] : [],
     "--import", "tsx", resolve("src/kamin-host/kamin-host.ts"),
     `--builtin-dir=${join(root, "builtin")}`, `--data-dir=${root}`,
   ], {
@@ -130,9 +135,9 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     // An extension that never returned to its event loop cannot have
     // confirmed its final storage. The shell must report this on restart.
     expect(code).toBe(mode === "blocked" ? 1 : 0)
-    if (mode === "late") {
+    if (sessionEdit) {
       const saved = { name: "last", pinned: true }
-      expect(JSON.parse(readFileSync(done, "utf8"))).toMatchObject(saved)
+      expect(JSON.parse(readFileSync(mode === "recover" ? ready : done, "utf8"))).toMatchObject(saved)
       expect(readFileSync(attempts, "utf8")).toBe("xx")
       expect(JSON.parse(readFileSync(sessions, "utf8"))).toMatchObject({ sessions: [expect.objectContaining(saved)] })
     } else if (mode === "reason") expect(readFileSync(done, "utf8")).toBe(String(leaving))
@@ -145,7 +150,7 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
   }
 }
 
-it.each(["idle", "save", "restart", "panel", "late", "hung", "blocked"])("shuts down real processes (%s)", async mode => {
+it.each(["idle", "save", "restart", "panel", "late", "recover", "hung", "blocked"])("shuts down real processes (%s)", async mode => {
   expect(await exercise(mode)).toBeLessThan(SHELL_MS)
 }, BOOT_MS + SHELL_MS)
 
