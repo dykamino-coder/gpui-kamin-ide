@@ -3,8 +3,9 @@ import { switchName } from './SystemEntry'
 import { serviceLabel, serviceFailure, taskState, type ToolResultMap, workedMs, workedText, type TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import { computed } from '@preact/signals'
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useContext, useEffect, useMemo, useState } from 'preact/hooks'
 import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
+import { ArchiveEdge } from './archive-rows'
 import { JsonlEntry } from './JsonlEntry'
 import { StepExpansion } from './step-expansion'
 
@@ -33,6 +34,11 @@ export function TurnStepsEntry({
   entry: Fold
   toolResults?: ToolResultMap
 }): JSX.Element {
+  const edge = useContext(ArchiveEdge)?.value
+  if (edge?.anchor === entry) {
+    entry = edge.combined
+    if (edge.tools.size) toolResults = new Map([...edge.tools, ...(toolResults ?? [])])
+  }
   const info = entry._turnSteps
   const key = String(entry.uuid)
   const choice = useMemo(() => computed(() => isTurnStepsOpen(key)), [key])

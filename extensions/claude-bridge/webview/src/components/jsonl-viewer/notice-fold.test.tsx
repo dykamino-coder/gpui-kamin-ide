@@ -5,6 +5,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import { foldTurnSteps, type ChatRow } from '@kamin/bridge-client/chat-view'
 import { setTurnStepsMode } from '../../signals/turn-steps'
+import { archiveEdge, ArchiveEdge, useArchiveRows } from './archive-rows'
 import { JsonlEntry } from './JsonlEntry'
 
 const root = document.createElement('div')
@@ -49,4 +50,29 @@ it('names the changed files on demand', () => {
   act(() => root.querySelector<HTMLButtonElement>('.turn-steps-summary')!.click())
   expect(root.textContent).toContain('one.ts')
   expect(root.textContent).toContain('two.ts')
+})
+
+it('joins loaded archive pages to the resident fold and keeps its key on eviction', () => {
+  const live = foldTurnSteps([file('live.ts'), stop], { working: false }).rows[0]!
+  const edge = archiveEdge()
+  const older = [{ entries: [file('early.ts')] }, { entries: [file('next.ts')] }]
+  function Pages({ loaded }: { loaded: boolean }) {
+    const pages = useArchiveRows(loaded ? older : [{}], 'archive', undefined, undefined, live)
+    return <>{pages.map(page => page?.rows.map(entry => <JsonlEntry entry={entry} />))}</>
+  }
+  function show(loaded: boolean) {
+    act(() => render(<ArchiveEdge.Provider value={edge}>
+      <Pages loaded={loaded} /><JsonlEntry entry={live} />
+    </ArchiveEdge.Provider>, root))
+  }
+  show(false)
+  const button = root.querySelector<HTMLButtonElement>('button.turn-steps-summary')!
+  act(() => button.click())
+  show(true)
+  expect(root.querySelectorAll('.turn-steps-summary')).toHaveLength(1)
+  expect(root.querySelector('button')).toBe(button)
+  expect(root.querySelectorAll('.turn-steps-row')).toHaveLength(4)
+  expect(root.textContent).toMatch(/early.ts.*next.ts.*live.ts.*Background tasks/)
+  show(false)
+  expect(root.querySelectorAll('.turn-steps-row')).toHaveLength(2)
 })

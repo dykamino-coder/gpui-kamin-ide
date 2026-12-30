@@ -42,7 +42,6 @@ export interface TurnSteps {
   noticesOnly?: boolean
   serviceEvents?: number
   serviceFailed?: number
-  /** This block's share of the engine's recorded time (ms). */
   /** Работа завершённых ходов перед последним в одной видимой группе. */
   priorMs?: number
   startMs?: number | undefined
@@ -238,9 +237,13 @@ function visibleFold(run: TurnStepsEntry[], previous: FoldOptions['previous']): 
       info.lastTool = prettyToolName(calls.at(-1)?.name ?? 'tool')
     }
     Object.assign(info, serviceCounts(steps))
-    info.priorMs = run.slice(0, -1).reduce((sum, item) => sum + (workedMs(item._turnSteps, 0) ?? 0), 0)
+    info.priorMs = (info.priorMs ?? 0) + run.slice(0, -1).reduce((sum, item) => sum + (workedMs(item._turnSteps, 0) ?? 0), 0)
   }
   const old = previous?.get(key)
   if (old && sameRows(old._stepEntries, steps) && JSON.stringify(old._turnSteps) === JSON.stringify(info)) return old
   return { ...first, uuid: key, _stepEntries: steps, _turnSteps: info }
+}
+
+export function joinStepPages(left: TurnStepsEntry, right: TurnStepsEntry): TurnStepsEntry {
+  return { ...visibleFold([left, right], undefined), uuid: right.uuid!, timestamp: right.timestamp }
 }

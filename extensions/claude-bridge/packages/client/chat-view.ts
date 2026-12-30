@@ -17,7 +17,7 @@ export { groupConsecutiveToolCalls, mergeAssistantEntriesByMessageId, surfaceNar
 export { isCommandAnswer, mergeConsecutiveCliEntries } from './view/cli-command-merge.js'
 
 // The steps of a turn, folded.
-export { foldTurnSteps, isTurnSteps, workedMs, TURN_STEPS, type CardWaits, type FoldOptions, type TurnSteps, type TurnStepsEntry } from './view/turn-steps.js'
+export { joinStepPages, foldTurnSteps, isTurnSteps, workedMs, TURN_STEPS, type CardWaits, type FoldOptions, type TurnSteps, type TurnStepsEntry } from './view/turn-steps.js'
 export { blocks as rowBlocks, isPromptRow, members, stepLabel, toolUses, workedText } from './view/turn-step-rows.js'
 export { contentWithThinkingDuration } from './view/thinking-duration.js'
 export { separateThinkingRows } from './view/thinking-rows.js'

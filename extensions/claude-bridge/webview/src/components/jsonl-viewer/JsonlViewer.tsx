@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { renderCommitted } from '../../lib/chat-perf'
 import { firstScreenShown } from '../../lib/first-screen'
@@ -14,6 +14,7 @@ import { activeResumeMissing, activeTabId, tabs } from '../../signals/tabs'
 import { showSystemLines } from '../../signals/turn-steps'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { EmptyState } from '../ui/EmptyState'
+import { archiveEdge, ArchiveEdge } from './archive-rows'
 import { ArchivePages } from './ArchivePages'
 import { chatRows, liveActivity } from './chat-rows'
 import { CompactionProgress } from './CompactionProgress'
@@ -52,6 +53,7 @@ export function JsonlViewer(): JSX.Element {
   const bridge = useBridge()
   const currentTabId = activeTabId.value
   const missing = activeResumeMissing.value
+  const edge = useMemo(archiveEdge, [currentTabId])
   const rows = useRowWindow()
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
@@ -192,20 +194,22 @@ export function JsonlViewer(): JSX.Element {
           />
         </div>
       )}
-      <div ref={containerRef} class={styles.container}>
-        {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
-          <HistoryPageStatus {...older.status} older />
-        )}
-        {older.deep && (
-          <ArchivePages key={older.deep.before} tab={older.deep.tab} before={older.deep.before} range={pageRange(segment)} />
-        )}
-        {list}
-        <ImageProgress tabId={currentTabId} />
-        <CompactionProgress tabId={currentTabId} />
-        {/* Room to scroll past the last message: its edge is not pinned to the input bar. */}
-        <div aria-hidden="true" style="height:20px;flex-shrink:0" />
-        {liveSegment && <MissedRows tabId={currentTabId} />}
-      </div>
+      <ArchiveEdge.Provider value={edge}>
+        <div ref={containerRef} class={styles.container}>
+          {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
+            <HistoryPageStatus {...older.status} older />
+          )}
+          {older.deep && (
+            <ArchivePages resident={timeline.rows[0]} key={older.deep.before} tab={older.deep.tab} before={older.deep.before} range={pageRange(segment)} />
+          )}
+          {list}
+          <ImageProgress tabId={currentTabId} />
+          <CompactionProgress tabId={currentTabId} />
+          {/* Room to scroll past the last message: its edge is not pinned to the input bar. */}
+          <div aria-hidden="true" style="height:20px;flex-shrink:0" />
+          {liveSegment && <MissedRows tabId={currentTabId} />}
+        </div>
+      </ArchiveEdge.Provider>
     </>
   )
 }
