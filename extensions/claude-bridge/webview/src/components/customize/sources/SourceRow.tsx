@@ -36,13 +36,15 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
           <span class={styles.name}>{sourceName(item)}</span>
           {item.description && <span class={item.kind === 'hook' ? styles.command : styles.desc} title={item.description}>{formatReviewText(item.description)}</span>}
           {notes.length > 0 && <span class={styles.notes}>{notes.map(formatReviewText).join(' · ')}</span>}
-          {item.error && <span class={styles.failure}>Was not brought: {item.error}</span>}
+          {item.error && <span class={styles.failure}>{item.partial ? 'Partly brought' : 'Was not brought'}: {item.error}</span>}
           {item.detail && <span class={styles.detail}>{item.detail}</span>}
           {refused && <span class={styles.failure} role="alert">Could not be given up: {refused}</span>}
         </span>
       </label>
       {stateName(item) && <span class={styles.state}>{stateName(item)}</span>}
-      {item.error && <Button class={styles.leave} disabled={busy} onClick={onLeave} title="KBridge does without it and no longer reports it">Don't bring</Button>}
+      {item.error && <Button class={styles.leave} disabled={busy} onClick={onLeave} title={item.partial ? 'Keep the saved changes and dismiss this notice' : 'KBridge does without it and no longer reports it'}>
+        {item.partial ? 'Dismiss' : "Don't bring"}
+      </Button>}
     </div>
   )
 }

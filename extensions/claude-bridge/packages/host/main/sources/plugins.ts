@@ -14,9 +14,10 @@ import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { pluginDataDir, splitPluginId } from '../plugins/plugin-id'
 import { collectPluginHooks } from '../plugins/hook-declarations'
 import { assertValidName } from '../validators'
-import { assertCopy, ChangedCopy, field, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
+import { assertCopy, ChangedCopy, field, isObject, objectOf, put, type Context, type CopyReport, type Failed, type Found, type Json } from './found'
 import { hooksOf, whatRuns } from './settings'
 import { copyTree, readTree } from './tree'
+import { changeTogether } from './paired'
 
 export interface PluginFiles {
   /** The folder of the source: a plugin outside of it stays where it is. */
@@ -50,18 +51,19 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
     return [{
       kind: 'marketplace', id: name, name, description: String(shown.repo ?? shown.url ?? shown.path ?? ''),
       proof: mark([entry, own]), theirs: mark(entry.source), ours: own.source === undefined ? undefined : mark(own.source),
-      async take(step) {
+      async take(report) {
         assertValidName(name, 'marketplace name')
         // What Bridge has under this name from before stays usable.
         if (own.source === undefined) refuseReservedName(name)
         const from = String(entry.installLocation ?? '')
         const copied = isInside(root, from)
         const to = path.join(bridgeHome().marketplaces, name)
-        if (copied) await copyTree(from, to, { step })
-        await changeOwn('knownMarketplaces', known => {
+        const publish = () => changeOwn('knownMarketplaces', known => {
           assertCopy(mark, own, objectOf(field(known, name)))
           put(known, name, { ...entry, installLocation: copied ? to : from } as MarketplaceEntry)
         })
+        if (copied) await copyTree(from, to, { report, publish })
+        else await publish()
         return mark(entry.source)
       },
     }]
@@ -78,18 +80,30 @@ const versions = (rows: Row[]): unknown =>
   rows.map((row) => [row.projectPath ?? '', row.version && row.version !== 'unknown' ? row.version : row.gitCommitSha ?? '']).sort()
 
 /** Another copy with the same name may be in use: it stays, and this one gets a name of its own. */
-async function copyFiles(id: string, from: string, { root, form }: PluginFiles, check: (folder: string) => Promise<void>, step?: (part: number) => void): Promise<string> {
+async function copyFiles(id: string, from: string, { root, form }: PluginFiles, check: (folder: string) => Promise<void>, report: CopyReport): Promise<string> {
   const { name, marketplace } = splitPluginId(id)
   const parent = cacheParent(name, marketplace)
   if (!isInside(root, from)) { await check(from); return from }
   if (!fs.existsSync(from)) throw new Error(`Its files are not in ${from}`)
   const base = path.join(parent, path.basename(from))
   const to = fs.existsSync(base) ? `${base}-${randomUUID().slice(0, 8)}` : base
-  await copyTree(from, to, { step, check, change: form && ((copy) => form.change(copy, from)) })
+  await copyTree(from, to, { report, check, change: form && ((copy) => form.change(copy, from)) })
   return to
 }
 
-async function bringValues(id: string, { settings, credentials }: PluginFiles) {
+// Without an explicit switch an installed plugin can be on. Apply an incoming
+// restriction before publication, never overwriting a local decision.
+async function keepOff(id: string, report: CopyReport) {
+  let changed = false
+  await changeOwn('settings', own => {
+    if (field(objectOf(own.enabledPlugins), id) !== undefined) return false
+    own.enabledPlugins = { ...objectOf(own.enabledPlugins), [id]: false }
+    changed = true
+  })
+  if (changed) report.kept.add('The plugin switch was set to off.')
+}
+
+async function bringValues(id: string, { settings, credentials }: PluginFiles, report: CopyReport) {
   const secrets = field(objectOf(credentials.pluginSecrets), id)
   const saved = field(objectOf(settings.pluginConfigs), id)
   const on = field(objectOf(settings.enabledPlugins), id)
@@ -98,15 +112,20 @@ async function bringValues(id: string, { settings, credentials }: PluginFiles) {
     put(all, id, value)
     target[group] = all
   }
-  let hasValues = field(objectOf(readOwn('settings').pluginConfigs), id) !== undefined
-  if (!hasValues) await changeOwn('credentials', mine => {
-    hasValues = field(objectOf(mine.pluginSecrets), id) !== undefined
-    if (secrets === undefined || hasValues) return false
-    add(mine, 'pluginSecrets', secrets)
-  })
-  await changeOwn('settings', own => {
-    if (saved !== undefined && !hasValues && field(objectOf(own.pluginConfigs), id) === undefined) add(own, 'pluginConfigs', saved)
+  // Follow the same lock order as plugin option edits: settings, then secrets.
+  let importSecrets = false
+  await changeTogether(report, 'Plugin settings were saved, but its private options were not.', 'settings', own => {
+    if ((saved !== undefined || secrets !== undefined) && field(objectOf(own.pluginConfigs), id) === undefined &&
+        field(objectOf(readOwn('credentials').pluginSecrets), id) === undefined) {
+      if (saved !== undefined) add(own, 'pluginConfigs', saved)
+      importSecrets = secrets !== undefined
+    }
     if (typeof on === 'boolean' && field(objectOf(own.enabledPlugins), id) === undefined) add(own, 'enabledPlugins', on)
+  }, async () => {
+    if (importSecrets) await changeOwn('credentials', mine => {
+      if (field(objectOf(mine.pluginSecrets), id) !== undefined) throw new ChangedCopy()
+      add(mine, 'pluginSecrets', secrets)
+    })
   })
 }
 
@@ -137,35 +156,41 @@ async function onePlugin(context: Context, files: PluginFiles, id: string, rows:
   }
   for (const { installPath } of rows) fingerprints.set(installPath, await inspect(installPath, true))
   const hooks = [...events]
-  const proof = mark([rows, own, [...fingerprints], field(objectOf(files.settings.pluginConfigs), id),
+  const on = field(objectOf(files.settings.enabledPlugins), id)
+  const proof = mark([rows, own, on, [...fingerprints], field(objectOf(files.settings.pluginConfigs), id),
     field(objectOf(files.credentials.pluginSecrets), id)])
 
   const [here, there] = [own[0]?.version, rows[0]!.version]
   return {
     kind: 'plugin', id, name, proof, needs: wanted, notes, ...(hooks.length ? { hooks } : {}),
     ...(here && there && here !== there ? { change: `${here} → ${there}` } : {}),
-    off: field(objectOf(files.settings.enabledPlugins), id) === false || undefined,
+    off: on === false || undefined,
     description: [marketplace, rows[0]!.version, manifest.description].filter((part) => typeof part === 'string' && part).join(' · '),
     theirs: mark(versions(rows)), ours: own.length ? mark(versions(own)) : undefined,
-    async take(step) {
+    async take(report) {
       const moved = new Map<string, string>()
       for (const { installPath } of rows) {
         if (moved.has(installPath)) continue
         const check = async (copy: string) => {
           if (await inspect(copy) !== fingerprints.get(installPath)) throw new ChangedCopy()
         }
-        moved.set(installPath, await copyFiles(id, installPath, files, check, step))
+        const target = await copyFiles(id, installPath, files, check, report)
+        moved.set(installPath, target)
+        if (target !== installPath) report.kept.add('Plugin files were copied to the cache.')
       }
       const data = pluginDataDir(id)
       const theirData = files.data && path.join(files.data, path.basename(data))
-      if (theirData && fs.existsSync(theirData) && !fs.existsSync(data)) await copyTree(theirData, data)
-      await bringValues(id, files)
-      await changeOwn('installedPlugins', installed => {
+      if (theirData && fs.existsSync(theirData) && !fs.existsSync(data)) {
+        await copyTree(theirData, data, { report })
+        report.kept.add('Plugin data was copied.')
+      }
+      await changeTogether(report, 'The plugin was registered, but setup did not finish.', 'installedPlugins', async installed => {
         assertCopy(mark, own, rowsOf(installed, id))
+        if (on === false) await keepOff(id, report)
         const plugins = { ...objectOf(installed.plugins) }
         put(plugins, id, rows.map((row) => ({ ...row, installPath: moved.get(row.installPath) })))
         Object.assign(installed, { version: 2, plugins })
-      })
+      }, () => bringValues(id, files, report))
       return mark(versions(rows))
     },
   }

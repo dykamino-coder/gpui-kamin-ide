@@ -44,7 +44,7 @@ export const canBring = ({ state }: SourceItem): boolean => state !== 'same' && 
 
 /** Replaces nothing of the person's own: may be chosen many at once. */
 export const needsChoice = (item: SourceItem): boolean =>
-  runsByItself(item) || item.kind === 'connector' || item.kind === 'setting' || item.kind === 'sign-in'
+  !!item.partial || runsByItself(item) || item.kind === 'connector' || item.kind === 'setting' || item.kind === 'sign-in'
 
 export const replacesNothing = (item: SourceItem): boolean =>
   !needsChoice(item) && (item.state === 'new' || item.state === 'changed')

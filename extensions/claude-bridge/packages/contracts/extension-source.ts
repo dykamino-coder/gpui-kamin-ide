@@ -46,6 +46,8 @@ export interface SourceItem {
   notes?: string[]
   /** Why its last transfer failed; `detail`: in the words of the system. */
   error?: string
+  /** The error names changes that could not be undone. */
+  partial?: true
   detail?: string
 }
 
@@ -96,10 +98,10 @@ export interface SourceProgress {
 }
 
 export interface SourceTransfer {
-  /** The copies themselves are accounted for, but recording them failed. */
+  /** Non-fatal notes, for example about cleanup or recording the import. */
   warning?: string
   /** These items changed. Require another choice rather than a blind retry. */
   review?: string[]
   brought: string[]
-  failed: Array<{ key: string; name: string; error: string; detail?: string }>
+  failed: Array<{ key: string; name: string; error: string; detail?: string; partial?: true }>
 }

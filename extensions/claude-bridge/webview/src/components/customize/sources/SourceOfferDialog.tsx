@@ -56,7 +56,8 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   const [picking, setPicking] = useState(choosing || !list.items.some(wasInUse))
   const review = view.items.filter(item => wasInUse(item) && needsChoice(item) && !view.chosen.has(item.key))
   const { result, progress } = view
-  const decided = !!result?.brought.length
+  const partial = result?.failed.some(item => item.partial)
+  const decided = !!result?.brought.length || partial
   const working = !!progress || !!result || !!view.uncertain
   useEffect(() => {
     onWork?.(working)
@@ -99,7 +100,7 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   const lost = result?.failed.length ?? 0
   const signedOut = result && offered.some(item => item.signInAgain && result.brought.includes(item.key))
   const title = view.showProgress ? `Bringing your setup from ${from.name}`
-    : view.uncertain ? `Review your import from ${from.name}`
+    : view.uncertain || partial ? `Review your import from ${from.name}`
     : lost ? `${count(lost, 'item')} from ${from.name} ${lost === 1 ? 'was' : 'were'} not brought`
       : result ? `Your setup from ${from.name} is here` : `Bring your setup from ${from.name}?`
   const notNow = <Button disabled={!!progress} onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>

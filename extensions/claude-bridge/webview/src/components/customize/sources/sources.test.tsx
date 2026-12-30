@@ -273,3 +273,33 @@ it('updates the summary, trust warning and count after changing the selection', 
   expect(button('Bring').disabled).toBe(true)
   expect(button('Choose items…').disabled).toBe(false)
 })
+
+it('explains a surviving permission and requires a new choice before another import', async () => {
+  const entry = item('setting/project-connectors')
+  const error = 'Folder permissions were saved. All-folder permissions were not saved. The disk is full.'
+  const failure = { key: entry.key, name: entry.name, partial: true as const, error }
+  bridge.listSource.mockResolvedValueOnce(listOf(entry)).mockResolvedValue(listOf({ ...entry, ...failure, state: 'both' }))
+  bridge.takeFromSource.mockResolvedValue({ brought: [], failed: [failure], review: [entry.key] })
+  await show(<SourcesPanel />)
+  await click(box(entry.key))
+  await click(button('Bring 1 item'))
+  expect(row(entry.key)).toContain(error)
+  expect(root.textContent).toContain('1 item partly brought')
+  expect(root.textContent).not.toMatch(/not brought|Retry/i)
+  expect(box(entry.key).checked).toBe(false)
+  await click(button('Review changes'))
+  expect(document.activeElement).toBe(box(entry.key))
+  expect(bridge.takeFromSource).toHaveBeenCalledTimes(1)
+})
+
+it('shows a cleanup warning next to a completed transfer without offering Retry', async () => {
+  const skill = item('skill/a', { state: 'both' })
+  bridge.listSource.mockResolvedValueOnce(listOf(skill)).mockResolvedValue(listOf({ ...skill, state: 'same' }))
+  bridge.takeFromSource.mockResolvedValue({ brought: [skill.key], failed: [], warning: 'Old copy in use.' })
+  await show(<SourcesPanel />)
+  await click(box(skill.key))
+  await click(button('Bring 1 item'))
+  expect(root.textContent).toContain('1 item brought into KBridge')
+  expect(root.textContent).toContain('Old copy in use.')
+  expect(root.textContent).not.toMatch(/not brought|Retry/i)
+})

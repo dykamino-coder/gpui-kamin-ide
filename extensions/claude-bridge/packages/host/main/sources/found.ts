@@ -4,6 +4,13 @@ import { explain } from './failure'
 import type { Taken } from './ledger'
 import type { SourcePaths } from './moved-paths'
 
+/** Changes that survive a failed item, and non-fatal housekeeping notes. */
+export interface CopyReport {
+  step(part: number): void
+  kept: Set<string>
+  warn(message: string): void
+}
+
 /** One thing of another program, with the fingerprints of it there and here. */
 export interface Found extends Omit<SourceItem, 'key' | 'state' | 'error'> {
   /** Its name in the source, unique among its kind. */
@@ -15,9 +22,8 @@ export interface Found extends Omit<SourceItem, 'key' | 'state' | 'error'> {
   ours?: string
   /** The id it was brought under before, when the source gave it another. */
   was?: string
-  /** Brings it, in place of Bridge's own. Returns the fingerprint of what is here now.
-   *  `step`: how much of its files is there, 0 to 1. */
-  take(step?: (part: number) => void): string | Promise<string>
+  /** Returns the fingerprint of the published copy. */
+  take(report: CopyReport): string | Promise<string>
 }
 
 export interface Context {

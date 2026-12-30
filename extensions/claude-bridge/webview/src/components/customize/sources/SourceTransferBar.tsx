@@ -33,6 +33,7 @@ export function Outcome({ view, told = false, onShow = view.reveal }: { view: So
   const signIn = items.filter(item => item.signInAgain && brought.includes(item.key)).map(({ name }) => name)
   if (told && !signIn.length && !failed.length && !result.warning) return null
   const inRow = (key: string) => items.some(item => item.key === key && !!item.error)
+  const missing = failed.filter(item => !item.partial).length
   const first = failed.find(({ key }) => inRow(key))
   const review = result.review?.[0]
   return (
@@ -42,8 +43,9 @@ export function Outcome({ view, told = false, onShow = view.reveal }: { view: So
         {result.warning && <div>{result.warning}</div>}
         {!told && brought.length > 0 && <div>{count(brought.length, 'item')} brought into KBridge.</div>}
         {signIn.length > 0 && <div>Sign in again in Customize → MCP Servers: {signIn.join(', ')}.</div>}
-        {failed.length > 0 && <div>{count(failed.length, 'item')} not brought.</div>}
-        {failed.filter(({ key }) => !inRow(key)).map(({ key, name, error }) => <div key={key} class={styles.failed}><b>{name}</b> {error}</div>)}
+        {missing > 0 && <div>{count(missing, 'item')} not brought.</div>}
+        {missing < failed.length && <div>{count(failed.length - missing, 'item')} partly brought.</div>}
+        {failed.filter(({ key, partial }) => !inRow(key) || (partial && told)).map(({ key, name, error }) => <div key={key} class={styles.failed}><b>{name}</b> {error}</div>)}
       </div>
       {failed.length > 0 && (
         <div class={styles.buttons}>

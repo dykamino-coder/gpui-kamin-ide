@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { bridgeHome } from '../bridge-home'
-import type { Context } from './found'
+import type { Context, CopyReport } from './found'
 
 /** link: where in the same tree it leads. */
 interface TreeFile { full: string; relative: string; size: number; link?: { to: string; folder: boolean } }
@@ -73,7 +73,7 @@ const incoming = () => path.join(bridgeHome().root, 'incoming')
 
 /** Removes what an interrupted transfer left. Of a copy that it had taken away
  *  and not replaced yet there is no other: that one goes back to its place first. */
-export async function clearIncoming(): Promise<void> {
+export async function clearIncoming(warn: (note: string) => void): Promise<void> {
   const folder = incoming()
   const names = fs.existsSync(folder) ? await fs.promises.readdir(folder) : []
   for (const name of names.filter((one) => one.endsWith(PLACE))) {
@@ -83,7 +83,9 @@ export async function clearIncoming(): Promise<void> {
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
     await fs.promises.rename(taken, to)
   }
-  await fs.promises.rm(folder, { recursive: true, force: true })
+  // Restoring an interrupted swap above is mandatory. Removing leftovers is not.
+  await fs.promises.rm(folder, { recursive: true, force: true }).catch(() =>
+    warn('Some temporary files from an earlier import are still in use.'))
 }
 
 /** Thousands of small files: most of the time of each is spent waiting for the disk. */
@@ -108,12 +110,13 @@ interface CopyOptions {
   check?: (copy: string) => Promise<void>
   /** What is done to the copy before it gets its name. */
   change?: ((copy: string) => Promise<void>) | undefined
-  /** How much of it is there, 0 to 1. */
-  step?: ((part: number) => void) | undefined
+  report: CopyReport
+  /** Commit the directory entry while we can still restore the previous tree. */
+  publish?: () => Promise<void>
 }
 
 /** Copies a file or a folder and puts it in the place of `to`. */
-export async function copyTree(from: string, to: string, { change, step, check }: CopyOptions = {}): Promise<void> {
+export async function copyTree(from: string, to: string, { change, report, check, publish }: CopyOptions): Promise<void> {
   const files = await filesOf(from, () => true)
   const total = files.reduce((sum, { size }) => sum + size, 0)
   const part = path.join(incoming(), randomUUID())
@@ -129,7 +132,7 @@ export async function copyTree(from: string, to: string, { change, step, check }
       if (link?.folder && windows) await fs.promises.symlink(path.join(to, link.to), target, 'junction')
       else if (link && !windows) await fs.promises.symlink(path.relative(path.dirname(path.join(to, relative)), path.join(to, link.to)), target)
       else await fs.promises.copyFile(full, target)
-      step?.((copied += size) / (total || 1))
+      report.step((copied += size) / (total || 1))
     })
     await check?.(part)
     await change?.(part)
@@ -140,13 +143,36 @@ export async function copyTree(from: string, to: string, { change, step, check }
       await fs.promises.writeFile(part + PLACE, path.relative(bridgeHome().root, to))
       await fs.promises.rename(to, replaced)
     }
-    try { await fs.promises.rename(part, to) } catch (error) {
-      if (had) await fs.promises.rename(replaced, to)
+    try {
+      await fs.promises.rename(part, to)
+      if (publish) {
+        try { await publish() } catch (error) {
+          await fs.promises.rename(to, part).catch(rollback => {
+            report.kept.add('The new folder was copied, but its registration failed.')
+            throw rollback
+          })
+          throw error
+        }
+      }
+    } catch (error) {
+      if (had && !fs.existsSync(to)) {
+        try { await fs.promises.rename(replaced, to) } catch (rollback) {
+          report.kept.add('The previous copy is in the recovery folder. KBridge could not put it back.')
+          throw rollback
+        }
+      }
       throw error
     }
-    await fs.promises.rm(replaced, { recursive: true, force: true })
-    await fs.promises.rm(part + PLACE, { force: true })
-  } finally {
-    await fs.promises.rm(part, { recursive: true, force: true })
+    if (had) {
+      // Retire the recovery marker before discarding the old folder. A busy
+      // backup must never come back if the user later removes the new copy.
+      try {
+        await fs.promises.rm(part + PLACE, { force: true })
+        await fs.promises.rm(replaced, { recursive: true, force: true })
+      } catch { report.warn('The previous copy could not be cleaned up. KBridge will try again on the next import.') }
+    }
+  } catch (error) {
+    await fs.promises.rm(part, { recursive: true, force: true }).catch(() => report.warn('Temporary files could not be removed.'))
+    throw error
   }
 }

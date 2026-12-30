@@ -66,6 +66,8 @@ export function SourceOfferModal(): JSX.Element | null {
     if (onePageAsks()) {
       const failed = result?.failed.length ?? 0
       if (error) showToast({ type: 'error', title: 'KBridge couldn’t confirm what was copied', message: error })
+      else if (result?.failed.some(item => item.partial)) showToast({ type: 'error', title: 'Some items were only partly brought',
+        message: 'Check what was saved in Customize → Sources.' })
       else if (result?.warning) showToast({ type: 'error', title: `${count(result.brought.length, 'item')} brought`, message: result.warning })
       else if (failed) showToast({ type: 'error', title: `${count(failed, 'item')} not brought`, message: 'Customize → Sources says why.' })
       else showToast({ type: 'success', title: `${count(result!.brought.length, 'item')} brought: they work here now` })

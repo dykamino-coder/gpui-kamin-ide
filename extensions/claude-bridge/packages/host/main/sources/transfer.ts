@@ -75,10 +75,10 @@ const takenOf = ({ kind, id, was }: Found, { taken }: Ledger): Taken | undefined
 function shown(found: Found, ledger: Ledger): SourceItem {
   const { id, kind, proof: _proof, theirs: _theirs, ours: _ours, was: _was, take: _take, needs, notes, ...rest } = found
   const key = keyOf(kind, id)
-  const { error, detail } = ledger.failed[key] ?? {}
+  const { error, detail, partial } = ledger.failed[key] ?? {}
   return {
     ...rest, kind, key, state: stateOf(found, takenOf(found, ledger)),
-    ...(needs?.length ? { needs } : {}), ...(notes?.length ? { notes } : {}), ...(error ? { error } : {}), ...(detail ? { detail } : {}),
+    ...(needs?.length ? { needs } : {}), ...(notes?.length ? { notes } : {}), ...(error ? { error } : {}), ...(partial ? { partial } : {}), ...(detail ? { detail } : {}),
   }
 }
 
@@ -99,7 +99,8 @@ const STEP_MS = 250
 export function takeFromSource(source: SourceId, keys: readonly string[], progress: (at: SourceProgress) => void = () => {},
   seen?: Record<string, string>): Promise<SourceTransfer> {
   return withSourcesLock(async () => {
-    await clearIncoming()
+    const warnings = new Set<string>()
+    await clearIncoming(note => warnings.add(note))
     const chosen = new Set(keys)
     const ledger = readLedger(source)
     const { found, revisions } = await look(source, ledger, true)
@@ -109,7 +110,7 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
     // A write to the ledger cannot undo a copy that already succeeded.
     const record = async (change: (ledger: Ledger) => void) => {
       try { await changeLedger(source, change) } catch (error) {
-        result.warning ??= 'KBridge could not save the import history. ' + inWords(error).message
+        warnings.add('KBridge could not save the import history. ' + inWords(error).message)
       }
     }
     for (const [done, item] of items.entries()) {
@@ -136,9 +137,11 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
         result.failed.push({ key, name: item.name, error })
         continue
       }
+      const kept = new Set<string>()
       try {
         // Another window may have brought it while this one waited.
-        const ours = stateOf(item, takenOf(item, ledger)) === 'same' ? item.ours! : await item.take(step)
+        const ours = stateOf(item, takenOf(item, ledger)) === 'same' ? item.ours!
+          : await item.take({ step, kept, warn: note => warnings.add(item.name + ': ' + note) })
         await record(({ taken, failed }) => {
           if (item.was) delete taken[keyOf(item.kind, item.was)]
           taken[key] = { theirs: item.theirs, ours }
@@ -146,8 +149,11 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
         })
         result.brought.push(key)
       } catch (error) {
-        if (error instanceof ChangedCopy) (result.review ??= []).push(key)
-        const failure = { name: item.name, ...explain(error) }
+        if (kept.size || error instanceof ChangedCopy) (result.review ??= []).push(key)
+        const reason = explain(error)
+        const failure = { name: item.name, ...reason, ...(kept.size && {
+          partial: true as const, error: [...kept, reason.error].join(' '),
+        }) }
         result.failed.push({ key, ...failure })
         await record(({ failed }) => { failed[key] = failure })
       }
@@ -157,6 +163,7 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
       await record(({ failed }) => { delete failed[key] })
     }
     await record(kept => { Object.assign(kept, { offered: true, left: 0 }) })
+    if (warnings.size) result.warning = [...warnings].join(' ')
     progress({ source, done: items.length, total: items.length, name: '' })
     return result
   })

@@ -81,11 +81,11 @@ export async function findFiles(context: Context, places: Place[], failed: Faile
         kind, id, name: kind === 'instructions' ? id : id.replace(/\.md$/i, ''), description: await describe(about),
         theirs: theirPrint, leadsBack, off,
         ours,
-        async take(step) {
-          await copyTree(from, to, { step, async check(copy) {
+        async take(report) {
+          await copyTree(from, to, { report, async check(copy) {
             if ((await readTree(copy, context)).print !== theirPrint || await current() !== ours) throw new ChangedCopy()
           } })
-          return (await readTree(to, context)).print
+          return theirPrint
         },
       })
     } catch (error) {

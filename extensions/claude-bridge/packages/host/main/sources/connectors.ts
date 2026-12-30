@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto'
 import { resolveEnvVars } from '../mcp/discovery'
 import { changeOwn, readOwn } from '../own-files'
+import { changeTogether } from './paired'
 import { assertCopy, field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 
 export interface ConnectorFiles {
@@ -75,15 +76,14 @@ function oneConnector({ mark, paths }: Context, signIns: SignIn[], name: string,
     signInAgain: (signIn.length > 0 && !signIn.some(({ mine }) => mine)) || undefined,
     theirs: mark(entry),
     ours: here === undefined ? undefined : mark(here),
-    async take() {
+    async take(report) {
       const moved = paths.moved(entry)
       assertCopy(mark, target, moved)
-      await changeOwn('connectors', own => {
+      await changeTogether(report, 'The connector was saved, but its sign-in registration was not.', 'connectors', own => {
         const servers = serversIn(own)
         assertCopy(mark, here, field(servers, name))
         put(servers, name, moved)
-      })
-      if (url) await takeRegistration(url, signIns)
+      }, url ? () => takeRegistration(url, signIns) : undefined)
       return mark(moved)
     },
   }
@@ -136,16 +136,19 @@ function findAgreements({ mark }: Context, { settings, connectors }: ConnectorFi
     notes: [ ...agreements('All folders', objectOf(theirs.user)),
       ...Object.entries(folders).flatMap(([folder, values]) => agreements(folder, objectOf(values))) ],
     theirs: mark(theirs), ours: mark(here) === none ? undefined : mark(here),
-    async take() {
-      if (Object.keys(objectOf(theirs.user)).length) await changeOwn('settings', own => {
+    async take(report) {
+      const everywhere = Object.keys(objectOf(theirs.user)).length ? () => changeOwn('settings', own => {
         assertCopy(mark, here.user, pick(own, AGREED_EVERYWHERE))
         Object.assign(own, theirs.user)
-      })
-      await changeOwn('connectors', (own) => {
-        assertCopy(mark, here.projects, of({}, own.projects, folders).projects)
-        const projects = inside(own, 'projects')
-        for (const [folder, agreed] of Object.entries(folders)) Object.assign(inside(projects, folder), agreed)
-      })
+      }) : undefined
+      // Keep the project file's queue until the broader permission commits or rolls back.
+      if (!Object.keys(folders).length) await everywhere?.()
+      else await changeTogether(report, 'Folder permissions were saved. All-folder permissions were not saved.',
+        'connectors', own => {
+          assertCopy(mark, here.projects, of({}, own.projects, folders).projects)
+          const projects = inside(own, 'projects')
+          for (const [folder, agreed] of Object.entries(folders)) Object.assign(inside(projects, folder), agreed)
+        }, everywhere)
       return mark(theirs)
     },
   }]
