@@ -205,8 +205,7 @@ export function JsonlViewer(): JSX.Element {
           {list}
           <ImageProgress tabId={currentTabId} />
           <CompactionProgress tabId={currentTabId} />
-          {/* Room to scroll past the last message: its edge is not pinned to the input bar. */}
-          <div aria-hidden="true" style="height:20px;flex-shrink:0" />
+          <div aria-hidden="true" class={styles.tail} />
           {liveSegment && <MissedRows tabId={currentTabId} />}
         </div>
       </ArchiveEdge.Provider>
