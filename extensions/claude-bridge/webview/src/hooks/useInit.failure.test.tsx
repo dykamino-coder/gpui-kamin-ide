@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
+vi.mock('../lib/webview-api', async original => ({ ...await original<typeof import('../lib/webview-api')>(), isBrowserHost: () => true }))
 import { useInit } from './useInit'
 import { initFailure, initializing } from '../signals/ui'
 import { tabs, activeTabId } from '../signals/tabs'

@@ -1,8 +1,8 @@
 import { signal } from '@preact/signals'
 import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
-import { showToast } from '../signals/toasts'
 import { ownErrors } from './own-errors'
+import { tellOfPins } from './tabs-notice'
 import { readBeforeSave, savedTabsRead, savedTabsWereRead } from './tabs-read'
 
 const SAVE_DEBOUNCE_MS = 200
@@ -27,7 +27,7 @@ const update = (patch: Partial<typeof tabsPersistState.value>): void => {
 /** The saved pins and order could not be read at start-up. */
 export function failTabsRestore(reason: string): void {
   update({ restoreError: reason })
-  showToast({ type: 'error', title: 'Pinned sessions and order were not restored', message: reason, duration: 0 })
+  tellOfPins('Pinned sessions and order were not restored', reason)
 }
 
 async function saveNow(): Promise<void> {
@@ -51,7 +51,7 @@ async function saveNow(): Promise<void> {
   }
   // One notice per failure episode; the state carries it until a save succeeds.
   if (state.saveError === null && (state.restoreError === null || savedTabsWereRead())) {
-    showToast({ type: 'error', title: 'Pinned sessions and order are not saved', message: error, duration: 0 })
+    tellOfPins('Pinned sessions and order are not saved', error)
   }
   update({ saveError: error })
   if (retryTimer) clearTimeout(retryTimer)

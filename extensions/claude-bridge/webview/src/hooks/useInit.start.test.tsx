@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi, StartState } from '@kamin/bridge-contracts/types'
 
 vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
+vi.mock('../lib/webview-api', async original => ({ ...await original<typeof import('../lib/webview-api')>(), isBrowserHost: () => true }))
 import { useInit } from './useInit'
 import { askStartState, takeStartReplay } from '../lib/start-state'
 import { filePanelSplit, initFailure, initializing, hasToken } from '../signals/ui'
