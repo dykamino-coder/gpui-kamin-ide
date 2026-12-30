@@ -23,7 +23,7 @@ type RestoredTab = Pick<
   | 'workspacePermission'
   | 'permissionSelection'
   | 'dormant'
-> & { nativeId?: string }
+> & { nativeId?: string; off?: boolean }
 interface Snapshot {
   parent: number
   generation: number
@@ -98,17 +98,17 @@ export class NativeRespawnState {
       // A native disconnect/delete during the outage takes precedence.
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue
       // The journal's engine and model replace the profile's even when unset.
-      // A dormant tab stays dormant across a child respawn: it attaches only
-      // when the user acts in it, not because the child was replaced.
+      // Nothing attaches because the child was replaced: a chat comes back when
+      // it is on the screen, one the person disconnected when they ask for it.
       openSessionRecord(
         this.tm,
         cfg,
         sessionRecordOf(tab, 'replace'),
         {
           background: true,
-          dormant: tab.dormant === true,
+          dormant: tab.dormant === true || (!tab.off && tab.id !== saved.activeTabId),
           toRead: tab.id !== saved.activeTabId,
-          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
+          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt, manuallyDisconnected: tab.off === true },
         },
       )
       if (tab.nativeId) {
@@ -150,6 +150,7 @@ export class NativeRespawnState {
             workspacePermission,
             permissionSelection,
             dormant,
+            manuallyDisconnected,
           }) => ({
             effort,
             id,
@@ -163,6 +164,7 @@ export class NativeRespawnState {
             workspacePermission,
             permissionSelection: permissionSelection && { ...permissionSelection },
             dormant,
+            off: manuallyDisconnected,
             model: model ?? this.tm.getTab(id)?.config.model,
             nativeId: this.tabToNative.get(id),
           }),

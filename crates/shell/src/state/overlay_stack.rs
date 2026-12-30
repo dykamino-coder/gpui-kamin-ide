@@ -38,6 +38,24 @@ impl RootView {
             !menu_open || crate::web::covered_by_overlay(spot.pointer[0], spot.pointer[1])
         });
 
+        // The height of a head is that of a panel's.
+        let chats = |s: crate::web::page_head::foot::Standing| {
+            let [x, y, w, h] = s.place;
+            crate::ui::toasts::stand::Chat {
+                view: s.view,
+                x,
+                y,
+                w,
+                h,
+                head: kamin_metrics::PANEL_HEAD,
+                foot: s.foot,
+            }
+        };
+        let notes = self.toasts.len();
+        let standing = (notes > 0).then(crate::web::page_head::foot::on_screen);
+        let chats: Vec<_> = standing.into_iter().flatten().map(chats).collect();
+        self.toast_stand.corner(notes, [vw, vh], &chats);
+
         // Снимки состояний для стендов.
         crate::overlay::diag_states::publish_states(self);
 

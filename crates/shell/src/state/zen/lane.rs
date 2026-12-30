@@ -14,7 +14,8 @@ use kamin_metrics::{RADIUS_ITEM, RIGHT_RAIL_WIDTH as WIDTH, gap};
 use kamin_theme::Palette;
 
 const MARK: f32 = 6.0;
-/// The mark of a chat with a problem: the sign of the list and the tabs.
+/// The mark of a chat with a problem, the sign of the list and the tabs: as large
+/// as this, or as its column leaves a gap to the next one.
 const ALERT: f32 = 12.0;
 /// The small canvas starts this far inside of the sheet, and the thumb.
 const SIDE: f32 = 12.0;
@@ -46,8 +47,9 @@ impl RootView {
         };
         let marks = self.zen.stand.iter().map(|(id, place)| {
             let Place { x, y, w, h } = *place;
+            let narrow = (WIDTH - 2.0 * SIDE) / (width - WIDTH);
             let at = |side: f32| {
-                let across = (x + w / 2.0) / (width - WIDTH) * (WIDTH - 2.0 * SIDE);
+                let across = (x + w / 2.0) * narrow;
                 div()
                     .absolute()
                     .left(px(SIDE + across - side / 2.0))
@@ -55,7 +57,8 @@ impl RootView {
             };
             let chat = chat(id);
             if chat.is_some_and(|chat| problem(chat).is_some()) {
-                return at(ALERT).child(alert(ALERT, p));
+                let side = (w * narrow - 1.0).floor().clamp(MARK, ALERT);
+                return at(side).child(alert(side, p));
             }
             at(MARK).size(px(MARK)).rounded(px(2.0)).bg(chat
                 .and_then(|chat| own_color(chat, p))

@@ -50,20 +50,31 @@ pub(crate) fn request_view(client: &WsClient, id: &str) {
         super::rpc::request_on(
             client,
             "kamin:webviewView:resolve",
-            vec![serde_json::json!(id)],
+            vec![
+                serde_json::json!(id),
+                serde_json::Value::Null,
+                (!crate::web::is_awake(id)).into(),
+            ],
         );
         return;
     }
     request.run(|| {
+        // A new host knows nothing of the pages that went to sleep before it.
+        let hidden = !crate::web::is_awake(id);
         client
             .request(
                 "kamin:webviewView:resolve",
                 vec![
                     serde_json::json!(id),
                     super::webview_state::for_provider(&key),
+                    hidden.into(),
                 ],
             )
-            .map(|_| ())
+            .map(|_| {
+                if crate::web::is_awake(id) == hidden {
+                    crate::web::notify_view_state(id, hidden);
+                }
+            })
     });
 }
 

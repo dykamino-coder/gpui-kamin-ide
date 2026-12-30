@@ -265,8 +265,7 @@ pub(crate) fn dispose(id: &str) {
     browsers::dispose(id);
 }
 
-#[cfg(test)]
-pub(crate) use visibility::notify_view_state;
+pub(crate) use visibility::{is_awake, notify_view_state};
 pub(crate) use {browsers::dispose_owner, handoff::dispose_then};
 
 /// Завершение обратного RPC относится только к тому же владельцу и документу.

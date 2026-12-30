@@ -188,6 +188,10 @@
   window.acquireVsCodeApi=function(){return api};
   // Many chats stand on one canvas: they open together, and one with nothing to
   // scroll gives the wheel back.
+  // How high the part for writing is: a note of the program keeps clear of it.
+  window.__kaminFoot=function(px){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminFoot:px,__view:V,document:d})}).catch(function(){});
+  };
   if(V.indexOf('claudeBridgeChat.')===0)window.__kaminStands=function(){
     fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminStands:true,__view:V,document:d})}).catch(function(){});
   };
