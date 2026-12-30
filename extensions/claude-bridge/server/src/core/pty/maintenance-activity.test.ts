@@ -51,6 +51,15 @@ function fixture() {
   return { session, activity, reload, write }
 }
 
+it('ignores the Windows process title at startup and still reports CLI work', () => {
+  const { session, activity } = fixture()
+  reportConsoleActivity(session, '\x1b]0;C:\\Program Files\\Runtime\\node.exe\x07')
+  expect(activity).toEqual([])
+  expect(session.sessionTitle).toBeUndefined()
+  reportConsoleActivity(session, '\x1b]0;Running\x07')
+  expect(activity).toEqual([expect.objectContaining({ isWorking: true, rawTitle: 'Running' })])
+})
+
 it('a published skill change uses the actual driver routes and makes no chat look busy', () => {
   const chats = (['claude', 'antigravity', 'codex'] as const).map((engine) => {
     const { session, activity, write } = fixture()
