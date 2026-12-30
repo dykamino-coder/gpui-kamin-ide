@@ -10,11 +10,14 @@
 //!
 //! The choice itself travels as an event, and a key may come before it is
 //! handled. From the press on (`expect`) the keys wait for what it turns out to be.
+//!
+//! A page that does not exist yet cannot have the keyboard. The window has it then,
+//! and gives the keys here (`root_key`).
 
 mod rules;
 
 use cef::ImplBrowserHost;
-use rules::{Left, State, left};
+use rules::{Left, State, TO_COME, left};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 enum Key {
@@ -64,6 +67,10 @@ pub(crate) fn begin(view: &str, chat: &str) {
 /// A press that may choose a chat. `decided` has to follow it.
 pub(crate) fn expect() -> u64 {
     state().expect()
+}
+
+pub(crate) fn waits() -> bool {
+    state().waits()
 }
 
 pub(crate) fn decided(press: u64) {
@@ -120,6 +127,25 @@ pub(in crate::web) fn key(view: &str, event: cef::KeyEvent) {
 /// Composed text for the page `view`.
 pub(in crate::web) fn text(view: &str, put: impl FnOnce(&cef::BrowserHost) + Send + 'static) {
     send(view, Key::Text(Box::new(put)));
+}
+
+/// A key the window got: true, when it is for the chat that is still to come.
+pub(crate) fn root_key(stroke: &gpui::Keystroke) -> bool {
+    let ours = state().waits();
+    if ours {
+        crate::web::keyboard::key(TO_COME, stroke, false);
+        crate::web::keyboard::key(TO_COME, stroke, true);
+    }
+    ours
+}
+
+/// The same for text that comes without a key.
+pub(in crate::web) fn root_text(text: &str) {
+    if state().waits() {
+        for ch in text.chars() {
+            crate::web::typed::send_without_key(TO_COME, ch);
+        }
+    }
 }
 
 pub(in crate::web) fn drops_click(view: &str, up: bool) -> bool {

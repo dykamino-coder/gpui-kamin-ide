@@ -1,0 +1,19 @@
+//! The keyboard while no page has it: the root of the window owns it then.
+
+use gpui::{App, FocusHandle, Global, Window};
+
+struct Root(FocusHandle);
+
+impl Global for Root {}
+
+pub(crate) fn own_keys(root: &FocusHandle, cx: &mut App) {
+    cx.set_global(Root(root.clone()));
+}
+
+/// Takes the keyboard from the page or the element that has it.
+pub(crate) fn give_back_keys(window: &mut Window, cx: &mut App) {
+    super::blur_all();
+    if let Some(root) = cx.try_global::<Root>().map(|root| root.0.clone()) {
+        window.focus(&root, cx);
+    }
+}

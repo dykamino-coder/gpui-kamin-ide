@@ -51,8 +51,8 @@ impl RootView {
                     self.zen_front(&id);
                 } else if prev.as_ref().is_some_and(|pv| *pv != id) {
                     self.chat_comes(&id);
-                } else if prev.is_none() {
-                    self.keys_wait_for(&id);
+                } else {
+                    self.chat_again(prev.is_none(), &id);
                 }
                 if let Some(snap) = self.sessions.as_mut() {
                     snap.active_session_id = Some(id.clone());

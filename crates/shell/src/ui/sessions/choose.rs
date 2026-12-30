@@ -2,7 +2,7 @@
 
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
 use crate::host_link::ShellEvent;
-use crate::web::{focus_mounted_view, held};
+use crate::web::{focus_mounted_view, give_back_keys, held};
 use gpui::{App, Window};
 use smol::channel::Sender;
 
@@ -18,8 +18,11 @@ pub(crate) fn choose(
 ) {
     let press = held::expect();
     // In the Zen mode the chat has a page of its own.
-    if !focus_mounted_view(&chat_view_of(id), window, cx) {
-        focus_mounted_view(CHAT_VIEW_ID, window, cx);
+    if !focus_mounted_view(&chat_view_of(id), window, cx)
+        && !focus_mounted_view(CHAT_VIEW_ID, window, cx)
+    {
+        // The program has just started: the page is still to come.
+        give_back_keys(window, cx);
     }
     let _ = tx.try_send(event);
     let _ = tx.try_send(ShellEvent::Chosen(press));

@@ -22,8 +22,11 @@ pub(super) fn left(code: i32, modifiers: u32) -> Option<u32> {
     }
 }
 
+/// The page a key is for while the page of the chosen chat does not exist yet.
+pub(super) const TO_COME: &str = "";
+
 fn is_chat(view: &str) -> bool {
-    view == CHAT_VIEW_ID || chat_of(view).is_some()
+    view == CHAT_VIEW_ID || view == TO_COME || chat_of(view).is_some()
 }
 
 pub(super) struct Held<K> {
@@ -81,6 +84,11 @@ impl<K: Left> State<K> {
     pub(super) fn expect(&mut self) -> u64 {
         self.presses.0 += 1;
         self.presses.0
+    }
+
+    /// The person has chosen a chat that is not there yet, or may have.
+    pub(super) fn waits(&self) -> bool {
+        self.presses.0 > self.presses.1 || self.presses.0 > 0 && self.held.is_some()
     }
 
     /// The press is handled: the keys since go to the chat it chose. The others

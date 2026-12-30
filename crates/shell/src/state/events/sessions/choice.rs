@@ -23,6 +23,16 @@ impl RootView {
         crate::web::held::begin(CHAT_VIEW_ID, chat);
     }
 
+    /// The active chat is chosen: its page may not be there yet.
+    pub(super) fn chat_again(&mut self, first: bool, chat: &str) {
+        if first {
+            self.keys_wait_for(chat);
+        }
+        if crate::web::held::waits() {
+            self.pending_keyboard_view = Some(CHAT_VIEW_ID.to_owned());
+        }
+    }
+
     pub(super) fn keys_wait_for_active(&self) {
         let snap = self.sessions.as_ref();
         if let Some(chat) = snap.and_then(|snap| snap.active_session_id.as_ref()) {

@@ -129,8 +129,9 @@ pub(crate) fn commit(id: &str, text: &str) {
     });
 }
 
-/// Give the focused page an input handler for this frame.
-pub(super) fn register(
+/// Give the focused page an input handler for this frame. Without an id: the
+/// window itself, a chosen chat may be on its way (`focus/held.rs`).
+pub(crate) fn register(
     id: &str,
     focus: &gpui::FocusHandle,
     bounds: Bounds<Pixels>,
@@ -203,6 +204,9 @@ impl InputHandler for PageText {
         _: &mut Window,
         _: &mut App,
     ) {
+        if self.id.is_empty() {
+            return super::held::root_text(text);
+        }
         commit(&self.id, text);
     }
 
@@ -214,7 +218,9 @@ impl InputHandler for PageText {
         _: &mut Window,
         _: &mut App,
     ) {
-        compose(&self.id, text, selected.map(|range| range.end));
+        if !self.id.is_empty() {
+            compose(&self.id, text, selected.map(|range| range.end));
+        }
     }
 
     fn unmark_text(&mut self, _: &mut Window, _: &mut App) {

@@ -1,4 +1,4 @@
-use super::{CHAT_VIEW_ID as PAGE, Left, State, left};
+use super::{CHAT_VIEW_ID as PAGE, Left, State, TO_COME, left};
 use crate::web::input::{FLAG_CTRL, FLAG_SHIFT};
 
 /// `!` is a key that means nothing once the chat was left.
@@ -159,4 +159,19 @@ fn in_zen_the_keys_wait_for_the_page_of_the_chosen_chat() {
     );
     assert_eq!(state.arrived("b"), ['x']);
     assert_eq!(state.keep(&own("a"), 'y'), Some('y'));
+}
+
+#[test]
+fn a_page_that_does_not_exist_yet_gets_what_the_window_was_given() {
+    let mut state = State::new();
+    state.begin(PAGE, "a");
+    assert!(!state.waits(), "the start alone is no choice of the person");
+    let press = state.expect();
+    assert!(state.waits());
+    assert_eq!(state.keep(TO_COME, 'x'), None);
+    state.begin(PAGE, "b");
+    assert!(state.decided(press).is_empty());
+    assert_eq!(state.keep(TO_COME, 'y'), None);
+    assert_eq!(comes(&mut state), "xy");
+    assert!(!state.waits());
 }

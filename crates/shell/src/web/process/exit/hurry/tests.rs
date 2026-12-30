@@ -16,9 +16,10 @@ fn a_background_thread_ends_as_an_ordinary_one() {
         let _ = ends.recv();
     });
     let thread = told.recv().unwrap();
-    assert!(base(thread) < ORDINARY);
+    let ordinary = base(unsafe { GetCurrentThreadId() });
+    assert!(base(thread) < ordinary);
     now();
-    assert!(base(thread) >= ORDINARY);
+    assert_eq!(base(thread), ordinary);
     drop(end);
     worker.join().unwrap();
 }
