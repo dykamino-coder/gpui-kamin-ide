@@ -158,9 +158,8 @@ fn main() {
                 window_bounds: Some(window_bounds),
                 display_id,
                 focus: startup::focus(),
-                // Нативный хедер убит: frameless, титлбар рисуем сами
-                // (ui/titlebar). Заголовок всё равно задаём — им подписаны
-                // строки диспетчера задач и Alt+Tab.
+                // Frameless: титлбар рисуем сами (ui/titlebar), а заголовком
+                // подписаны строки диспетчера задач и Alt+Tab.
                 titlebar: Some(TitlebarOptions {
                     title: Some("KaminADE".into()),
                     appears_transparent: true,
@@ -198,6 +197,7 @@ fn main() {
                 // Заказы перерисовки на приход кадров CEF адресуем ЭТОМУ вью:
                 // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
                 web::attach_window(view.clone(), window, cx);
+                startup::waiting::opened(window);
                 // Фон окна рисует корневой канвас `RootView`: фон `Root`
                 // перекрывал бы его собственный слой (0.7.1: `Root` — `Styled`,
                 // свой стиль ложится поверх фона темы).

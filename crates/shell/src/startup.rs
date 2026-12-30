@@ -4,10 +4,14 @@ use crate::{actions, assets, theme_sync};
 
 mod ahead;
 mod gpu;
+pub(crate) mod waiting;
 pub use ahead::begin as begin_ahead;
 pub use gpu::run;
 #[cfg(windows)]
 pub use gpu::window_adapter_luid;
+
+/// The font of the interface.
+static GEIST: &[u8] = include_bytes!("../assets/fonts/Geist-Variable.ttf");
 
 // Шелл не зависит от HTML-движка: окружение читает собственный host запуска.
 #[allow(
@@ -44,9 +48,7 @@ pub fn configure(cx: &mut gpui::App) {
     // (апстрим: family «96pt ExtraBold», STAT-синтез — см. память).
     cx.text_system()
         .add_fonts(vec![
-            std::borrow::Cow::Borrowed(
-                include_bytes!("../assets/fonts/Geist-Variable.ttf").as_slice(),
-            ),
+            std::borrow::Cow::Borrowed(GEIST),
             std::borrow::Cow::Borrowed(
                 include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf").as_slice(),
             ),

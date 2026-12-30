@@ -47,10 +47,20 @@ impl Left for Key {
     }
 }
 
-static STATE: Mutex<State<Key>> = Mutex::new(State::new());
-
 fn state() -> MutexGuard<'static, State<Key>> {
-    STATE.lock().unwrap_or_else(PoisonError::into_inner)
+    #[cfg(not(test))]
+    static STATE: Mutex<State<Key>> = Mutex::new(State::new());
+    // Every test is a program of its own: a chat one of them opens is not awaited
+    // by the windows of the others.
+    #[cfg(test)]
+    thread_local! {
+        static STATE: &'static Mutex<State<Key>> = Box::leak(Box::new(Mutex::new(State::new())));
+    }
+    #[cfg(test)]
+    let state = STATE.with(|state| *state);
+    #[cfg(not(test))]
+    let state = &STATE;
+    state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn press_all(view: &str, keys: Vec<Key>) {

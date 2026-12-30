@@ -36,8 +36,12 @@ pub(super) fn picture(pixels: RgbaImage) -> Arc<RenderImage> {
 }
 
 pub(super) fn read(look: &Look, dark: bool) -> Option<Arc<RenderImage>> {
+    pixels(look, dark).map(picture)
+}
+
+pub(super) fn pixels(look: &Look, dark: bool) -> Option<RgbaImage> {
     let file = std::fs::read(path(dark)).ok()?;
-    unpack(&file, &source(look, dark)).map(picture)
+    unpack(&file, &source(look, dark))
 }
 
 pub(super) fn write(look: &Look, dark: bool, pixels: &RgbaImage) {

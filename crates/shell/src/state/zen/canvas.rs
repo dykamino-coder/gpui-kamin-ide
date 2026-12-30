@@ -48,8 +48,7 @@ impl RootView {
             self.zen.reveal = self.zen_kept(active.clone());
         }
         self.zen.size = (w, h);
-        let all = order.iter().map(|id| chat_view_of(id)).collect();
-        self.zen_keeps(all);
+        self.zen_keeps(order.iter().map(|id| chat_view_of(id)).collect());
         self.zen.stand = order.into_iter().zip(laid.chats).collect();
         self.zen_reveal(h, laid.height);
         self.zen.scroll_within(laid.height - h);
@@ -60,8 +59,9 @@ impl RootView {
                 stand.any(|(chat, place)| chat == id && place.seen(top, h))
             };
             self.zen.typing = active.filter(seen);
-            if self.zen.typing.is_none() {
-                crate::web::held::leave();
+            match &self.zen.typing {
+                Some(id) => crate::web::held::begin(&chat_view_of(id), id),
+                None => crate::web::held::leave(),
             }
         }
         let now = Instant::now();

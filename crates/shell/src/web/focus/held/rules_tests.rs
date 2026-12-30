@@ -165,7 +165,7 @@ fn in_zen_the_keys_wait_for_the_page_of_the_chosen_chat() {
 fn a_page_that_does_not_exist_yet_gets_what_the_window_was_given() {
     let mut state = State::new();
     state.begin(PAGE, "a");
-    assert!(!state.waits(), "the start alone is no choice of the person");
+    assert!(state.waits(), "the program starts with an open chat");
     let press = state.expect();
     assert!(state.waits());
     assert_eq!(state.keep(TO_COME, 'x'), None);
