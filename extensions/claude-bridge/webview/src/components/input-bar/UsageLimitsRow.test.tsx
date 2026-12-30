@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submitText: vi.fn() }) }))
 
+import { rememberCost } from '../../lib/recent-cost'
+import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { UsageLimitsRow, ROW_HEIGHT } from './UsageLimitsRow'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { setTabUsage, usageByTab } from '../../signals/session-usage'
+import { setTabCost, setTabUsage, usageByTab } from '../../signals/session-usage'
 import type { SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
 const claudeUsage = (): SessionUsage => ({
@@ -51,6 +53,30 @@ describe('status row under the chat input', () => {
     act(() => { setTabUsage('t1', claudeUsage()) })
     expect(row().textContent).toContain('7d')
     expect(row().getAttribute('style')).toBe(before)
+  })
+
+  it('keeps the last whole-journal total across a new tab id until the server replaces it', () => {
+    const chat = { id: 'old', account: 'a', conversationId: 'history', engine: 'claude' } as TabInfo
+    rememberCost(chat, { cost: 3.33, engineCosts: [] })
+    const reopen = (account: string) => {
+      tabs.value = [{ ...chat, id: 'new', account, dormant: true }]
+      activeTabId.value = 'new'
+    }
+    try {
+      jsonlEntriesByTab.value = new Map([['new', [{ _pos: 7000, type: 'assistant',
+        message: { role: 'assistant', model: 'claude-opus-4-6', usage: { input_tokens: 100000 } } } as never]]])
+      reopen('a')
+      act(() => { render(<UsageLimitsRow />, container) })
+      expect(row().textContent).toContain('$3.33')
+      act(() => { reopen('other') })
+      expect(row().textContent).not.toContain('$')
+      act(() => { reopen('a'); setTabCost('new', { cost: 3.63, engineCosts: [] }) })
+      expect(row().textContent).toContain('$3.63')
+    } finally {
+      localStorage.removeItem('kbridge.costs.v1')
+      jsonlEntriesByTab.value = new Map()
+      setTabCost('new', null)
+    }
   })
 
   it('a chat on ChatGPT does not show the Claude plan windows and says it has no plan data', () => {
