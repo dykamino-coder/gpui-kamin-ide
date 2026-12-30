@@ -142,9 +142,19 @@ export class TabStart<S extends TabSocket> {
   }
 
   /** The chat has a session, or sleeps on the server. */
-  opened(engineRuns: boolean): void {
-    this.toRead = this.asleep = false
-    if (engineRuns) this.opensAsleep = false
+  opened(frame: { type: 'session:created'; cliPending?: boolean } | { type: 'session:started' | 'session:restarted' }): void {
+    this.tab.hibernating = false
+    // A socket can drop after the history arrives but before the sleep confirmation.
+    if (frame.type !== 'session:created' || !frame.cliPending) this.toRead = false
+    this.asleep = false
+    if (frame.type !== 'session:created') this.opensAsleep = false
+  }
+
+  /** A visible chat can still be asleep. Carry that choice across socket loss,
+   *  even when the server put a running chat to sleep after an idle interval. */
+  sleepChanged(state: 'asleep' | 'waking' | 'awake'): void {
+    this.tab.hibernating = state !== 'awake'
+    this.toRead = state === 'asleep'
   }
 
   /** The chat's engine refused its start, or ended. A pick of another engine does not
