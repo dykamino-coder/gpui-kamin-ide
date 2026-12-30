@@ -93,7 +93,7 @@ function events<S extends TabSocket>(tab: TabSession<S>): HandlerEvents {
     noteEngines: (engines) => {
       if (engines.length) tabHooks.engines = engines
     },
-    trackActivityForIdle: (rawTitle, isWorking, hookDriven) => idle.track(rawTitle, isWorking, hookDriven),
+    trackActivityForIdle: (...args) => idle.track(...args),
     noteReplayComplete: () => {
       idle.noteReplayComplete()
       tab.left.read()

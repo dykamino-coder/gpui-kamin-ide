@@ -6,7 +6,7 @@ import type { CliState } from './cli-state'
 import type { CliSubmissions } from './cli-submissions'
 import { inputActivity } from './input-activity'
 import { receiptWindow } from './receipt-window'
-import { setSessionPromptReady } from './session-input-coordinator'
+import { maintenanceLine, setSessionPromptReady } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { sessionPolicyChanged } from './session-use'
 
@@ -41,7 +41,7 @@ export class CliActivity {
       type: 'session:activity',
       sessionId: session.id,
       hookDriven: true,
-      isWorking,
+      isWorking: isWorking && !maintenanceLine(session, turnOpen),
       waiting,
       // The chat queue accepts the first message while the terminal guard still waits for a composer.
       promptReady: promptReady || (delivery.queue && screen === 'busy' && state.pristinePrompt()),
