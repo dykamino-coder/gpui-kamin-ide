@@ -13,6 +13,7 @@ impl RootView {
         p: &'static Palette,
         window: &mut Window,
         viewport_w: f32,
+        cx: &gpui::Context<Self>,
     ) -> AnyElement {
         let zen = self.zen_shown();
         let sidebar_shown = !zen && (self.layout.sidebar_visible || self.cz.customize_open);
@@ -27,6 +28,8 @@ impl RootView {
                 sidebar_shown,
                 room,
                 zen,
+                zen_console: self.zen.console,
+                switch_width: self.zen.switch.show(zen, window, cx),
                 layout_popover_open: self.layout_popover,
                 style_open: self.style_window,
                 tx: self.tx.clone(),

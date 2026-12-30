@@ -33,7 +33,7 @@ export function useTerminalResize({
     // between the two widths. Skip fit+resize whenever the container is hidden.
     const isVisible = (): boolean => {
       const c = containerRef.current
-      return !!c && c.clientWidth > 0 && c.clientHeight > 0
+      return !document.hidden && !!c && c.clientWidth > 0 && c.clientHeight > 0
     }
 
     const observer = new ResizeObserver(() => {
@@ -72,7 +72,7 @@ export function useTerminalResize({
       if (consoleWhole(tabId) || !terminal || !isVisible() || terminal.cols <= 2) return
       const { cols, rows } = terminal
       tellSize(cols - 1, rows)
-      setTimeout(() => tellSize(cols, rows), 150)
+      setTimeout(() => { if (terminalRef.current === terminal && isVisible()) tellSize(cols, rows) }, 150)
     }
     // The 9000ms attempt covers a reconnect's fresh CLI cold-spawn (the PTY is
     // respawned + `--resume`d, which can take several seconds to first paint) so

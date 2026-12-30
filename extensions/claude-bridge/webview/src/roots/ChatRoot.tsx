@@ -26,6 +26,7 @@ import { CliPanelNotice } from '../components/chat-header/CliPanelNotice'
 import { PluginUpdateNotice } from '../components/chat-header/PluginUpdateNotice'
 import { CliLinkNotice } from '../components/chat-header/CliLinkNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
+import { ZenBody } from '../components/terminal/ZenBody'
 import { InputBar } from '../components/input-bar/InputBar'
 import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
@@ -111,15 +112,18 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
     <Fragment>
       <div style={COLUMN}>
         <ChatHeaderStrip />
-        <ContentArea navigation={<ConversationSegmentTabs />}>
-          <ChatPanelContents />
-        </ContentArea>
-        <LiveLoopWarning bridge={bridge} tabId={tabId} />
-        <CliPanelNotice bridge={bridge} tabId={tabId} />
-        <PluginUpdateNotice tabId={tabId} />
-        <CliLinkNotice tabId={tabId} />
-        <WidgetsPanel />
-        <InputBar>{aboveInput}</InputBar>
+        <ZenBody tabId={tabId} feed={
+          <ContentArea navigation={<ConversationSegmentTabs />}>
+            <ChatPanelContents />
+          </ContentArea>
+        }>
+          <LiveLoopWarning bridge={bridge} tabId={tabId} />
+          <CliPanelNotice bridge={bridge} tabId={tabId} />
+          <PluginUpdateNotice tabId={tabId} />
+          <CliLinkNotice tabId={tabId} />
+          <WidgetsPanel />
+          <InputBar>{aboveInput}</InputBar>
+        </ZenBody>
       </div>
       {overlays}
     </Fragment>
