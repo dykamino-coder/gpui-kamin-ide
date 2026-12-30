@@ -158,6 +158,12 @@ pub(crate) fn last_size(id: &str) -> Option<(f32, f32)> {
     (w > 1.0 && h > 1.0).then_some((w, h))
 }
 
+/// Where the page was drawn last: x, y, width and height in the window.
+pub(super) fn place(id: &str) -> Option<[f32; 4]> {
+    let ViewRect { x, y, w, h, .. } = ORIGINS.lock().ok()?.get(id).copied()?;
+    Some([x, y, w, h])
+}
+
 pub(crate) fn window_point(id: &str, vx: i32, vy: i32) -> Option<(f32, f32)> {
     let rect = ORIGINS.lock().ok()?.get(id).copied()?;
     Some(rect.to_window(vx as f32, vy as f32))

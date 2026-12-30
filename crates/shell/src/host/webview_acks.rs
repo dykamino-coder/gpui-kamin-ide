@@ -31,21 +31,25 @@ pub(crate) fn forward(value: &Value) -> &'static str {
     "ok"
 }
 
-/// What a page says about the canvas it stands on: it had nothing to scroll
-/// under the pointer, or its chat is there. Not worth the ordered queue either:
-/// a lost turn of the wheel is turned again, a chat not named is waited for
-/// only so long.
-pub(super) fn canvas(value: &Value) -> Option<ZenEvent> {
-    if let Some(down) = value["__kaminWheel"].as_f64() {
-        return Some(ZenEvent::Wheel(down.clamp(-2000.0, 2000.0) as f32));
-    }
+/// What a page says about its place on the screen: how high its part for writing
+/// is, that it had nothing to scroll under the pointer, that its chat is there.
+/// Not worth the ordered queue either: a lost turn of the wheel is turned again,
+/// a chat not named is waited for only so long.
+pub(super) fn place(value: &Value) -> Option<&'static str> {
     let view = value["__view"].as_str()?;
-    (value["__kaminStands"] == true).then(|| ZenEvent::Stands(view.to_owned()))
-}
-
-pub(super) fn tell(event: ZenEvent) -> &'static str {
+    if let Some(high) = value["__kaminFoot"].as_f64() {
+        crate::web::page_head::foot::set(view, high);
+        return Some("ok");
+    }
+    let event = if let Some(down) = value["__kaminWheel"].as_f64() {
+        ZenEvent::Wheel(down.clamp(-2000.0, 2000.0) as f32)
+    } else if value["__kaminStands"] == true {
+        ZenEvent::Stands(view.to_owned())
+    } else {
+        return None;
+    };
     if let Some(tx) = crate::host_link::event_tx() {
         let _ = tx.try_send(crate::host_link::ShellEvent::Zen(event));
     }
-    "ok"
+    Some("ok")
 }

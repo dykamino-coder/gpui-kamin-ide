@@ -2,7 +2,7 @@
 
 use crate::host_link::ShellEvent;
 use crate::ui::session_tabs::Tx;
-use crate::ui::sessions::status_dot::waits_for_person;
+use crate::ui::sessions::status_dot::{problem, waits_for_person};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -22,9 +22,9 @@ pub(crate) fn leading(
     } else {
         "Pin session"
     };
-    // A waiting chat shows its mark in place of a fixed pin too: the pin comes
-    // back under the pointer, as on any other tab.
-    let pin_shown = s.pinned && !waits_for_person(s);
+    // A chat that waits or has a problem shows its mark in place of a fixed pin
+    // too: the pin comes back under the pointer, as on any other tab.
+    let pin_shown = s.pinned && !waits_for_person(s) && problem(s).is_none();
     let pin_id = s.id.clone();
     let pinned = s.pinned;
     let pin_tx = tx.clone();

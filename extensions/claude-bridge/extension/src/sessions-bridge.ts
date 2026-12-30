@@ -124,7 +124,7 @@ export class SessionsBridge {
     this.follow(tm.hooks, 'onSessionTitle', (tabId, title) => {
       if (title) update(tabId, { name: title })
     })
-    this.follow(tm.hooks, 'onStatus', (id, status) => this.indicators.status(id, status))
+    this.follow(tm.hooks, 'onStatus', (id, status) => this.indicators.status(id, status, tm.getConnection(id)?.getState().error))
     this.follow(tm.hooks, 'onActivity', (id, working, hooks) => this.indicators.activity(id, working, hooks))
     this.follow(tm.hooks, 'onAsking', (id, asks) => this.indicators.asking(id, asks))
     // One owner of membership: whoever closes a tab (strip, API, native session), its

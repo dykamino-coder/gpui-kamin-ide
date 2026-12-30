@@ -1,7 +1,8 @@
 // How a transcript says that the person stopped the turn, and that a new turn
 // began after it. Claude Code writes a user row of its own for the stop;
 // ChatGPT and Antigravity get a system note from Bridge.
-import { conversationRecordKind, type ConversationRecord } from './conversation-records.js'
+import { conversationContent, conversationRecordKind, type ConversationRecord } from './conversation-records.js'
+import { userText } from './transcript-roles.js'
 
 const CLAUDE = new Set(['[Request interrupted by user]', '[Request interrupted by user for tool use]'])
 const NOTE = 'Interrupted by user'
@@ -47,4 +48,20 @@ export function turnBounds(rows: readonly object[]): TurnBounds {
     } else if (conversationRecordKind(row) === 'human') asked = true
   }
   return { stopped: false, started: asked, finished }
+}
+
+const COMMAND = /<(?:command-name|local-command-stdout|local-command-stderr)>/
+
+/** What the console worked on, by the rows it wrote: a turn, or only a command of
+ *  its own (`/reload-skills` after the skills changed), which nobody waits for.
+ *  Undefined: the rows do not say. */
+export function workOf(rows: readonly object[]): 'turn' | 'command' | undefined {
+  let command = false
+  for (const one of rows) {
+    const row = one as ConversationRecord & { isSidechain?: unknown }
+    if (row.isSidechain) continue
+    if (row.type === 'assistant' || conversationRecordKind(row) === 'human') return 'turn'
+    command ||= COMMAND.test(userText(conversationContent(row)))
+  }
+  return command ? 'command' : undefined
 }

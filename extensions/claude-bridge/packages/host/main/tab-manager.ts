@@ -115,7 +115,10 @@ export class TabManager {
     const tab = this.open.byId.get(tabId)
     if (!tab) return
     this.open.show(tab)
-    if (!tab.waits && tab.connection.getExtendedState().status === 'disconnected') tab.connection.connect()
+    if (!tab.waits && tab.connection.getExtendedState().status === 'disconnected') {
+      tab.off = undefined
+      tab.connection.connect()
+    }
     this.open.tellSwitched(tabId)
   }
 
@@ -138,7 +141,10 @@ export class TabManager {
     if (tab.waits === 'syncing') tab.waits = undefined
     // Deletion ends the CLI without negotiating a transfer to another session.
     if (reason === 'delete') tab.connection.disconnect({ endSession: true })
-    else tab.connection.disconnectForRebind()
+    else {
+      tab.off = true
+      tab.connection.disconnectForRebind()
+    }
   }
 
   /** Connect a disconnected tab again; its stored config resumes the same conversation. */
@@ -146,6 +152,7 @@ export class TabManager {
     const tab = this.open.byId.get(tabId)
     if (!tab) return
     tab.waits = undefined
+    tab.off = undefined
     // disconnectTab ended the server session, so this resumes a BRAND-NEW PTY.
     // Every webview wipes the dead session's console screen: the terminal lives
     // in the Console tool's iframe, away from the Reconnect button. An automatic

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { turnBounds } from '../session/stopped-turn.js'
+import { turnBounds, workOf } from '../session/stopped-turn.js'
 
 const user = (text: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
 const answer = { type: 'assistant', message: { content: [{ type: 'text', text: 'Done' }] } }
@@ -36,4 +36,13 @@ it('without a stop only a message begins a turn', () => {
 it('a stopped agent and the words in a message are no stop of this chat', () => {
   expect(turnBounds([{ ...STOP, isSidechain: true }])).toEqual({ stopped: false, started: false, finished: false })
   expect(turnBounds([user('What does "[Request interrupted by user]" mean?')]).stopped).toBe(false)
+})
+
+it('tells a command of the console from a turn', () => {
+  const command = { type: 'system', subtype: 'local_command', content: '<command-name>/reload-skills</command-name>' }
+  const output = { type: 'system', subtype: 'local_command', content: '<local-command-stdout>Reloaded skills: 48</local-command-stdout>' }
+  expect(workOf([command, output])).toBe('command')
+  expect(workOf([command, user('Go')])).toBe('turn')
+  expect(workOf([{ ...user('Go'), isSidechain: true }])).toBeUndefined()
+  expect(workOf([{ type: 'attachment', attachment: { type: 'skill_listing' } }])).toBeUndefined()
 })

@@ -135,11 +135,11 @@ export class Webviews {
   /** Renderer asks to show a webview VIEW (its sidebar body mounted). Resolve it
    *  once: build a webview keyed by `viewId`, call the provider (which sets
    *  `.webview.html`), and route inbound messages/lifecycle via the panels Map. */
-  resolveView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null; key?: string }): void {
+  resolveView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null; key?: string }, hidden = false): void {
     if (!this.workspace.active()) return
     const registration = this.viewProviders.get(viewId)
     if (!registration) throw new Error(`Webview view provider not registered: ${viewId}`)
-    if (!this.mountedViews.has(viewId)) this.mountedViews.set(viewId, true)
+    if (hidden || !this.mountedViews.has(viewId)) this.mountedViews.set(viewId, !hidden)
     const stateKey = this.workspace.key(registration.extensionRoot, viewId, registration.extensionId)
     // No Rust snapshot is not a command to erase the provider's saved state.
     const project = this.workspace.projectOf(viewId)

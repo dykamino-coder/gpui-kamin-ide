@@ -62,7 +62,7 @@ export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 
 
   tabs.hooks.onSessionIdle = (tabId, rawTitle) => {
     if (onScreen(tabId)) return
-    spawnToast({ kind: 'finished', tabId, title: 'Session finished', message: `Tab «${nameOf(tabId, rawTitle)}» is ready.` })
+    spawnToast({ kind: 'finished', tabId, title: 'Session finished', message: `«${nameOf(tabId, rawTitle)}» has answered.` })
   }
 
   return {

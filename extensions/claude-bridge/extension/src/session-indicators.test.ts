@@ -20,3 +20,21 @@ it('a chat that waits unseen is marked in the strip once, and the mark goes with
   indicators.forget('tab', true)
   expect(patches().at(-1)).toEqual({ bridgeStatus: 'disconnected', bridgeWorking: false, bridgeAsks: false })
 })
+
+it('a problem comes with its reason and leaves with it', async () => {
+  sessions.updateSession.mockClear()
+  const indicators = new SessionIndicators(new Map([['tab', 'native']]))
+  const patches = () => (sessions.updateSession.mock.calls as unknown as Array<[string, { metadata: object }]>).map(([, { metadata }]) => metadata)
+  indicators.status('tab', 'error', 'Antigravity is signed out')
+  indicators.status('tab', 'error', 'Antigravity is signed out')
+  await Promise.resolve()
+  indicators.status('tab', 'connected', 'Antigravity is signed out')
+  await Promise.resolve()
+  indicators.status('tab', 'disconnected')
+  await Promise.resolve()
+  expect(patches()).toEqual([
+    { bridgeStatus: 'error', bridgeProblem: 'Antigravity is signed out' },
+    { bridgeStatus: 'connected', bridgeProblem: '' },
+    { bridgeStatus: 'disconnected' },
+  ])
+})

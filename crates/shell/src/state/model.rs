@@ -186,8 +186,8 @@ pub struct RootView {
     pub answered_toasts: std::collections::HashSet<String>,
     /// Владельцы тостов хоста: закрытие владельца снимает его тосты.
     pub toast_owners: crate::state::toast_owners::ToastOwners,
-    pub toast_timers:
-        std::collections::HashMap<String, std::sync::Arc<crate::ui::toasts::ToastTimer>>,
+    pub toast_timers: crate::ui::toasts::ToastTimers,
+    pub toast_stand: crate::ui::toasts::stand::Stand,
     /// Открытое контекст-меню веб-страницы (в теме, слой оверлеев).
     pub web_menu: Option<crate::ui::web_menu::WebMenuState>,
     /// Id строки/группы, для которой открыт hover-поповер действий. Anchor и
