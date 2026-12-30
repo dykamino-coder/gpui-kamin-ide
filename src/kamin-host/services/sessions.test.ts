@@ -88,6 +88,49 @@ describe("sessions service", () => {
     expect(snap.activeSessionId).toBe(snap.sessions[0]?.id)
   })
 
+  it("prefers an open sibling over both an earlier project and a closed sibling", () => {
+    sessions.newNoFolderSession()
+    const closed = sessions.newSessionInFolder("C:\\proj\\a")
+    const sibling = sessions.newSession()
+    const active = sessions.newSession()
+    sessions.deactivateSession(closed.id)
+    expect(sessions.deleteSession(active.id).activeSessionId).toBe(sibling.id)
+  })
+
+  it.each(["session", "project", "unpinned"])("removing the active %s skips closed pins in the published selection", kind => {
+    const closed = sessions.newNoFolderSession()
+    sessions.setSessionPinned(closed.id, true)
+    sessions.deactivateSession(closed.id)
+    const other = sessions.newSessionInFolder("C:\\proj\\b")
+    sessions.setSessionPinned(other.id, true)
+    const active = sessions.newSessionInFolder("C:\\proj\\a")
+    const onActive = vi.fn()
+    const sub = sessions.onActiveSessionChange(onActive)
+    try {
+      bc.mockClear()
+      const snap = kind === "session" ? sessions.deleteSession(active.id)
+        : kind === "project" ? sessions.deleteProject(active.projectId) : sessions.closeUnpinned()
+      expect(snap.activeSessionId).toBe(other.id)
+      expect(bc).toHaveBeenCalledExactlyOnceWith("kamin:sessions:changed", snap)
+      expect(onActive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: other.id, open: true }))
+      expect(sessions.deleteSession(other.id).activeSessionId).toBeNull()
+      expect(onActive).toHaveBeenLastCalledWith(null)
+      sessions.updateSession(closed.id, { metadata: { bridgeStatus: "connected" } })
+      expect(sessions.getActiveSession()).toBeNull()
+      expect(sessions.listSessions().sessions.find(row => row.id === closed.id)?.open).toBe(false)
+    } finally {
+      sub.dispose()
+    }
+  })
+
+  it("deleting the last open project leaves the other project's closed chats alone", () => {
+    const closed = sessions.newNoFolderSession()
+    const active = sessions.newSessionInFolder("C:\\proj\\a")
+    sessions.deactivateSession(closed.id)
+    expect(sessions.deleteProject(active.projectId).activeSessionId).toBeNull()
+    expect(sessions.closeUnpinned().activeSessionId).toBeNull()
+  })
+
   it("fires the in-process buses (onSessionsChange + onActiveSessionChange)", () => {
     const onChange = vi.fn()
     const onActive = vi.fn()

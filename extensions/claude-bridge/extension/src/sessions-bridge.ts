@@ -247,20 +247,12 @@ export class SessionsBridge {
   /** Only explicit open:false ends a live session. Metadata updates never do. */
   private onSessionsChanged(e: kaminide.SessionsChangeEvent): void {
     const tm = this.host.getTabManager()
-    for (const s of e.removed) {
-      const tabId = this.pairs.tabs.get(s.id)
-      if (tabId && tm.getTab(tabId)) {
-        tm.closeTab(tabId)
-        this.forgetTab(tabId)
-      }
-      this.closedSessions.delete(s.id)
-    }
-    if (e.removed.length) this.drafts()?.prune()
-    // End the active tab last so fallback cannot wake another closing tab.
+    // A project removal and a bulk close both end the active tab last:
+    // the tab manager must not switch to another tab being closed.
     // Normal SessionEnd hands off queued messages before we forget the binding.
     const close: string[] = []
-    for (const s of e.changed) {
-      const tabId = s.open === false && this.pairs.tabs.get(s.id)
+    for (const s of [...e.removed, ...e.changed.filter(row => row.open === false)]) {
+      const tabId = this.pairs.tabs.get(s.id)
       if (tabId && tm.getTab(tabId)) close.push(tabId)
     }
     if (close.length > 1) {
@@ -272,6 +264,8 @@ export class SessionsBridge {
       tm.closeTab(tabId)
       this.forgetTab(tabId)
     }
+    for (const s of e.removed) this.closedSessions.delete(s.id)
+    if (e.removed.length) this.drafts()?.prune()
   }
 
 
