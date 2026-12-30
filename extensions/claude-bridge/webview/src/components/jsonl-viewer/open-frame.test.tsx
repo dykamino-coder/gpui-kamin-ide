@@ -18,6 +18,7 @@ import { JsonlViewer } from './JsonlViewer'
 import { appendJsonlEntries, forgetJsonlTab } from '../../signals/jsonl'
 import { applyTabSwitch, tabs } from '../../signals/tabs'
 import { boundTabId, sessionBindingPending } from '../../signals/session-binding'
+import { submissions } from '../../signals/submissions'
 import { clearTabLoad, noUsageBefore } from '../../signals/tab-load'
 
 const root = document.createElement('div')
@@ -48,6 +49,7 @@ afterEach(() => {
     clearTabLoad(id)
     forgetJsonlTab(id)
   }
+  submissions.value = new Map()
   boundTabId.value = null
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -66,6 +68,21 @@ it('keeps the previous rows inert until the entire requested window is laid out'
   expect(root.textContent).toContain('Last')
   expect(root.textContent).not.toContain('Previous')
   expect(host.reportBoundTab).toHaveBeenCalledExactlyOnceWith('b', seq, 1)
+})
+
+it('keeps a late queued receipt together with its history', () => {
+  say({ replayComplete: false, opening: true })
+  row('b', 'Answer')
+  act(() => {
+    submissions.value = new Map([['b', [
+      { id: 'next', state: 'queued', text: 'Future', timestamp: '2026-12-14T09:00:00Z' } as never,
+    ]]])
+  })
+  expect(root.textContent).toContain('Previous')
+  expect(root.textContent).not.toContain('Future')
+  say({ replayComplete: true })
+  expect(root.textContent).toContain('Answer')
+  expect(root.textContent).toContain('Future')
 })
 
 it('forgets the usage coverage of an old window when replay starts again', () => {
@@ -120,6 +137,22 @@ it('reports the selected chat even when Markdown preparation never answers', () 
   expect(host.reportBoundTab).not.toHaveBeenCalled()
   act(() => { vi.advanceTimersByTime(21_000) })
   expect(host.reportBoundTab).toHaveBeenCalledExactlyOnceWith('b', seq, 1)
+})
+
+it('gives Retry its own deadline after a partial replay', () => {
+  say({ replayComplete: false, opening: true })
+  row('b', 'Partial')
+  act(() => { vi.advanceTimersByTime(21_000) })
+  const retry = Array.from(root.querySelectorAll('button')).find(b => b.textContent === 'Retry')
+  expect(retry).toBeTruthy()
+  act(() => { retry!.click() })
+  expect(root.textContent).not.toContain('Retry')
+  act(() => { vi.advanceTimersByTime(21_000) })
+  expect(root.textContent).toContain('Retry')
+  expect(root.textContent).not.toContain('Partial')
+  say({ replayComplete: true })
+  expect(root.textContent).toContain('Partial')
+  expect(sessionBindingPending.value).toBe(false)
 })
 
 it.each(['offline', 'unknown', 'absent', 'interrupted'])('releases held letters for a %s history', kind => {

@@ -148,7 +148,9 @@ export function JsonlViewer(): JSX.Element {
   // A chat can end with hundreds of rows that draw nothing (a mode, a queue
   // operation). It is not empty while the older ones are still being read.
   const unread = !missing && timeline.rows.length === 0 && older.above()
-  const empty = (onScreen.length === 0 || unread) && !hasPending
+  // A receipt arriving between two frames belongs with the finished
+  // history. It must not replace the old screen on its own.
+  const empty = opening || first.preparing || ((onScreen.length === 0 || unread) && !hasPending)
   // ONE loading rule: the cover shows only when there is NOTHING to paint. Rows
   // held here or in the disk mirror always win, and the network replay tops them
   // up silently: a painted conversation is never hidden behind a loader again.

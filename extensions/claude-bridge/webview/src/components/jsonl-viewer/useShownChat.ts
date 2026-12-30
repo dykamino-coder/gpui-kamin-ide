@@ -55,9 +55,11 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   }, [shown, tab, applied, connection])
 
   // A missing conversation already has recovery actions in the composer.
-  const waiting = preparing || replaying === tab
+  // A retry clears the failure. Give it a new deadline even if the first
+  // partial replay is still held behind the cover.
+  const waiting = (preparing || replaying === tab) && !!tab && !tabLoadFailures.value.has(tab)
   useEffect(() => {
-    if (!waiting || missing || held > 0 || !tab || tabLoadFailures.peek().has(tab)) return
+    if (!waiting || missing || held > 0 || !tab) return
     const timer = window.setTimeout(() => {
       markOpen(tab, 'watchdog-giveup')
       setReplaying((now) => (now === tab ? null : now))
