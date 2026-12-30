@@ -42,8 +42,18 @@ pub(crate) fn zen_button(
         "All open chats side by side"
     };
     let tx = tx.clone();
-    let toggle = move |_: &mut Window, _: &mut App| {
+    let toggle = move |window: &mut Window, cx: &mut App| {
+        // The old page is about to leave. Let the window take keystrokes
+        // even before the canvas has handled this choice.
+        let press = (!on).then(|| {
+            let press = crate::web::held::expect();
+            crate::web::give_back_keys(window, cx);
+            press
+        });
         let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
+        if let Some(press) = press {
+            let _ = tx.try_send(ShellEvent::Chosen(press));
+        }
     };
     let filled = on.then(|| rgba(p.pill));
     let button = strip_button(ID, tip, named, filled, Some(strip), p, toggle)

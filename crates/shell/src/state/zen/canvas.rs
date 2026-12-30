@@ -97,10 +97,7 @@ impl RootView {
             shown.push((view.clone(), session, at));
             self.zen.seen.push(view);
         }
-        if comes {
-            self.zen.begin_arrivals(now);
-        }
-        if let Some(view) = self.zen.takes_keys() {
+        if let Some(view) = self.zen.advance_arrivals(comes, now) {
             self.pending_keyboard_view = Some(view);
             window.request_animation_frame();
         } else if self.zen.keys_wait() {
@@ -183,7 +180,7 @@ impl RootView {
     ) -> AnyElement {
         let view = chat_view_of(&session.id);
         let name = self.zen_name_field(&session.id, p);
-        let page = (!self.zen.waits_to_start(&view, &session.id) || held).then(|| {
+        let page = (!self.zen.waits_to_start(&view) || held).then(|| {
             crate::host::connect::register_dynamic_webview(&view);
             self.contributed_webview_section(
                 &DynView {
