@@ -16,10 +16,8 @@ import { installExternalLinkHandler } from './lib/external-links'
 import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
 import { connectDrafts, DraftNotice } from './browser/drafts'
-import { keepChoicesIn, choiceWarning } from './browser/draft-choices'
-import { activeTabId } from './signals/tabs'
-import { earlyText } from './lib/early-draft'
-import { save as savePlace } from './signals/scroll-memory'
+import { keepChoicesIn } from './browser/draft-choices'
+import { canSuspend } from './lib/can-suspend'
 import { settleShownChat } from './lib/unanswered-sends'
 import { holdUntilFirstScreen } from './lib/first-screen'
 
@@ -37,12 +35,7 @@ holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [
 // What the host does not have yet outlives the browser of this page as well.
 keepChoicesIn(() => localStorage)
 connectDrafts()
-// Only the native cache asks. The workspace has the draft or leaving()
-// has saved the pending choice. Early letters still belong to this page.
-Object.assign(window, { __kaminCanSuspend: () => {
-  const tab = activeTabId.peek()
-  return (!tab || (!earlyText(tab) && !choiceWarning(tab))) && savePlace()
-} })
+Object.assign(window, { __kaminCanSuspend: canSuspend })
 applyInitialTheme()
 installExternalLinkHandler()
 // `window.bridgeCmd` — scripted access to the same functions the buttons call.

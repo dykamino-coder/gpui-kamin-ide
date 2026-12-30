@@ -56,8 +56,15 @@ export function keptFor(card: object): Kept | undefined {
   return kept?.asked === print(data) ? kept : undefined
 }
 
+// Connector answers must stay private. Keep only a weak mark on the card,
+// including answers whose local save failed. Removal releases the mark with it.
+const entered = new WeakSet<object>()
+export const hasAnswer = (card: object): boolean => entered.has(card)
+
 /** `input: undefined`: nothing is entered any more. */
 export function keepInput(card: object, input: unknown, words: string): void {
+  if (input === undefined) entered.delete(card)
+  else entered.add(card)
   const data = card as ActiveWidget['data'], name = nameOfCard(data)
   if (!name) return
   written.add(name)
