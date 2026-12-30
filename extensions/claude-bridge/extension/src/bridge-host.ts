@@ -139,8 +139,8 @@ export class BridgeHost extends BridgeHostCore {
    *  chat now. Page notices have no page any more. */
   protected override inbound(msg: InboundMessage): InboundMessage | undefined {
     // A supervised restart can deliver an old Enter before the view even
-    // attaches. Its page keeps the original and checks admission, Escape and
-    // the chat opening before retry. Never run a stale copy from the journal.
+    // attaches. Its page checks admission and returns a missing message to
+    // the input. Never run a stale copy from the journal.
     const authority = (msg as { nativeAuthority?: unknown } | null)?.nativeAuthority
     if (authority && msg.kind === 'send' && msg.channel === 'pty-submit-text') {
       const id = msg.args?.[0]

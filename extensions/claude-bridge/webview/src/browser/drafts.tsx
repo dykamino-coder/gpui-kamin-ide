@@ -140,7 +140,7 @@ export function connectDrafts(): void {
     followBack(id, value)
     client.save(id, value)
   },
-    edit: (id, change) => { void client.edit(id, change) },
+    edit: (id, change) => client.edit(id, change),
     restore: (id, value) => client.restore(id, value),
     ready(id) { void revision.value; return client.ready(id) } })
 }

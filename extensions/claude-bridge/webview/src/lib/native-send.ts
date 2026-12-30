@@ -1,7 +1,7 @@
 // A shell can deliver an Enter to a replacement host before the page has
 // heard of it. Only the page knows about Escape and a later edit. A stamped
 // Enter belongs to this connection alone. The next connection asks the
-// ledger about its identity before the page decides whether to send again.
+// ledger about its identity. Only another Enter can send the text again.
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
 let posting: { id: string; authority: string } | undefined

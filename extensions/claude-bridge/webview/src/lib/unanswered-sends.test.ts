@@ -40,13 +40,13 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-it('goes out once more from the next page, under the same id, and is then forgotten', async () => {
-  const id = (await page()).send()
+it('returns once to the next page and is never sent automatically', async () => {
+  ;(await page()).send()
   host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
   const second = await page()
   await second.settle()
-  expect(second.submitText.mock.calls).toEqual([['tab', wire, id, draft]])
-  expect(host.input).toBeUndefined()
+  expect(second.submitText).not.toHaveBeenCalled()
+  expect(host.input).toEqual(draft)
   expect(stored.size).toBe(0)
   const third = await page()
   await third.settle()
@@ -121,7 +121,8 @@ it('waits for a further page when this one gets no answer either', async () => {
   const third = await page()
   host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
   await third.settle()
-  expect(third.submitText).toHaveBeenCalledTimes(1)
+  expect(third.submitText).not.toHaveBeenCalled()
+  expect(host.input).toEqual(draft)
   expect(stored.size).toBe(0)
   warn.mockRestore()
 })
@@ -144,7 +145,7 @@ it('joins what was typed since, and is not doubled when the input was never clea
   expect(host.input).toEqual(draft)
 })
 
-it('is still held while it goes out again, so that an Escape reaches it', async () => {
+it('is still held during the admission check, so that an Escape reaches it', async () => {
   (await page()).send()
   const next = await page()
   let answer: (value: unknown) => void = () => {}
@@ -156,14 +157,15 @@ it('is still held while it goes out again, so that an Escape reaches it', async 
   expect(next.settlingSends('tab')).toBe(false)
 })
 
-it('keeps a live page, asks the replacement and retries the whole Enter once under its id', async () => {
+it('keeps a live page and returns a missing Enter once', async () => {
   const first = await page({ createdAt: '2026-01-01' })
   const id = first.send()
   first.replaceHost('replacement')
   host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
   await first.settle()
   await first.settle()
-  expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft], ['tab', wire, id, draft]])
+  expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft]])
+  expect(host.input).toEqual(draft)
   expect(stored.size).toBe(0)
 })
 
@@ -193,14 +195,15 @@ it('Escape during the admission check wins, even with a new draft already in the
   expect(stored.size).toBe(0)
 })
 
-it('returns an Enter the replacement still cannot accept beside the newer draft', async () => {
-  const first = await page({ createdAt: '2026-01-01' })
+it('only one view takes a missing Enter when both negative answers arrive together', async () => {
+  const first = await page()
   first.send()
+  first.replaceHost('next')
+  const zen = await page({ connectionAuthority: 'next' })
   host.input = { text: 'newer', attachments: [] }
-  first.replaceHost('replacement')
-  await first.settle()
-  await first.settle()
-  expect(first.submitText).toHaveBeenCalledTimes(2)
+  await Promise.all([first.settle(), zen.settle()])
+  expect(first.submitText).toHaveBeenCalledTimes(1)
+  expect(zen.submitText).not.toHaveBeenCalled()
   expect(host.input.text).toBe('hello\nnewer')
   expect(stored.size).toBe(0)
 })
@@ -217,7 +220,8 @@ it('rechecks after another host dies during the admission request', async () => 
   await first.settle()
   resolve({ admitted: false })
   await vi.waitFor(() => { expect(stored.size).toBe(0) })
-  expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft], ['tab', wire, id, draft]])
+  expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft]])
+  expect(host.input).toEqual(draft)
 })
 
 it('never mistakes an incomplete admission answer for permission to repeat an Enter', async () => {
@@ -230,5 +234,25 @@ it('never mistakes an incomplete admission answer for permission to repeat an En
     await first.settle()
     expect(first.submitText).toHaveBeenCalledTimes(1)
     expect(stored.size).toBe(1)
+    const { submissions } = await import('../signals/submissions')
+    expect(submissions.peek().get('tab')?.[0]?.warning).toContain('Delivery is unknown')
+    await first.settle()
+    expect(host.input).toEqual(draft)
+    expect(stored.size).toBe(0)
   } finally { warn.mockRestore() }
+})
+
+it('a retained sender cannot reclaim an Enter already taken back and edited in Zen', async () => {
+  const sender = await page()
+  sender.send()
+  sender.replaceHost('next')
+  const zen = await page({ connectionAuthority: 'next' })
+  zen.takeBackSends('tab')
+  await zen.settle()
+  expect(host.input).toEqual(draft)
+  host.input = { text: 'correction', attachments: [] }
+  await sender.settle()
+  expect(sender.submitText).toHaveBeenCalledTimes(1)
+  expect(host.input.text).toBe('correction')
+  expect(stored.size).toBe(0)
 })

@@ -1,21 +1,13 @@
-// A message between Enter and the first word of the host. The input is empty by
-// then, and the page that sent it may end: cut off from the shell, or replaced.
-// So the page writes the message down before it lets it go and strikes it out at
-// the first receipt. The next page of the chat asks after what still stands there:
-//   the immediate continuation of the person's Enter goes out again under the same
-//   identity, which the host takes once, so nothing is sent twice;
-//   after a restart, a closed chat, another engine, an Escape or a minute it goes
-//   back into the input, unless the host had taken it after all;
-//   under another address or account it waits until that one is back.
+// Keep an unanswered Enter until admission is known. A replacement
+// asks the journal, never the agent. Only a new Enter can send again.
 import { effect, untracked } from '@preact/signals'
 import { returnInto, withReturned } from '@kamin/bridge-submissions'
 import type { AgentEngine, KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { chatEngine } from '../signals/engine-switch'
 import { activeTabId, tabs } from '../signals/tabs'
-import { receiveSubmission } from '../signals/submissions'
+import { receiveSubmission, submissions, type Submission } from '../signals/submissions'
 import { showToast } from '../signals/toasts'
-import { submitFromPage } from './native-send'
 import { inv } from './bridge-transport'
 import { inputDraftPort } from './input-draft-port'
 
@@ -30,11 +22,14 @@ interface Unanswered {
   /** The person took it back: never sent by itself. */
   back?: boolean | undefined
 }
-const KEY = 'kbridge.unanswered', KEPT = 64, AT_ONCE_MS = 60_000
-const sending = new Set<string>()
+const KEY = 'kbridge.unanswered', KEPT = 64, CHECK_AGAIN_MS = 5_000
+const checking = new Set<string>()
 const settling = new Map<string, number>()
 /** Written by this page: a receipt for any other message costs no storage read. */
 const written = new Map<string, Unanswered>()
+// A private copy is authoritative only if shared storage failed from the start.
+const privateOnly = new Set<string>()
+const pending = (id: string) => privateOnly.has(id) ? written.get(id) : read().find(row => row.id === id)
 const open = (tabId: string): TabInfo | undefined => tabs.peek().find(tab => tab.id === tabId)
 const chatOf = (tabId: string): string => open(tabId)?.chatKey ?? tabId
 
@@ -63,13 +58,14 @@ export function noteSend(tabId: string, id: string, message: string, draft: Work
   const item = { id, chat: chatOf(tabId), message, draft, at: Date.now(), tab: tabId, opened: tab?.createdAt,
     stay: tab?.connectionAuthority, account: tab?.account, engine: chatEngine(tabId) }
   written.set(id, item)
-  // Only defer an old frame to the page if it has a persistent copy.
-  return write([...read(), item]) ? tab : undefined
+  // A full cache must not let the old frame run on a different host.
+  if (!write([...read(), item])) privateOnly.add(id)
+  return tab
 }
 
 /** The host has spoken about it, or it never left. */
 export function sendAnswered(id: string): void {
-  if (written.delete(id)) strike(id)
+  if (written.delete(id) && !privateOnly.delete(id)) strike(id)
 }
 
 /** Escape takes back what waits: a page that ends now must not send it later. */
@@ -81,7 +77,7 @@ export function takeBackSends(tabId: string): void {
   if (list.some(item => item.chat === chat)) write(list.map(item => item.chat === chat ? { ...item, back: true } : item))
 }
 
-/** A message of an earlier page is on its way again and the host has not answered yet. */
+/** An admission query is in progress. */
 export const settlingSends = (tabId: string): boolean => settling.has(tabId)
 
 /** Settles what the pages before this one could not learn the fate of. */
@@ -92,14 +88,16 @@ export function settleSends(bridge: KaminBridgeApi, tabId: string): void {
   const waiting = new Map(read().map(item => [item.id, item]))
   for (const item of written.values()) if (!waiting.has(item.id)) waiting.set(item.id, item)
   for (const item of waiting.values()) {
-    if (item.chat !== chat || sending.has(item.id) || item.account !== tab.account) continue
+    if (item.chat !== chat || checking.has(item.id) || item.account !== tab.account) continue
     if (written.has(item.id) && written.get(item.id)?.stay === tab.connectionAuthority) continue
-    sending.add(item.id)
+    checking.add(item.id)
     settling.set(tabId, (settling.get(tabId) ?? 0) + 1)
-    void settle(bridge, tab, item).catch(error => {
-      console.warn('[bridge] a sent message waits for the next page', error)
+    void settle(tab, item).catch(error => {
+      if (!sameDestination(tab, item) || !pending(item.id)) return
+      status(tab.id, item, error === waitingForInput ? 'returning' : 'unknown')
+      checkAgain(bridge)
     }).finally(() => {
-      sending.delete(item.id)
+      checking.delete(item.id)
       const left = settling.get(tabId)! - 1
       if (left) settling.set(tabId, left)
       else settling.delete(tabId)
@@ -114,7 +112,7 @@ export function settleSends(bridge: KaminBridgeApi, tabId: string): void {
 /** For the chat in front of the person: when it is opened, and when its page is shown again. */
 export function settleShownChat(bridge: KaminBridgeApi): void {
   let chat: string | undefined
-  let authority: string | undefined
+  let address: string | undefined
   // Struck while this page was still loading (the shell's script hears it first).
   const early = window as { __kaminEscaped?: boolean }
   const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') early.__kaminEscaped = true }
@@ -128,59 +126,87 @@ export function settleShownChat(bridge: KaminBridgeApi): void {
   effect(() => {
     const id = activeTabId.value
     const tab = tabs.value.find(tab => tab.id === id)
-    if (!id || !tab || (id === chat && authority === tab.connectionAuthority)) return
-    chat = id
-    authority = tab.connectionAuthority
+    const next = tab && JSON.stringify([tab.connectionAuthority, tab.chatKey, tab.account])
+    if (id === chat && address === next) return
+    chat = id ?? undefined
+    address = next
     untracked(now)
   })
   document.addEventListener('visibilitychange', now)
 }
 
-async function settle(bridge: KaminBridgeApi, tab: TabInfo, item: Unanswered): Promise<void> {
-  const { id, message, draft } = item
-  // A lost receipt is not a lost send. The original enters this same FIFO
-  // before our question, including when it was still being filed on disk.
-  const admission = async () => {
-    const answer = await inv('submission:draft', tab.id, id, 'admission') as { admitted?: unknown } | null
-    if (typeof answer?.admitted !== 'boolean') throw new Error('Message admission is unknown')
-    return { admitted: answer.admitted }
+let timer: ReturnType<typeof setTimeout> | undefined
+function checkAgain(bridge: KaminBridgeApi): void {
+  if (timer || typeof document === 'undefined') return
+  timer = setTimeout(() => {
+    timer = undefined
+    const tab = activeTabId.peek()
+    if (tab && !document.hidden) settleSends(bridge, tab)
+  }, CHECK_AGAIN_MS)
+}
+
+function sameDestination(tab: TabInfo, item: Unanswered): boolean {
+  const now = open(tab.id)
+  return !!now && now.connectionAuthority === tab.connectionAuthority &&
+    now.account === item.account && chatOf(tab.id) === item.chat
+}
+
+// Local status only. A real receipt would clear the recovery record.
+const waitingForInput = new Error('Draft not ready')
+function status(tab: string, item: Unanswered, result: 'admitted' | 'unknown' | 'returning'): void {
+  const admitted = result === 'admitted'
+  const rows = submissions.peek().get(tab) ?? []
+  const previous = rows.find(row => row.id === item.id)
+  if (previous && !previous.unanswered || admitted && !previous) return
+  const row: Submission = {
+    text: item.draft.text, timestamp: new Date(item.at || Date.now()).toISOString(), ...previous, id: item.id,
+    state: admitted ? 'queued' : 'uncertain', unanswered: !admitted,
+    warning: admitted ? undefined : result === 'returning' ? 'Not sent. Waiting to put the message back in the input.'
+      : 'Delivery is unknown. Checking again. This message will not be sent automatically.',
   }
-  const { admitted } = await admission()
-  if (admitted) { written.delete(id); strike(id); return }
-  // While the question was in flight the person may have pressed Escape,
-  // switched accounts, edited the next draft, or received the missing receipt.
-  const current = open(tab.id)
-  if (!current || current.connectionAuthority !== tab.connectionAuthority || current.account !== item.account ||
-    chatOf(tab.id) !== item.chat) return
-  const pending = read().find(row => row.id === id) ?? written.get(id)
-  if (!pending) return
-  // The supervised host restores this exact tab id and creation time. A
-  // closed/reopened chat or a cold launch has a different pair.
-  const same = (!!item.stay && item.stay === current.connectionAuthority) ||
-    (!!item.opened && item.tab === tab.id && item.opened === current.createdAt)
-  const age = Date.now() - item.at
-  let why = pending.back || written.get(id)?.back ? 'You pressed Escape.'
-    : !same ? 'The chat was reopened.'
-    : item.engine !== chatEngine(tab.id) ? 'The agent changed.'
-    : age < 0 || age >= AT_ONCE_MS ? 'The one-minute retry window expired.' : ''
-  if (!why) {
-    written.set(id, { ...pending, stay: current.connectionAuthority })
-    try {
-      submitFromPage(bridge, current, tab.id, message, id, draft)
-    } catch {
-      why = 'The chat could not send the message.'
-    }
-    if (!why) {
-      if ((await admission()).admitted) { written.delete(id); strike(id); return }
-      if (!written.has(id) || open(tab.id)?.connectionAuthority !== current.connectionAuthority) return
-      why = 'The host did not accept the message.'
-    }
+  const next = previous ? rows.map(old => old === previous ? row : old) : [...rows, row]
+  submissions.value = new Map(submissions.peek()).set(tab, next)
+}
+
+async function settle(tab: TabInfo, item: Unanswered): Promise<void> {
+  const { id, draft } = item
+  const answer = await inv('submission:draft', tab.id, id, 'admission') as { admitted?: unknown } | null
+  if (!sameDestination(tab, item)) return
+  if (typeof answer?.admitted !== 'boolean') throw new Error('Message admission is unknown')
+  if (answer.admitted) {
+    status(tab.id, item, 'admitted')
+    written.delete(id)
+    if (!privateOnly.delete(id)) strike(id)
+    return
   }
-  const port = inputDraftPort()
-  if (!port) return
-  port.edit(tab.id, current =>
-    returnInto(current, draft, undefined, false).verdict === 'held' ? current : withReturned(current, draft).draft)
-  if (written.has(id)) receiveSubmission(tab.id, { id, state: 'cancelled', warning: why })
-  strike(id)
-  if (typeof window !== 'undefined') showToast({ type: 'info', title: 'Message returned to the input', message: why })
+  const restore = async () => {
+    if (!sameDestination(tab, item)) return
+    const record = pending(id)
+    if (!record) {
+      // Another view already took it back. Drop only our optimistic row.
+      if (written.has(id)) receiveSubmission(tab.id, { id, state: 'cancelled' })
+      return
+    }
+    const port = inputDraftPort()
+    if (!port) throw waitingForInput
+    let applied = false
+    const editing = port.edit(tab.id, current => {
+      // The initial read can finish after this tab was closed or rebound.
+      if (!sameDestination(tab, item) || !pending(id) || port.ready?.(tab.id) === false) return current
+      applied = true
+      return returnInto(current, draft, undefined, false).verdict === 'held' ? current : withReturned(current, draft).draft
+    })
+    if (editing) await editing
+    if (!applied) throw waitingForInput
+    written.delete(id)
+    if (!privateOnly.delete(id)) strike(id)
+    if (!sameDestination(tab, item)) return
+    const why = record.back ? 'You pressed Escape.' : 'The host did not accept it. Press Enter to send.'
+    receiveSubmission(tab.id, { id, state: 'cancelled', warning: why })
+    if (typeof window !== 'undefined') showToast({ type: 'info', title: 'Message returned to the input', message: why })
+  }
+  // Ordinary and Zen pages can recover concurrently. Only one may edit the
+  // shared draft. A closed document releases the lock without consuming it.
+  if (globalThis.navigator?.locks) await navigator.locks.request('kbridge.return.' + id, restore)
+  else await restore()
 }
