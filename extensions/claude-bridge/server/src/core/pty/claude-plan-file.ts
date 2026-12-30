@@ -64,7 +64,9 @@ function stamp(file: string): string | undefined {
   try {
     const stat = fs.lstatSync(file, { bigint: true })
     if (stat.isFile()) return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/')
-  } catch { /* A missing preview must not fail a successful write. */ }
+  } catch {
+    /* A missing preview must not fail a successful write. */
+  }
   return undefined
 }
 
@@ -78,7 +80,9 @@ export function writtenPlan(session: PtySession): string | undefined {
   try {
     if (!ownPlan(session, saved.file)?.main) return undefined
     if (stamp(saved.file) === saved.stamp && saved.text.trim()) return saved.text
-  } catch { /* The file is gone or no longer accessible. */ }
+  } catch {
+    /* The file is gone or no longer accessible. */
+  }
   return undefined
 }
 
