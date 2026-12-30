@@ -1403,6 +1403,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         true
     }
 
+    /// KaminIDE patch: the compositor has taken the last drawn frame, so the
+    /// person sees it. Handed over it can still wait for the GPU.
+    fn last_frame_visible(&self) -> bool {
+        self.last_frame_presented()
+    }
+
     fn rasterize_scene(&self, _scene: &Scene, _size: Size<DevicePixels>) -> Result<image::RgbaImage> {
         anyhow::bail!("isolated scene capture is unavailable on this platform")
     }

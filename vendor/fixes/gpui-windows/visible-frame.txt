@@ -1,0 +1,1 @@
+A visible frame: a presented frame can still wait for the GPU, and the first one of a large window left it black for hundreds of milliseconds; last_frame_visible asks the frame-latency gate, which is signaled when the queued frame retires, and holds the count for the next frame.

@@ -101,3 +101,15 @@ fn a_saved_reference_scales_the_first_size(cx: &mut TestAppContext) {
         assert_eq!(r.panel_widths(), (774., 1100.));
     });
 }
+
+#[gpui::test]
+fn the_first_frame_has_the_widths_that_stay(cx: &mut TestAppContext) {
+    startup(cx, |r| {
+        r.layout.panel_viewport_width_px = Some(1024.);
+        r.first_panel_widths(2048.);
+        assert_eq!(r.panel_widths(), (774., 1100.));
+        // Later sizes wait until the window stands still.
+        r.first_panel_widths(1024.);
+        assert_eq!(r.panel_widths(), (774., 1100.));
+    });
+}

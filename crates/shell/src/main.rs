@@ -153,6 +153,7 @@ fn main() {
         web::start_pump(cx);
 
         cx.spawn(async move |cx| {
+            let first = startup::before_the_window(&rx, cx).await;
             let (window_bounds, display_id) = cx.update(|cx| window_place::restore(cx));
             let options = WindowOptions {
                 window_bounds: Some(window_bounds),
@@ -168,6 +169,7 @@ fn main() {
                 window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
                 ..Default::default()
             };
+            startup::waiting::opens();
             let mut view_slot = None;
             let view_tx = tx.clone();
             cx.open_window(options, |window, cx| {
@@ -197,6 +199,9 @@ fn main() {
                 // Заказы перерисовки на приход кадров CEF адресуем ЭТОМУ вью:
                 // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
                 web::attach_window(view.clone(), window, cx);
+                view.update(cx, |root, cx| {
+                    startup::before_the_first_frame(first, &rx, root, cx);
+                });
                 startup::waiting::opened(window);
                 // Фон окна рисует корневой канвас `RootView`: фон `Root`
                 // перекрывал бы его собственный слой (0.7.1: `Root` — `Styled`,
@@ -209,36 +214,7 @@ fn main() {
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
                 while let Ok(event) = rx.recv().await {
-                    view.update(cx, |v, cx| {
-                        // Имя — до `apply`, который забирает событие: в `[why]`
-                        // видно, какое событие хоста заказало кадр окна.
-                        let event_name = crate::web::diag_event_name::name(&event);
-                        let _held = crate::web::diag_held::event(event_name);
-                        let output = matches!(
-                            &event,
-                            crate::host_link::ShellEvent::Term(
-                                crate::events::TermEvent::TermWakeup { .. }
-                            )
-                        );
-                        let needs_frame = v.apply(event, cx);
-                        if needs_frame {
-                            crate::web::diag_why::tick(event_name);
-                        }
-                        // Пропсы компонентов обновляем ЗДЕСЬ, а не в
-                        // рендере: `notify` из фазы отрисовки не помечает
-                        // окно грязным и нового кадра не заказывает
-                        // (`vendor/gpui/src/window.rs:117-127`), то есть
-                        // проверка изменений молча не работала.
-                        if !output {
-                            v.sync_panels(cx);
-                        }
-                        // Холостые события (вывод терминала, доставка
-                        // страницам) кадра не заказывают; остальные — через
-                        // насос, в общем ритме кадров (`frame_rhythm`).
-                        if needs_frame {
-                            crate::web::repaint_requested();
-                        }
-                    });
+                    view.update(cx, |root, cx| startup::take(event, root, cx));
                 }
             }
             Ok::<_, anyhow::Error>(())

@@ -67,7 +67,7 @@ pub(super) fn mutation(event: &ShellEvent) -> bool {
 }
 
 impl RootView {
-    pub(super) fn visible_list(&self) -> Option<&kamin_model::SessionsSnapshot> {
+    pub(crate) fn visible_list(&self) -> Option<&kamin_model::SessionsSnapshot> {
         self.sessions.as_ref()
     }
     pub(super) fn list_message(&self) -> Option<&'static str> {

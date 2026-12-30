@@ -15,14 +15,14 @@ use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
-const TOLD_OPENED: u32 = WM_APP;
+const TOLD_OPENS: u32 = WM_APP;
 const TOLD_OVER: u32 = WM_APP + 1;
 /// The first picture of the program does not come: the window goes all the same.
-const LATE: u32 = 5_000;
+const LATE: u32 = 10_000;
 
 static SHOWN: AtomicIsize = AtomicIsize::new(0);
-/// The program has its window: closing this one ends nothing any more.
-static OPENED: AtomicBool = AtomicBool::new(false);
+/// The program makes its window: closing this one ends nothing any more.
+static OPENS: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// The picture with its words, ready for the screen.
@@ -34,20 +34,27 @@ pub(super) fn shown() -> bool {
 }
 
 pub(super) fn tell(what: Tell) {
-    let message = match what {
-        Tell::Opened => {
-            OPENED.store(true, Ordering::Release);
-            TOLD_OPENED
+    let hwnd = HWND(SHOWN.load(Ordering::Acquire) as *mut _);
+    if what == Tell::Opens {
+        OPENS.store(true, Ordering::Release);
+    }
+    if hwnd.is_invalid() {
+        return;
+    }
+    // SAFETY: a message without pointers; a window that is gone refuses it.
+    unsafe {
+        match what {
+            // It has to stand above before the other one is on the screen.
+            Tell::Opens => {
+                let (none, wait) = (LPARAM(0), SMTO_ABORTIFHUNG);
+                SendMessageTimeoutW(hwnd, TOLD_OPENS, WPARAM(0), none, wait, 500, None);
+            }
+            Tell::Over => {
+                let _ = PostMessageW(Some(hwnd), TOLD_OVER, WPARAM(0), LPARAM(0));
+            }
         }
-        Tell::Over => TOLD_OVER,
-    };
-    let hwnd = SHOWN.load(Ordering::Acquire);
-    if hwnd != 0 {
-        // SAFETY: a posted message; a window that is gone refuses it.
-        let _ = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), message, WPARAM(0), LPARAM(0)) };
     }
 }
-
 pub(super) fn run(over: mpsc::Receiver<()>) {
     let class = class();
     // SAFETY: this thread makes the window, runs its messages and ends it.
@@ -151,9 +158,9 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
             WM_ERASEBKGND => return LRESULT(1),
             WM_LBUTTONUP if on_cross(hwnd, l) => call_off(),
             WM_CLOSE => call_off(),
-            TOLD_OPENED => {
+            TOLD_OPENS => {
                 let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-                let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, keep);
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, keep);
                 SetTimer(Some(hwnd), 1, LATE, None);
             }
             TOLD_OVER | WM_TIMER => {
@@ -184,7 +191,7 @@ unsafe fn on_cross(hwnd: HWND, l: LPARAM) -> bool {
 /// The person does not want the program any more. It has opened and written
 /// nothing yet; what it has started ends with it.
 fn call_off() {
-    if !OPENED.load(Ordering::Acquire) {
+    if !OPENS.load(Ordering::Acquire) {
         crate::web::startup_log("[launch] called off by the person".into());
         crate::web::exit::hurry::end_now();
     }

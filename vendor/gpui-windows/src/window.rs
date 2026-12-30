@@ -1144,6 +1144,13 @@ impl PlatformWindow for WindowsWindow {
             .is_ok_and(|renderer| !renderer.needs_presentation())
     }
 
+    fn last_frame_visible(&self) -> bool {
+        self.state
+            .renderer
+            .try_borrow()
+            .is_ok_and(|renderer| renderer.frame_retired())
+    }
+
     fn rasterize_scene(
         &self,
         scene: &Scene,

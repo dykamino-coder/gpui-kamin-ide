@@ -228,6 +228,11 @@ impl Window {
         unseen && self.frame_presented && self.platform_window.last_frame_presented()
     }
 
+    /// Whether the last drawn frame is what the person sees now.
+    pub fn last_frame_visible(&self) -> bool {
+        self.platform_window.last_frame_visible()
+    }
+
     /// Present the next drawn frame whatever it changed on screen: a reader of
     /// the presented pixels (a capture, a readback) waits for it.
     pub fn require_presentation(&mut self) {

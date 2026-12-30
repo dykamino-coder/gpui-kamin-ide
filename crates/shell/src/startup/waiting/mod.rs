@@ -40,8 +40,8 @@ pub(super) const TEXT: &str = "It opens as soon as the previous window has finis
 /// What the program tells the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tell {
-    /// The window of the program is open and paints its first picture.
-    Opened,
+    /// The window of the program comes next.
+    Opens,
     Over,
 }
 
@@ -84,22 +84,33 @@ pub(crate) fn settled() {
     }
 }
 
-/// The window of the program is open: the waiting one stays over it until its
-/// first picture is there, and cannot call the start off any more.
-pub(crate) fn opened(window: &mut gpui::Window) {
-    let waits = WAITS.lock().unwrap_or_else(PoisonError::into_inner);
-    if waits.is_none() {
-        return;
+/// The window of the program comes now, black until it has painted. The waiting
+/// one stays over it until then, and cannot call the start off any more.
+pub(crate) fn opens() {
+    if waited() {
+        window::tell(Tell::Opens);
     }
-    window::tell(Tell::Opened);
-    // The second one begins when the first one is on the screen.
-    window.on_next_frame(|window, _| {
-        window.on_next_frame(|_, _| over());
-        window.refresh();
-    });
-    window.refresh();
 }
 
+/// The window of the program is open. The waiting one goes when the first
+/// picture of it is on the screen, not when that is only painted.
+pub(crate) fn opened(window: &gpui::Window) {
+    if waited() {
+        window.on_next_frame(|window, _| {
+            if window.last_frame_visible() {
+                over();
+            } else {
+                opened(window);
+            }
+        });
+    }
+}
+fn waited() -> bool {
+    WAITS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
+}
 pub(crate) fn over() {
     let waits = (WAITS.lock().unwrap_or_else(PoisonError::into_inner)).take();
     if waits.is_some() {

@@ -59,6 +59,7 @@ impl RootView {
             self.viewport_settle = None;
         }
         if visible && viewport_w >= m::VIEWPORT_MIN_FLOOR_W {
+            self.first_panel_widths(viewport_w);
             self.right_fits(viewport_w);
         }
         let settled = visible
@@ -150,6 +151,14 @@ impl RootView {
         self.panel_scale.current = width;
         self.remember_panel_origin();
         self.file_w_live = None;
+    }
+
+    /// The window opens at its size. The panels take their share of it in the
+    /// very first frame: after `RESIZE_SETTLE` everything beside them would move.
+    fn first_panel_widths(&mut self, width: f32) {
+        if self.panel_scale.current == 0.0 && self.layout.panel_viewport_width_px.is_some() {
+            self.settle_panel_widths(width);
+        }
     }
 
     pub(super) fn remember_panel_origin(&mut self) {
