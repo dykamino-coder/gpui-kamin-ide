@@ -5,6 +5,7 @@ import type { SkillItem } from '@kamin/bridge-contracts/skill-item'
 import { readCatalogText } from '../ipc/catalog-read'
 import type { SkillRoots } from '../ipc/skill-files'
 import { firstBodyLine } from '../frontmatter'
+import { pluginIcon, skillIcon } from '../catalog-icons/registry'
 import { pluginSkillRefs, readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins, type InstalledPlugin } from '../plugins/enabled'
 import { declarations, declaredEntries, declaredPaths, entryText, stated } from './declared'
@@ -76,6 +77,7 @@ async function ownSkills(folder: string, source: string): Promise<SkillRow[]> {
     skillFolders(path.join(folder, 'skills')).then((files) => readSkills(files, source)),
     commandFiles(path.join(folder, 'commands')).then((files) => readCommands(files, source)),
   ])
+  for (const { item } of skills) item.iconKey = skillIcon(item.path, folder)
   return [...skills, ...commands]
 }
 
@@ -110,6 +112,9 @@ async function pluginSkills({ name, marketplace, installPath: root }: InstalledP
     pluginCommands(root, manifest.commands, source),
     readSkills([...files], source),
   ])
+  const pluginIconKey = pluginIcon(root, manifest.icon)
+  for (const { item } of skills) item.iconKey = skillIcon(item.path, root)
+  for (const { item } of [...commands, ...skills]) item.pluginIconKey = pluginIconKey
   return [...commands, ...skills]
 }
 

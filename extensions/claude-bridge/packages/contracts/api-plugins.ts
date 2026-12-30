@@ -16,6 +16,8 @@ export interface PluginsApi {
   showSkillInFolder(filePath: string): Promise<void>
   // ─── Plugins ──────────────────────────────────────────
   listInstalledPlugins(): Promise<InstalledPluginInfo[]>
+  /** A still image or null, by an opaque key from one of the lists. */
+  getCatalogIcon(key: string): Promise<string | null>
   getPluginContents(pluginDir: string): Promise<PluginContents | null>
   /** What each plugin gives each engine: the report the host keeps ready. */
   pluginCompatibility(ask: CompatibilityAsk): Promise<CompatibilityAnswer>

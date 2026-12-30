@@ -36,6 +36,9 @@ export function mergePluginDeclarations(
 ): Record<string, any> {
   const effective: Record<string, any> = { ...(entry ?? {}), ...(manifest ?? {}) }
 
+  // Only a plugin can name a file as its icon. A marketplace entry cannot.
+  if (!manifest?.icon) delete effective.icon
+
   // These declarations are independent sources. In particular, two inline
   // hook objects must both survive even when they contain the same event key;
   // collectPluginHooks performs the event-level append later.

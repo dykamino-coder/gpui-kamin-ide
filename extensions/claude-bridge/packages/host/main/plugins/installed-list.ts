@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { setImmediate as nextTurn } from 'timers/promises'
 import type { InstalledPluginInfo } from '@kamin/bridge-contracts/plugin-contents'
+import { pluginIcon } from '../catalog-icons/registry'
 import { knownMarketplaces } from '../marketplace/known-store'
 import { marketplaceAddress } from '../marketplace/url-auth'
 import { countPluginContents } from '../ipc/plugins/content-scan'
@@ -62,6 +63,7 @@ export async function installedPlugins(): Promise<InstalledPluginInfo[]> {
     rows.push({
       name,
       marketplace,
+      iconKey: pluginIcon(contentDir, manifest?.icon),
       marketplaceAddress: marketplaceAddress(known[marketplace]?.source),
       enabled: switches.get(id) !== false,
       version: entry?.version || 'unknown',

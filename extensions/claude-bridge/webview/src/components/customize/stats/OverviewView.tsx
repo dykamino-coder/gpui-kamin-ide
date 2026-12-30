@@ -63,7 +63,7 @@ function intensityClass(count: number, max: number): number {
 
 function Metric({ label, value }: { label: string; value: string }): JSX.Element {
   return (
-    <div style="background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:10px 12px">
+    <div style="background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:10px 12px">
       <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:2px">{label}</div>
       <div style="font-size:16px;font-weight:600;color:var(--text-primary)">{value}</div>
     </div>

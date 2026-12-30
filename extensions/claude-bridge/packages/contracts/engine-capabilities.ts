@@ -36,6 +36,8 @@ export interface EngineNetworkFacts {
 export type ExtensionPickup = 'at-once' | 'after-turn' | 'next-start' | 'unverified'
 
 export interface EngineCapabilities {
+  /** Extra client tool routes exposed by the session gateway. */
+  readonly gatewayExtras: readonly ('skills' | 'plan')[]
   /** Where the transcript records billable usage: on the assistant lines of one
    *  API response, or on separate `system/api_usage` lines (engine-accounting.ts). */
   readonly usageLines: 'assistant' | 'api-usage'
@@ -83,6 +85,7 @@ export interface EngineCapabilities {
 }
 
 const CLAUDE: EngineCapabilities = {
+  gatewayExtras: [],
   usageLines: 'assistant',
   agentsInOwnCost: false,
   transcript: 'native',
@@ -115,6 +118,7 @@ const CLAUDE: EngineCapabilities = {
 }
 
 const CODEX: EngineCapabilities = {
+  gatewayExtras: ['skills'],
   usageLines: 'api-usage',
   agentsInOwnCost: false,
   transcript: 'projection',
@@ -143,6 +147,7 @@ const CODEX: EngineCapabilities = {
 }
 
 const ANTIGRAVITY: EngineCapabilities = {
+  gatewayExtras: ['skills', 'plan'],
   usageLines: 'api-usage',
   // The status line names total_usd and subagent_usd, not how they relate.
   agentsInOwnCost: 'unverified',

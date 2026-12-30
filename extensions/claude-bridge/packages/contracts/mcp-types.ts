@@ -78,6 +78,7 @@ export interface SavedSession {
 
 // External MCP server configuration
 export interface ExternalMcpServerConfig {
+  pluginIconKey?: string
   id: string
   name: string
   type: 'http' | 'stdio' | 'sse' | 'ws'
@@ -136,6 +137,7 @@ import type { McpServerStart } from '@kamin/bridge-client/protocol'
 export type { McpServerStart }
 
 export interface ExternalMcpServerInfo extends ExternalMcpServerConfig {
+  iconKey?: string
   /** How far the server got in starting, and why it stopped there (host start-report.ts). */
   start?: McpServerStart
   /** Advertised from the local schema cache until first use. */
@@ -206,6 +208,7 @@ export interface MarketplaceInfo {
 
 // Plugin from a marketplace
 export interface MarketplacePlugin {
+  iconKey?: string
   name: string
   version: string
   description: string

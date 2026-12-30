@@ -25,7 +25,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm)">
+      <div style="padding:8px 12px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm)">
         {expanded ? (
           <div dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { workspaceLinks: true }) }} />
         ) : (

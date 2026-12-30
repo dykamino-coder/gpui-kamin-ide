@@ -18,7 +18,7 @@ export function AskUserQuestionRender({ input }: { input: any }): JSX.Element {
   return (
     <div style="display:flex;flex-direction:column;gap:8px;white-space:normal">
       {questions.map((q, qi) => (
-        <div key={qi} style="border:1px solid var(--ring-soft);background:var(--bg-sidebar);border-radius:var(--radius-md);padding:12px 14px">
+        <div key={qi} style="border:1px solid var(--ring-soft);background:var(--bg-raised);border-radius:var(--radius-md);padding:12px 14px">
           <div style="display:flex;align-items:baseline;gap:6px;margin-bottom:4px">
             {q.header && (
               <span style="padding:1px 7px;border-radius:6px;background:var(--bg-surface);color:var(--text-secondary);font-size:12px;font-weight:500;flex-shrink:0">

@@ -48,11 +48,11 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
         // arguments are a block of their own below the name: they can be a
         // paragraph long and do not fit on one line with it.
         <div style="margin-bottom:4px">
-          <span style="color:var(--accent-green);font-family:var(--font-mono);font-weight:600;white-space:nowrap;flex-shrink:0">
+          <span style="color:var(--text-primary);font-family:var(--font-mono);font-weight:600;white-space:nowrap;flex-shrink:0">
             {cmdName}
           </span>
           {cmdArgs && (
-            <div style="color:var(--accent-primary);margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5">
+            <div style="color:var(--text-secondary);margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5">
               {cmdArgs}
             </div>
           )}
@@ -86,11 +86,11 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
       {caveat && !cmdName && (
         <div style="font-size:var(--fs-xs);color:var(--text-disabled);font-style:italic;">{caveat}</div>
       )}
-      {memContext && <CollapsibleBlock label="memory-context" content={memContext} color="var(--accent-yellow)" />}
-      {bgInfo && <CollapsibleBlock label="background-info" content={bgInfo} color="var(--accent-teal)" />}
-      {fastMode && <CollapsibleBlock label="fast-mode-info" content={fastMode} color="var(--accent-pink)" />}
-      {envBlock && <CollapsibleBlock label="environment" content={envBlock} color="var(--accent-primary)" />}
-      {envDetails && <CollapsibleBlock label="environment-details" content={envDetails} color="var(--accent-primary)" />}
+      {memContext && <CollapsibleBlock label="memory-context" content={memContext} color="var(--text-secondary)" />}
+      {bgInfo && <CollapsibleBlock label="background-info" content={bgInfo} color="var(--text-secondary)" />}
+      {fastMode && <CollapsibleBlock label="fast-mode-info" content={fastMode} color="var(--text-secondary)" />}
+      {envBlock && <CollapsibleBlock label="environment" content={envBlock} color="var(--text-secondary)" />}
+      {envDetails && <CollapsibleBlock label="environment-details" content={envDetails} color="var(--text-secondary)" />}
       {taskNotif && <TaskNotificationEntry text={`<task-notification>${taskNotif}</task-notification>`} />}
       {userMsg && (
         <div style="font-size:var(--fs-sm);color:var(--text-primary);padding:4px 0;">{userMsg}</div>
@@ -119,7 +119,7 @@ interface TeammateMessageCardProps {
 }
 
 export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessageCardProps): JSX.Element {
-  const accentColor = TEAMMATE_COLORS[color || ''] || 'var(--accent-primary)'
+  const accentColor = TEAMMATE_COLORS[color || ''] || 'var(--text-primary)'
 
   if (!parsed && /^[\s]*[\[{<]/.test(body)) body = plainNotice(body, 'Teammate update')
   const [whole, setWhole] = useState(false)
@@ -169,8 +169,8 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
         const from = plainNotice(parsed.from || id, 'Teammate')
         const reason = plainNotice(parsed.idleReason, 'idle')
         return (
-          <div style="font-size:var(--fs-sm);color:var(--accent-teal);">
-            <i class="fas fa-circle" style="color:var(--accent-teal);font-size:11px" />{' '}
+          <div style="font-size:var(--fs-sm);color:var(--text-secondary);">
+            <i class="fas fa-circle" style="color:var(--text-secondary);font-size:11px" />{' '}
             <strong>{from}</strong> — {reason}
             {parsed.summary && (
               <div style="margin-top:2px;color:var(--text-subtext);font-size:var(--fs-xs)">{plainNotice(parsed.summary)}</div>
@@ -189,7 +189,7 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
   const nameColor = id === 'system' ? 'var(--text-muted)' : accentColor
 
   return (
-    <div style={`margin:4px 0;padding:6px 8px;background:var(--overlay-soft);border-radius:var(--radius-sm);`}>
+    <div style={`margin:4px 0;padding:6px 8px;background:var(--bg-raised);border-radius:var(--radius-sm);`}>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
         <span style="font-size:12px"><i class={`fas ${icon}`} /></span>
         <span style={`font-size:var(--fs-sm);font-weight:600;color:${nameColor}`}>{name}</span>

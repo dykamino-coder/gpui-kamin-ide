@@ -13,10 +13,11 @@ interface Props {
   marketplace: string
   isCached: boolean
   enabled: boolean
+  uninstall: JSX.Element
   onRefresh: () => void
 }
 
-export function PluginCardActions({ name, marketplace, isCached, enabled, onRefresh }: Props): JSX.Element {
+export function PluginCardActions({ name, marketplace, isCached, enabled, onRefresh, uninstall }: Props): JSX.Element {
   const bridge = useBridge()
   const [updating, setUpdating] = useState(false)
   const [hasUserConfig, setHasUserConfig] = useState(false)
@@ -86,19 +87,22 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
   return (
     <>
       <div class={styles.actions}>
-        <Button onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
-          <i class={`fas ${enabled ? 'fa-toggle-on' : 'fa-toggle-off'}`} /> {enabled ? 'Enabled' : 'Disabled'}
+        <Button size="compact" variant={isCached ? 'secondary' : 'primary'} onClick={handleCache} disabled={updating}
+          title={isCached ? 'Check for updates and install the latest version' : 'Download the plugin files to the local cache'}>
+          {updating ? 'Updating…' : isCached ? 'Update' : 'Cache'}
         </Button>
-        <Button variant="primary" onClick={handleCache} disabled={updating}>
-          {updating ? <><i class="fas fa-spinner fa-spin" /> Updating…</> : isCached ? <><i class="fas fa-sync-alt" /> Update</> : <><i class="fas fa-download" /> Cache</>}
+        <Button size="compact" onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
+          {enabled ? 'Disable' : 'Enable'}
         </Button>
-        {hasUserConfig && (
-          <Button onClick={() => setShowOptions(true)} title="Configure plugin options">
-            <i class="fas fa-cog" /> Configure
-          </Button>
-        )}
+        <div class={styles.settings}>
+          {hasUserConfig && (
+            <Button size="icon" icon="fa-cog" aria-label="Configure plugin options"
+              onClick={() => setShowOptions(true)} title="Configure plugin options" />
+          )}
+        </div>
+        {uninstall}
       </div>
-      <div class={styles.outcome} role="status">{updated}</div>
+      {updated && <div class={styles.outcome} role="status">{updated}</div>}
       {restartNotice && (
         <div style="margin-top:6px;color:var(--accent-yellow);font-size:var(--fs-xs);line-height:var(--lh-base)">
           Existing chats still have the previous plugin commands and hooks. Close and reopen them to apply this change.

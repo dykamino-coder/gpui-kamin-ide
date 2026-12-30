@@ -34,6 +34,7 @@ export interface McpPendingRequest {
  *  this (tool lists, pending requests, transport handles) inline. */
 export interface McpServerState {
   config: ExternalMcpServerConfig
+  iconKey?: string
   status: 'disconnected' | 'connecting' | 'connected' | 'error'
   tools: string[]
   toolSchemas: Map<string, { name: string; description: string; inputSchema: Record<string, unknown>; outputSchema?: unknown; annotations?: unknown }>

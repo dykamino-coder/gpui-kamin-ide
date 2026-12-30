@@ -1,13 +1,5 @@
-// Auto-discovery for MCP servers.
-//
-// Three sources scanned concurrently:
-//   1. Installed plugins: <installPath>/.mcp.json + plugin.json:mcpServers
-//   2. The person's own: mcp.json in the folder of Bridge
-//   3. The open chats' folders: ./project-scope.ts
-//
-// Also exports the `.mcp.json` → ExternalMcpServerConfig parser and the
-// env-var / home / user_config / CLAUDE_PLUGIN_ROOT expansion helpers,
-// since parseMcpJson owns all of that resolution logic.
+// Discover servers from installed plugins, personal settings and open projects.
+// parseMcpJson also expands environment, plugin paths and user config.
 
 import { randomUUID } from 'crypto'
 import path from 'path'
@@ -19,6 +11,7 @@ import { bridgeHome } from '../bridge-home'
 import { readOwn } from '../own-files'
 import { connectorFiles } from '../plugins/connector-declarations'
 import { readMarketplace } from '../plugins/marketplace-file'
+import { pluginIcon } from '../catalog-icons/registry'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { type InstalledPlugin, listEnabledInstalledPlugins } from '../plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
@@ -188,6 +181,7 @@ export async function discoverPluginConfigs(chosen?: InstalledPlugin[]): Promise
         config.name = `plugin:${name}@${marketplace}:${pluginServerName}`
         config.sourceType = 'plugin'
         config.pluginName = name
+        config.pluginIconKey = pluginIcon(installPath, manifest.icon)
         config.pluginServerName = pluginServerName
         config.marketplace = marketplace
         if (desc) config.description = desc

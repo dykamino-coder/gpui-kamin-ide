@@ -46,6 +46,22 @@ afterEach(() => {
 
 const state = (rows: any[]) => rows.map(row => [row.name, row.isInstalled, row.isCached])
 
+it('lists references only and resolves the declared icon and skill art through the shared host', async () => {
+  registry({ version: 2, plugins: { [ID]: [{ installPath: cache, version: '1' }] } })
+  put(path.join(cache, '.claude-plugin/plugin.json'), { name: 'lint', icon: './art/brand.svg' })
+  put(path.join(cache, 'skills/run/SKILL.md'), 'Run this')
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'
+  put(path.join(cache, 'art/brand.svg'), svg)
+  const [row] = await call('plugins:list-installed')
+  expect(JSON.stringify(row)).not.toContain('base64')
+  expect(await call('plugins:catalog-icon', row.iconKey)).toBe('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'))
+  const preview = await call('plugins:get-contents', cache)
+  expect(preview.iconKey).toBe(row.iconKey)
+  expect(await call('plugins:catalog-icon', preview.skills[0].iconKey)).toBeNull()
+  put(path.join(cache, 'skills/run/icon.svg'), svg)
+  expect(await call('plugins:catalog-icon', preview.skills[0].iconKey)).toMatch(/^data:image/)
+})
+
 it('shows an installed plugin in every list', async () => {
   registry({ version: 2, plugins: { [ID]: [{ installPath: cache, version: '1.2.0' }] } })
   expect(await call('plugins:list-installed')).toMatchObject([

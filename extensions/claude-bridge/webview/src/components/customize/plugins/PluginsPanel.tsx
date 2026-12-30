@@ -253,7 +253,7 @@ export function PluginsPanel(): JSX.Element {
           {filtered.map((p) => (
             <PluginCard
               key={`${p.marketplace}/${p.name}`}
-              name={p.name}
+              name={p.name} iconKey={p.iconKey}
               version={p.version}
               description={p.description}
               marketplace={p.marketplace} marketplaceAddress={p.marketplaceAddress}
@@ -291,7 +291,7 @@ export function PluginsPanel(): JSX.Element {
           {filtered.map((p) => (
             <PluginCard
               key={`${p.marketplace}/${p.name}`}
-              name={p.name}
+              name={p.name} iconKey={p.iconKey}
               version={p.version}
               description={p.description}
               marketplace={p.marketplace} marketplaceAddress={marketplaces.find((m) => m.name === p.marketplace)?.address}
