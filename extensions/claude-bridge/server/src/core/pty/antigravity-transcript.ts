@@ -1,3 +1,4 @@
+import type { ShownMessage } from './switch-shown'
 import { commitSteps } from './antigravity-step-commit'
 import { present } from '../utils/file-state'
 import { projectionOutput } from './antigravity-output'
@@ -54,6 +55,9 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     this.native = new NativeTranscriptFile(input, this.cursor.input)
   }
 
+  interrupted(shown: Map<string, ShownMessage>) {
+    return this.stream.interrupted(shown, this.nativeId, this.output, this.cursor, this.ledger)
+  }
   private projected(source: string, output: string, replay: Replay) {
     const mapper = new AntigravityTranscript(
       source,
@@ -81,11 +85,9 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
   get bytesRead(): number {
     return this.native.bytesRead
   }
-
   get residentSteps(): number {
     return this.ledger.resident + (this.previous?.resident ?? 0)
   }
-
   drain(): void {
     if (this.reload) {
       this.loadCheckpoint()
@@ -137,7 +139,6 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     this.cursor.ordinal = 0
     this.native.restart(0)
   }
-
   /** On rewind, continue from the replaced message's parent. Steps from
    * `index` onward belong to the abandoned branch. */
   private fork(index: number, parent = this.ledger.get(index)?.parent): void {
@@ -151,7 +152,6 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     this.cursor.branch = (this.cursor.branch ?? 0) + 1
     this.rewound?.()
   }
-
   /** Native DB snapshots use the same identities/projection as journal steps,
    * but cannot advance the durable cursor, parent chain or tool-call state. */
   preview(step: { step_index: number; content: string; thinking: string }): void {

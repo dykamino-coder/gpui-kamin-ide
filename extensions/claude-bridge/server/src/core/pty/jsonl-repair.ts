@@ -17,6 +17,7 @@ import { publishRepair } from './repair-publication'
 import { readRange } from './jsonl-lines'
 import { LongWork } from '../utils/long-work'
 import {
+  interruptedProse,
   isBrokenAssistant,
   isCompactCheckpoint,
   isCompletedRealAssistant,
@@ -139,7 +140,7 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
 
   if (lines.some((l) => isForeign(l.obj))) return null
 
-  let renamedIds = false
+  let revised = false
   for (const l of lines) {
     if (l.obj === null) {
       l.drop = true
@@ -157,7 +158,7 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
       // Every record of one answer shares its id: a digest keeps them together.
       e.message!.id = `msg_kept_${createHash('sha256').update(mid).digest('hex').slice(0, 24)}`
       l.rewritten = JSON.stringify(l.obj)
-      renamedIds = true
+      revised = true
     } else if (unsendable && !isCompactCheckpoint(e)) {
       l.drop = true
       droppedSynthetic++
@@ -169,9 +170,7 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     if (typeof e.uuid === 'string' && e.uuid) lastKeptUuid = e.uuid
   }
 
-  // An answer the CLI never finished (a crash, a killed process) cannot be sent
-  // again. It goes together with the results of its own tool calls; what the
-  // person wrote after the last finished answer stays in the chat.
+  // Keep the written words. Unfinished calls go with their own results.
   const kept = lines.filter((l) => !l.drop)
   const anchors = kept.map(({ obj }) => {
     const e = obj as Entry
@@ -185,6 +184,12 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   const unfinishedCalls = new Set<string>()
   for (const l of anchor < 0 ? [] : kept.slice(anchor + 1)) {
     const e = l.obj as Entry
+    if (interruptedProse(e)) {
+      e.isAbortedMidStream = true
+      l.rewritten = JSON.stringify(e)
+      revised = true
+      continue
+    }
     if (isBrokenAssistant(e)) for (const id of toolCallIds(e)) unfinishedCalls.add(id)
     else if (!answersOnly(e, unfinishedCalls)) continue
     l.drop = true
@@ -219,7 +224,7 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     repairedImages = true
   }
   const changed =
-    renamedIds ||
+    revised ||
     repairedImages ||
     droppedUnparseable > 0 ||
     droppedSynthetic > 0 ||

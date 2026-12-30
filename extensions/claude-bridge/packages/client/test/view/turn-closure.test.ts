@@ -32,3 +32,14 @@ it('only retries a confirmed turn with the matching prompt still in view', () =>
   expect(turnRetry(cut, [stop, cut])).toBeNull()
   expect(turnRetry(cut, [prompt, cut, user('new', 'Continue')])).toBeNull()
 })
+
+it('keeps an unfinished answer with just its known cause after the next prompt', () => {
+  const answer: ChatRow = {
+    type: 'assistant', uuid: 'a', isAbortedMidStream: true,
+    message: { role: 'assistant', id: 'msg_a', content: [{ type: 'text', text: '1. Seed' }] },
+  }
+  const rows = visible([prompt, answer, { ...cut, parentUuid: 'a' }, user('new', 'Go on')])
+  expect(rows.map(row => row.uuid)).toEqual(['prompt', 'a', 'cut', 'new'])
+  expect(rows[1]?.isAbortedMidStream).toBeFalsy()
+  expect(answer.isAbortedMidStream).toBe(true)
+})

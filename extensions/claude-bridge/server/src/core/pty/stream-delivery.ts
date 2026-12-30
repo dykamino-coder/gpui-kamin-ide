@@ -1,4 +1,5 @@
 import { STREAM_STUB_TTL_MS, appendStreamingText, type StreamingTextDelta } from '@kamin/bridge-client/transcript'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
 import { onSocketWritable } from '../utils/socket-writes'
 import { trySendToClient, WS_SEND_MAX_BUFFER } from './session-io'
@@ -87,6 +88,11 @@ export function streamDelta(session: PtySession, delta: StreamingTextDelta) {
     cursor,
     trySendToClient(session.ws, { type: 'streaming:delta', sessionId: session.id, ...delta, offset }),
   )
+}
+
+// The same snapshots a reattached page would see, including the last delta.
+export function activeAnswers(session: PtySession): JsonlEntry[] {
+  return Array.from(live.get(session)?.values() ?? [], ({ entry }) => entry as unknown as JsonlEntry)
 }
 
 export function replayStreams(session: PtySession) {

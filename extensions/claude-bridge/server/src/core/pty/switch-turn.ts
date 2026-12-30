@@ -60,7 +60,7 @@ function size(file: string | null): number {
   return file ? fileSize(file) : 0
 }
 
-function missingText(
+export function missingText(
   sessionId: string,
   file: string | null,
   shown: Map<string, ShownMessage>,
