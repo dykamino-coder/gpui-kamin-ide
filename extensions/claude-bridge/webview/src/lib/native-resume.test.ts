@@ -16,7 +16,7 @@ it('recovers Enter from the replacement tab report without a reload or an explic
         sentences.push([frame.nativeAuthority, ...frame.args.slice(0, 3)])
       }
     } else if (frame.kind === 'invoke') {
-      const result = frame.channel === 'submission:draft' ? (++checks === 1 ? {} : { admitted: false }) : 'test'
+      const result = frame.channel === 'submission:draft' ? (++checks === 1 ? {} : 'not-received') : 'test'
       if (frame.channel === 'submission:draft') actions.push('check')
       const data = { kind: 'invoke-reply', generation: frame.generation, id: frame.id, ok: true, result }
       queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', { data })))

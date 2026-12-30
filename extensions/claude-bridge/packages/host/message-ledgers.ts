@@ -12,7 +12,7 @@ import type { ConfigStore } from './main/config/store'
 import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
 import { NativeSubmissions } from './main/native-submissions'
 import { chatReaders } from './main/tabs/tab'
-import { bindSentDrafts } from './main/sent-draft'
+import { bindSentDrafts, nativeAdmission } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
 import { submissionAddress } from './submission-address'
 import type { SubmissionStorage } from './submission-state'
@@ -103,8 +103,10 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
   })
   // A page holds only a preview of a long message: the whole when the user
   // edits it or takes it back.
-  ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown, mode?: unknown, route?: unknown) => {
+  ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown, mode?: unknown, route?: unknown, origin?: unknown) => {
     if (typeof tabId !== 'string' || typeof id !== 'string') return null
+    if (mode === 'native-admission')
+      return nativeAdmission(submissions, tab => tabs.getConnection(tab)?.getState().authority, tabId, id, route, origin)
     if (mode === 'admission') {
       const address = route ? submissionAddress({ conversation: '', engine: '', cwd: '' }, route) : undefined
       return submissions.admission(tabId, id, address)

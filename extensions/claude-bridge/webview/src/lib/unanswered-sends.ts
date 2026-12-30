@@ -91,10 +91,7 @@ export function settleSends(bridge: KaminBridgeApi, tabId: string): void {
   const kept = rows?.filter(row => !row.unanswered || row.state !== 'uncertain' || waiting.has(row.id))
   if (kept && kept.length !== rows?.length) submissions.value = new Map(submissions.peek()).set(tabId, kept)
 
-  // Even on a different page, a frame queued on this connection can still
-  // arrive AFTER a negative answer. Only a new authority fences that frame.
-  const items = [...waiting.values()].filter(item => item.chat === chat && item.account === tab.account &&
-    item.stay && item.stay !== tab.connectionAuthority)
+  const items = [...waiting.values()].filter(item => item.chat === chat && item.account === tab.account && item.stay)
   if (!items.length) return
   settling.add(tabId)
   void settle(bridge, tab, items).finally(() => {
@@ -166,8 +163,8 @@ async function settle(bridge: KaminBridgeApi, tab: TabInfo, items: Unanswered[])
   // Ask concurrently, then use send order, regardless of the order of replies.
   const answers = await Promise.all(items.map(async item => {
     try {
-      const reply = await inv('submission:draft', tab.id, item.id, 'admission') as { admitted?: unknown } | null
-      if (typeof reply?.admitted === 'boolean') return reply.admitted
+      const reply = await inv('submission:draft', tab.id, item.id, 'native-admission', item.stay, item.tab)
+      if (reply === 'pending' || reply === 'received' || reply === 'not-received') return reply
     } catch { /* No answer is not a refusal. */ }
     return undefined
   }))
@@ -178,7 +175,8 @@ async function settle(bridge: KaminBridgeApi, tab: TabInfo, items: Unanswered[])
   let blocked = false
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (answers[i] === true) {
+    if (answers[i] === 'pending') continue
+    if (answers[i] === 'received') {
       status(tab.id, item, 'admitted')
       forget(item.id)
     } else if (answers[i] === undefined || blocked) {

@@ -50,6 +50,25 @@ function start() {
   return { tabs, submissions, told, invoke }
 }
 
+it('only rules out a missing native Enter once its stamped connection is gone', async () => {
+  host = start()
+  const tab = host.tabs.createTab({ ...config, cwd: project, ...choice } as ConnectionConfig)
+  const live = host.tabs.getConnection(tab)!.getState().authority
+  const ask = (stamp: string, shown = tab) =>
+    host.invoke('submission:draft', shown, 'message-1', 'native-admission', stamp, tab)
+  expect(await ask(live)).toBe('pending')
+  expect(await ask('previous')).toBe('not-received')
+  expect(await ask('')).toBeNull()
+  expect(await ask(live, 'unbound')).toBeNull()
+  expect(await host.invoke('submission:draft', tab, 'message-1', 'admission')).toEqual({ admitted: false })
+  const other = host.tabs.createTab({ ...config, cwd: sub, ...choice } as ConnectionConfig)
+  expect(await ask(live, other)).toBe('pending')
+  expect(await host.submissions.submitMessage(tab, 'written offline', 'message-1')).toBe(true)
+  expect(await ask(live)).toBe('received')
+  expect(await ask('previous')).toBe('received')
+  await host.submissions.flush()
+})
+
 /** Writes a message in a chat of `cwd` and closes the chat: the draft's new chat. */
 async function recover(cwd: string, before = () => {}) {
   host = start()

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
-const host = vi.hoisted(() => ({ admission: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ admitted: false })), input: undefined as WorkspaceDraft | undefined }))
+const host = vi.hoisted(() => ({ admission: vi.fn(async (..._args: unknown[]): Promise<unknown> => 'not-received'), input: undefined as WorkspaceDraft | undefined }))
 vi.mock('./bridge-transport', async original => ({ ...await original<object>(), inv: host.admission }))
 vi.mock('./input-draft-port', () => ({ inputDraftPort: () => ({
   edit(_tab: string, change: (value: WorkspaceDraft) => WorkspaceDraft) { host.input = change(host.input ?? { text: '', attachments: [] }) } }) }))
@@ -39,17 +39,17 @@ beforeEach(() => {
   stored = new Map()
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => { stored.set(key, value) }, removeItem: (key: string) => { stored.delete(key) } })
-  host.admission.mockReset().mockResolvedValue({ admitted: false })
+  host.admission.mockReset().mockResolvedValue('not-received')
   host.input = undefined
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 it('returns once to the next page and is never sent automatically', async () => {
   ;(await page()).send()
-  host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
+  host.admission.mockResolvedValueOnce('pending').mockResolvedValueOnce('not-received')
   const live = await page()
   await live.settle()
-  expect(host.admission).not.toHaveBeenCalled()
+  expect(host.admission).toHaveBeenCalledOnce()
   expect(host.input).toBeUndefined()
   expect(stored.size).toBe(1)
   const second = await page(replacement)
@@ -66,6 +66,7 @@ it('forgets a message as soon as the host has answered it', async () => {
   const first = await page()
   const id = first.send()
   expect(stored.size).toBe(1)
+  host.admission.mockResolvedValueOnce('pending')
   await first.settle()
   expect(first.submitText).toHaveBeenCalledTimes(1)
   first.receiveSubmission('tab', { id, state: 'queued' })
@@ -102,7 +103,7 @@ it.each([true, false])('leaves an admitted Enter alone on a retained page (%s) o
   const sender = await page()
   sender.send()
   sender.replaceHost('opened-2')
-  host.admission.mockResolvedValue({ admitted: true })
+  host.admission.mockResolvedValue('received')
   const next = retained ? sender : await page(replacement)
   await next.settle()
   expect(host.input).toBeUndefined()
@@ -127,7 +128,7 @@ it('waits for a further page when this one gets no answer either', async () => {
   await second.settle()
   expect(stored.size).toBe(1)
   const third = await page(replacement)
-  host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
+  host.admission.mockResolvedValueOnce('not-received').mockResolvedValue('received')
   await third.settle()
   await second.settle()
   expect(submissions.peek().get('tab')).toEqual([])
@@ -161,7 +162,7 @@ it('is still held during the admission check, so that an Escape reaches it', asy
   host.admission.mockReturnValue(new Promise(resolve => { answer = resolve }))
   await next.settle()
   expect(next.settlingSends('tab')).toBe(true)
-  answer({ admitted: true })
+  answer('received')
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(next.settlingSends('tab')).toBe(false)
 })
@@ -170,7 +171,7 @@ it('keeps a live page and returns a missing Enter once', async () => {
   const first = await page({ createdAt: '2026-01-01' })
   const id = first.send()
   first.replaceHost('replacement')
-  host.admission.mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
+  host.admission.mockResolvedValueOnce('not-received').mockResolvedValue('received')
   await first.settle()
   await first.settle()
   expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft]])
@@ -185,7 +186,7 @@ it.each([true, false])('keeps send order in one edit even if the first answer co
   sender.replaceHost('replacement')
   host.input = { text: 'next', attachments: [] }
   let answer!: () => void
-  if (delayed) host.admission.mockReturnValueOnce(new Promise(done => { answer = () => done({ admitted: false }) }))
+  if (delayed) host.admission.mockReturnValueOnce(new Promise(done => { answer = () => done('not-received') }))
   await sender.settle()
   if (delayed) {
     expect(host.input.text).toBe('next')
@@ -200,11 +201,11 @@ it('Escape during the admission check wins, even with a new draft already in the
   first.send()
   first.replaceHost('replacement')
   host.input = { text: 'next', attachments: [] }
-  let resolve!: (value: { admitted: boolean }) => void
+  let resolve!: (value: unknown) => void
   host.admission.mockReturnValueOnce(new Promise(done => { resolve = done }))
   await first.settle()
   first.takeBackSends('tab')
-  resolve({ admitted: false })
+  resolve('not-received')
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(first.submitText).toHaveBeenCalledTimes(1)
   expect(host.input.text).toBe('hello\nnext')
@@ -227,14 +228,14 @@ it('only one view takes a missing Enter when both negative answers arrive togeth
 it('rechecks after another host dies during the admission request', async () => {
   const first = await page({ createdAt: '2026-01-01' })
   const id = first.send()
-  let resolve!: (value: { admitted: boolean }) => void
+  let resolve!: (value: unknown) => void
   host.admission.mockReturnValueOnce(new Promise(done => { resolve = done }))
-    .mockResolvedValueOnce({ admitted: false }).mockResolvedValue({ admitted: true })
+    .mockResolvedValueOnce('not-received').mockResolvedValue('received')
   first.replaceHost('replacement')
   await first.settle()
   first.replaceHost('next')
   await first.settle()
-  resolve({ admitted: false })
+  resolve('not-received')
   await vi.waitFor(() => { expect(stored.size).toBe(0) })
   expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft]])
   expect(host.input).toEqual(draft)
@@ -244,7 +245,7 @@ it('never mistakes an incomplete admission answer for permission to repeat an En
   const first = await page({ createdAt: '2026-01-01' })
   first.send()
   first.replaceHost('replacement')
-  host.admission.mockResolvedValueOnce({})
+  host.admission.mockResolvedValueOnce({ admitted: false })
   await first.settle()
   expect(first.submitText).toHaveBeenCalledTimes(1)
   expect(stored.size).toBe(1)
