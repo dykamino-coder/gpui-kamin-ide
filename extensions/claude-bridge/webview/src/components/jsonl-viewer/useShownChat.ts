@@ -5,6 +5,7 @@ import { markOpen } from '../../signals/open-timeline'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { boundTabId, shownTabId } from '../../signals/session-binding'
 import { failTabLoad, STALLED_REASON } from '../../signals/tab-load'
+import { appliedSwitch } from '../../signals/tabs'
 import { useJsonlReplay } from './useJsonlReplay'
 
 // A stalled host can omit replay completion. Normal replay clears the loading state on its first batch.
@@ -36,16 +37,20 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   // The host repaints its session list and title bar at the click, long before
   // the rows are here. Only the chat page reports: the tool panels show no transcript.
   // Said again after a reconnection: the host forgot this page with its connection.
+  // And after every switch, also to the chat that is here already: the host lets
+  // the keys of the person in only for the switch it has made last.
   const shown = shownTabId.value
+  const applied = appliedSwitch.value
   const connection = reconnectNonce.value
   useLayoutEffect(() => {
     if (!shown || shown !== tab) return
     try {
-      bridge.reportBoundTab?.(shown)
+      if (applied?.tabId === shown) bridge.reportBoundTab?.(shown, applied.seq, applied.generation)
+      else bridge.reportBoundTab?.(shown)
     } catch {
       /* older host without the channel */
     }
-  }, [shown, tab, connection])
+  }, [shown, tab, applied, connection])
 
   // A missing conversation already has recovery actions in the composer.
   useEffect(() => {

@@ -5,14 +5,12 @@ import type * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
 import type { SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import { choiceUpdate, openSessionRecord } from '@kamin/bridge-client/host'
-import { getDisplayedTab, onDisplayedTabChange } from '@kamin/bridge-host/displayed-tab'
 import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { setSessionActivateHandler } from '@kamin/bridge-host/session-activation'
 import { bridgeMetaFor } from './agent-session'
 import type { BridgeHost } from './bridge-host'
 import { ChatAdoption } from './chat-adoption'
 import { deleteNativeSession } from './delete-native-session'
-import { DisplayGap } from './display-gap'
 import { sessionDraftChats } from './native-draft-chats'
 import { NewChats } from './new-chats'
 import { NativeRespawnState } from './native-respawn-state'
@@ -20,6 +18,7 @@ import { chatKeyOf, nativeSessionRecord, rememberChatKey } from './native-sessio
 import { SessionIndicators } from './session-indicators'
 import { sessionMenu } from './session-menu'
 import { SessionPairs } from './session-pairs'
+import { ShownChat } from './shown-chat'
 import { ViewResync } from './view-resync'
 import { WarmPool } from './warm-pool'
 
@@ -36,6 +35,8 @@ export class SessionsBridge {
   private readonly warm: WarmPool
   private readonly adoption: ChatAdoption
   private readonly resync: ViewResync
+  /** Whether the chat page has caught up with the active session. */
+  readonly shown: ShownChat
   private recovery: NativeRespawnState | undefined
   private disposed = false
   private readonly subs: kaminide.Disposable[] = []
@@ -49,7 +50,8 @@ export class SessionsBridge {
     this.warm = new WarmPool(host, this.pairs, this.closedSessions, bind)
     this.adoption = new ChatAdoption(host, this.pairs, bind, (tabId) => this.forgetTab(tabId))
     this.resync = new ViewResync(host)
-    this.subs.push(this.indicators, this.warm, this.adoption, this.resync)
+    this.shown = new ShownChat(host, this.pairs.sessions)
+    this.subs.push(this.indicators, this.warm, this.adoption, this.resync, this.shown)
   }
 
   /** Listens beside whoever holds the one place for a listener. */
@@ -145,16 +147,11 @@ export class SessionsBridge {
       const kid = this.pairs.sessions.get(tabId)
       if (kid) kaminide.sessions.setActiveSession(kid)
     }))
-    // Publish whether the chat has caught up with the active session, so host
-    // surfaces can show a switch in progress instead of silently claiming the
-    // new session while the old transcript is still on screen. Fires from both
-    // ends of the gap: the switch that opens it, and the report that closes it.
-    this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) })
+
     this.subs.push(
       kaminide.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true)
-        if (s) this.displayGap.activated(s.id)
-        this.publishDisplayGap()
+        this.shown.activated(s)
       }),
     )
     // Free the Bridge tab when its owning KaminIDE session is deactivated
@@ -272,20 +269,6 @@ export class SessionsBridge {
     }
   }
 
-  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
-   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
-  private publishDisplayGap(): void {
-    // Without a token no session gets a tab: the page shows the setup form for all of them.
-    const unset = !this.host.getConfigStore().get().token && kaminide.sessions.active
-    if (unset) return this.displayGap.changed(unset.id, true)
-    const activeTab = this.host.getTabManager().getActiveTabId()
-    const kid = activeTab && this.pairs.sessions.get(activeTab)
-    if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab)
-  }
-
-  private readonly displayGap = new DisplayGap((kid, showing) => {
-    void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
-  })
 
   /** A tab closed (by anyone): drop its mapping and keep its session closed. */
   noteTabClosed(tabId: string): void {

@@ -83,6 +83,11 @@ impl RootView {
             self.drag_move(f32::from(e.position.x), f32::from(e.position.y), vw, bh);
             cx.notify();
         }
+        // The end of a press travels as an event: a move after it is not a drag, or
+        // the click would be lost.
+        if e.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
         if let Some(td) = self.ed.tab_drag.as_mut() {
             let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
             if !td.started && ((x - td.start.0).abs() >= 4.0 || (y - td.start.1).abs() >= 4.0) {

@@ -15,6 +15,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::BeginRename(..) => "host/BeginRename",
         ShellEvent::CancelRename => "host/CancelRename",
         ShellEvent::ChatBound(_) => "host/ChatBound",
+        ShellEvent::Chosen(_) => "ui/Chosen",
         ShellEvent::SessionSelectSettled(..) => "host/SessionSelectSettled",
         ShellEvent::RetryChatSwitch => "host/RetryChatSwitch",
         ShellEvent::Zen(_) => "ui/Zen",

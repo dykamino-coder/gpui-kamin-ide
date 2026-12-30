@@ -2,14 +2,19 @@
 //!
 //! The usual view has one page for all chats. Until it shows the chosen one,
 //! what is typed would go into the chat before. So the keys stay here in their
-//! order and go in together as soon as the page says that it shows the chat. If
-//! another chat is chosen before that, they wait for the next time theirs is
-//! there: what was typed is found where it belongs. A click is not kept: it was
-//! meant for what stood there, and that is gone.
+//! order and go in together as soon as the page says that it shows the chat
+//! (`host/session_select.rs` asks it, and only its answer to this very choice
+//! counts). If another chat is chosen before that, they wait for the next time
+//! theirs is there: what was typed is found where it belongs. A click is not
+//! kept: it was meant for what stood there, and that is gone.
+//!
+//! The choice itself travels as an event, and a key may come before it is
+//! handled. From the press on (`expect`) the keys wait for what it turns out to be.
 
-use super::super::input::{FLAG_ALT_GR, FLAG_CTRL, FLAG_SHIFT};
+mod rules;
+
 use cef::ImplBrowserHost;
-use std::collections::HashMap;
+use rules::{Left, State, left};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 enum Key {
@@ -27,11 +32,6 @@ impl Key {
     }
 }
 
-/// What is left of a key when the person goes to another chat.
-trait Left: Sized {
-    fn left(self) -> Option<Self>;
-}
-
 impl Left for Key {
     fn left(self) -> Option<Self> {
         match self {
@@ -41,93 +41,6 @@ impl Left for Key {
             }
             text => Some(text),
         }
-    }
-}
-
-/// The modifiers a key keeps. Nothing is sent or stopped in a chat that was
-/// left: Enter only ends the line there, Escape and Tab do nothing.
-fn left(code: i32, modifiers: u32) -> Option<u32> {
-    const TAB: i32 = 0x09;
-    const ENTER: i32 = 0x0D;
-    const ESCAPE: i32 = 0x1B;
-    match code {
-        TAB | ESCAPE => None,
-        ENTER => Some((modifiers | FLAG_SHIFT) & !(FLAG_CTRL | FLAG_ALT_GR)),
-        _ => Some(modifiers),
-    }
-}
-
-struct Held<K> {
-    view: String,
-    chat: String,
-    keys: Vec<K>,
-}
-
-struct State<K> {
-    held: Option<Held<K>>,
-    /// Chats that were left before they came, and what was typed for them.
-    waiting: Option<HashMap<String, Vec<K>>>,
-    /// A button went down while the keys were held; its release is not for the
-    /// page either.
-    pressed: bool,
-}
-
-impl<K: Left> State<K> {
-    const fn new() -> Self {
-        Self {
-            held: None,
-            waiting: None,
-            pressed: false,
-        }
-    }
-
-    /// The page `view` is to show `chat`. Chosen again, it keeps its keys.
-    fn begin(&mut self, view: &str, chat: &str) {
-        if self.held.as_ref().is_some_and(|held| held.chat == chat) {
-            return;
-        }
-        self.leave();
-        self.held = Some(Held {
-            view: view.to_owned(),
-            chat: chat.to_owned(),
-            keys: self.take(chat),
-        });
-    }
-
-    /// The chat is not coming now; its keys wait for it.
-    fn leave(&mut self) {
-        let Some(held) = self.held.take() else {
-            return;
-        };
-        let keys: Vec<K> = held.keys.into_iter().filter_map(K::left).collect();
-        if !keys.is_empty() {
-            let waiting = self.waiting.get_or_insert_default();
-            waiting.entry(held.chat).or_default().extend(keys);
-        }
-    }
-
-    fn take(&mut self, chat: &str) -> Vec<K> {
-        let waiting = self.waiting.as_mut();
-        waiting.and_then(|w| w.remove(chat)).unwrap_or_default()
-    }
-
-    /// The key comes back when it can go to its page now.
-    fn keep(&mut self, view: &str, key: K) -> Option<K> {
-        match self.held.as_mut().filter(|held| held.view == view) {
-            Some(held) => {
-                held.keys.push(key);
-                None
-            }
-            None => Some(key),
-        }
-    }
-
-    fn drops_click(&mut self, view: &str, up: bool) -> bool {
-        if up {
-            return std::mem::take(&mut self.pressed);
-        }
-        self.pressed = self.held.as_ref().is_some_and(|held| held.view == view);
-        self.pressed
     }
 }
 
@@ -148,19 +61,42 @@ pub(crate) fn begin(view: &str, chat: &str) {
     state().begin(view, chat);
 }
 
-/// The page shows the chosen chat: what was typed since goes in, in its order.
-pub(crate) fn release() {
+/// A press that may choose a chat. `decided` has to follow it.
+pub(crate) fn expect() -> u64 {
+    state().expect()
+}
+
+pub(crate) fn decided(press: u64) {
     let mut state = state();
-    if let Some(held) = state.held.take() {
-        // Under the lock: a key pressed now comes after these.
-        press_all(&held.view, held.keys);
+    for (view, key) in state.decided(press) {
+        press_all(&view, vec![key]);
     }
+}
+
+/// The choice the page has to be asked about, once: its number and its chat.
+pub(crate) fn to_ask() -> Option<(u64, String)> {
+    state().to_ask()
+}
+
+pub(crate) fn awaits(number: u64) -> bool {
+    state().held.as_ref().is_some_and(|it| it.number == number)
+}
+
+/// The page shows the chat of this choice: what was typed since goes in, in its
+/// order. How many keys, unless another chat was chosen since.
+pub(crate) fn release(number: u64) -> Option<usize> {
+    let mut state = state();
+    let held = state.released(number)?;
+    let count = held.keys.len();
+    // Under the lock: a key pressed now comes after these.
+    press_all(&held.view, held.keys);
+    Some(count)
 }
 
 /// The page `view`, which shows only `chat`, has the keyboard now.
 pub(crate) fn arrived(view: &str, chat: &str) {
     let mut state = state();
-    let keys = state.take(chat);
+    let keys = state.arrived(chat);
     press_all(view, keys);
 }
 
@@ -189,7 +125,3 @@ pub(in crate::web) fn text(view: &str, put: impl FnOnce(&cef::BrowserHost) + Sen
 pub(in crate::web) fn drops_click(view: &str, up: bool) -> bool {
     state().drops_click(view, up)
 }
-
-#[cfg(test)]
-#[path = "held_tests.rs"]
-mod tests;

@@ -14,8 +14,10 @@ mod stay;
 mod wheel;
 
 use crate::events::ZenEvent;
+use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
+use crate::web::held;
 use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;
@@ -105,11 +107,14 @@ impl RootView {
             }
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {
-                    self.apply_sessions(ShellEvent::ActivateSession(id), cx);
+                    self.apply_sessions(ShellEvent::ActivateSession(id.clone()), cx);
                 }
-                // It is under the pointer: the canvas stays where it is.
+                // It is under the pointer: the canvas stays where it is, and
+                // its page has the keyboard since the press.
                 self.zen.reveal = None;
                 self.zen.typing = None;
+                held::arrived(&chat_view_of(&id), &id);
+                held::leave();
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
             ZenEvent::Stands(view) => {
@@ -132,6 +137,14 @@ impl RootView {
     pub(crate) fn zen_front(&mut self, id: &str) {
         self.zen.reveal = Some(id.to_owned());
         self.zen.typing = Some(id.to_owned());
+        held::begin(&chat_view_of(id), id);
+    }
+
+    /// The press on a chat of the canvas gave its page the keyboard already.
+    fn zen_picks(&self, id: &str) {
+        let press = held::expect();
+        let _ = (self.tx).try_send(ShellEvent::Zen(ZenEvent::Pick(id.to_owned())));
+        let _ = self.tx.try_send(ShellEvent::Chosen(press));
     }
 
     /// Whether the page of the usual layout shows the active chat.
@@ -153,8 +166,7 @@ impl RootView {
         let active = self.active_session().cloned();
         if !on && active.is_some() {
             // The person goes on typing in the same chat, as on the way in.
-            self.pending_keyboard_view =
-                Some(crate::host::webview_documents::CHAT_VIEW_ID.to_owned());
+            self.pending_keyboard_view = Some(CHAT_VIEW_ID.to_owned());
         }
         self.zen.on = on;
         self.zen.held = None;
@@ -164,13 +176,16 @@ impl RootView {
             self.zen.reveal = None;
             self.zen.arrival = Arrival::Began(Instant::now());
             self.chat_stays_away();
-        } else if let Some(chat) = active.filter(|_| !self.usual_page_follows()) {
+        } else if let Some(chat) = active.as_ref().filter(|_| self.usual_page_follows()) {
+            held::begin(CHAT_VIEW_ID, chat);
+        } else if let Some(chat) = active {
             // It is told already, and shows another chat until it has this one.
             self.chat_comes(&chat);
             self.reset_cover_retry();
             self.cover_target = Some(chat);
             self.schedule_loader_tick(cx);
         }
+        self.ask_for_chat();
         crate::layout_store::save_patch(serde_json::json!({ "zen": on }));
     }
 

@@ -10,12 +10,14 @@ impl RootView {
         self.chip_drag.is_some() || self.ed.tab_drag.is_some() || self.tool_drag.is_some()
     }
 
-    pub(crate) fn release_press(&mut self) {
+    /// The chat whose tab was clicked.
+    pub(crate) fn release_press(&mut self) -> Option<String> {
         // The click of a button is told before the end of its press.
         self.forget_press();
-        self.commit_chip_drag();
+        let chat = self.commit_chip_drag();
         self.release_file_tab();
         self.release_tool();
+        chat
     }
 
     /// The tabs of files stay over a page of the browser: a press on one of them

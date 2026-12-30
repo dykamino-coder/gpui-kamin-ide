@@ -5,6 +5,7 @@ use crate::host_link::{HoverPillSource, ShellEvent};
 use crate::ui::activate::Activate;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use crate::ui::sessions::actions::menu_data;
+use crate::ui::sessions::choose::choose;
 use crate::ui::sessions::mark::mark;
 use crate::ui::sessions::pill::pin_btn;
 use crate::ui::sessions::status_dot::{elapsed, waits_for_person, working};
@@ -88,18 +89,20 @@ pub(crate) fn session_row(
         })
         .on_keyboard_activate({
             let (tx, id) = (tx.clone(), id.clone());
-            move |_, _| {
-                let _ = tx.try_send(ShellEvent::ActivateSession(id.clone()));
+            move |window, cx| {
+                let chosen = ShellEvent::ActivateSession(id.clone());
+                choose(&tx, &id, chosen, window, cx);
             }
         })
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
-            move |ev: &gpui::MouseUpEvent, _, _| {
+            move |ev: &gpui::MouseUpEvent, window, cx| {
                 if ev.click_count >= 2 {
                     let _ = tx.try_send(ShellEvent::BeginRename(id.clone()));
                     return;
                 }
-                let _ = tx.try_send(ShellEvent::ActivateSession(id.clone()));
+                let chosen = ShellEvent::ActivateSession(id.clone());
+                choose(&tx, &id, chosen, window, cx);
             }
         })
         .on_mouse_down(gpui::MouseButton::Right, {

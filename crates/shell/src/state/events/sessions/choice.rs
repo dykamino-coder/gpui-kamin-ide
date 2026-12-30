@@ -15,7 +15,26 @@ impl RootView {
     pub(super) fn chat_is_there(&mut self) {
         if let Some((_, there @ None)) = self.chat_cover.as_mut() {
             *there = Some(Instant::now());
-            crate::web::held::release();
+        }
+    }
+
+    /// The page is starting and shows no chat yet.
+    pub(super) fn keys_wait_for(&self, chat: &str) {
+        crate::web::held::begin(CHAT_VIEW_ID, chat);
+    }
+
+    pub(super) fn keys_wait_for_active(&self) {
+        let snap = self.sessions.as_ref();
+        if let Some(chat) = snap.and_then(|snap| snap.active_session_id.as_ref()) {
+            self.keys_wait_for(chat);
+            self.ask_for_chat();
+        }
+    }
+
+    /// What is typed waits for the chat until the page answers for it.
+    pub(crate) fn ask_for_chat(&self) {
+        if self.session_select.idle() {
+            crate::host::session_select::ask_page();
         }
     }
 
