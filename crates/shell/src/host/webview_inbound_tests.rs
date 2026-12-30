@@ -150,6 +150,9 @@ fn an_unanswered_frame_goes_again_to_the_next_host_and_never_twice_to_one() {
     );
 }
 
+#[path = "webview_resume_test.rs"]
+mod resume;
+
 #[test]
 fn a_refused_frame_ends_the_document_visibly_and_leaves_the_journal() {
     let _serial = view_resolution::serial_test();

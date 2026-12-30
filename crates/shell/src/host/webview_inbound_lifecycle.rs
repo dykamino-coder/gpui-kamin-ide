@@ -8,7 +8,9 @@ use std::time::Instant;
 /// The child can die while the parent WS lives on. An unanswered flight
 /// must then be allowed to move again even on the same link.
 pub(in crate::host) fn resumed(owner: &str) {
-    let Some(epoch) = super::super::webview_state::document(owner) else { return };
+    let Some(epoch) = super::super::webview_state::document(owner) else {
+        return;
+    };
     let mut queue = QUEUE.lock().unwrap();
     if let Some(entry) = queue.entries.get_mut(&(owner.into(), epoch)) {
         entry.sent_on = None;

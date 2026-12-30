@@ -209,7 +209,11 @@ fn webview_chat_resume_keeps_renderer_and_input_order_across_host_replacement() 
     let rev = pages::html_rev(id).unwrap();
     let (incarnation, _browser) = super::super::browsers::ready_fixture(id, id, rev);
     webview_page::publish(id, "second", Vec::new());
-    assert!(!pages::resume_chat(id, "<!-- kamin-chat:other -->", "second"));
+    assert!(!pages::resume_chat(
+        id,
+        "<!-- kamin-chat:other -->",
+        "second"
+    ));
     assert!(pages::resume_chat(id, html, "second"));
     pages::stage_html(id, html.into());
     assert_eq!(pages::html_rev(id), Some(rev));
@@ -217,8 +221,12 @@ fn webview_chat_resume_keeps_renderer_and_input_order_across_host_replacement() 
     let resume: Value = serde_json::from_str(&batch).unwrap();
     let seen = renderer(json!({"id":id,"bootstrap":bootstrap,"resume":resume,
         "transport":include_str!("../host/webview_transport.js")}));
-    assert_eq!(seen["events"], json!(["old","kamin-host-replaced","new"]));
-    assert_eq!(seen["serial"], json!([1,2]));
+    assert_eq!(seen["events"], json!(["old", "kamin-host-replaced", "new"]));
+    assert_eq!(seen["serial"], json!([1, 2]));
+    assert_eq!(
+        seen["sent"],
+        json!(["before", "0123456789".repeat(12) + "done"])
+    );
     super::super::browsers::dispose_owner_now(id, id);
     pages::drop_html(id);
 }

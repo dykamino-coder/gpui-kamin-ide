@@ -231,7 +231,7 @@
     // Only the shell places this envelope on the ordered pull lane. Keep
     // the renderer epoch and outgoing serial. Only host posts start at one.
     if(e.resumeChat===true){
-      if(target&&e.owner===target.owner&&e.document!==target.document&&sealed===null){
+      if(target&&e.owner===target.owner&&e.document!==target.document){
         target=window.__kaminTarget={owner:e.owner,document:e.document};delivered=0;
         window.dispatchEvent(new Event('kamin-host-replaced'));
       }
@@ -253,7 +253,6 @@
     if(failed)return;
     for(var i=0;i<batch.length;i++){
       var e=batch[i];
-      if(e.resumeChat!==true&&!matches(e)&&ready){ack(e,false);continue}
       if(ready){D(e)}else{
         var bytes=size(JSON.stringify(e));
         if(q.length>=COUNT||qBytes+bytes>BYTES){ack(e,false)}else{q.push(e);qBytes+=bytes}

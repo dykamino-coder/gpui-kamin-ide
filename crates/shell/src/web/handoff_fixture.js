@@ -22,13 +22,16 @@ const { readFileSync } = require('node:fs');
     const events = [], id = input.id;
     window.dispatchEvent = e => events.push(e.type === 'message' ? e.data : e.type);
     api.postMessage('before');
+    const message = '0123456789'.repeat(12) + 'done';
+    for (const c of message.slice(0, 57)) api.setState({ text: (api.getState()?.text ?? '') + c });
     window.__kaminDeliver([{owner:id,document:'first',sequence:5,msg:'old'}]);
     window.__kaminDeliver([...input.resume,
       {owner:id,document:'first',sequence:6,msg:'late'},
       {owner:id,document:'second',sequence:1,msg:'new'}]);
-    api.postMessage('after');
+    for (const c of message.slice(57)) api.setState({ text: api.getState().text + c });
+    api.postMessage(api.getState().text);
     await new Promise(done => setImmediate(done));
-    process.stdout.write(JSON.stringify({events, serial:requests.filter(r => r.body.msg).map(r => r.body.transportSequence)}));
+    process.stdout.write(JSON.stringify({events, sent:requests.filter(r => r.body.msg).map(r => r.body.msg), serial:requests.filter(r => r.body.msg).map(r => r.body.transportSequence)}));
   } else if (input.teardown) {
     api.setState({ text: 'first outstanding POST' });
     await Promise.resolve();

@@ -105,7 +105,15 @@ function retainDrafts(keep: ReadonlySet<string>): void {
   if (retained.size !== current.size) notices.value = retained
 }
 
+// The native page can outlive its host too. Invalidate any unanswered
+// read or save before comparing the live editor with the replacement.
+function hostReplaced(): void {
+  client.disconnected()
+  client.refresh()
+}
+
 export function connectDrafts(): void {
+  if (!vscodeApi.onHostMessage) window.addEventListener('kamin-host-replaced', hostReplaced)
   // The program asks for this right before it ends or replaces the page.
   Object.assign(window, { __kaminLeaving: () => { client.leaving() } })
   client = connectWorkspaceDrafts({

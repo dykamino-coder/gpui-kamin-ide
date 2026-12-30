@@ -127,9 +127,11 @@ pub(crate) fn resume_chat(owner: &str, html: &str, document: &str) -> bool {
 }
 
 fn can_resume(owner: &str, html: &str, target: &str) -> bool {
-    html_store().lock().unwrap().get(owner).is_some_and(|(old, _, served)| {
-        old == html && !served.is_empty() && served != target
-    })
+    html_store()
+        .lock()
+        .unwrap()
+        .get(owner)
+        .is_some_and(|(old, _, served)| old == html && !served.is_empty() && served != target)
 }
 
 /// Положить HTML вью в стор; вернуть URL для навигации.
