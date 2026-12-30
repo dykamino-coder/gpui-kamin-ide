@@ -279,23 +279,39 @@ it('a replay whose connection drops is ended; the published tree stays', () => {
   expect(agentReplays.open('dropped')).toBe(false)
 })
 
-it('disconnect freezes the displayed answer and a new snapshot can still replace it', () => {
-  const emit = listen()
-  const id = 'cut-list'
-  emit('onTabCreated', tab(id))
-  const stub = {
-    type: 'assistant', uuid: 'live', __streaming: true, __streamingActiveBlock: 0,
-    message: { role: 'assistant', id: 'a', content: [{ type: 'text', text: '1. Seed' }] },
-  }
-  const first = () => jsonlEntriesByTab.peek().get(id)?.[0]
-  emit('onStreamingEntry', id, stub)
-  expect(first()?.__streaming).toBe(true)
-  emit('onConnectionStateChange', id, { status: 'disconnected' })
-  expect(first()?.message).toEqual(stub.message)
-  expect(first()?.__streaming).toBe(false)
-  expect(first()?.__streamingActiveBlock).toBeUndefined()
-  emit('onConnectionStateChange', id, { status: 'connected' })
-  emit('onStreamingEntry', id, stub)
-  expect(first()?.__streaming).toBe(true)
-  emit('onTabClosed', id)
-})
+it.each([
+  ['disconnect', 'claude'], ['disconnect', 'antigravity'], ['disconnect', 'codex'],
+  ['exit', 'codex'], ['scheduled retry', 'codex'], ['snapshot', 'codex'], ['plain', 'codex'],
+])(
+  'continues the same block after %s on %s without dropping the first delta', (scenario, engine) => {
+    const emit = listen()
+    const id = 'cut-' + scenario + engine
+    emit('onTabCreated', { ...tab(id), engine })
+    const stub = {
+      type: 'assistant', uuid: 'live', __streaming: true, __streamingActiveBlock: 0,
+      message: { role: 'assistant', id: 'a', content: [{ type: 'text', text: 'A' }] },
+    }
+    const first = () => jsonlEntriesByTab.peek().get(id)?.[0]
+    const delta = (offset: number) =>
+      emit('onStreamingDelta', id, { msgId: 'a', blockIdx: 0, offset, appendText: 'B', kind: 'text' })
+    emit('onStreamingEntry', id, stub)
+    expect(first()?.__streaming).toBe(true)
+    if (scenario !== 'plain') {
+      if (scenario === 'exit') emit('onExit', id, 0)
+      else emit('onConnectionStateChange', id, scenario === 'scheduled retry'
+        ? { status: 'connecting', nextRetryAt: 1 } : { status: 'disconnected' })
+      expect(first()?.message).toEqual(stub.message)
+      expect(first()?.__streaming).toBe(false)
+      expect(first()?.__streamingActiveBlock).toBeUndefined()
+      emit('onConnectionStateChange', id, { status: 'connected' })
+      delta(0)
+      expect(first()?.__streaming).toBe(false)
+      if (scenario === 'snapshot') emit('onStreamingEntry', id, stub)
+    }
+    delta(1)
+    expect(first()).toMatchObject({
+      __streaming: true, __streamingActiveBlock: 0, message: { content: [{ text: 'AB' }] },
+    })
+    emit('onTabClosed', id)
+  },
+)

@@ -10,6 +10,10 @@ import { watchStubs } from './stub-sweep'
 
 const MAX_STOPPED = 100
 
+// Only a local pause can be undone by a delta. A final snapshot has no such marker.
+const pausedBlock = Symbol('paused streaming block')
+type Paused = JsonlEntryData & { [pausedBlock]?: number | undefined }
+
 // Freeze only the interrupted tab. Canonical rows still reconcile normally.
 const stoppedAnswers = new Map<string, Set<string>>()
 
@@ -18,7 +22,9 @@ const stoppedAnswers = new Map<string, Set<string>>()
 export function pauseStreamingForTab(tabId: string): void {
   const held = heldConversation(tabId)
   const rows = held?.window ?? heldRows(tabId)
-  const pause = (row: JsonlEntryData) => ({ ...row, __streaming: false, __streamingActiveBlock: undefined })
+  const pause = (row: JsonlEntryData): Paused => ({
+    ...row, [pausedBlock]: row.__streamingActiveBlock, __streaming: false, __streamingActiveBlock: undefined,
+  })
   if (held) {
     for (const row of rows) {
       const id = row.message?.id
@@ -65,6 +71,15 @@ export function showStream(tabId: string, entry: JsonlEntryData): void {
   if (entry.uuid) seenRows(tabId).uuids.add(entry.uuid)
 }
 
+// A reconnect can continue without a fresh snapshot. Validate the block
+// and offset before showing a cursor or replacing the paused row.
+function resume(tabId: string, row: Paused | undefined, delta: StreamingTextDelta): void {
+  if (!row || !(pausedBlock in row)) return
+  const { [pausedBlock]: active, ...rest } = row
+  const entry = { ...rest, __streaming: true, __streamingActiveBlock: active }
+  if (appendStreamingText(entry, delta)) applyStreamingEntry(tabId, entry)
+}
+
 /** Apply an incremental text/thinking append to an answer on screen (protocol>=1). */
 export function applyStreamingDelta(tabId: string, d: StreamingTextDelta): void {
   if (isStopped(tabId, d.msgId)) return
@@ -74,9 +89,11 @@ export function applyStreamingDelta(tabId: string, d: StreamingTextDelta): void 
     // when the archive opened. Never redraw the archive for a live delta.
     const stub = held.streams.get(d.msgId) ?? held.window[answerIndex(held.window).get(d.msgId) ?? -1]
     if (stub && appendStreamingText(stub, d)) stub.__streamStartedAt = Date.now()
+    else resume(tabId, stub, d)
     return
   }
-  if (!growAnswer(heldRows(tabId), d)) return
+  const rows = heldRows(tabId)
+  if (!growAnswer(rows, d)) return resume(tabId, rows[answerIndex(rows).get(d.msgId) ?? -1], d)
   let grown = grownStubs.get(tabId)
   if (!grown) grownStubs.set(tabId, (grown = new Set()))
   grown.add(d.msgId)
