@@ -4,6 +4,7 @@ use crate::colors::rgba;
 use crate::host_link::{self, HoverPillSource, ShellEvent};
 use crate::ui::activate::Activate;
 use crate::ui::icon::ui_icon;
+use crate::ui::motion::glide::{Axis, Ground, Strip};
 use crate::ui::popover::glass;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -67,6 +68,19 @@ pub(crate) fn pin_btn(
     }
     btn.into_any_element()
 }
+// All four insets are equal. The inner arc has the same centre as the
+// outer corner. The companion and the row use one height, including ghosts.
+const PAD: f32 = (m::SIDEBAR_ROW_HEIGHT - m::SPACE_7) / 2.0;
+const GAP: f32 = m::SPACE_1 / 2.0;
+const INNER: f32 = m::SIDEBAR_ROW_RADIUS - PAD;
+pub(super) const BUTTON: f32 = m::SIDEBAR_ROW_HEIGHT - PAD * 2.0;
+pub(super) const TOOLS: Strip = Strip::new("sidebar-row-tools", Axis::Across, INNER);
+
+pub const fn actions_width(three: bool) -> f32 {
+    let count = if three { 3.0 } else { 2.0 };
+    count * BUTTON + (count - 1.0) * GAP + PAD * 2.0
+}
+
 /// A button of the card beside a row. `tone` is its colour under the pointer.
 pub(crate) fn pill_btn(
     id: String,
@@ -82,31 +96,38 @@ pub(crate) fn pill_btn(
     let icon = ui_icon(icon, 14.0)
         .text_color(rgba(p.glass.ink_2))
         .group_hover(group.clone(), move |s| s.text_color(tone));
-    let button = div()
-        .id(id.clone())
-        .group(group)
-        .size(px(24.0))
+    let button = TOOLS
+        .cell(
+            div().id(id.clone()).group(group),
+            id.clone(),
+            Ground::Hover(fill),
+        )
+        .size(px(BUTTON))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(7.0))
+        .rounded(px(INNER))
         .cursor_pointer()
-        .hover(move |s| s.bg(fill))
         .tooltip(crate::ui::tooltip::tooltip(tip))
         .on_press(move |_, _| act())
         .child(icon);
     let id = format!("pill:{id}");
-    crate::ui::focus_ring::focusable(button, &id, 7.0, rgba(p.accent_primary)).into_any_element()
+    crate::ui::focus_ring::focusable(button, &id, INNER, rgba(p.accent_primary)).into_any_element()
 }
 /// Визуальная обёртка; составной hitbox задаёт `overlay_pill`.
 pub(crate) fn pill_wrap(id: String, p: &'static Palette) -> gpui::Stateful<gpui::Div> {
-    glass::card(m::RADIUS_ITEM, crate::ui::shadows::mini(), p)
+    shell(id, p).child(TOOLS.ground())
+}
+
+pub(super) fn shell(id: String, p: &'static Palette) -> gpui::Stateful<gpui::Div> {
+    glass::card(m::SIDEBAR_ROW_RADIUS, crate::ui::shadows::mini(), p)
         .id(SharedString::from(id))
         .flex_shrink_0()
         .flex()
         .items_center()
-        .gap(px(2.0))
-        .p(px(4.0))
+        .h(px(m::SIDEBAR_ROW_HEIGHT))
+        .gap(px(GAP))
+        .p(px(PAD))
 }
 /// Пилюля в overlay: absolute на якоре строки (справа от сайдбара).
 pub fn overlay_pill(
@@ -118,7 +139,6 @@ pub fn overlay_pill(
     tx: &Sender<ShellEvent>,
 ) -> AnyElement {
     const GUTTER: f32 = 8.0;
-    const PILL_H: f32 = 32.0;
     const OFFSET: f32 = 4.0;
     // Как `.actionsPop::before`: перекрывает offset и 6px строки.
     const HOVER_BRIDGE: f32 = 10.0;
@@ -136,12 +156,7 @@ pub fn overlay_pill(
             (vw - pill_w - GUTTER).max(GUTTER)
         };
     }
-    let top = crate::ui::popover::placement::axis(
-        anchor[1] + anchor[3] / 2.0 - PILL_H / 2.0,
-        PILL_H,
-        vh,
-        GUTTER,
-    );
+    let top = crate::ui::popover::placement::axis(anchor[1], anchor[3], vh, GUTTER);
     // При flip мост справа; inner остаётся на прежнем panel_left.
     let hover_left = if on_right {
         panel_left - HOVER_BRIDGE
@@ -157,7 +172,7 @@ pub fn overlay_pill(
         .left(px(hover_left.round()))
         .top(px(top))
         .w(px(pill_w + HOVER_BRIDGE))
-        .h(px(PILL_H))
+        .h(px(anchor[3]))
         .flex()
         .items_center()
         .occlude()
@@ -170,10 +185,37 @@ pub fn overlay_pill(
             });
         })
         // Visible region не включает мост: fallback без alpha остаётся чистым.
-        .child(div().relative().w(px(pill_w)).h(px(PILL_H)).child(inner));
+        .child(
+            div()
+                .relative()
+                .w(px(pill_w))
+                .h(px(anchor[3]))
+                .child(crate::probe::registry::probe_area("sidebar-row-actions"))
+                .child(inner),
+        );
     if on_right {
         wrapper.justify_end().into_any_element()
     } else {
         wrapper.justify_start().into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_action_panels_fit_the_row_with_concentric_corners() {
+        for scale in [1.0_f32, 1.25, 1.5, 1.875, 2.25] {
+            let snap = |x: f32| (x * scale).round();
+            for count in [2, 3] {
+                let width = actions_width(count == 3);
+                let end = PAD + count as f32 * (BUTTON + GAP) - GAP;
+                assert_eq!(snap(end + PAD), snap(width));
+                assert_eq!(snap(PAD + INNER), snap(m::SIDEBAR_ROW_RADIUS));
+                assert_eq!(snap(BUTTON + 2.0 * PAD), snap(m::SIDEBAR_HEADER_HEIGHT));
+                assert_eq!(snap(BUTTON + 2.0 * PAD), snap(m::SIDEBAR_ROW_HEIGHT));
+            }
+        }
     }
 }
