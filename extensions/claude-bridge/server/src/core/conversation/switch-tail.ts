@@ -2,7 +2,7 @@
 
 import path from 'node:path'
 import { engineLabel } from './engine-label'
-import { buildHandoff, readHandoff } from '../engine/handoff'
+import { handoffFromRows, readHandoff } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
 import { readSingleEngineSwitches } from './switch-record'
 import type { ConversationContinuation } from './continuation'
@@ -12,7 +12,7 @@ import { nativeTranscriptPath } from './native-paths'
 import { activeSegment, loadManifest, type ConversationManifest } from './manifest'
 import { lineCountBefore, wholeLinesEnd } from './log-read'
 import { settlePositions } from './moved-positions'
-import { readLogEntriesWithSwitches, rowsWithSwitches } from './switched-log'
+import { rowsWithSwitches } from './switched-log'
 import { allRows } from './log-rows'
 import { hasWholeTurn } from './delivery-read'
 import { unifiedLogPath } from './conversation-ref'
@@ -51,10 +51,7 @@ export async function deliverSwitchTail(
     }
     const handoff =
       !manifest && plan.continuation.session !== 'resume' && readSingleEngineSwitches(file).length > 0
-        ? buildHandoff(
-            (await readLogEntriesWithSwitches(file, start, to)).map((i) => i.entry),
-            blockSource,
-          )
+        ? await handoffFromRows(rowsWithSwitches(file, start, to), blockSource)
         : await readHandoff(file, blockSource, {
             from: start,
             to,
