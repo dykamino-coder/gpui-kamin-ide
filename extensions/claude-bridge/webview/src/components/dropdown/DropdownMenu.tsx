@@ -1,6 +1,7 @@
 import type { JSX, RefObject } from 'preact'
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { composerHeader } from '../../hooks/useChatPopup'
 import { SubmenuLeft, submenuLeft } from './SubmenuPanel'
 
 interface DropdownMenuProps {
@@ -27,19 +28,22 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left', placem
     if (!open || !anchorRef.current || !menuRef.current) return
     const trigger = anchorRef.current
     const menu = menuRef.current
+    const header = composerHeader(trigger)
 
     function place(): void {
       const rect = trigger.getBoundingClientRect()
-      const above = Math.max(0, rect.top - 2 * EDGE)
+      const start = Math.max(0, header?.getBoundingClientRect().bottom ?? 0)
+      const above = Math.max(0, rect.top - start - 2 * EDGE)
       const below = Math.max(0, window.innerHeight - rect.bottom - 2 * EDGE)
       const down = placement === 'auto' && below > above
       const room = down ? below : above
+      menu.style.setProperty('--menu-width', (window.innerWidth - 2 * EDGE) + 'px')
       menu.style.maxHeight = `${room}px`
       const menuRect = menu.getBoundingClientRect()
       const menuH = Math.min(menuRect.height, room)
       const menuW = menuRect.width || 270
 
-      menu.style.top = `${down ? rect.bottom + EDGE : Math.max(EDGE, rect.top - menuH - EDGE)}px`
+      menu.style.top = `${down ? rect.bottom + EDGE : Math.max(start + EDGE, rect.top - menuH - EDGE)}px`
       menu.style.bottom = 'auto'
 
       let left = align === 'right' ? rect.right - menuW : rect.left
@@ -52,6 +56,7 @@ export function DropdownMenu({ children, anchorRef, open, align = 'left', placem
     place()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
     ro?.observe(menu)
+    if (header) ro?.observe(header)
     window.addEventListener('resize', place)
     return () => {
       ro?.disconnect()

@@ -135,9 +135,9 @@
   display: none; position: fixed;
   padding: 6px;
   background: var(--menu-row-bg); border: 1px solid var(--ring); border-radius: var(--radius-lg);
-  min-width: 270px; z-index: var(--z-toast-lower);
-  /* DropdownMenu caps max-height to the room above the trigger; a longer list
-     scrolls inside the menu. */
+  min-width: min(270px, var(--menu-width, 100%)); max-width: var(--menu-width, 100%);
+  width: max-content; overflow-wrap: anywhere; z-index: var(--z-toast-lower);
+  /* The width must not depend on the previous left offset when a submenu opens. */
   box-sizing: border-box; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
   box-shadow: var(--shadow-pop);
 }
@@ -147,7 +147,7 @@
   min-height: 34px; padding: 5px 10px; border-radius: 10px; cursor: pointer;
   --menu-row-secondary: var(--menu-row-desc);
 }
-/* Highlighted: hovered, keyboard-focused, or the row whose submenu is open. */
+.input-bar .perm-menu { z-index: var(--z-dropdown); }
 .perm-option:hover,
 .perm-option:focus-visible,
 .perm-option[aria-expanded="true"] { background: var(--menu-row-bg-highlight); --menu-row-secondary: var(--menu-row-desc-highlight); }
@@ -194,13 +194,13 @@
   bottom: 100%;
   left: var(--chat-pad-x);
   right: var(--chat-pad-x);
-  max-height: 320px;
-  overflow-y: auto;
+  max-height: min(320px, var(--chat-popup-room, 100dvh) - 2 * var(--space-2));
+  overflow-y: auto; overscroll-behavior: contain;
   padding: 6px;
   background: var(--menu-row-bg);
   border: 1px solid var(--ring);
   border-radius: var(--radius-lg);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
   z-index: var(--z-dropdown);
   box-shadow: var(--shadow-pop);
 }
@@ -210,14 +210,15 @@
   padding: 7px 10px;
   border-radius: 10px;
   cursor: pointer;
-  /* Grid gives the command a fixed max width while the description wraps in
-     its own column — stops long plugin-namespaced names from colliding with
-     multi-line descriptions. */
+  /* Keep long namespaced commands separate from their descriptions. */
   display: grid;
   grid-template-columns: minmax(120px, max-content) 1fr;
   align-items: start;
   gap: var(--space-3);
   --menu-row-secondary: var(--menu-row-desc);
+}
+@media (max-width: 420px) {
+  .slash-item { grid-template-columns: min(120px, 36%) minmax(0, 1fr); }
 }
 .slash-item:hover,
 .slash-item.selected { background: var(--menu-row-bg-highlight); --menu-row-secondary: var(--menu-row-desc-highlight); }
@@ -225,14 +226,12 @@
   color: var(--text-primary);
   font: 500 13px/1.5 var(--font-mono);
   /* Long `/plugin:foo@bar:baz` names wrap cleanly instead of overflowing. */
-  word-break: break-word;
   overflow-wrap: anywhere;
   max-width: 40ch;
 }
 .slash-item-desc {
   color: var(--menu-row-secondary);
   font-size: 13px;
-  word-break: break-word;
   overflow-wrap: anywhere;
   line-height: var(--lh-normal);
 }

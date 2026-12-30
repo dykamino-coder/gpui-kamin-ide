@@ -74345,6 +74345,12 @@ var ConnectionManager = class extends SessionTab {
 
 // ../packages/host/main/tabs/tab.ts
 var chatReaders = /* @__PURE__ */ new WeakMap();
+var accounts = /* @__PURE__ */ new WeakMap();
+function accountOf(config) {
+  let digest2 = accounts.get(config);
+  if (!digest2) accounts.set(config, digest2 = workspaceScope("account", config.serverUrl ?? "", config.token ?? "").slice(0, 16));
+  return digest2;
+}
 function tabInfo(tab) {
   const connection = tab.connection.getState();
   const next = tab.connection.goesTo?.();
@@ -74356,6 +74362,7 @@ function tabInfo(tab) {
     createdAt: tab.createdAt,
     status: connection.status,
     connectionAuthority: connection.authority,
+    account: accountOf(tab.config),
     connectionAuthorityGeneration: connection.authorityGeneration,
     connectionAuthoritySequence: connection.authoritySequence,
     connectionRevision: connection.revision,
@@ -77570,15 +77577,15 @@ var NativeSubmissions = class {
       this.storage.restoring = void 0;
     }
   }
-  /** Browser-only admission evidence. Reads run behind the original send,
+  /** Has the host taken this message? Reads run behind the original send,
    * including a reservation still waiting for disk. Closed chats have no
    * visible draft but still have an owner or a durable outcome. */
   async admission(tab, id, address2) {
-    const account = this.account;
+    const ready = this.ready(tab), account = this.account;
     const journal = account.presentation.journal;
     const pending6 = journal.reservations.busy;
     if (pending6) await pending6;
-    if (account.storage || !account.active()) throw new Error("Workspace submission journal unavailable");
+    if (!ready || !account.active()) throw new Error("Workspace submission journal unavailable");
     const key2 = address2 && journal.delivery?.key(tab, address2);
     const legacy2 = address2?.conversation && deliveryKey({ ...address2, chatKey: void 0 });
     const known2 = () => {
