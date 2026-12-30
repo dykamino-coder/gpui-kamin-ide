@@ -29,7 +29,7 @@ vi.mock('preact/hooks', () => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 
 import { ModelDropdown } from './ModelDropdown'
-import { engineSwitchByTab } from '../../signals/engine-switch'
+import { endEngineSwitch } from '../../signals/engine-switch'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -108,7 +108,7 @@ function tab(engine: AgentEngine, model: string, extra: Record<string, unknown> 
 }
 
 function reset(): void {
-  engineSwitchByTab.value = new Map() // a switch a test started is not the next test's
+  endEngineSwitch('t1') // a switch a test started is not the next test's
   f.state = []
   for (const fn of Object.values(f.bridge)) fn.mockReset()
   engines.value = KNOWN_ENGINES
@@ -295,10 +295,10 @@ describe('two-level model selector built from the engine registry', () => {
     expect(gptOption.description).toBe('Frontier')
     expect(pickNote(node, 'ChatGPT')).toBe('This chat will continue with ChatGPT.')
     expect(pickNote(node, 'Claude')).toBeUndefined()
-    // No question first: the pick moves the chat at once.
     gptOption.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
+    endEngineSwitch('t1') // A model change is available again after the switch is refused.
     submenu(render(), 'Claude').find(o => o.name === 'Sonnet 5.6')!.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-sonnet-5-6', 'claude')
   })

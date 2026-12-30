@@ -58,7 +58,7 @@ export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
     const goes = chatEngine(held.tabId)
     if (held.engine && held.engine !== goes) {
       // The person's next pick takes it along; a refused one, or a move made elsewhere, does not.
-      if (engineSwitchByTab.peek().has(held.tabId)) return setHeld({ ...held, engine: goes })
+      if (engineSwitchByTab.peek().get(held.tabId)?.pickedHere) return setHeld({ ...held, engine: goes })
       return cancel('Message not sent: the chat is not on the engine it was written for. Your text stays in the input.')
     }
     if (gate === 'wait') {
