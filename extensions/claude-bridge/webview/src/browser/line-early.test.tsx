@@ -4,8 +4,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
-const h = vi.hoisted(() => ({ ask: vi.fn() }))
-vi.mock('../lib/bridge-transport', () => ({ invShown: h.ask, sub: () => () => {} }))
+type Listener = (...args: unknown[]) => void
+const h = vi.hoisted(() => ({ ask: vi.fn(), listeners: new Map<string, Listener>() }))
+vi.mock('../lib/bridge-transport', () => ({ invShown: h.ask, sub: (name: string, fn: Listener) => {
+  h.listeners.set(name, fn)
+  return () => h.listeners.delete(name)
+} }))
 vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => null, setState: vi.fn() } }))
 
 const settle = async () => { for (let i = 0; i < 16; i++) await Promise.resolve() }
@@ -59,8 +63,15 @@ async function page(native: boolean, id = 'tab', account = 'account', chatKey = 
     return null
   }
   render(<Input />, root)
+  const events = new Map(h.listeners)
   return {
     el,
+    state: events.get('workspace:draft:state')!,
+    closeTab() {
+      events.get('tab:list-changed')!([])
+      tabs.value = []
+      render(null, root)
+    },
     unmount() { render(null, root) },
     type(text: string) {
       expect(el.readOnly).toBe(false)
@@ -250,5 +261,71 @@ it('retries the combined draft if the browser closed between reading and saving'
   await settle()
   expect(b.el.value).toBe('saved first')
   expect(server.writes).toEqual(['saved first'])
+  b.end()
+})
+
+for (const native of [true, false]) {
+  const name = native ? 'program' : 'browser'
+  it.each(['waiting', 'sent', 'refused'])(name + ' keeps the draft when the tab closes while %s', async phase => {
+    const server = host()
+    const release = server.delay()
+    const a = await page(native)
+    a.type('mine')
+    if (phase === 'refused') h.ask.mockRejectedValueOnce(Error('write refused'))
+    else server.dropWrites(true)
+    if (phase !== 'waiting') release()
+    await settle()
+    a.closeTab()
+    a.end()
+    sessionStorage.clear()
+    server.dropWrites(false)
+    release()
+    const b = await page(native, 'reopened')
+    await settle()
+    expect(b.el.value).toBe('saved mine')
+    expect(server.writes).toEqual(['saved mine'])
+    b.end()
+  })
+
+  it(name + ' appends once to the latest state in a batch, keeping its attachments', async () => {
+    const server = host()
+    const release = server.delay()
+    const a = await page(native)
+    a.type('word')
+    const file = { path: '/image.png', name: 'image.png', ext: 'png' }
+    server.state.value.attachments.push(file)
+    a.state('tab', { ...structuredClone(server.state), manifest: 'same' })
+    server.state.revision++
+    server.state.value.text = 'newer '
+    a.state('tab', { revision: 2, manifest: 'same', value: { text: 'newer ' } })
+    expect(a.el.value).toBe('newer word')
+    release()
+    await settle()
+    expect(server.writes).toEqual(['newer word'])
+    expect(server.state.value.attachments).toEqual([file])
+    a.end()
+  })
+}
+
+it.each(['', 'abcde'])('the retiring view cannot commit the next editor’s words before edit "%s"', async edit => {
+  const server = host()
+  const first = server.delay()
+  const a = await page(true)
+  a.type('abc')
+  Reflect.get(window, '__kaminLeaving')()
+  a.unmount()
+  const second = server.delay()
+  const b = await page(true)
+  expect(b.el.value).toBe('abc')
+  b.type('abcd')
+  first()
+  await settle()
+  expect(server.writes).toEqual([])
+  b.type(edit)
+  b.state('tab', structuredClone(server.state))
+  second()
+  await settle()
+  expect(b.el.value).toBe('saved ' + edit)
+  expect(server.writes).toEqual(edit ? ['saved ' + edit] : [])
   b.end()
 })

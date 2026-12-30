@@ -50,7 +50,19 @@ export function leaveEarlyWords(): void {
   for (const [id, key] of saved) if (pending.has(id)) move(id, key, true)
 }
 
-export function openEarlyWords(id: string): void { move(id, address(id), false) }
+// A replacement native view can open before the previous view's read finishes.
+// Only the view now showing the suffix can take it into its first host save.
+const editor = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+export function openEarlyWords(id: string): void {
+  const key = address(id)
+  if (scope === prefix) return move(id, key, false)
+  try {
+    const raw = store().getItem(key)
+    if (!raw) return
+    const record = JSON.parse(raw)
+    if (record.early) store().setItem(key, JSON.stringify({ ...record, editor }))
+  } catch { failed(id, true) }
+}
 
 export function takeJoinedDraft(id: string): boolean {
   if (pending.get(id) !== 'joined') return false
@@ -63,13 +75,13 @@ export function takeJoinedDraft(id: string): boolean {
 // with the combined, revisioned draft, never a second copy to append.
 export const earlyWords: EarlyStore = {
   read(id) {
-    if (pending.get(id) === 'joined') return ''
     if (pending.has(id) && failures.peek().has(id)) return undefined
     try {
       const key = address(id)
       const raw = store().getItem(key)
       if (!raw) return ''
-      const { early } = JSON.parse(raw)
+      const { early, editor: owner } = JSON.parse(raw)
+      if (scope !== prefix && owner && owner !== editor && !failures.peek().has(id)) return ''
       if (typeof early !== 'string') return ''
       pending.set(id, 'typing')
       saved.set(id, key)
@@ -89,7 +101,7 @@ export const earlyWords: EarlyStore = {
       const record = raw ? JSON.parse(raw) : {}
       if (text || record.local) {
         saved.set(id, key)
-        store().setItem(key, JSON.stringify({ ...record, early: text || undefined }))
+        store().setItem(key, JSON.stringify({ ...record, early: text || undefined, editor: scope !== prefix && text ? editor : undefined }))
       } else {
         store().removeItem(key)
         saved.delete(id)
@@ -130,6 +142,7 @@ export const draftChoices: NonNullable<DraftEvents['choices']> = {
       )
         throw new Error('Invalid draft choice')
       saved.set(id, key)
+      if (unsaved && !early) pending.set(id, 'saving')
       return { revision, local: input.draft, ...(unsaved === true && { unsaved, over, sent: draftOf(sent)?.draft }) }
     } catch {
       failed(id, true)
@@ -158,10 +171,11 @@ export const draftChoices: NonNullable<DraftEvents['choices']> = {
   },
 }
 
-/** The host's tab list is authoritative for closure, unlike unmount or pagehide. */
+/** Closing a tab releases its address. Only a confirmed save releases the chat's text. */
 export function retainChoices(keep: ReadonlySet<string>) {
-  for (const id of saved.keys()) if (!keep.has(id)) {
-    draftChoices.write(id, undefined)
+  for (const [id, key] of saved) if (!keep.has(id)) {
+    if (key === prefix + id && !pending.has(id)) draftChoices.write(id, undefined)
+    else if (pending.has(id)) move(id, key, true)
     saved.delete(id)
   }
   for (const id of pending.keys()) if (!keep.has(id)) pending.delete(id)

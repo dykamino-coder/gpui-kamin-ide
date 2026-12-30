@@ -105,13 +105,20 @@ function entry(tabId: string): Entry {
   entries.set(tabId, e)
   if (port) {
     e.loading = new Promise(resolve => {
+      let joining: WorkspaceDraft | undefined
       e.unwatch = port.watch(tabId, value => afterWord(tabId, () => {
-        const typed = e.loaded ? undefined : withEarly(tabId, value)
+        const typed = e.loaded && joining !== e.current.value ? undefined : withEarly(tabId, value)
         e.loaded = true
         e.current.value = typed ?? { text: value.text, attachments: value.attachments }
         project(e)
-        // The client is still handing the stored draft out.
-        if (typed) queueMicrotask(() => { if (entries.get(tabId) === e) save(e) })
+        // One dispatch can carry several revisions. Join the same words to
+        // the last one, unless the person already edited or sent that draft.
+        joining = typed
+        if (typed) queueMicrotask(() => {
+          if (joining !== typed || e.current.value !== typed || entries.get(tabId) !== e) return
+          joining = undefined
+          save(e)
+        })
         resolve()
       }))
     })
