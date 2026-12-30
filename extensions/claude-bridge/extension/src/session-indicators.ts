@@ -5,7 +5,7 @@ interface Indicators {
   /** Why the chat has a problem, in the words of its card; empty without one. */
   bridgeProblem?: string
   bridgeWorking?: boolean
-  /** A card of the chat waits for the person, who does not see it. */
+  /** The chat needs a response even while it is on screen. */
   bridgeAsks?: boolean
 }
 const KEYS = ['bridgeStatus', 'bridgeProblem', 'bridgeWorking', 'bridgeAsks'] as const
@@ -16,6 +16,8 @@ const LONGEST_PROBLEM = 300
 interface Row {
   owner: string
   hookDriven: boolean
+  working?: boolean
+  asks?: boolean
   last: Indicators
   pending?: Indicators
 }
@@ -41,6 +43,7 @@ export class SessionIndicators {
     const row = this.row(tabId)
     if (!row) return
     if ((row.pending?.bridgeStatus ?? row.last.bridgeStatus) !== status) this.patch(tabId, row).bridgeStatus = status
+    this.showActivity(tabId, row)
     const problem = status === 'error' ? (error ?? '').slice(0, LONGEST_PROBLEM) : ''
     if ((row.pending?.bridgeProblem ?? row.last.bridgeProblem ?? '') !== problem) this.patch(tabId, row).bridgeProblem = problem
   }
@@ -50,13 +53,27 @@ export class SessionIndicators {
     if (!row || (row.hookDriven && !hookDriven)) return
     // Once the CLI sends lifecycle events, ignore spinner fluctuations.
     if (hookDriven) row.hookDriven = true
-    if ((row.pending?.bridgeWorking ?? row.last.bridgeWorking) !== working)
-      this.patch(tabId, row).bridgeWorking = working
+    row.working = working
+    this.showActivity(tabId, row)
   }
 
   asking(tabId: string, asks: boolean): void {
     const row = this.row(tabId)
-    if (row && (row.pending?.bridgeAsks ?? row.last.bridgeAsks ?? false) !== asks) this.patch(tabId, row).bridgeAsks = asks
+    if (!row) return
+    row.asks = asks
+    this.showActivity(tabId, row)
+  }
+
+  // The shell times the working flag. Keep the two inputs independent so
+  // resolving a card can resume the clock without a new lifecycle frame.
+  private showActivity(tabId: string, row: Row): void {
+    const failed = (row.pending?.bridgeStatus ?? row.last.bridgeStatus) === 'error'
+    const asks = !failed && !!row.asks
+    const working = !failed && !asks && !!row.working
+    if ((row.pending?.bridgeAsks ?? row.last.bridgeAsks ?? false) !== asks)
+      this.patch(tabId, row).bridgeAsks = asks
+    if (row.working !== undefined && (row.pending?.bridgeWorking ?? row.last.bridgeWorking) !== working)
+      this.patch(tabId, row).bridgeWorking = working
   }
 
   private patch(tabId: string, row: Row): Indicators {
