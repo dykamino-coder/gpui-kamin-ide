@@ -1,6 +1,6 @@
 .place {
   position: sticky;
-  bottom: var(--space-3);
+  bottom: max(var(--space-3), var(--feed-inset, 0px));
   z-index: 5;
   display: flex;
   justify-content: center;

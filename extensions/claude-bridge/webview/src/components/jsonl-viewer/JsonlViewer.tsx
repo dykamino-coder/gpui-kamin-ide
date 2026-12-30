@@ -150,7 +150,7 @@ export function JsonlViewer(): JSX.Element {
   const showCover = empty && !missing && (loadingUnderway || first.preparing || (unread && !load.reason))
   first.note(showCover, timeline.rows, viewport)
   const silentTopUpPct = held > 0 ? replayPct : undefined
-  useFeedEdges(containerRef, edges, currentTabId, empty || working || silentTopUpPct !== undefined)
+  useFeedEdges(containerRef, edges, currentTabId, empty)
   // A stuck cover is read from outside through the shell's wvjs probe.
   window.__coverDiag = {
     showCover,

@@ -32,45 +32,43 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('sends device pixels at each end and nothing between crossings', () => {
+it('reveals one device pixel at a time at both ends and sends nothing in between', () => {
   const { last, listener, stop, send } = fixture()
-  expect(last()).toEqual({ height: 1200, top: 75, bottom: 975, above: false, below: true })
-  for (let n = 2; n < 998; ++n) listener.current!(n, 1000 - n)
-  expect(send).toHaveBeenCalledTimes(2)
-  expect(last()).toMatchObject({ above: true, below: true })
-  listener.current!(999.5, .5)
-  expect(last()).toMatchObject({ above: true, below: false })
+  expect(last()).toEqual({ height: 1200, top: 75, bottom: 975, above: 0, below: 32 })
+  for (let n = 0; n <= 32; ++n) {
+    listener.current!(n / 1.5, 1000)
+    expect(last().above).toBe(n)
+  }
+  for (let n = 22; n < 978; ++n) listener.current!(n, 1000 - n)
+  expect(send).toHaveBeenCalledTimes(33)
+  for (let n = 32; n >= 0; --n) {
+    listener.current!(1000, n / 1.5)
+    expect(last().below).toBe(n)
+  }
   stop()
   expect(last().height).toBe(0)
   expect(listener.current).toBeNull()
 })
 
-it('keeps keyboard focus, search, selection and overlays clear', async () => {
-  const { panel, last, stop } = fixture()
+it('reveals keyboard focus without toggling the strips during interaction', async () => {
+  const { panel, send, stop } = fixture()
   const button = panel.querySelector('button')!
+  button.scrollIntoView = vi.fn()
   button.focus()
-  expect(last().height).toBe(0)
+  expect(button.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+  expect(panel.style.scrollPaddingBlock).toBe('25px')
   button.blur()
-  expect(last().below).toBe(true)
   document.getSelection()!.selectAllChildren(button)
   document.dispatchEvent(new Event('selectionchange'))
-  expect(last().height).toBe(0)
-  document.getSelection()!.removeAllRanges()
-  document.dispatchEvent(new Event('selectionchange'))
-  expect(last().below).toBe(true)
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true }))
-  expect(last().height).toBe(0)
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-  expect(last().below).toBe(true)
+  button.dispatchEvent(new Event('pointerover', { bubbles: true }))
   const menu = document.createElement('div')
   menu.setAttribute('role', 'menu')
   document.body.append(menu)
   await Promise.resolve()
-  expect(last().height).toBe(0)
-  menu.remove()
-  await Promise.resolve()
-  expect(last().below).toBe(true)
+  expect(send).toHaveBeenCalledTimes(1)
   stop()
+  expect(panel.style.scrollPaddingBlock).toBe('')
 })
 
 it('leaves short panels and high contrast alone', () => {

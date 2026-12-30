@@ -33,7 +33,7 @@ export function ScrollDownPill(): JSX.Element | null {
     }
   }
 
-  // Keep the floating control above the compositor strip even when the fade pauses.
+  // Keep the floating control above the compositor strip at every scroll position.
   const inset = chatShown && window.__kaminFeedEdges ? 'max(var(--space-2), min(32px, 3.5vh))' : 'var(--space-2)'
   return (
     <div style={`position:absolute;left:0;right:0;bottom:${inset};display:flex;justify-content:center;pointer-events:none;z-index:10`}>
