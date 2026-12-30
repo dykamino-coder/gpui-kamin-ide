@@ -3,7 +3,7 @@ import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
 import { ownErrors } from './own-errors'
 import { tellOfPins } from './tabs-notice'
-import { readBeforeSave, savedTabsRead, savedTabsWereRead } from './tabs-read'
+import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from './tabs-read'
 
 const SAVE_DEBOUNCE_MS = 200
 // A refused save is written again after these delays (the last one repeats)
@@ -26,6 +26,7 @@ const update = (patch: Partial<typeof tabsPersistState.value>): void => {
 
 /** The saved pins and order could not be read at start-up. */
 export function failTabsRestore(reason: string): void {
+  if (tabsPersistState.peek().restoreError === reason) return
   update({ restoreError: reason })
   tellOfPins('Pinned sessions and order were not restored', reason)
 }
@@ -36,11 +37,12 @@ async function saveNow(): Promise<void> {
   const version = tabsPersistState.peek().dirty
   let error: string | null = null
   try {
-    await readBeforeSave(bridge, applyRestoredState)
+    await ensureSavedTabs(bridge, applyRestoredState)
     const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
     const result = await ownErrors(bridge).saveTabsState(snapshot) as { ok?: boolean; error?: string } | undefined
     if (result && result.ok === false) error = result.error || 'the host did not save it'
   } catch (e) {
+    if (e instanceof TabsAccountChanged) return
     error = e instanceof Error ? e.message : String(e)
   }
   const state = tabsPersistState.peek()
@@ -127,17 +129,14 @@ export function scheduleSaveTabsState(): void {
   }, SAVE_DEBOUNCE_MS)
 }
 
-/** Apply a restored snapshot to the signals. Matches tabs by conversationId
- *  first, then falls back to (cwd + title). Unknown persisted entries are
- *  silently dropped — the tab is gone, its pin goes with it.
- *  The tab list is the host's (tab-list-sync.ts): the saved state decorates
- *  the list the page holds when the read finishes, never a copy taken before
- *  it. Tabs the host restored meanwhile keep their row and get their pin. */
+/** Decorate the current host list, including tabs restored while the read
+ *  was in flight. Unmatched pins stay available as sleeping tabs. */
 export function applyRestoredState(persisted: PersistedTabState[]): void {
   const tabList = tabs.peek()
   // Pinned before the list was read: the person's too.
   const early = savedTabsWereRead() ? [] : [...pinnedTabs.peek()]
   savedTabsRead()
+  if (tabsPersistState.peek().restoreError !== null) update({ restoreError: null })
   const colors = new Map<string, string>()
   const pinned = new Set<string>(early)
   const byConv = new Map<string, TabInfo>()

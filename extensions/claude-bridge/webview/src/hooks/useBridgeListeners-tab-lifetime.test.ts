@@ -5,6 +5,7 @@ vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
 import { markOpen, getOpenTimeline, lastEngineSwitch } from '../signals/open-timeline'
 import { useBridgeListeners } from './useBridgeListeners'
+import { scheduleSaveTabsState } from '../lib/tabs-persist'
 import { getJsonlGeneration, jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
 import { snapshot } from '../lib/command-state'
 import { activeTabId, tabs } from '../signals/tabs'
@@ -59,16 +60,29 @@ it('a pending completion cannot report a cleared engine history as ready', async
 
 afterEach(() => { vi.useRealTimers(); for (const cleanup of effects.splice(0)) cleanup() })
 
-function listen(timers = new Map<string, ReturnType<typeof setTimeout>>()) {
+function listen(timers = new Map<string, ReturnType<typeof setTimeout>>(), panel: Parameters<typeof useBridgeListeners>[3] = 'chat') {
   const listeners = new Map<string, Array<(...args: any[]) => void>>()
   const bridge = new Proxy({}, { get: (_, name: string) => {
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, [...listeners.get(name) ?? [], callback]); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: timers }, { value: false }, 'chat')
+  useBridgeListeners(bridge, { current: timers }, { value: false }, panel)
   return (name: string, ...args: unknown[]) => listeners.get(name)!.forEach(fn => fn(...args))
 }
 const tab = (id: string): TabInfo => ({ id, label: id, cwd: '/p', folderName: 'p', createdAt: '2026-12-09', status: 'connected' } as TabInfo)
+
+it.each(['agents', 'plan', 'todos', 'console', 'toolsUsage', 'customize', 'chat'] as const)(
+  '%s follows the live list but only the chat saves the pins', panel => {
+    vi.mocked(scheduleSaveTabsState).mockClear()
+    const emit = listen(undefined, panel)
+    const id = 'pin-owner-' + panel
+    emit('onTabCreated', tab(id))
+    expect(tabs.peek().some(t => t.id === id)).toBe(true)
+    emit('onTabClosed', id)
+    expect(tabs.peek().some(t => t.id === id)).toBe(false)
+    expect(scheduleSaveTabsState).toHaveBeenCalledTimes(panel === 'chat' ? 2 : 0)
+  },
+)
 
 it('clears model and effort on engine change and drops tab-local picks on close', () => {
   const emit = listen()
