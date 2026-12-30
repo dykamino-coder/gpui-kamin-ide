@@ -10,7 +10,7 @@ import { latestTurnMessage, publishSubmission } from './submission-receipts'
 function begin() {
   const { file, s } = start()
   function stream(id = 'msg_live', text = 'reply to ONE') {
-    streamEntry(s, { ...reply('stub', null, text, null, id), __streaming: true })
+    streamEntry(s, { ...reply('stub', null, text, null, id), __streaming: true }, 'ONE')
   }
   function cut(id = 'msg_live') {
     const save = interruptedTurn(s, 'app_closed', true)!
@@ -129,9 +129,9 @@ it('never assigns a stream that began before any question was known', () => {
   const { file, s } = start()
   fs.writeFileSync(file, '')
   const frame = { ...reply('stub', null, 'unowned'), __streaming: true }
-  streamEntry(s, frame)
+  streamEntry(s, frame, 'ONE')
   fs.writeFileSync(file, line(prompt('r', null, 'TWO')))
-  streamEntry(s, frame)
+  streamEntry(s, frame, 'TWO')
   interruptedTurn(s, 'chat_closed', true)!()
   expect(prose(visible(file))).toBe('')
 })
@@ -139,7 +139,7 @@ it('never assigns a stream that began before any question was known', () => {
 it.each([false, true])('keeps the base notice and Retry across the shutdown boundary (later receipt = %s)', (later) => {
   const { file, s } = start()
   publishSubmission(s, { id: 'one', text: 'ONE', state: 'read', uuid: 'q', createdAt: 1 })
-  streamEntry(s, { ...reply('stub', null, 'reply to ONE'), __streaming: true })
+  streamEntry(s, { ...reply('stub', null, 'reply to ONE'), __streaming: true }, 'ONE')
   if (later) {
     fs.appendFileSync(file, line(prompt('r', 'q', 'TWO')))
     publishSubmission(s, { id: 'two', text: 'TWO', state: 'read', uuid: 'r', createdAt: 2 })

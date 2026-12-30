@@ -10,7 +10,13 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 const LIMIT = 16 * 1024 * 1024
 type Proof = { key: string; size: number; digest: string }
-export type Origin = { file: string; question: string; stamp: string; prompt: string }
+export type Origin = {
+  file: string
+  question: string
+  stamp: string
+  prompt: string
+  matches(message: unknown): boolean
+}
 type Preview = NonNullable<ChatRow['interruptedPreview']>
 type Saved = JsonlEntry & { proof?: Proof; interruptedPreview?: Preview }
 
@@ -22,8 +28,22 @@ function stamp(stat: fs.BigIntStats) {
   return [identity(stat), stat.size, stat.mtimeNs, stat.ctimeNs].join('/')
 }
 
+// The CLI can retry an older request after the journal already advanced.
+// Accept one plain user message, with or without a text block wrapper.
+function userText(message: unknown): string | undefined {
+  const row = message as { role?: unknown; content?: unknown } | undefined
+  if (row?.role !== 'user') return
+  const content = row.content
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content) || content.some((b) => b?.type !== 'text' || typeof b.text !== 'string')) return
+  const words = content.filter(
+    (b) => !(b.text.startsWith('<system-reminder>') && b.text.trimEnd().endsWith('</system-reminder>')),
+  )
+  if (words.length === 1) return words[0].text
+}
+
 /** Only read the end on the streaming path. A failed first look is final. */
-export function questionAtStart(session: PtySession, parent?: string | null): Origin | undefined {
+export function questionAtDispatch(session: PtySession): Origin | undefined {
   try {
     const file = session.jsonlWatcher?.getFilePath()
     if (!file) return
@@ -39,9 +59,15 @@ export function questionAtStart(session: PtySession, parent?: string | null): Or
       if (!start && from) return
       const row: ChatRow = JSON.parse(tail.toString('utf8', start))
       if (row.type !== 'user' || !row.uuid || !isPromptRow(row) || isInterruptUserEntry(row) || row.isSidechain) return
-      if (parent && parent !== row.uuid) return
-      if (stamp(before) === stamp(fs.fstatSync(fd, { bigint: true })))
-        return { file, question: row.uuid, stamp: stamp(before), prompt: hash('sha256', tail.subarray(start)) }
+      const text = userText(row.message)
+      if (!text || stamp(before) !== stamp(fs.fstatSync(fd, { bigint: true }))) return
+      return {
+        file,
+        question: row.uuid,
+        stamp: stamp(before),
+        prompt: hash('sha256', tail.subarray(start)),
+        matches: (message) => userText(message) === text,
+      }
     } finally {
       fs.closeSync(fd)
     }
@@ -53,7 +79,7 @@ export function questionAtStart(session: PtySession, parent?: string | null): Or
 /** At disconnect the prompt must still be the notice's own parent. On
  * reopening allow later turns after the identical prefix, but never reuse
  * an answer id from anywhere in the file, even on an older branch. */
-function verify(file: string, preview: Preview, expected: Pick<Origin, 'stamp' | 'prompt'> | Proof): Proof | undefined {
+function verify(file: string, preview: Preview, expected: Origin | Proof): Proof | undefined {
   try {
     const fd = fs.openSync(file, 'r')
     try {
@@ -75,6 +101,14 @@ function verify(file: string, preview: Preview, expected: Pick<Origin, 'stamp' |
         if (!line.trim()) continue
         const row: ChatRow = JSON.parse(line)
         if (!row?.type || row.message?.id === preview.id) return
+        // An old retry of an identical question would also match the request.
+        if (
+          'matches' in expected &&
+          row.type === 'user' &&
+          row.uuid !== preview.question &&
+          expected.matches(row.message)
+        )
+          return
         if (row.uuid === preview.question) {
           if (seen || !isPromptRow(row)) return
           seen = true

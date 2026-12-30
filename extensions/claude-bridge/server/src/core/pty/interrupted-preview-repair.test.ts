@@ -20,7 +20,7 @@ it.each(['LF', 'missing LF', 'missing LF finished', 'missing LF synthetic id', '
       mode.endsWith('id') ? 'other' : 'msg_live',
     )
     if (mode.endsWith('mixed')) row.message.content.push({ type: 'thinking', thinking: 'hidden' })
-    streamEntry(s, { ...row, parentUuid: null, __streaming: true })
+    streamEntry(s, { ...row, parentUuid: null, __streaming: true }, 'ONE')
     fs.appendFileSync(file, JSON.stringify(row) + (mode === 'LF' ? '\n' : ''))
     const original = fs.readFileSync(file)
     interruptedTurn(s, 'chat_closed', true)!()

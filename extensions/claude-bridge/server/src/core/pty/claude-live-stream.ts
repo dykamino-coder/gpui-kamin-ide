@@ -14,7 +14,8 @@ import { registeredTimers } from '../utils/registered-timers'
 import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
 import { noteToolContext } from './claude-call-context'
-import { streamDelta, streamEntry as deliver } from './stream-delivery'
+import { streamDelta, streamEntry } from './stream-delivery'
+import { questionAtDispatch, type Origin } from './interrupted-preview'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
 
@@ -22,11 +23,6 @@ const { clearTimeout, setTimeout } = registeredTimers('core.pty.claude-live-stre
 /** Between two whole copies of one answer for an old client. */
 const OLD_CLIENT_PAUSE_MS = 100
 const LOG_EVERY = 25
-
-// The proxy can show words the native journal has not written yet.
-function streamEntry(session: PtySession, entry: SynthAssistantEntry, defer = false) {
-  deliver(session, entry, defer, true)
-}
 
 export type LiveStream = Awaited<ReturnType<typeof startClaudeNetworkProxy>>
 
@@ -53,18 +49,31 @@ export class LiveAnswerFrames {
     private readonly settings: StreamingSettings,
   ) {}
 
-  readonly handlers: Pick<NativeMitmOptions, 'onStatus' | 'onSnapshot' | 'onDelta' | 'onEntryUpdate'> = {
+  readonly handlers: Pick<
+    NativeMitmOptions,
+    'onStatus' | 'onSnapshot' | 'onDelta' | 'onEntryUpdate' | 'onMessagesRequest'
+  > = {
     onStatus: (info) => this.send({ type: 'streaming:status', sessionId: this.sessionId, ...info }),
-    // At once: text added later must not overtake the copy that opened its block.
-    onSnapshot: (entry) => {
-      if (this.isCurrent() && !isHidden(entry, this.settings)) streamEntry(this.session(), entry)
-    },
     onDelta: (delta) => {
       if (this.isCurrent()) streamDelta(this.session(), delta)
     },
-    onEntryUpdate: (entry) => {
-      if (!this.isCurrent() && !isHidden(entry, this.settings)) this.copy(entry)
+    onMessagesRequest: () => {
+      const origin = questionAtDispatch(this.session())
+      return origin && ((last) => this.answer(origin.matches(last) ? origin : undefined))
     },
+    ...this.answer(),
+  }
+
+  private answer(origin?: Origin): Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> {
+    return {
+      // A delta must not overtake the snapshot that opened its block.
+      onSnapshot: (entry) => {
+        if (this.isCurrent() && !isHidden(entry, this.settings)) streamEntry(this.session(), entry, false, origin)
+      },
+      onEntryUpdate: (entry) => {
+        if (!this.isCurrent() && !isHidden(entry, this.settings)) this.copy(entry, origin)
+      },
+    }
   }
 
   private isCurrent(): boolean {
@@ -75,7 +84,7 @@ export class LiveAnswerFrames {
     sendToClient(this.session().ws, frame)
   }
 
-  private copy(entry: SynthAssistantEntry): void {
+  private copy(entry: SynthAssistantEntry, origin?: Origin): void {
     this.log(entry)
     const { id } = entry.message
     const waiting = this.waiting.get(id)
@@ -85,15 +94,15 @@ export class LiveAnswerFrames {
       return streamEntry(this.session(), entry)
     }
     if (waiting) {
-      streamEntry(this.session(), entry, true)
+      streamEntry(this.session(), entry, true, origin)
       waiting.latest = entry
       return
     }
-    streamEntry(this.session(), entry)
+    streamEntry(this.session(), entry, false, origin)
     const timer = setTimeout(() => {
       const latest = this.waiting.get(id)?.latest
       this.waiting.delete(id)
-      if (latest && !this.isCurrent()) streamEntry(this.session(), latest)
+      if (latest && !this.isCurrent()) streamEntry(this.session(), latest, false, origin)
     }, OLD_CLIENT_PAUSE_MS)
     this.waiting.set(id, { timer })
   }

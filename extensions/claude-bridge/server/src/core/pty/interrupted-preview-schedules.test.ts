@@ -28,8 +28,9 @@ it.each([0, 1])('the actual answer adapter opts in with protocol %i', (protocol)
   const { s, file } = start()
   s.streamProtocol = protocol
   const { handlers } = new LiveAnswerFrames(s.id, () => s, DEFAULT_STREAMING_SETTINGS)
-  handlers.onSnapshot!(frame as SynthAssistantEntry)
-  handlers.onEntryUpdate!(frame as SynthAssistantEntry, false)
+  const answer = handlers.onMessagesRequest!()!({ role: 'user', content: 'ONE' })
+  answer.onSnapshot!(frame as SynthAssistantEntry)
+  answer.onEntryUpdate!(frame as SynthAssistantEntry, false)
   interruptedTurn(s, 'chat_closed', true)!()
   expect(prose(visible(file))).toBe('wholereply to ONE')
 })
@@ -44,7 +45,7 @@ it.each(['late-id', 'big', 'broken', 'rewrite', 'renamed', 'after', 'after-id'])
     const uuid = mode === 'late-id' ? 'q2' : 'q'
     const text = mode === 'late-id' ? 'TWO' : 'ONE'
     publishSubmission(s, { id: 'submission', text, state: 'read', uuid, createdAt: 1 })
-    streamEntry(s, frame)
+    streamEntry(s, frame, text)
     if (mode === 'big') {
       const block = line({ type: 'progress', content: 'x'.repeat(1024 * 1024) })
       for (let i = 0; i < 17; i++) fs.appendFileSync(file, block)

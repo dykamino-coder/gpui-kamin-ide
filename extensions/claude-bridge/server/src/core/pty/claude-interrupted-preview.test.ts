@@ -79,7 +79,7 @@ for (const mode of [
           ? [text('first second'), call]
           : [text('first second')]
     const snapshot = { ...answer('stream', 'q', blocks), __streaming: true }
-    streamEntry(s, snapshot)
+    streamEntry(s, snapshot, 'question')
     const notice = mode === 'idle' || mode === 'prose-only' ? undefined : interruptedTurn(s, 'app_closed', true)
     const append = (r: unknown) => fs.appendFileSync(file, line(r))
     if (mode === 'tool' || mode === 'pair') append(answer('u', 'q', [call]))
@@ -115,7 +115,7 @@ for (const mode of [
     if (mode === 'side')
       append({ ...answer('side', 'q', [text('side answer')], 'end_turn', 'msg_side'), isSidechain: true })
     if (mode === 'late-final') {
-      streamEntry(s, { ...answer('stream', 'q', [text('final revision')], 'end_turn'), __streaming: false })
+      streamEntry(s, { ...answer('stream', 'q', [text('final revision')], 'end_turn'), __streaming: false }, 'question')
       append(answer('a', 'q', [text('final revision')], 'end_turn'))
     }
     forgetStream(s, 'msg_live')
@@ -166,7 +166,7 @@ it.each(['chat_closed', 'app_closed', 'server_restart', 'computer_away'] as cons
       parentUuid: null,
       __streaming: true,
     }
-    streamEntry(s, snapshot)
+    streamEntry(s, snapshot, 'List things')
     streamDelta(s, { msgId: 'msg_live', blockIdx: 1, kind: 'text', appendText: '\n2. B' })
     const stop = interruptedTurn(s, cause, true)!
     forgetStream(s, 'msg_live')
@@ -187,9 +187,9 @@ it('a parentless stream cannot move to a later question while still active', () 
     s = sessionAt(dir, file)
   fs.writeFileSync(file, line(user('q', null, 'One')))
   const stub = { ...answer('stub', 'q', [text('One answer')]), parentUuid: null, __streaming: true }
-  streamEntry(s, stub)
+  streamEntry(s, stub, 'One')
   fs.appendFileSync(file, line(user('q2', 'q', 'Two')))
-  streamEntry(s, stub)
+  streamEntry(s, stub, 'One')
   interruptedTurn(s, 'chat_closed', true)!()
   expect(prose(visible(file))).toBe('')
 })
@@ -201,7 +201,7 @@ it('does not transfer a parentless preview to a different transcript with the sa
   fs.writeFileSync(first, line(user('a', null, 'One')))
   fs.writeFileSync(second, line(user('b', null, 'Two')))
   const s = sessionAt(dir, first)
-  streamEntry(s, { ...answer('stub', 'a', [text('One answer')]), parentUuid: null, __streaming: true })
+  streamEntry(s, { ...answer('stub', 'a', [text('One answer')]), parentUuid: null, __streaming: true }, 'One')
   s.jsonlWatcher = sessionAt(dir, second).jsonlWatcher
   interruptedTurn(s, 'chat_closed', true)!()
   expect(prose(visible(second))).toBe('')

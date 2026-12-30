@@ -2,7 +2,7 @@ import { STREAM_STUB_TTL_MS, appendStreamingText, type StreamingTextDelta } from
 import type { PtySession } from '../types/pty'
 import { onSocketWritable } from '../utils/socket-writes'
 import { trySendToClient, WS_SEND_MAX_BUFFER } from './session-io'
-import { questionAtStart, type Origin } from './interrupted-preview'
+import type { Origin } from './interrupted-preview'
 
 interface LiveEntry {
   type?: string
@@ -53,7 +53,7 @@ function snapshot(session: PtySession, cursor: Cursor) {
   )
 }
 
-export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, defer = false, remember = false) {
+export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, defer = false, origin?: Origin) {
   const { id } = entry.message
   let entries = live.get(session)
   if (!entries) live.set(session, (entries = new Map()))
@@ -63,9 +63,9 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   const reuse = entry.__streaming && pending?.stop && pending.blocked === session.ws
   if (!reuse) forgetStream(session, id)
   const cursor: Cursor = reuse ? pending! : { entry, last: 0 }
-  // A later snapshot of this stream must never acquire a different question.
-  if (remember && entry.__streaming && !reuse && entry.type === 'assistant' && !entry.isSidechain)
-    cursor.origin = pending ? pending.origin : questionAtStart(session, entry.parentUuid)
+  // Two calls sharing an id cannot prove which one owns its text.
+  cursor.origin =
+    entry.type === 'assistant' && !entry.isSidechain && (!pending || pending.origin === origin) ? origin : undefined
   // A replacement may be shorter. The prior size belongs to the old entry.
   if (reuse) cursor.required = undefined
   if (!defer && !reuse) snapshot(session, cursor)
