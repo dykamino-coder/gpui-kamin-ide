@@ -81,7 +81,7 @@ pub(crate) fn tabs_overflow_menu(
 }
 
 fn sleep_button(s: &Session, group: SharedString, tx: &Tx, p: &Palette) -> AnyElement {
-    super::chip_action::disconnect(&s.id, group, tx, p, "ovmdc", Some(super::chip_action::GAP))
+    super::chip_action::disconnect(&s.id, group, tx, p, "ovmdc", true)
 }
 
 /// "N ⌄": how many tabs did not fit; it opens their list.

@@ -5,6 +5,9 @@ use crate::ui::motion::turn::swapping;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, px, svg};
 
+/// The same two sliders open Customize on the rail and in the Zen strip.
+pub(crate) const CUSTOMIZE: &str = "icons/ui/settings-2.svg";
+
 /// The line icon for the icon name of a tool: of our own and of the names from
 /// the icon set of VS Code that extensions give to theirs.
 fn line_icon(icon: &str) -> Option<&'static str> {
@@ -16,7 +19,7 @@ fn line_icon(icon: &str) -> Option<&'static str> {
         "problems" | "warning" => "icons/ui/circle-dot.svg",
         "terminal" => "icons/ui/terminal.svg",
         "debug-console" => "icons/ui/square-terminal.svg",
-        "customize" | "gear" => "icons/ui/settings-2.svg",
+        "customize" | "gear" => CUSTOMIZE,
         "moon" => "icons/ui/moon.svg",
         "sun" => "icons/ui/sun.svg",
         "comment" | "comment-discussion" => "icons/ui/message-square.svg",

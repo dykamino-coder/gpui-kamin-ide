@@ -53,7 +53,13 @@ fn slots(total: usize, width: f32) -> usize {
     }
 }
 
-/// Keep the current chat in the strip and offer the rest in the overflow menu.
+/// The canvas owns the selection in Zen. The strip must neither move
+/// the selected ground nor promote a hidden chat when canvas focus moves.
+fn strip_selection(active: Option<&str>, zen: bool) -> Option<&str> {
+    if zen { None } else { active }
+}
+
+/// Keep the current chat in the ordinary strip. Zen keeps the list stationary.
 #[allow(clippy::too_many_arguments)]
 pub fn session_tabs(
     snapshot: &SessionsSnapshot,
@@ -63,6 +69,7 @@ pub fn session_tabs(
     switching: Option<&str>,
     available_w: f32,
     overflow_open: bool,
+    zen: bool,
     disabled: bool,
     on_toggle_overflow: impl Fn(f32, f32) + 'static,
     tx: &Tx,
@@ -70,7 +77,7 @@ pub fn session_tabs(
     window: &mut gpui::Window,
 ) -> AnyElement {
     // Открытые + sleeping (pinned+closed — призрак, клик реактивирует)
-    let active_id = snapshot.active_session_id.as_deref();
+    let active_id = strip_selection(snapshot.active_session_id.as_deref(), zen);
     let open = ordered_chips(&snapshot.sessions, order);
     let names = TabNames::new(snapshot);
 
@@ -104,13 +111,7 @@ pub fn session_tabs(
         .h_full()
         .overflow_hidden();
     let row_w = available_w - if fit_all { 0.0 } else { OVERFLOW_W };
-    let widths = crate::ui::tabs::widths::fit(
-        row_w,
-        visible
-            .iter()
-            .map(|s| (names.title(s), s.open && active_id == Some(s.id.as_str()))),
-        window,
-    );
+    let widths = crate::ui::tabs::widths::fit(row_w, &visible, &names, window);
     for (i, (s, size)) in visible.into_iter().zip(widths).enumerate() {
         // .dropBar: отдельная полоса 2×22 r1 accent + glow ПЕРЕД целью
         // вставки
@@ -164,6 +165,14 @@ pub fn session_tabs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_ordinary_strip_follows_the_active_chat() {
+        for active in [None, Some("visible"), Some("outside")] {
+            assert_eq!(strip_selection(active, false), active);
+            assert_eq!(strip_selection(active, true), None);
+        }
+    }
 
     #[test]
     fn overflow_can_hold_every_tab_including_the_active_one() {
