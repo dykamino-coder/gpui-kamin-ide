@@ -4,7 +4,7 @@ import { activeTabId } from '../signals/tabs'
 import type { FileAttachment } from '../signals/ui'
 import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
-import { afterWord, noteEarly, withEarly } from './early-draft'
+import { afterWord, noteEarly, withEarly, forgetEarly } from './early-draft'
 import { draftSaveFailures, noteFailure } from './draft-save-failure'
 import { emptyDraft, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
@@ -49,7 +49,7 @@ function release(tabId: string): void {
   const e = entries.get(tabId)
   if (!e || !retained || retained.has(tabId) || e.listeners.size) return
   flushOwnedDraft(e.current.owner)
-  noteEarly(tabId, '')
+  forgetEarly(tabId)
   // Remove first so cancellation cannot re-enter release for this entry.
   entries.delete(tabId)
   for (const op of draftOperations.peek().filter(op => op.owner.tabId === tabId)) op.discard()
@@ -106,12 +106,12 @@ function entry(tabId: string): Entry {
   if (port) {
     e.loading = new Promise(resolve => {
       e.unwatch = port.watch(tabId, value => afterWord(tabId, () => {
+        const typed = e.loaded ? undefined : withEarly(tabId, value)
         e.loaded = true
-        const typed = withEarly(tabId, value)
         e.current.value = typed ?? { text: value.text, attachments: value.attachments }
         project(e)
         // The client is still handing the stored draft out.
-        if (typed) queueMicrotask(() => save(e))
+        if (typed) queueMicrotask(() => { if (entries.get(tabId) === e) save(e) })
         resolve()
       }))
     })

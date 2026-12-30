@@ -4,9 +4,25 @@ import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 const early = new Map<string, string>()
 
-export const earlyText = (tabId: string): string => early.get(tabId) ?? ''
+export interface EarlyStore {
+  read(id: string): string | undefined
+  write(id: string, text: string): void
+  joined(id: string): void
+}
+let store: EarlyStore | undefined
+export function keepEarlyIn(storage: EarlyStore): void { store = storage }
+
+export function earlyText(tabId: string): string {
+  const text = early.get(tabId) ?? store?.read(tabId) ?? ''
+  if (text) early.set(tabId, text)
+  return text
+}
+
+// Unmounting the last listener is not an instruction to erase a draft.
+export function forgetEarly(tabId: string): void { early.delete(tabId) }
 
 export function noteEarly(tabId: string, text: string): void {
+  store?.write(tabId, text)
   if (text) early.set(tabId, text)
   else early.delete(tabId)
 }
@@ -31,7 +47,11 @@ export function afterWord(tabId: string, next: () => void): void {
 
 /** The stored draft with it, once. Undefined: nothing was typed. */
 export function withEarly(tabId: string, stored: WorkspaceDraft): WorkspaceDraft | undefined {
-  const text = early.get(tabId)
-  if (!early.delete(tabId)) return undefined
+  // A replacement may already have saved the words while this read waited.
+  // Only a failed storage operation makes this page's own copy authoritative.
+  const text = store?.read(tabId) ?? early.get(tabId)
+  early.delete(tabId)
+  if (!text) return undefined
+  store?.joined(tabId)
   return { text: stored.text + text, attachments: stored.attachments }
 }
