@@ -67,7 +67,7 @@ export class PluginRegistry {
     const staging = await fs.promises.mkdtemp(path.join(parent, '.staging-'))
     const slot = this.pending.push(staging) - 1
     if (folders) await stageFolders(from, staging, folders)
-    else await copyTree(from, staging)
+    else await copyTree(from, staging, this.catalog.outsidePlugin(name, marketplace, from))
     const base = path.join(parent, await cacheName(staging))
     let dir = base
     for (let suffix = 1; ; suffix++) {

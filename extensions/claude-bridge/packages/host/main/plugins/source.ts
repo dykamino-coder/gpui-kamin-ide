@@ -193,8 +193,14 @@ export async function resolvePluginSource(entry: any, marketplaceName: string, b
   let source: PluginSource
   let folders: string[] | undefined
   if (imported) {
-    const folder = await importedFolder(entry, market.catalogOrigin)
+    let folder
+    try {
+      folder = await importedFolder(entry, market.catalogOrigin)
+    } catch (error) {
+      return { dir: null, error: error instanceof Error ? error.message : missing.error }
+    }
     if (!folder) return missing
+    if ('error' in folder && folder.error) missing.error = folder.error
     folders = folder.folders
     if (folder.local) return { dir: folder.local, folders }
     source = gitSource({ ...market.source, path: folder.relative })

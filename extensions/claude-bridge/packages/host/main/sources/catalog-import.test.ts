@@ -45,6 +45,39 @@ it('imports descriptions, installs on demand with dependencies, and keeps both c
   }
 })
 
+it.each(['root', 'explicit', 'child', 'absolute'])('installs a plugin from the %s folder on demand', async mode => {
+  fixture()
+  const base = mode === 'absolute' ? 'external' : mode === 'child' ? source + '/docs' : source
+  const folder = mode === 'absolute' ? { source: 'directory', path: at(base) } : mode === 'explicit' ? './' : undefined
+  put(source + '/' + manifest, { plugins: [{ name: 'docs', source: folder }, ...catalog.plugins] })
+  put(base + '/' + plugin, { name: 'docs', version: '1.0.0' })
+  put(base + '/commands/read.md', 'Read')
+  if (mode === 'child') put(source + '/' + plugin, { name: 'other' })
+  expect((await take()).failed).toEqual([])
+  expect(fs.readdirSync(at(copy)).sort()).toEqual(['.agents', '.claude-plugin'])
+  const { cacheDir } = await installListed('docs', 'shop', '')
+  expect(fs.readFileSync(cacheDir + '/commands/read.md', 'utf8')).toBe('Read')
+  for (const other of [manifest, 'plugins/lint', 'plugins/base']) expect(fs.existsSync(cacheDir + '/' + other)).toBe(false)
+})
+
+it('does not replace a declared directory with the path shown by the page or a different plugin', async () => {
+  fixture()
+  const folder = { source: 'directory', path: at('external') }
+  put(source + '/' + manifest, { plugins: [{ name: 'docs', source: folder }] })
+  put('external/' + plugin, { name: 'wrong' })
+  put('page/' + plugin, { name: 'docs' })
+  await take()
+  await expect(installListed('docs', 'shop', at('page'))).rejects.toThrow('Check the directory')
+})
+
+it('does not install an unrelated root plugin when a child disappears', async () => {
+  fixture()
+  put(source + '/' + manifest, { plugins: [{ name: 'docs' }] })
+  put(source + '/' + plugin, { name: 'other' })
+  await take()
+  await expect(installListed('docs', 'shop', '')).rejects.toThrow('no folder or root plugin')
+})
+
 it('takes only the named skills of a plugin sharing the root of a marketplace', async () => {
   fixture()
   put(source + '/' + manifest, { plugins: [{ name: 'docs', source: './', skills: ['./skills/docs'] }] })
