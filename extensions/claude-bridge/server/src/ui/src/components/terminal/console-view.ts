@@ -1,35 +1,22 @@
 // The console's terminal: xterm with the shared console behaviour, the user's
 // input told apart from xterm's own replies, and its size.
-import type { ITheme } from '@xterm/xterm'
 import * as tc from '@kamin/bridge-ui/terminal-console/index'
 
 const RESIZE_SETTLE_MS = 150
 const COMPOSED_INPUT_MS = 50
 
-const THEME: ITheme = {
-  background: '#0a0c0f',
-  foreground: '#e6edf3',
-  cursor: '#58a6ff',
-  cursorAccent: '#0a0c0f',
-  selectionBackground: '#264f78',
-  selectionInactiveBackground: '#264f78',
-  selectionForeground: '#e6edf3',
-  black: '#484f58',
-  red: '#ff7b72',
-  green: '#3fb950',
-  yellow: '#d29922',
-  blue: '#58a6ff',
-  magenta: '#bc8cff',
-  cyan: '#39d2c0',
-  white: '#b1bac4',
-  brightBlack: '#6e7681',
-  brightRed: '#ffa198',
-  brightGreen: '#56d364',
-  brightYellow: '#e3b341',
-  brightBlue: '#79c0ff',
-  brightMagenta: '#d2a8ff',
-  brightCyan: '#56d4dd',
-  brightWhite: '#f0f6fc',
+// Dashboard theme changes are atomic on <html>. Keep the screen buffer, selection
+// and PTY intact, including when a console is open in a separate document.
+function palette(page: Document) {
+  return tc.consolePalette(page.defaultView?.getComputedStyle?.(page.documentElement))
+}
+
+function followPalette(page: Document, repaint: () => void) {
+  const Observer = page.defaultView?.MutationObserver
+  if (!Observer) return () => {}
+  const observer = new Observer(repaint)
+  observer.observe(page.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  return () => observer.disconnect()
 }
 
 export interface ConsoleSize {
@@ -76,7 +63,7 @@ export async function openConsoleView(
     fontFamily: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace",
     fontSize: 14,
     lineHeight: 1.2,
-    theme: THEME,
+    theme: palette(page),
   })
   const fitAddon = new FitAddon()
   term.loadAddon(fitAddon)
@@ -88,6 +75,9 @@ export async function openConsoleView(
     return { cols: term.cols, rows: term.rows }
   }
   fit()
+  const stopPalette = followPalette(page, () => {
+    term.options.theme = palette(page)
+  })
   const stopInput = readInput(term, container, host.input)
   const stopResize = followSize(container, () => {
     const { cols, rows } = term
@@ -111,6 +101,7 @@ export async function openConsoleView(
       return () => page.removeEventListener('visibilitychange', changed)
     },
     dispose() {
+      stopPalette()
       stopResize()
       stopInput()
       disposeConsole()

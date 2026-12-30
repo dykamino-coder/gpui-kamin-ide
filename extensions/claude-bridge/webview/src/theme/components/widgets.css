@@ -493,13 +493,6 @@ button.attach-btn { font-size: var(--fs-md); }
   background: var(--text-disabled);
 }
 
-/* FilePanel terminal background — dark Windows-Terminal feel on dark
-   theme, slightly softer #262626 on light so the pane doesn't read as a
-   black hole on cream paper. xterm's own theme.background also tracks
-   this via FilePanelTerminal.tsx's render-time `data-theme` check. */
-:root { --term-pane-bg: #0b0c0f; }
-[data-theme="light"] { --term-pane-bg: #262626; }
-
 /* Conversation segment tabs strip — hide the native horizontal scrollbar
    completely. Navigation lives in the chevron buttons rendered next to
    the strip; the scrollbar would compete with them visually. */

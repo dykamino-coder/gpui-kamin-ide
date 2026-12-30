@@ -37,7 +37,7 @@
   --accent-orange: #ffb48c;
   --accent-cyan: #7fcbd6;
   --overlay-bg: rgba(6, 6, 8, 0.42);
-  --bg-terminal: #0c0c0e;
+  --bg-terminal: var(--bg-primary);
   --canvas-bg: #0c0c0e;
   --shadow-pop: 0 24px 60px -12px rgba(0, 0, 0, 0.62), 0 4px 14px rgba(0, 0, 0, 0.3);
   --ring: rgba(255, 255, 255, 0.13);
@@ -136,7 +136,7 @@
   --accent-orange: #b3480f;
   --accent-cyan: #0f7482;
   --overlay-bg: rgba(40, 40, 50, 0.2);
-  --bg-terminal: #0c0c0e;
+  --bg-terminal: var(--bg-primary);
   --canvas-bg: #fcfcfb;
   --shadow-pop: 0 24px 60px -16px rgba(30, 30, 40, 0.34), 0 4px 14px rgba(30, 30, 40, 0.12);
   --ring: rgba(20, 20, 24, 0.15);
