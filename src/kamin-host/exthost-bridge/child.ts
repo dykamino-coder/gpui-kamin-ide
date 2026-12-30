@@ -25,7 +25,7 @@ import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import { shareEditorOptions } from "./editor-options.js"
 import { flushChildStorage } from "./flush-storage.js"
 import {
-  CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, HOST_STOP_MS, CHILD_WATCHES,
+  CHILD_DRAINING, CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, HOST_STOP_MS, CHILD_WATCHES,
   type ExtHostSeed,
   HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
@@ -42,6 +42,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     lifetime.stopping = true
     JsonStore.startClosing(HOST_STOP_MS)
     if (lifetime.shutdown && !await settleWithin(lifetime.shutdown(), CHILD_STOP_MS)) console.warn("Extension shutdown timed out")
+    endpoint.emit(CHILD_DRAINING, null)
     return await flushChildStorage(true, true)
   })
   keepCompiledCode(process.env.KAMIN_CACHE_DIR)

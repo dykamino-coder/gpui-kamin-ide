@@ -6,12 +6,13 @@
 import { type ChildProcess, fork } from "node:child_process"
 import type { FileQuery } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"
+import { JsonStore } from "../json-store.js"
 import { RpcEndpoint } from "../rpc.js"
 import { containedPatterns, findFiles } from "../services/find-files.js"
 import { serveBroadcast } from "./broadcast.js"
 import { childPort, killProcessTree, type ParentDeps, type ExtHostHandle } from "./child-port.js"
 import {
-  CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_WATCHES,
+  CHILD_DRAINING, CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_WATCHES,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
   type ExtHostSeed, type HostFilesOp, type HostFsOp, type HostSessionOp,
   HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
@@ -135,6 +136,10 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage():
         if (deps.broadcast(b.channel, b.payload) === false && b.channel === "kamin:webview:post") ep.emit(HOST_WEBVIEW_REJECTED, b.payload)
       } else if (channel === CHILD_WATCHES && endpoint === ep) {
         watchFor(payload as boolean)
+      } else if (channel === CHILD_DRAINING && disposed && endpoint === ep) {
+        // Start parent writes alongside the child's final writes. The final
+        // barrier still joins them and checks for later edits after CHILD_STOP.
+        void JsonStore.flushAll(true)
       } else if (channel === CHILD_RESTART && endpoint === ep) {
         void stop()
       } else if (channel === CHILD_READY && !stopping) {

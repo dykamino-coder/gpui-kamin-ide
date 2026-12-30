@@ -34,6 +34,8 @@ export const CHILD_INVOKE = "exthost:invoke"
 export const CHILD_READY = "exthost:ready"
 export const CHILD_FLUSH = "exthost:flushStorage"
 export const CHILD_STOP = "exthost:stop"
+/** Deactivation ended. Both processes can flush together. Only the stop reply confirms storage. */
+export const CHILD_DRAINING = "exthost:draining"
 export const CHILD_RESTART = "exthost:restart"
 /** Whether any extension listens to file events (boolean). */
 export const CHILD_WATCHES = "exthost:watches"

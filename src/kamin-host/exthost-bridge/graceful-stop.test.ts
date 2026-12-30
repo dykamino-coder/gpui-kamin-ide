@@ -35,7 +35,7 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
   const attempts = join(root, "attempts")
   const preload = join(root, "fail-first.cjs")
   const before = mode === "before" || mode === "recover"
-  const sessionEdit = before || ["late", "persistent", "edge"].includes(mode)
+  const sessionEdit = before || ["late", "persistent", "edge", "pair"].includes(mode)
   if (sessionEdit) {
     writeFileSync(sessions, JSON.stringify({
       projects: [{ id: "project", createdAt: 1 }],
@@ -48,12 +48,13 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
       const attempts = ${JSON.stringify(attempts)}
       fs.promises.writeFile = async (file, bytes, ...rest) => {
         if (String(file).startsWith(${JSON.stringify(`${sessions}.`)}) &&
-            String(file).endsWith(".tmp") && JSON.parse(bytes).sessions[0].name === "last") {
+            String(file).endsWith(".tmp") && ["interim", "last"].includes(JSON.parse(bytes).sessions[0].name)) {
           fs.appendFileSync(attempts, "x")
           const mode = ${JSON.stringify(mode)}
           const refuse = mode === "recover" ? !fs.existsSync(${JSON.stringify(done)})
-            : mode === "persistent" || (mode !== "edge" && fs.statSync(attempts).size === 1)
+            : mode === "persistent" || (mode !== "edge" && mode !== "pair" && fs.statSync(attempts).size === 1)
           if (refuse) throw Object.assign(Error("refused"), { code: "EIO" })
+          if (mode === "pair") await new Promise(resolve => setTimeout(resolve, 4000))
           if (mode === "before" || mode === "edge")
             await new Promise(resolve => setTimeout(resolve, mode === "edge" ? 7350 : 4400))
         }
@@ -93,6 +94,11 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
       if (${before}) {
         await new Promise(resolve => setTimeout(resolve, mode === "before" ? 4000 : 90))
         return fs.writeFileSync(done, "disk available")
+      }
+      if (mode === "pair") {
+        const row = await require("kaminide").sessions.updateSession("demo", { name: "interim", pinned: false })
+        if (row.name !== "interim" || row.pinned) throw Error("First rename failed")
+        await new Promise(resolve => setTimeout(resolve, 70))
       }
       if (${sessionEdit}) return fs.writeFileSync(done, JSON.stringify(await edit()))
       fs.writeFileSync(done, "begin")
@@ -151,7 +157,8 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
         expect(row).toMatchObject({ name: "persisted" })
         expect(row).not.toHaveProperty("pinned")
       } else {
-        expect(writes).toBeGreaterThanOrEqual(mode === "edge" ? 1 : 2)
+        if (mode === "pair") expect(writes).toBe(1)
+        else expect(writes).toBeGreaterThanOrEqual(mode === "edge" ? 1 : 2)
         expect(row).toMatchObject(saved)
       }
     } else if (mode === "reason") expect(readFileSync(done, "utf8")).toBe(String(leaving))
@@ -164,7 +171,7 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
   }
 }
 
-it.each(["idle", "save", "restart", "panel", "late", "recover", "before", "persistent", "edge", "hung", "blocked"])("shuts down real processes (%s)", async mode => {
+it.each(["idle", "save", "restart", "panel", "late", "recover", "before", "persistent", "edge", "pair", "hung", "blocked"])("shuts down real processes (%s)", async mode => {
   expect(await exercise(mode)).toBeLessThan(SHELL_MS)
 }, BOOT_MS + SHELL_MS)
 

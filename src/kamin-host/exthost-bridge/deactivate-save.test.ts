@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest"
 import type { RpcEndpoint } from "../rpc.js"
 import { deferred, testDirectories } from "../test-directories.js"
 import { runExtHostChild } from "./child.js"
-import { CHILD_STOP, HOST_SEED } from "./protocol.js"
+import { CHILD_DRAINING, CHILD_STOP, HOST_SEED } from "./protocol.js"
 
 vi.mock("./child-crash.js", () => ({ installChildCrashContainment: () => vi.fn() }))
 vi.mock("./compiled-code.js", () => ({ keepCompiledCode: vi.fn(), flushCompiledCode: vi.fn() }))
@@ -40,9 +40,10 @@ it("attempts the last deactivation edit even if the write it joined failed", asy
   const seed = { dataDir, userExtDir, builtinDir, workspaceFolder: null,
     sessions: { snapshot: { projects: [], sessions: [], activeSessionId: null }, active: null } }
   const handlers = new Map<string, (reason: string) => Promise<unknown>>()
+  const emit = vi.fn()
   await runExtHostChild({
     call: (method: string) => Promise.resolve(method === HOST_SEED ? seed : []),
-    handle: handlers.set.bind(handlers), emit: vi.fn(), onEvent: vi.fn(),
+    handle: handlers.set.bind(handlers), emit, onEvent: vi.fn(),
   } as unknown as RpcEndpoint)
   await vi.waitFor(() => { expect(existsSync(join(dataDir, "active"))).toBe(true) })
   const release = deferred<undefined>()
@@ -61,7 +62,7 @@ it("attempts the last deactivation edit even if the write it joined failed", asy
   const stop = handlers.get(CHILD_STOP)?.("closed")
   try {
     await vi.waitFor(() => { expect(existsSync(finished)).toBe(true) })
-    await new Promise(resolve => { setImmediate(resolve) })
+    await vi.waitFor(() => { expect(emit).toHaveBeenCalledWith(CHILD_DRAINING, null) })
   } finally {
     release.resolve(undefined)
   }

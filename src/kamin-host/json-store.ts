@@ -100,7 +100,8 @@ export class JsonStore<T extends object> {
     JsonStore.pending.add(this)
     JsonStore.installExitHook()
     if (this.flushTimer || this.active) return
-    const delay = retry ? this.retryMs : JsonStore.closingUntil ? 0 : FLUSH_DEBOUNCE_MS
+    // Coalesce edits made during deactivation too. The final drain bypasses this timer.
+    const delay = retry ? this.retryMs : FLUSH_DEBOUNCE_MS
     this.flushTimer = setTimeout(() => { this.flushTimer = null; void this.flush() }, delay)
     if (retry) {
       // A locked file must neither spin every 200 ms nor keep a closing host alive.
