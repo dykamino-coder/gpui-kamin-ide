@@ -112,6 +112,7 @@ it.each(['claude', 'codex', 'antigravity'])('opens %s without a turn and keeps t
   })
   act(() => { tabs.value = [{ id: 'ours', status: 'connected', engine } as never] })
   act(() => root.querySelector('code')!.click())
+  expect(h.warmSession).toHaveBeenCalledTimes(1)
   expect(document.activeElement).toBe(field)
   expect(field.closest('[inert]')).toBeNull()
   field.value += ' whole sentence'

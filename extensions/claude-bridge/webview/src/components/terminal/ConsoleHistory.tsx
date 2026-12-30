@@ -8,6 +8,7 @@ import { getJsonlEntries } from '../../signals/jsonl-store'
 import { displayedMessage } from '../../signals/message-display'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { withoutPasteWrapper } from '../../../shared/pasted-content'
+import { QuietNote } from '../common/QuietNote'
 import { WaitingCue } from '../common/WaitingCue'
 import styles from './ConsoleHistory.module.css'
 
@@ -55,7 +56,11 @@ export function ConsoleHistory({ tabId, reason, standalone }: { tabId: string; r
           <div class={styles.text}>{text}</div>
         </div>)}
       </div>
-      <div role="status" class={styles.status}>{reason || <WaitingCue compact title="Starting console…" />}</div>
+      <div class={styles.status}>
+        {reason ? <span role="status">{reason}</span> : rows.length
+          ? <QuietNote>Starting console…</QuietNote>
+          : <WaitingCue compact title="Starting console…" />}
+      </div>
     </div>
   )
 }

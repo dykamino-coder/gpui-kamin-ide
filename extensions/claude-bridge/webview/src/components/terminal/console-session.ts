@@ -3,6 +3,7 @@ import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../hooks/useBridge'
 import { askHost, canRead, onPageShown } from '../../lib/page-shown'
 import { waitingForSessionSlot } from '../../lib/session-admission'
+import { workspaceOnline } from '../../signals/connection'
 import { engineInfo } from '../../signals/agent'
 import { engineRefusal } from '../../signals/engine-refusal'
 import { tabHibernation } from '../../signals/ui'
@@ -12,7 +13,7 @@ import { tabHibernation } from '../../signals/ui'
 export function useConsoleShown(visible: boolean): boolean {
   const [shown, set] = useState(canRead)
   useLayoutEffect(() => onPageShown(() => set(true), () => set(false)), [])
-  return visible && shown
+  return visible && shown && workspaceOnline.value
 }
 
 /** Opening a console is an explicit request for a process, never a prompt.
@@ -34,7 +35,7 @@ export function useConsoleSession(tab: TabInfo | undefined, visible: boolean) {
     : undefined
   const connected = tab?.status === 'connected'
   const live = !reason && connected && !sleep && !tab?.dormant
-  const asked = useRef<string | undefined>(undefined)
+  const asked = useRef<{ id: string; key: string } | undefined>(undefined)
   useLayoutEffect(() => {
     if (!visible || !id || reason) {
       asked.current = undefined
@@ -42,10 +43,12 @@ export function useConsoleSession(tab: TabInfo | undefined, visible: boolean) {
     }
     if (!tab?.dormant && !connected) return
     if (sleep === 'waking') return
-    const key = JSON.stringify([id, tab?.sessionId, tab?.dormant, sleep])
-    if (asked.current === key || !canRead()) return
-    asked.current = key
+    const key = JSON.stringify([tab?.sessionId, tab?.dormant, sleep])
+    const last = asked.current
+    if (!canRead() || (last?.id === id && last.key === key)) return
+    asked.current = { id, key }
+    if (live && last?.id === id) return
     askHost(() => bridge?.warmSession?.(id))
-  }, [visible, id, tab?.sessionId, tab?.dormant, connected, sleep, reason])
+  }, [visible, id, tab?.sessionId, tab?.dormant, connected, sleep, reason, live])
   return { live, reason, log: info.consoleLogOnly === true }
 }
