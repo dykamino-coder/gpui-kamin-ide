@@ -5,9 +5,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { bridgeHome } from '../bridge-home'
 import { knownMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
+import { copyCatalog } from '../marketplace/catalog-copy'
 import { refuseReservedName } from '../marketplace/marketplace-name'
 import { displaySource } from '../marketplace/url-auth'
 import { changeOwn, readOwn } from '../own-files'
+import { mergePluginDeclarations } from '../plugins/effective-manifest'
+import { PluginCatalog } from '../plugins/catalog'
 import { cacheParent } from '../plugins/cache-paths'
 import { pluginDependencies } from '../plugins/dependency-requirements'
 import { pluginManifestObjectAsync } from '../plugins/manifest-file'
@@ -56,8 +59,18 @@ function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: Plu
         const from = String(entry.installLocation ?? '')
         const copied = isInside(root, from)
         const to = path.join(bridgeHome().marketplaces, name)
-        if (copied) await copyTree(from, to, { step })
-        await changeOwn('knownMarketplaces', (known) => put(known, name, { ...entry, installLocation: copied ? to : from } as MarketplaceEntry))
+        // An earlier full checkout may be the only offline copy of its plugins.
+        if ((copied || own.installLocation === to) && fs.existsSync(to) && (!own.catalogOrigin || own.installLocation !== to)) {
+          throw new Error('This marketplace already has a local copy. Remove it before replacing it.')
+        }
+        if (copied) await copyCatalog(from, to, step)
+        const saved = { ...entry, installLocation: copied ? to : from } as MarketplaceEntry
+        if (copied) {
+          saved.catalogOrigin = from
+          // Do not fetch a missing checkout at startup for a snapshot.
+          saved.autoUpdate ??= false
+        } else delete saved.catalogOrigin
+        await changeOwn('knownMarketplaces', known => put(known, name, saved))
         return mark(entry.source)
       },
     }]
@@ -106,10 +119,13 @@ async function bringValues(id: string, { settings, credentials }: PluginFiles) {
   })
 }
 
-async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows: Row[], own: Row[]): Promise<Found> {
+async function onePlugin({ mark }: Context, files: PluginFiles, catalogs: PluginCatalog, id: string, rows: Row[], own: Row[]): Promise<Found> {
   const { name, marketplace } = splitPluginId(id)
   const { installPath: from } = rows[0]!
-  const manifest = files.form ? files.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from))
+  const local = files.form ? files.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from))
+  const market = field(files.marketplaces, marketplace)
+  const entry = isObject(market) && typeof market.installLocation === 'string' ? catalogs.entry(name, marketplace) : null
+  const manifest = mergePluginDeclarations(from, name, entry ?? null, local)
   const wanted = [
     ...(isObject(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files.installed, one.id).length).map((one) => `plugin/${one.id}`),
@@ -144,11 +160,14 @@ export async function findPlugins(context: Context, files: PluginFiles, failed: 
   // Lists of an older form name no folders of the plugins.
   const ids = (files.installed.version ?? 2) === 2 ? Object.keys(objectOf(files.installed.plugins)) : []
   const own = readOwn('installedPlugins')
+  const roots = Object.entries(files.marketplaces).flatMap(([name, entry]) =>
+    isObject(entry) && typeof entry.installLocation === 'string' ? [[name, entry.installLocation]] : [])
+  const catalogs = new PluginCatalog(Object.fromEntries(roots))
   const plugins: Found[] = []
   for (const id of ids) {
     const rows = rowsOf(files.installed, id)
     if (!rows.length) continue
-    try { plugins.push(await onePlugin(context, files, id, rows, rowsOf(own, id))) } catch (error) { failed(rows[0]!.installPath, error) }
+    try { plugins.push(await onePlugin(context, files, catalogs, id, rows, rowsOf(own, id))) } catch (error) { failed(rows[0]!.installPath, error) }
   }
   return [...findMarketplaces(context, files), ...plugins]
 }

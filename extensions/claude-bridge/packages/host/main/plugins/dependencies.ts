@@ -101,7 +101,7 @@ export async function ensureDependencyClosure(data: PluginRegistry, pluginId: st
         const version = String(localManifest.version ?? catalogEntry.version ?? '1.0.0')
         const issue = dependencyProblem(id, dependency, true, version)
         if (issue) throw new Error(issue)
-        await data.stage(depName, depMarketplace, version, source.dir)
+        await data.stage(depName, depMarketplace, version, source.dir, { folders: source.folders })
       } else {
         const issue = dependencyProblem(id, dependency, true, installed.version)
         if (issue) throw new Error(issue)
