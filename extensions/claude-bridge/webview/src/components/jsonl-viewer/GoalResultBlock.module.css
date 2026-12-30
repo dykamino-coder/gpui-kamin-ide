@@ -1,0 +1,30 @@
+/* Goal feedback uses the same success and pending tints as activity cards. */
+.card {
+  padding: var(--space-3);
+  margin-block: var(--space-2);
+  border: 1px solid var(--tint-yellow-border);
+  border-radius: var(--radius-item);
+  background: var(--tint-yellow-soft);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reached {
+  border-color: var(--tint-green-border);
+  background: var(--tint-green-soft);
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--accent-yellow);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+}
+
+.label i { font-size: var(--fs-sm); }
+.reached .label { color: var(--accent-green-soft); }
+.card > * + * { margin-top: var(--space-2); }

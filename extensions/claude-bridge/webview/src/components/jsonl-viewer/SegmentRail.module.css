@@ -9,8 +9,8 @@
      scroll has no scroll timeline, so both lengths stay 0 and nothing fades. */
   mask-image: linear-gradient(
     transparent,
-    #000 var(--rail-above),
-    #000 calc(100% - var(--rail-below)),
+    currentColor var(--rail-above),
+    currentColor calc(100% - var(--rail-below)),
     transparent
   );
   animation: rail-edges linear;
@@ -58,6 +58,7 @@
   border-radius: 2px;
   background: currentColor;
   opacity: 0.5;
+  transition: opacity var(--transition-fast);
 }
 .rail button:is(:hover, :focus-visible) span {
   opacity: 0.85;
