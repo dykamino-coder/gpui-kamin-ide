@@ -39,17 +39,42 @@ export function composing(tabId: string, now: boolean): void {
 }
 
 /** Runs `next` now, or when the word is there; then only the latest one. */
-export function afterWord(tabId: string, next: () => void): void {
+function afterWord(tabId: string, next: () => void): void {
   if (composed?.tabId === tabId) composed.next = next
   else next()
 }
 
 /** The stored draft with it, once. Undefined: nothing was typed. */
-export function withEarly(tabId: string, stored: WorkspaceDraft): WorkspaceDraft | undefined {
+function withEarly(tabId: string, stored: WorkspaceDraft): WorkspaceDraft | undefined {
   // A replacement may already have saved the words while this read waited.
   // Only a failed storage operation makes this page's own copy authoritative.
   const text = store?.read(tabId) ?? early.get(tabId)
   early.delete(tabId)
   if (!text) return undefined
   return { text: stored.text + text, attachments: stored.attachments }
+}
+
+/** One dispatch may carry several revisions before the first save can start.
+ * Join to the last one unless the person already edited, sent or left it. */
+export function receiveDraft(
+  tabId: string,
+  current: () => WorkspaceDraft | undefined,
+  apply: (draft: WorkspaceDraft) => void,
+  save: () => void,
+) {
+  let first = true
+  let joining: WorkspaceDraft | undefined
+  return (value: WorkspaceDraft) => afterWord(tabId, () => {
+    const shown = current()
+    if (!shown) return
+    const typed = first || joining === shown ? withEarly(tabId, value) : undefined
+    first = false
+    joining = typed
+    apply(typed ?? { text: value.text, attachments: value.attachments })
+    if (typed) queueMicrotask(() => {
+      if (joining !== typed || current() !== typed) return
+      joining = undefined
+      save()
+    })
+  })
 }

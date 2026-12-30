@@ -4,7 +4,7 @@ import { activeTabId } from '../signals/tabs'
 import type { FileAttachment } from '../signals/ui'
 import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
-import { afterWord, noteEarly, withEarly, forgetEarly } from './early-draft'
+import { noteEarly, receiveDraft, forgetEarly } from './early-draft'
 import { draftSaveFailures, noteFailure } from './draft-save-failure'
 import { emptyDraft, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
@@ -105,22 +105,13 @@ function entry(tabId: string): Entry {
   entries.set(tabId, e)
   if (port) {
     e.loading = new Promise(resolve => {
-      let joining: WorkspaceDraft | undefined
-      e.unwatch = port.watch(tabId, value => afterWord(tabId, () => {
-        const typed = e.loaded && joining !== e.current.value ? undefined : withEarly(tabId, value)
+      const current = () => entries.get(tabId) === e ? e.current.value : undefined
+      e.unwatch = port.watch(tabId, receiveDraft(tabId, current, value => {
         e.loaded = true
-        e.current.value = typed ?? { text: value.text, attachments: value.attachments }
+        e.current.value = value
         project(e)
-        // One dispatch can carry several revisions. Join the same words to
-        // the last one, unless the person already edited or sent that draft.
-        joining = typed
-        if (typed) queueMicrotask(() => {
-          if (joining !== typed || e.current.value !== typed || entries.get(tabId) !== e) return
-          joining = undefined
-          save(e)
-        })
         resolve()
-      }))
+      }, () => save(e)))
     })
   }
   return e
