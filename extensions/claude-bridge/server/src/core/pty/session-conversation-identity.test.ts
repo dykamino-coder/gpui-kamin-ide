@@ -126,8 +126,8 @@ describe('versioned conversation declaration', () => {
     try {
       const send = vi.fn()
       const ws = { send, readyState: 1 }
-      // An engine switch retires the session with its exit handler suppressed:
-      // its state stays 'running' while the replacement uses the same socket.
+      // If no exit arrives, the retired session may still be 'running'
+      // while the replacement uses the same socket.
       const retired = { id: 'retired', state: 'running', ws } as unknown as PtySession
       declareConversationIdentity(retired, 'retired-chat')
       vi.advanceTimersByTime(1500)

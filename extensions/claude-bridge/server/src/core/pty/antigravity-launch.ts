@@ -212,7 +212,7 @@ function connectOutput(chat: AntigravityChat, session: PtySession, parts: Parts)
     withViewport(pty, { cols: 120, rows: 40 }, () => loadBridgeTools(chat, guard, screenText, prompt, control)),
   )
   attachOutputDebounce(session)
-  wireInteractiveLifecycle(chat.launch, session)
+  wireInteractiveLifecycle(session, chat.launch.host)
 }
 
 /** The model variant Bridge chose for the asked effort, and the chat's limits. */

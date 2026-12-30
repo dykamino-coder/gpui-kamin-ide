@@ -35,8 +35,8 @@ export function continueConversationIdentity(
 }
 /** The session that last declared an identity on each client socket. An
  *  engine switch or restart hands the socket to a new session while the
- *  retired one keeps `state: 'running'` (its exit handler is suppressed, and
- *  on Windows node-pty may never report the exit at all). Its pending retry
+ *  retired one may still be 'running' (on Windows node-pty may never
+ *  report the exit at all). Its pending retry
  *  then announced the retired chat id on the socket after the replacement's. */
 const socketOwners = new WeakMap<object, PtySession>()
 
