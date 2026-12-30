@@ -71,7 +71,7 @@ export interface HandlerCtx {
   consoleOutput: (data: string, total: unknown, screen?: ConsoleScreen) => void
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
-  terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
+  terminateSessionWithError: (error: string, awaitClosed?: boolean, reason?: ExtendedConnectionState['engineRefusal']) => void
   /** Stop automatic retries until the user retries; `error` stays shown. */
   holdRefusal: (error: string) => void
   noteRefusal: (error: string, retry: boolean) => void

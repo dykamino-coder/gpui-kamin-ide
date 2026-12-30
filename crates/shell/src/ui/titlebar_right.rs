@@ -27,13 +27,21 @@ pub(crate) fn right_cluster(p: &Palette, state: &TitlebarState, window: &Window)
         // Without the sidebar there is always room: a person in the Zen mode
         // finds the way back in the smallest window.
         .when(state.room.tools(), |row| {
-            row.child(crate::ui::zen_button::zen_button(
-                state.zen,
-                state.room.full(),
-                &state.tx,
-                strip,
-                p,
-            ))
+            row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(crate::ui::zen_button::zen_button(
+                        state.zen,
+                        state.room.full(),
+                        &state.tx,
+                        strip,
+                        p,
+                    ))
+                    .when(state.switch_width > 0.0, |pair| {
+                        pair.child(crate::ui::zen_button::switch(state, strip, p))
+                    }),
+            )
         })
         // Neither the panels it shows and hides nor the sidebar with its Style
         // row are there in the Zen mode.

@@ -27,6 +27,8 @@ use wheel::Turn;
 #[derive(Default)]
 pub(crate) struct Zen {
     pub on: bool,
+    pub console: bool,
+    pub switch: crate::ui::motion::layout::Fold,
     scroll: ScrollHandle,
     /// The sessions in the order the person gave them.
     order: Vec<String>,
@@ -63,6 +65,8 @@ impl Zen {
         let on = crate::layout_store::load_raw_key("zen") == Some(serde_json::Value::Bool(true));
         Self {
             on,
+            console: crate::layout_store::load_raw_key("zenConsole")
+                == Some(serde_json::Value::Bool(true)),
             comes: on,
             arrival: if on {
                 Arrival::Began(Instant::now())
@@ -102,6 +106,13 @@ impl RootView {
                     self.cz.customize_open = false;
                 }
                 self.set_zen(on, cx);
+            }
+            ZenEvent::Console(console) => {
+                if self.zen_shown() && self.zen.console != console {
+                    self.zen.console = console;
+                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
+                    cx.notify();
+                }
             }
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {

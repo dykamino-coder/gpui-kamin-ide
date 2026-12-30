@@ -9,6 +9,7 @@ interface DropdownOptionProps {
   selected: boolean
   /** Shown but not selectable (the description says why). */
   disabled?: boolean
+  disabledReason?: string
   onClick: () => void
 }
 
@@ -20,6 +21,7 @@ export function DropdownOption({
   description,
   selected,
   disabled,
+  disabledReason,
   onClick,
 }: DropdownOptionProps): JSX.Element {
   return (
@@ -27,6 +29,7 @@ export function DropdownOption({
       class={disabled ? 'perm-option perm-option-disabled' : 'perm-option'}
       role="menuitemradio"
       aria-checked={selected ? 'true' : 'false'}
+      data-tooltip={disabledReason}
       aria-disabled={disabled ? 'true' : undefined}
       tabIndex={-1}
       data-menu-item=""

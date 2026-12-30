@@ -7,6 +7,7 @@ import type { ConnectionConfig, TabInfo } from '../shared/types'
 import { closeOwnedNotices, tabNoticeOwner } from './notifications/owned-notices'
 import { matchesResume } from './resume-identity'
 import { connectAfterSync, wakeTab } from './tabs/attach'
+import { Disconnected } from './tabs/disconnected'
 import { newTab, type ResumeConfig } from './tabs/new-tab'
 import { OpenTabs } from './tabs/open-tabs'
 import { tabInfo, type Tab } from './tabs/tab'
@@ -41,13 +42,16 @@ export class TabManager {
    *  when the tab closes. */
   onTabCreated: ((tab: Tab) => void) | null = null
 
-  constructor(window: BrowserWindow) {
+  private readonly disconnected: Disconnected
+
+  constructor(window: BrowserWindow, storageDir?: string) {
+    this.disconnected = new Disconnected(storageDir)
     this.open = new OpenTabs(window)
     this.acts = new TabActs(this.open)
     this.questions = new TabQuestions(this.open)
     this.hooks.onNotRunning = (tabId) => {
       const tab = this.open.byId.get(tabId)
-      if (tab) tab.waits = 'dormant'
+      if (tab && tab.waits !== 'manual') tab.waits = 'dormant'
       this.open.tellListChanged()
     }
   }
@@ -81,11 +85,7 @@ export class TabManager {
     // already holds it instead of attaching a second client to the same chat.
     for (const open of this.open.byId.values()) if (matchesResume(open, config)) return open.id
     const tab = this.openTab(config, opts, tabId, config)
-    // A background tab is warm DATA only: connecting the whole pool at boot
-    // replayed several histories into the one exthost thread at once and
-    // starved the webview's startup invokes for tens of seconds. Its transcript
-    // paints from the local mirror; the first switch attaches it. The server
-    // keeps the CLI alive anyway, so that is a fast rebind, not a respawn.
+    // Keep background tabs on the local mirror until first shown to avoid concurrent replays.
     if (!opts.background && !opts.dormant) connectAfterSync(this.open, tab)
     return tabId
   }
@@ -93,6 +93,7 @@ export class TabManager {
   private openTab(config: ConnectionConfig, opts: TabCreation, tabId: string, resume?: ResumeConfig): Tab {
     const label = this.open.labelFor(opts.restored?.label)
     const tab = newTab({ window: this.open.window, hooks: this.hooks, label }, config, opts, tabId, resume)
+    this.disconnected.restore(tab)
     this.open.byId.set(tabId, tab)
     if (opts.background) tab.connection.setRendererMuted(!this.open.isDrawn(tabId))
     else this.open.show(tab)
@@ -115,10 +116,7 @@ export class TabManager {
     const tab = this.open.byId.get(tabId)
     if (!tab) return
     this.open.show(tab)
-    if (!tab.waits && tab.connection.getExtendedState().status === 'disconnected') {
-      tab.off = undefined
-      tab.connection.connect()
-    }
+    if (!tab.waits && tab.connection.getExtendedState().status === 'disconnected') tab.connection.connect()
     this.open.tellSwitched(tabId)
   }
 
@@ -138,28 +136,22 @@ export class TabManager {
   disconnectTab(tabId: string, reason: 'rebind' | 'delete' = 'rebind'): void {
     const tab = this.open.byId.get(tabId)
     if (!tab) return
-    if (tab.waits === 'syncing') tab.waits = undefined
+    this.disconnected.set(tab, reason !== 'delete')
     // Deletion ends the CLI without negotiating a transfer to another session.
     if (reason === 'delete') tab.connection.disconnect({ endSession: true })
-    else {
-      tab.off = true
-      tab.connection.disconnectForRebind()
-    }
+    else tab.connection.disconnectForRebind()
+    this.open.tellListChanged()
   }
 
   /** Connect a disconnected tab again; its stored config resumes the same conversation. */
   reconnectTab(tabId: string): void {
     const tab = this.open.byId.get(tabId)
     if (!tab) return
-    tab.waits = undefined
-    tab.off = undefined
-    // disconnectTab ended the server session, so this resumes a BRAND-NEW PTY.
-    // Every webview wipes the dead session's console screen: the terminal lives
-    // in the Console tool's iframe, away from the Reconnect button. An automatic
-    // reconnect does not come here: it reattaches the live PTY and keeps its
-    // scrollback.
+    this.disconnected.set(tab, false)
+    // Explicit reconnect replaces the PTY. Automatic reattachment keeps scrollback.
     emitPageEvent(this.open.window.webContents, 'bridge:console-reset', tabId)
     tab.connection.reconnect()
+    this.open.tellListChanged()
   }
 
   /** Close every open tab. Used when the user swaps tokens — the in-memory

@@ -117,6 +117,7 @@ export function configPendingOpening(options: {
   requestedId: string
   /** The chat stays asleep after this: its settings and its segment index are sent here, not by a session. */
   asleep?: ResumeSettings
+  stillAsleep?: () => boolean
   /** Asked at the start; absent: the config already has the upload's result. */
   configReady?: () => Promise<ConfigResult | undefined>
   onPlaced?(placement: SessionPlacement): void
@@ -178,6 +179,7 @@ export function configPendingOpening(options: {
         settingsDir: placement.settingsDir,
         history: clientHistory,
         index: () => resting,
+        stillAsleep: options.stillAsleep,
       })
     },
     async ready() {

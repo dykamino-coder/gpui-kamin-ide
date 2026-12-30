@@ -15,6 +15,7 @@ struct Head {
     taken: Option<[i32; 2]>,
     /// What the tab says after the name when another tab has the same name.
     folder: Option<String>,
+    console: bool,
 }
 
 static HEADS: LazyLock<Mutex<HashMap<String, Head>>> = LazyLock::new(Mutex::default);
@@ -45,6 +46,11 @@ pub(crate) fn name_folder(view: &str, folder: Option<&str>) {
     change(view, |head| head.folder = folder.map(str::to_owned));
 }
 
+/// Только страница одного чата в видимой части холста рисует терминал.
+pub(crate) fn console(view: &str, on: bool) {
+    change(view, |head| head.console = on);
+}
+
 fn change(view: &str, to: impl FnOnce(&mut Head)) {
     let mut heads = HEADS.lock().unwrap();
     let head = heads.entry(view.to_string()).or_default();
@@ -73,6 +79,11 @@ pub(super) fn block(view: &str) -> String {
         format!("<script>window.__kaminWaited={ms};</script>")
     });
     let head = HEADS.lock().unwrap().get(view).cloned();
+    let waited = if head.as_ref().is_some_and(|head| head.console) {
+        format!("{waited}<script>window.__kaminZenConsole=true;</script>")
+    } else {
+        waited
+    };
     let rules = head.map(|head| {
         let of = |(name, value)| format!("{name}:{value};");
         rules(&head).into_iter().map(of).collect::<String>()
@@ -117,6 +128,9 @@ fn tell(view: &str, head: &Head) {
         let value = serde_json::Value::from(value);
         set.push_str(&format!("s.setProperty('{name}',{value});"));
     }
+    // Стартовое значение и повтор после загрузки закрывают гонку с созданием CEF.
+    let on = head.console;
+    set.push_str(&format!("if(!!window.__kaminZenConsole!=={on}){{window.__kaminZenConsole={on};window.dispatchEvent(new Event('kamin-zen-console'));}}"));
     super::execute_script(
         view,
         &format!("{{const s=document.documentElement.style;{set}}}"),
@@ -146,6 +160,15 @@ mod tests {
         assert!(head.starts_with("<script>window.__kaminWaited=2"), "{head}");
         waits("wait-test", None);
         assert_eq!(block("wait-test"), "");
+    }
+
+    #[test]
+    fn console_is_local_to_a_visible_zen_page() {
+        console("zen-test", true);
+        assert!(block("zen-test").contains("__kaminZenConsole=true"));
+        assert_eq!(block("ordinary-test"), "");
+        console("zen-test", false);
+        assert_eq!(block("zen-test"), "");
     }
 
     #[test]

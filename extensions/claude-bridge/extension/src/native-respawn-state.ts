@@ -108,11 +108,9 @@ export class NativeRespawnState {
           background: true,
           dormant: tab.dormant === true || (!tab.off && tab.id !== saved.activeTabId),
           toRead: tab.id !== saved.activeTabId,
-          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
+          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt, manuallyDisconnected: tab.off === true },
         },
       )
-      const opened = this.tm.getTab(tab.id)
-      if (opened && tab.off) opened.off = true
       if (tab.nativeId) {
         this.tabToNative.set(tab.id, tab.nativeId)
         this.nativeToTab.set(tab.nativeId, tab.id)
@@ -152,6 +150,7 @@ export class NativeRespawnState {
             workspacePermission,
             permissionSelection,
             dormant,
+            manuallyDisconnected,
           }) => ({
             effort,
             id,
@@ -165,7 +164,7 @@ export class NativeRespawnState {
             workspacePermission,
             permissionSelection: permissionSelection && { ...permissionSelection },
             dormant,
-            off: this.tm.getTab(id)?.off,
+            off: manuallyDisconnected,
             model: model ?? this.tm.getTab(id)?.config.model,
             nativeId: this.tabToNative.get(id),
           }),

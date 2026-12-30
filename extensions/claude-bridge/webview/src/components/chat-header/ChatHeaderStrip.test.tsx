@@ -105,12 +105,21 @@ describe('ChatHeaderStrip', () => {
     } finally { vi.unstubAllGlobals(); root.remove() }
   })
 
-  it('keeps connection controls outside the title dropdown and confirms before deleting', async () => {
+  it('shows the failure itself on the problem disc', () => {
+    tabs.value = [{ id: 't1', status: 'error', error: 'Account expired' } as never]
+    activeTabId.value = 't1'
+    act(() => render(<ChatHeaderStrip />, root))
+    const disc = root.querySelector('.connection-problem')!
+    expect(disc.getAttribute('data-tooltip')).toBe('Account expired')
+    expect(disc.querySelector('svg')).not.toBeNull()
+  })
+
+  it('keeps reconnect beside the title and confirms before deleting', async () => {
     tabs.value = [{ id: 't1', label: 'Session 1', status: 'connected' } as never]
     activeTabId.value = 't1'
     act(() => render(<ChatHeaderStrip />, root))
     const controls = () => Array.from(root.querySelectorAll('.header-btn-group button'), b => b.getAttribute('data-tooltip'))
-    expect(controls()).toEqual(['Reconnect session', 'Disconnect session'])
+    expect(controls()).toEqual(['Reconnect session'])
     const trigger = root.querySelector<HTMLButtonElement>('.session-title')!
     const panel = root.querySelector<HTMLElement>('.session-actions')!
     expect(panel.hidden).toBe(true)
@@ -119,7 +128,7 @@ describe('ChatHeaderStrip', () => {
     expect(panel.hidden).toBe(false)
     expect(panel.querySelector<HTMLButtonElement>('.delete-session')!.disabled).toBe(false)
     expect(Array.from(panel.querySelectorAll('button'), b => b.textContent)).toEqual([
-      'Expand all stepsCtrl+Shift+E', 'Show system lines', 'Pin session', 'Auto-rename from chat',
+      'Expand all stepsCtrl+Shift+E', 'Show system lines', 'Pin session', 'Auto-rename from chat', 'Disconnect',
       'Download session log', 'Save session diagnostic', 'Open in', 'Background tasks',
       'Memory usage', 'Chat statistics', 'Delete session',
     ])
@@ -135,6 +144,13 @@ describe('ChatHeaderStrip', () => {
     expect(bridgeMock.invoke).not.toHaveBeenCalledWith('session:menu', 't1', 'delete')
     act(() => { tabs.value = [{ id: 't1', label: 'Session 1', status: 'disconnected' } as never] })
     expect(controls()).toEqual(['Reconnect session'])
-    expect(panel.textContent).not.toContain('Auto-rename')
+    const disconnect = panel.querySelector<HTMLButtonElement>('button:has([data-icon=debug-disconnect])')!
+    expect(disconnect.disabled).toBe(true)
+    act(() => { tabs.value = [{ id: 't1', status: 'connected' } as never] })
+    expect(disconnect.disabled).toBe(false)
+    await act(async () => trigger.click())
+    await act(async () => disconnect.click())
+    expect(bridgeMock.disconnectTab).toHaveBeenCalledWith('t1')
+    expect(panel.hidden).toBe(true)
   })
 })

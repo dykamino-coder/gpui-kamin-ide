@@ -53,6 +53,7 @@ function fromTab(tab: TabInfo): ConnectionState {
     nextRetryAt: tab.nextRetryAt,
     retryAttempt: tab.retryAttempt,
     refusal: tab.refusal,
+    engineRefusal: tab.engineRefusal,
     transportFailure: tab.transportFailure,
     inputBytes: tab.inputBytes,
     workspaceSyncFailed: tab.workspaceSyncFailed,
@@ -73,6 +74,7 @@ function withState(tab: TabInfo, state: ConnectionState): TabInfo {
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    engineRefusal: state.engineRefusal,
     transportFailure: state.transportFailure,
     inputBytes: state.inputBytes,
     workspaceSyncFailed: state.workspaceSyncFailed,
@@ -91,6 +93,7 @@ function sameState(tab: TabInfo, state: ConnectionState): boolean {
     && tab.nextRetryAt === state.nextRetryAt
     && tab.retryAttempt === state.retryAttempt
     && tab.refusal === state.refusal
+    && tab.engineRefusal === state.engineRefusal
     && tab.transportFailure === state.transportFailure
     && tab.inputBytes === state.inputBytes
     && !tab.workspaceSyncFailed === !state.workspaceSyncFailed

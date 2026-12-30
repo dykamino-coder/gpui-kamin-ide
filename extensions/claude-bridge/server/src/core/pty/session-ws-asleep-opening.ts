@@ -94,6 +94,7 @@ export async function openAsleep(
     requestedId,
     config,
     asleep: settings,
+    stillAsleep: () => ctx.asleep?.session.id === sessionId,
     configReady: msg.configPending === true ? () => ctx.configMailbox.next() : undefined,
   })
   // Before session:created goes out: the client may answer it with a message at once.
@@ -112,5 +113,7 @@ export async function openAsleep(
     () => opening.placed(placement),
   )
   ctx.openingAgent.begin(placement, (frame) => sendToClient(ctx.ws, frame))
+  const usage = engineDriver(placed.engine).sleepingUsage?.(settings)
+  if (usage) sendToClient(ctx.ws, { type: 'session:usage', sessionId, usage })
   void sendAgentPreferences(ctx.ws, resolved.tokenId)
 }

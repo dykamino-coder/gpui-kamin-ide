@@ -78,12 +78,18 @@ impl RootView {
             let view = chat_view_of(&id);
             if let Some((_, spot)) = held.as_ref().filter(|(chat, _)| *chat == id) {
                 (at.x, at.y) = *spot;
+                crate::web::page_head::console(&view, self.zen.console);
                 self.zen.seen.push(view);
                 above = Some(self.zen_chat(session, at, true, 0.0, p, cx));
                 continue;
             }
             let off = self.zen.slides.off(&id, now);
             (at.x, at.y) = (at.x + off.0, at.y + off.1);
+            // Запас за краем нужен картинке чата, но не дорогой живой консоли.
+            crate::web::page_head::console(
+                &view,
+                self.zen.console && at.y + at.h > top && at.y < top + h,
+            );
             if at.y + at.h < top - NEAR || at.y > top + h + NEAR {
                 continue;
             }
@@ -140,7 +146,6 @@ impl RootView {
             .into_any_element()
     }
 
-    /// The chat to keep in view: the active one if it was, else the first.
     fn zen_kept(&self, active: Option<String>) -> Option<String> {
         let (top, height) = (self.zen.scrolled(), self.zen.size.1);
         let seen = |place: &Place| place.y + place.h > top && place.y < top + height;
@@ -151,7 +156,6 @@ impl RootView {
             .map(|(id, _)| id.clone())
     }
 
-    /// Bring a chat on the screen that is not there.
     fn zen_reveal(&mut self, height: f32, whole: f32) {
         let Some(id) = self.zen.reveal.take() else {
             return;
@@ -170,7 +174,6 @@ impl RootView {
         session: &Session,
         at: Place,
         held: bool,
-        // How much still hides a chat that is being opened.
         veil: f32,
         p: &'static Palette,
         cx: &mut Context<Self>,

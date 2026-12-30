@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submitText: vi.fn() }) }))
 
+import { rememberCost } from '../../lib/recent-cost'
+import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { UsageLimitsRow, ROW_HEIGHT } from './UsageLimitsRow'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { setTabUsage, usageByTab } from '../../signals/session-usage'
+import { setTabCost, setTabUsage, usageByTab } from '../../signals/session-usage'
 import type { SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
 const claudeUsage = (): SessionUsage => ({
@@ -45,10 +47,36 @@ describe('status row under the chat input', () => {
     show('claude')
     const before = row().getAttribute('style')!
     expect(before.replace(/\s+/g, '')).toContain(`min-height:${ROW_HEIGHT}px`)
-    expect(row().textContent).toBe('')
+    expect(row().textContent).toContain('plan —')
+    expect(row().textContent).toContain('Context')
+    expect(before).not.toContain('flex-wrap:wrap')
     act(() => { setTabUsage('t1', claudeUsage()) })
     expect(row().textContent).toContain('7d')
     expect(row().getAttribute('style')).toBe(before)
+  })
+
+  it('keeps the last whole-journal total across a new tab id until the server replaces it', () => {
+    const chat = { id: 'old', account: 'a', conversationId: 'history', engine: 'claude' } as TabInfo
+    rememberCost(chat, { cost: 3.33, engineCosts: [] })
+    const reopen = (account: string) => {
+      tabs.value = [{ ...chat, id: 'new', account, dormant: true }]
+      activeTabId.value = 'new'
+    }
+    try {
+      jsonlEntriesByTab.value = new Map([['new', [{ _pos: 7000, type: 'assistant',
+        message: { role: 'assistant', model: 'claude-opus-4-6', usage: { input_tokens: 100000 } } } as never]]])
+      reopen('a')
+      act(() => { render(<UsageLimitsRow />, container) })
+      expect(row().textContent).toContain('$3.33')
+      act(() => { reopen('other') })
+      expect(row().textContent).not.toContain('$')
+      act(() => { reopen('a'); setTabCost('new', { cost: 3.63, engineCosts: [] }) })
+      expect(row().textContent).toContain('$3.63')
+    } finally {
+      localStorage.removeItem('kbridge.costs.v1')
+      jsonlEntriesByTab.value = new Map()
+      setTabCost('new', null)
+    }
   })
 
   it('a chat on ChatGPT does not show the Claude plan windows and says it has no plan data', () => {
@@ -74,12 +102,8 @@ describe('status row under the chat input', () => {
     expect(container.querySelector('[data-testid="usage-plan-no-data"]')).toBeNull()
   })
 
-  it('drops meters when wrapped children need more space than a 390px console', () => {
-    // A wrapping row's scrollWidth is only its viewport width. Measure each
-    // pill so meters still yield space to the cost and reset time.
-    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 240 } as DOMRect))
+  it('drops meters in a 390px panel while keeping both limit values', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390)
-    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(390)
     try {
       setTabUsage('t1', { ...claudeUsage(), windows: [
         ...claudeUsage().windows,
@@ -90,7 +114,7 @@ describe('status row under the chat input', () => {
       expect(row().textContent).toContain('34%')
       expect(row().textContent).toContain('20%')
     } finally {
-      rect.mockRestore(); width.mockRestore(); scroll.mockRestore()
+      width.mockRestore()
     }
   })
 })

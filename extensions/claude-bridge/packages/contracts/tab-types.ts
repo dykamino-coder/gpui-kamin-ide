@@ -12,6 +12,7 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo extends PermissionState {
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
+  manuallyDisconnected?: boolean
   /** The chat waits for the person (a question, a plan, a permission), who does not see it. */
   asks?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
@@ -41,6 +42,7 @@ export interface TabInfo extends PermissionState {
    *  pending reconnect (see ConnectionStatusBadge). */
   nextRetryAt?: number
   retryAttempt?: number
+  engineRefusal?: ConnectionState['engineRefusal']
   transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
   workspaceSyncFailed?: boolean

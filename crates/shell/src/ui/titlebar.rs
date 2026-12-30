@@ -52,6 +52,8 @@ pub struct TitlebarState {
     pub style_open: bool,
     /// The chats stand where the panels are otherwise.
     pub zen: bool,
+    pub zen_console: bool,
+    pub switch_width: f32,
     pub tx: smol::channel::Sender<crate::host_link::ShellEvent>,
 }
 

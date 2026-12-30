@@ -74,6 +74,23 @@ export function withAgents(own: ConversationCostTotals, agents: EngineCost[]): C
   return totals
 }
 
+/** Разовая доля помощников у спящего чата. Каталоги взяты из уже
+ *  разрешённого журнала или его манифеста, как у запущенного чата. */
+export async function previewAgentsCost(transcript: string, dir?: string): Promise<EngineCost[]> {
+  try {
+    const ids = dir ? conversationSubagentsDirs({ dir }).map(chatOf) : [path.basename(transcript, '.jsonl')]
+    if (!ids.length) return []
+    const { rollupReady } = await import('../stats/database/rollup-source')
+    if (!rollupReady()) return []
+    const { getDb } = await import('../stats/database/lifecycle')
+    const { agentSpendRows } = await import('../stats/database/engine-costs')
+    return agentsCost(await agentSpendRows(await getDb(), ids), ids)
+  } catch (error) {
+    warnLog('Cannot read agent usage', { error: String(error) })
+    return []
+  }
+}
+
 /** Shows the agents' part whenever the statistics of the chat's agents change. */
 export function showAgentsCost(session: PtySession, show: Show): void {
   shown.set(session, show)

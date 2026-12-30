@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { renderMarkdown } from '../../utils/render-markdown'
-import { compactSummaryText } from '@kamin/bridge-client/chat-view'
+import { plainNotice, compactSummaryText } from '@kamin/bridge-client/chat-view'
 
 export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   const [expanded, setExpanded] = useState(false)
@@ -12,7 +12,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
   const text = compactSummaryText(entry)
   if (!text) return null
   const wordCount = text.split(/\s+/).length
-  const preview = text.slice(0, 180)
+  const preview = plainNotice(text, 'Earlier messages were summarized')
 
   return (
     <div class="jsonl-entry jsonl-entry-system">
@@ -30,7 +30,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
           <div dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { workspaceLinks: true }) }} />
         ) : (
           <>
-            <div style="color:var(--text-secondary);line-height:1.55;white-space:pre-wrap">{preview}{text.length > preview.length ? '…' : ''}</div>
+            <div style="color:var(--text-secondary);line-height:1.55;white-space:pre-wrap">{preview}</div>
           </>
         )}
         <Button aria-expanded={expanded}

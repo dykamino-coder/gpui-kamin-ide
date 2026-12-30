@@ -43,6 +43,8 @@ pub(super) fn place(value: &Value) -> Option<&'static str> {
     }
     let event = if let Some(down) = value["__kaminWheel"].as_f64() {
         ZenEvent::Wheel(down.clamp(-2000.0, 2000.0) as f32)
+    } else if value["__kaminShowConsoles"] == true && view.starts_with("claudeBridgeChat.") {
+        ZenEvent::Console(true)
     } else if value["__kaminStands"] == true {
         ZenEvent::Stands(view.to_owned())
     } else {

@@ -1,0 +1,8 @@
+.connection-problem {
+  display: flex;
+  flex: none;
+  color: var(--pill-ink);
+}
+[data-theme="dark"] .connection-problem {
+  color: rgb(from var(--accent-red) calc(r * 0.11) calc(g * 0.1) calc(b * 0.1));
+}

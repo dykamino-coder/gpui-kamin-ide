@@ -10,7 +10,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { EngineConfigurationError } from './engine-driver'
 import { isSafeModelId } from './live-switch'
 import { SessionAdmissionError } from './session-admission'
-import { retryOpening, sendConfigurationError } from './session-error'
+import { EngineUnavailableError, retryOpening, sendConfigurationError } from './session-error'
 import { createSession } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
@@ -112,7 +112,7 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
       }
       // A disabled engine refuses every next create the same way.
       if (err instanceof EngineDisabledError) {
-        ctx.sendError(ctx.ws, err.message, undefined, undefined, false)
+        ctx.sendError(ctx.ws, err.message, undefined, undefined, false, 'disabled')
         return
       }
       const errMsg = err instanceof Error ? err.message : String(err)
@@ -122,6 +122,8 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
         `Failed to create session: ${errMsg}`,
         err instanceof SessionAdmissionError && err.kind === 'token' ? 4002 : undefined,
         'Max sessions reached',
+        true,
+        err instanceof EngineUnavailableError ? 'unavailable' : undefined,
       )
     }
     return

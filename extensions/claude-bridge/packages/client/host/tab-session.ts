@@ -179,8 +179,8 @@ export class TabSession<S extends TabSocket = TabSocket> {
     disconnectTab(this, opts)
   }
 
-  failSession(error: string, awaitClosed = false): void {
-    failTabSession(this, error, awaitClosed)
+  failSession(error: string, awaitClosed = false, reason?: ExtendedConnectionState['engineRefusal']): void {
+    failTabSession(this, error, awaitClosed, reason)
   }
 
   /** Whether the frame was handed to an open socket of this session. */

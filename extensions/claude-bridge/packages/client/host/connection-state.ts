@@ -24,6 +24,7 @@ export interface ExtendedConnectionState<F = string> {
   nextRetryAt?: number | undefined
   retryAttempt?: number | undefined
   refusal?: ConnectionRefusal | undefined
+  engineRefusal?: import('../session/engine-description.js').EngineRefusalKind | undefined
   transportFailure?: F | undefined
   closeCode?: number | undefined
   /** The server's input budget for this chat (session:created), kept across
@@ -43,6 +44,7 @@ export interface RendererConnectionState<F = string> {
   resumeNotFound?: boolean | undefined
   nextRetryAt?: number | undefined
   retryAttempt?: number | undefined
+  engineRefusal?: import('../session/engine-description.js').EngineRefusalKind | undefined
   transportFailure?: F | undefined
   refusal?: ConnectionRefusal | undefined
   closeCode?: number | undefined
@@ -71,6 +73,7 @@ export function peerClosedState<F>(code: number, reason: string, prev: ExtendedC
     status: 'disconnected',
     error: reason ? `Connection closed (code ${code})` : undefined,
     closeCode: code,
+    engineRefusal: prev.engineRefusal,
     transportFailure: code === 1006 ? prev.transportFailure : undefined,
   }
 }
@@ -110,6 +113,7 @@ export function toRendererConnectionState<F>(
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    engineRefusal: state.engineRefusal,
     transportFailure: state.transportFailure,
     // Diagnostics classify a disconnect by this number when the server closed
     // without a reason text — dropping it here turned every such close into an

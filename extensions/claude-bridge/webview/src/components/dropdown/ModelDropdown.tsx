@@ -13,7 +13,7 @@ import { currentEffort, currentModel, modelMenuRequest, pickedEffortByTab, picke
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { getJsonlEntries } from '../../signals/jsonl'
-import { activeEngineRefusal } from '../../signals/engine-refusal'
+import { activeEngineRefusal, catalogRefusal, shortReason } from '../../signals/engine-refusal'
 import { switchChatEngine } from '../../lib/switch-chat-engine'
 import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import { pickWaits, waitingLabel, waitingPickByTab } from '../../signals/waiting-pick'
@@ -22,8 +22,6 @@ import {
   catalogsLoading,
   openBridgeDashboard,
   defaultEngine,
-  engineAuth,
-  engineBlock,
   engineCatalogs,
   engineInfo,
   namingModels,
@@ -64,8 +62,9 @@ export function ModelDropdown(): JSX.Element {
   const catalogs = engineCatalogs.value
   const models = (engine: AgentEngine) => modelsOf(engine, catalogs[engine]?.models)
   const refusal = activeEngineRefusal.value
-  const blocked = (engine: AgentEngine): string | null =>
-    refusal?.engine === engine ? refusal.message : engineBlock(engine, engineAuth.value, catalogs[engine])
+  const blocked = (engine: AgentEngine) => refusal?.engine === engine ? refusal : catalogRefusal(engine)
+  const expandedBlocked = !!expanded && engines.some(info => info.id === expanded && blocked(info.id))
+  useEffect(() => { if (expandedBlocked) setExpanded(null) }, [expandedBlocked])
   const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
   const running = tabId ? engineSwitchByTab.value.get(tabId) : undefined // a switch shows its pick and step at once
 
@@ -144,12 +143,8 @@ export function ModelDropdown(): JSX.Element {
   }
 
   function mainAgentDescription(info: AgentEngineInfo): string {
-    const reason = blocked(info.id)
-    if (!reason) return info.newChats
-    const other = engines.find(e => e.id !== info.id && !blocked(e.id))
-    // Already the main agent: new chats open on a signed-in engine instead.
-    if (defaultEngine.value === info.id && other) return `${reason} New chats open on ${other.name}.`
-    return reason
+    const problem = blocked(info.id)
+    return problem ? shortReason[problem.kind] : info.newChats
   }
 
   function handleMainAgent(engine: AgentEngine): void {
@@ -208,7 +203,8 @@ export function ModelDropdown(): JSX.Element {
           </div>
         )}
         {engines.map(info => {
-          const reason = noEngine && !refusal ? null : (blocked(info.id) ?? catalogs[info.id]?.error ?? null)
+          const problem = blocked(info.id)
+          const reason = problem ? shortReason[problem.kind] : catalogs[info.id]?.error ?? null
           const options = modelOptions(models(info.id), info)
           const isTabEngine = info.id === shownEngine
           // A chat on a model its engine does not list still shows it, checked.
@@ -222,10 +218,11 @@ export function ModelDropdown(): JSX.Element {
             <SubmenuRow
               key={info.id}
               id={info.id}
-              icon={<EngineIcon info={info} muted={blocked(info.id) !== null} />}
+              icon={<EngineIcon info={info} />}
+              disabledReason={problem?.reason}
               name={info.name}
               detail={reason}
-              current={isTabEngine && !retired ? current.name : null}
+              current={isTabEngine && (!retired || problem) ? current.name : null}
               expanded={expanded === info.id}
               onExpand={() => setExpanded(info.id)}
               onToggle={() => toggleRow(info.id)}
@@ -295,7 +292,8 @@ export function ModelDropdown(): JSX.Element {
               name={info.name}
               description={mainAgentDescription(info)}
               selected={defaultEngine.value === info.id}
-              disabled={blocked(info.id) !== null && defaultEngine.value !== info.id}
+              disabled={blocked(info.id) !== null}
+              disabledReason={blocked(info.id)?.reason}
               onClick={() => handleMainAgent(info.id)}
             />
           ))}

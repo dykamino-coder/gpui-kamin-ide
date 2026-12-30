@@ -1,14 +1,6 @@
 // A turn's intermediate steps as ONE foldable row (owner task 10.12, for our
 // hosts and for embedders of this library).
 //
-// A turn runs from a real user prompt to the next one. Its steps — tool calls
-// and their results, thinking and service deliveries — sit
-// between the prompt and the answer; a long turn of 40 tool calls was 40+ rows
-// of tape before the answer. The fold pass replaces each run of steps with one
-// synthetic `turn_steps` row holding the steps it stands for (the same pattern
-// as `tool_group`'s `_groupEntries`), so a folded turn takes one slot of the
-// render window and its steps are neither rendered nor measured.
-//
 // Human prompts and main-agent prose are never folded. Questions, plan approvals,
 // widgets, generated media and the live streaming row also stay visible. They split
 // the run where it stands. Rows arrive from every engine in the same projected
@@ -47,9 +39,11 @@ export interface TurnSteps {
   taskStopped?: number
   taskRunning?: number
   teammateReports?: number
+  noticesOnly?: boolean
   serviceEvents?: number
   serviceFailed?: number
-  /** This block's share of the engine's recorded time (ms). */
+  /** Работа завершённых ходов перед последним в одной видимой группе. */
+  priorMs?: number
   startMs?: number | undefined
   endMs?: number | undefined
   /** Time the turn waited on the person (a question, a plan approval) until
@@ -65,9 +59,9 @@ export interface TurnSteps {
 /** How long the turn worked: its span less the waits on the person. A running
  *  turn counts to `now`, or to the start of the wait it is in. */
 export function workedMs(info: TurnSteps, now: number): number | undefined {
-  if (info.startMs === undefined) return undefined
+  if (info.startMs === undefined) return info.priorMs
   const end = info.running ? (info.waitingSince ?? Math.max(now, info.endMs ?? now)) : info.endMs
-  return end === undefined ? undefined : Math.max(0, end - info.startMs - (info.waitMs ?? 0))
+  return end === undefined ? info.priorMs : (info.priorMs ?? 0) + Math.max(0, end - info.startMs - (info.waitMs ?? 0))
 }
 
 export type TurnStepsEntry = ChatRow & { _stepEntries: ChatRow[]; _turnSteps: TurnSteps }
@@ -203,7 +197,53 @@ export function foldTurnSteps(rows: readonly ChatRow[], options: FoldOptions): {
     const fold = () => foldTurn(turnRows, from, started, running, pauses, options)
     const turn = running ? fold() : foldSettled(turnRows, from, started, pauses, options, fold)
     for (const row of turn.out) out.push(row)
-    for (const item of turn.folds) folds.set(String(item.uuid), item)
   }
+  // Границы ходов нужны для часов. На экране разделяет только видимая строка.
+  let write = 0
+  for (let i = 0; i < out.length;) {
+    const first = out[i++]!
+    if (!isTurnSteps(first)) {
+      out[write++] = first
+      continue
+    }
+    const run = [first]
+    while (i < out.length && isTurnSteps(out[i]!)) run.push(out[i++] as TurnStepsEntry)
+    const item = visibleFold(run, options.previous)
+    folds.set(String(item.uuid), item)
+    out[write++] = item
+  }
+  out.length = write
   return { rows: folds.size === 0 ? (rows as ChatRow[]) : out, folds }
+}
+
+/** При догрузке слева сохраняем ключ уже показанного шага. Если между
+ * частями пришёл вопрос, ключ остаётся только у части с этим шагом. */
+function visibleFold(run: TurnStepsEntry[], previous: FoldOptions['previous']): TurnStepsEntry {
+  const first = run[0]!
+  const steps = run.length === 1 ? first._stepEntries : run.flatMap(item => item._stepEntries)
+  let key = first.uuid!
+  if (previous && !previous.has(key)) {
+    const anchor = steps.find(row => row.uuid && previous.has('steps-' + row.uuid))
+    if (anchor) key = 'steps-' + anchor.uuid
+  }
+  if (run.length === 1 && key === first.uuid) return first
+  const info = { ...run.at(-1)!._turnSteps }
+  if (run.length > 1) {
+    const calls = steps.flatMap(toolUses)
+    info.steps = calls.length + steps.filter(isThinkingOnly).length || steps.length
+    info.failed = run.reduce((sum, item) => sum + item._turnSteps.failed, 0)
+    if (calls.length) {
+      info.tools = calls.length
+      info.lastTool = prettyToolName(calls.at(-1)?.name ?? 'tool')
+    }
+    Object.assign(info, serviceCounts(steps))
+    info.priorMs = (info.priorMs ?? 0) + run.slice(0, -1).reduce((sum, item) => sum + (workedMs(item._turnSteps, 0) ?? 0), 0)
+  }
+  const old = previous?.get(key)
+  if (old && sameRows(old._stepEntries, steps) && JSON.stringify(old._turnSteps) === JSON.stringify(info)) return old
+  return { ...first, uuid: key, _stepEntries: steps, _turnSteps: info }
+}
+
+export function joinStepPages(left: TurnStepsEntry, right: TurnStepsEntry): TurnStepsEntry {
+  return { ...visibleFold([left, right], undefined), uuid: right.uuid!, timestamp: right.timestamp }
 }

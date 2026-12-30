@@ -10,6 +10,7 @@
 
 import { promptDisplayText, promptEnding, promptEndingText } from '@kamin/bridge-submissions'
 import type { ChatBlock, ChatRow } from './chat-row.js'
+import { setupWarning } from './services/codex.js'
 import { providerNetworkFailure } from './turn-end-notice.js'
 
 const NOTICE_STOP_REASONS = new Set(['refusal', 'max_tokens', 'model_context_window_exceeded'])
@@ -54,6 +55,7 @@ export function systemEntryDraws(entry: ChatRow): boolean {
   if (sub === 'compact_boundary' || sub === 'engine_switch' || sub === 'api_error' || sub === 'model_fallback')
     return true
   if (sub === 'turn_duration') return false
+  if (sub === 'task_notification' || sub === 'permissions_reset' || setupWarning(sub) || entry.level === 'error') return true
   if (sub === 'hook_summary') {
     const items = (entry as { hookSummary?: unknown[] }).hookSummary
     return Array.isArray(items) && items.length > 0
@@ -63,7 +65,7 @@ export function systemEntryDraws(entry: ChatRow): boolean {
     return Array.isArray(errs) && errs.length > 0
   }
   const content = entry.content
-  return typeof content === 'string' && content.trim().length > 0
+  return typeof content === 'string' ? content.trim().length > 0 : !!(content || entry.message?.content)
 }
 
 /** The Claude CLI's note to the model between the summary's opening line and the
