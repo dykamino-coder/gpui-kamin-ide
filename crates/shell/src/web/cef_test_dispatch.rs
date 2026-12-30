@@ -4,16 +4,28 @@ use std::cell::Cell;
 
 thread_local! {
     static INTERCEPT: Cell<bool> = const { Cell::new(false) };
+    static POSTS: Cell<usize> = const { Cell::new(0) };
 }
 
 pub(super) fn intercept() -> bool {
-    INTERCEPT.get()
+    if INTERCEPT.get() {
+        POSTS.set(POSTS.get() + 1);
+        return true;
+    }
+    false
 }
 
 pub(crate) struct Guard;
 
+impl Guard {
+    pub(in crate::web) fn count(&self) -> usize {
+        POSTS.get()
+    }
+}
+
 pub(crate) fn capture() -> Guard {
     assert!(!INTERCEPT.replace(true));
+    POSTS.set(0);
     Guard
 }
 

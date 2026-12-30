@@ -1,6 +1,7 @@
 //! Callback экземпляра CEF: устаревшее создание закрывается, отказ проходит общий бюджет.
 use cef::rc::*;
 use cef::*;
+mod creation;
 #[derive(Clone)]
 pub(super) struct ViewHandlers {
     render: RenderHandler,
@@ -185,22 +186,15 @@ cef::wrap_life_span_handler! {
         /// асинхронное, потому что синхронное разрешено лишь с потока CEF.
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             let Some(browser) = browser else { return };
-            if !super::process::exit::opened(browser.identifier()) {
-                if let Some(host) = browser.host() { host.close_browser(1); }
-                return;
-            }
-            let result = super::browsers::created(&self.id, self.incarnation, browser.clone());
+            let number = browser.identifier();
+            let Some(pending) = creation::accept(number, || {
+                super::browsers::created(&self.id, self.incarnation, browser.clone()).ok()
+            }) else { return };
             let Some(host) = browser.host() else { return };
-            match result {
-                Err(_) => host.close_browser(1),
-                Ok(pending) => {
-                    super::site_scheme::tell(&self.id, &host);
-                    host.set_focus(super::focus::owns_focus(&self.id) as i32);
-                    host.was_hidden(super::visibility::hidden_flag(&self.id));
-                    if pending { host.notify_screen_info_changed(); host.was_resized(); }
-                }
-            }
-
+            super::site_scheme::tell(&self.id, &host);
+            host.set_focus(super::focus::owns_focus(&self.id) as i32);
+            host.was_hidden(super::visibility::hidden_flag(&self.id));
+            if pending { host.notify_screen_info_changed(); host.was_resized(); }
         }
 
         /// Новое окно не создаём никогда: адрес решает `links`.
