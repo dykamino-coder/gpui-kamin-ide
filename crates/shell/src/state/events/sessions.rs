@@ -60,7 +60,8 @@ impl RootView {
                     &id[..8.min(id.len())],
                     crate::host_link::t0().elapsed().as_secs_f32()
                 );
-                self.cover_expect_fresh = true;
+                // The chat that is chosen already answers nothing new.
+                self.cover_expect_fresh |= is_closed || prev.as_ref() != Some(&id);
                 self.reset_cover_retry();
                 self.cover_target = Some(id.clone());
                 self.pending_view_resolve = true;
