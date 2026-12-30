@@ -93,6 +93,7 @@ pub(super) struct State {
     pub(super) over: Option<SharedString>,
     pub(super) companion: Option<SharedString>,
     pub(super) view: Option<EntityId>,
+    pub(super) scale: f32,
     pub(super) hover: Track,
     pub(super) chosen: Track,
     waits: f32,

@@ -1,7 +1,6 @@
 //! One track follows the pointer and another follows the selection.
-//! The items say where they stand, which of them is under the pointer and which
-//! is chosen. The grounds are painted before the items (`ground`), so they lie
-//! under the text. The moving parts sample the same track.
+//! Both grounds are painted below the labels. Actions and text sample the
+//! same tracks as the grounds.
 
 mod attached;
 pub(crate) use attached::Sample;
@@ -67,7 +66,8 @@ impl Strip {
         E: StatefulInteractiveElement + ParentElement + Styled,
     {
         let key: SharedString = key.into();
-        let (hover, place) = (self.state(), self.state());
+        let place = self.state();
+        let hover = place.clone();
         let hover_key = key.clone();
         item.relative()
             .on_hover(move |inside, _, cx| {
@@ -155,11 +155,11 @@ impl Strip {
             .child(self.layer())
     }
 
-    /// Set the grounds out for where the items stand now, and count frames while
-    /// one of them is on its way.
+    /// Sample both tracks on the same clock until both settle.
     fn proceed(self, window: &mut Window) {
         let state = self.state();
         let mut held = state.borrow_mut();
+        held.scale = window.scale_factor();
         if held.advance(self.axis) && !held.runs {
             held.runs = true;
             let state = state.clone();

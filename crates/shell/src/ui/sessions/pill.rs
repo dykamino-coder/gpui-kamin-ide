@@ -100,7 +100,7 @@ pub(crate) fn pill_btn(
 }
 /// Визуальная обёртка; составной hitbox задаёт `overlay_pill`.
 pub(crate) fn pill_wrap(id: String, p: &'static Palette) -> gpui::Stateful<gpui::Div> {
-    glass::card(m::RADIUS_ITEM, crate::ui::shadows::dropdown(), p)
+    glass::card(m::RADIUS_ITEM, crate::ui::shadows::mini(), p)
         .id(SharedString::from(id))
         .flex_shrink_0()
         .flex()

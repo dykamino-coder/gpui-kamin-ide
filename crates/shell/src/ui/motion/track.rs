@@ -26,8 +26,14 @@ impl Track {
         self.drop.shown.at.clamp(0.0, 1.0)
     }
 
-    pub(super) fn offset(&self) -> f32 {
-        (self.drop.start.at + self.drop.end.at - self.aim.start - self.aim.end) * 0.5
+    /// GPUI snaps both edges of the moving quad separately. Its passenger
+    /// follows the centre between those same pixels. A subpixel tail that
+    /// leaves both edges in place must not move the glass by itself.
+    pub(super) fn offset(&self, scale: f32) -> f32 {
+        let edge = |at: f32, to: f32| (at * scale).round() - (to * scale).round();
+        let a = edge(self.drop.start.at, self.aim.start);
+        let b = edge(self.drop.end.at, self.aim.end);
+        (a + b) * 0.5 / scale
     }
 
     /// It is seen, or will be.
@@ -150,6 +156,19 @@ mod tests {
     }
 
     #[test]
+    fn no_passenger_frame_when_both_edges_stay_in_the_same_pixels() {
+        for scale in [0.85, 1.0, 1.25, 1.5, 1.875, 2.25] {
+            let mut track = Track::default();
+            let cell = span(300.0 / scale);
+            track.go(&"row".into(), cell, Rgba::default(), true, true);
+            track.drop.start.at -= 0.49 / scale;
+            assert_eq!(track.offset(scale), 0.0);
+            track.drop.start.at -= 0.02 / scale;
+            assert!((track.offset(scale) * scale + 0.5).abs() < 0.001);
+        }
+    }
+
+    #[test]
     fn invisible_destination_keeps_the_pointer_spring() {
         let mut track = Track::default();
         let clear = Rgba::default();
@@ -161,20 +180,20 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(track.offset(), -50.0);
+        assert_eq!(track.offset(1.0), -50.0);
         track.step(0.05, false);
         let (middle, _) = track.now().unwrap();
-        let center = (middle.start + middle.end) * 0.5;
+        let center = (middle.start.round() + middle.end.round()) * 0.5;
         assert!(center > 20.0 && center < 70.0);
-        assert!((track.offset() + 70.0 - center).abs() < 0.001);
+        assert!((track.offset(1.0) + 70.0 - center).abs() < 0.001);
         track.go(&"selected".into(), span(0.0), clear, false, false);
         let (reversed, _) = track.now().unwrap();
         assert_eq!((reversed.start, reversed.end), (middle.start, middle.end));
-        assert!((track.offset() + 20.0 - center).abs() < 0.001);
+        assert!((track.offset(1.0) + 20.0 - center).abs() < 0.001);
         for _ in 0..90 {
             track.step(0.016, false);
         }
         assert!(!track.moves());
-        assert!(track.offset().abs() < 0.01);
+        assert!(track.offset(1.0).abs() < 0.01);
     }
 }
