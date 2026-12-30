@@ -206,6 +206,25 @@ it("fails a drain on disk error and retries the same edit without a new set", as
   expect(read()).toBe(1)
 })
 
+it.each([true, false])("retries a joined last write once at close (disk recovers: %s)", async recovers => {
+  store.set({ revision: 1 })
+  expect(await JsonStore.flushAll()).toBe(true)
+  const gate = barrier()
+  const writer = vi.mocked(writeFile).mockClear().mockImplementationOnce(async () => {
+    await gate.wait
+    throw new Error("transient failure")
+  })
+  if (!recovers) writer.mockRejectedValueOnce(new Error("still failing"))
+  store.set({ revision: 2 })
+  vi.advanceTimersByTime(200)
+  expect(writer).toHaveBeenCalledTimes(1)
+  const close = JsonStore.flushAll(true)
+  gate.release()
+  expect(await close).toBe(recovers)
+  expect(writer).toHaveBeenCalledTimes(2)
+  expect(read()).toBe(recovers ? 2 : 1)
+})
+
 it("does not spin or confirm when even the newest edit fails at close", async () => {
   const gate = barrier()
   vi.mocked(writeFile).mockImplementationOnce(async () => {

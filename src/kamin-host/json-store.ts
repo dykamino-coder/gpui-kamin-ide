@@ -125,9 +125,12 @@ export class JsonStore<T extends object> {
     while (JsonStore.pending.size) {
       const saved = await confirmWrites([...JsonStore.pending].map(async store => {
         if (store.memoryOnly) return false
+        const joined = closing && store.writing !== undefined
         await store.flush()
-        // Joining a failed older save did not attempt the final edit.
-        // Give each new snapshot its own chance, never spin on the same one.
+        // A failed background write would normally retry on a timer. At
+        // shutdown take that chance now, even when it had the latest edit.
+        if (joined && store.dirty && store.warned) await store.flush()
+        // A newer edit arriving during that attempt still needs its own turn.
         while (closing && store.unattempted) await store.flush()
         return !store.dirty || !store.warned
       }), closing)
