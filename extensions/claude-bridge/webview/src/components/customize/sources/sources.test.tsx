@@ -2,12 +2,12 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { SourceInfo, SourceItem, SourceList, SourceOffer, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+import type { SourceInfo, SourceItem, SourceList, SourceOffer, SourceProgress, SourceSelection, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
 
 const bridge = vi.hoisted(() => ({
   getSources: vi.fn<() => Promise<SourceInfo[]>>(),
   listSource: vi.fn<() => Promise<SourceList>>(),
-  takeFromSource: vi.fn<(source: string, keys: string[]) => Promise<SourceTransfer>>(),
+  takeFromSource: vi.fn<(source: string, keys: string[], selection: SourceSelection) => Promise<SourceTransfer>>(),
   leaveInSource: vi.fn(async () => {}),
   getSourceOffer: vi.fn<() => Promise<SourceOffer>>(),
   putOffSource: vi.fn(async (_source: string) => {}),
@@ -64,7 +64,7 @@ it('brings what was chosen with what it needs, and nothing before that', async (
   expect(row('marketplace/shop')).toContain('needed by lint')
   expect(bridge.takeFromSource).not.toHaveBeenCalled()
   await click(button('Bring 2 items'))
-  expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['plugin/lint', 'marketplace/shop'])
+  expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['plugin/lint', 'marketplace/shop'], expect.objectContaining({ operation: expect.any(String) }))
   expect(root.textContent).toContain('2 items brought into KBridge.')
   expect(showToast).not.toHaveBeenCalled()
 })
@@ -77,7 +77,7 @@ it('chooses a group without what replaces the person\'s own', async () => {
   expect(box('skill/same')).toBeNull()
   await click(box('skill/both'))
   await click(button('Bring 2 items'))
-  expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['skill/new', 'skill/both'])
+  expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['skill/new', 'skill/both'], expect.objectContaining({ operation: expect.any(String) }))
 })
 
 it('shows how far it is, names what did not come, brings only that again, and gives it up', async () => {
@@ -87,9 +87,16 @@ it('shows how far it is, names what did not come, brings only that again, and gi
   let end!: (result: SourceTransfer) => void
   bridge.takeFromSource.mockReturnValueOnce(new Promise(resolve => { end = resolve })).mockResolvedValue({ brought: [], failed: [failure] })
   await show(<SourcesPanel />)
-  await click(button('Select all 2'))
-  await click(button('Bring 2 items'))
-  await act(() => bridge.progress({ source: 'claude', done: 1, total: 2, name: 'review' }))
+  await click(button('Select all 1'))
+  await click(box('hook/1f'))
+  vi.useFakeTimers()
+  try {
+    await act(() => button('Bring 2 items').click())
+    await act(() => bridge.progress({ operation: bridge.takeFromSource.mock.calls[0]![2].operation, source: 'claude', done: 1, total: 2, name: 'review' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(399) })
+    expect(root.querySelector('[role=progressbar]')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  } finally { vi.useRealTimers() }
   expect(root.querySelector('[role=progressbar]')!.textContent).toBe('1 of 2 · review')
   await act(() => end({ brought: ['skill/review'], failed: [failure] }))
   await settle()
@@ -101,7 +108,7 @@ it('shows how far it is, names what did not come, brings only that again, and gi
   await click(button('Show'))
   expect(document.activeElement).toBe(box('hook/1f'))
   await click(button('Retry'))
-  expect(bridge.takeFromSource).toHaveBeenLastCalledWith('claude', ['hook/1f'])
+  expect(bridge.takeFromSource).toHaveBeenLastCalledWith('claude', ['hook/1f'], expect.objectContaining({ operation: expect.any(String) }))
   bridge.leaveInSource.mockRejectedValueOnce(new Error('KBridge has no access to ~/.kbridge/sources.json.'))
   await click(button("Don't bring"))
   expect(row('hook/1f')).toContain('Could not be given up: KBridge has no access to ~/.kbridge/sources.json.')
@@ -137,20 +144,25 @@ it('asks at the first start for all that was in use with one press, and shows th
   bridge.takeFromSource.mockResolvedValue({ brought: ['plugin/lint', 'marketplace/shop', 'hook/1f', 'connector/github'], failed: [] })
   await show(<SourceOfferModal />)
   const text = () => root.querySelector('[role=dialog]')!.textContent!
-  expect(text()).toContain('What is turned off in Claude Code is left out.')
-  expect(text()).toContain('If not now, all this stops working here.')
-  expect(text()).not.toMatch(/node guard|New|~\//)
+  expect(text()).toContain('Disabled items in Claude Code are skipped.')
+  expect(text()).toContain('Items you skip will stop working here.')
+  expect(text()).toContain('node guard.mjs')
+  expect(text()).toContain('Not selected')
   await click(button(/^Hooks/))
   expect(document.activeElement).toBe(box('hook/1f'))
   expect(row('hook/1f')).toContain('node guard.mjs')
-  expect(row('plugin/lint')).toContain('Runs commands by itself: Stop')
+  expect(row('plugin/lint')).toContain('Runs commands automatically when a reply ends')
   expect(box('plugin/off').checked).toBe(false)
+  for (const key of ['plugin/lint', 'hook/1f', 'connector/github']) {
+    expect(box(key).checked).toBe(false)
+    await click(box(key))
+  }
   expect(button('New')).toBeUndefined()
   await click(root.querySelector<HTMLElement>('[aria-label=Back]')!)
-  await click(button('Bring everything'))
-  expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['plugin/lint', 'marketplace/shop', 'hook/1f', 'connector/github'])
+  await click(button('Bring 4 items'))
+  expect(bridge.takeFromSource).toHaveBeenCalledWith('claude', ['marketplace/shop', 'plugin/lint', 'hook/1f', 'connector/github'], expect.objectContaining({ operation: expect.any(String) }))
   expect(root.querySelector('[role=status]')!.textContent).toBe('Sign in again in Customize → MCP Servers: github.')
-  expect(text()).toContain('Your setup from Claude Code is here4 items were brought and work here now.')
+  expect(text()).toContain('Your setup from Claude Code is here4 items were copied to KBridge.')
   await click(button('Done'))
   expect(root.querySelector('[role=dialog]')).toBeNull()
   expect(showToast).not.toHaveBeenCalled()
@@ -166,7 +178,10 @@ it('is put off with one button, stays open for what failed, and does not come be
   await settle()
   bridge.takeFromSource.mockResolvedValue({ brought: [], failed: [{ key: 'hook/1f', name: guard.name, error: 'No.' }] })
   bridge.listSource.mockResolvedValue(listOf({ ...guard, error: 'No.' }))
-  await click(button('Bring everything'))
+  await click(button(/^Hooks/))
+  await click(box('hook/1f'))
+  await click(root.querySelector<HTMLElement>('[aria-label=Back]')!)
+  await click(button('Bring 1 item'))
   expect(root.querySelector('[role=dialog]')!.textContent).toContain('1 item not brought.')
   await click(button('Show'))
   expect(row('hook/1f')).toContain('Was not brought: No.')
@@ -180,8 +195,8 @@ it('speaks of no loss on a first install', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 2, fresh: true, list: listOf(guard, item('plugin/off', { off: true })) })
   await show(<SourceOfferModal />)
   const text = root.querySelector('[role=dialog]')!.textContent!
-  expect(text).toContain('What you have in Claude Code can work here too.')
-  expect(text).toContain('If not now, nothing is copied.')
+  expect(text).toContain('Your originals stay in Claude Code.')
+  expect(text).toContain('Only bring hooks you trust.')
   expect(text).not.toMatch(/no longer|until now|stops working/i)
 })
 
@@ -217,10 +232,10 @@ it('reads a program when its turn comes: what came from the one before is not ne
   bridge.listSource.mockResolvedValue(listOf(item('skill/review', { state: 'same' })))
   await show(<SourceOfferModal />)
   expect(bridge.getSourceOffer.mock.calls).toEqual([['claude']])
-  await click(button('Bring everything'))
+  await click(button('Bring 1 item'))
   await click(button('Done'))
   expect(bridge.getSourceOffer.mock.calls).toEqual([['claude'], ['other']])
-  await click(button('Choose…'))
+  await click(button('Choose items…'))
   expect([box('skill/review').checked, box('skill/deploy').checked]).toEqual([false, true])
 })
 
@@ -239,4 +254,74 @@ it('says what is different in Bridge, and what has no place in it', async () => 
   expect(root.textContent).toContain('Stays only in Claude Code: the sandbox; the notify command.')
   await search('style')
   expect(root.textContent).not.toContain('Stays only')
+})
+
+it('updates the summary, trust warning and count after changing the selection', async () => {
+  bridge.getSourceOffer.mockResolvedValue({ left: 3, fresh: true, list: listOf(guard, item('plugin/clean'), item('skill/docs', { state: 'kept' })) })
+  await show(<SourceOfferModal />)
+  expect(button('Bring 1 item')).toBeDefined()
+  await click(button('Choose items…'))
+  await click(box('hook/1f'))
+  await click(box('skill/docs'))
+  await click(root.querySelector<HTMLElement>('[aria-label=Back]')!)
+  expect(button(/^Hooks/).textContent).toContain('node guard.mjs')
+  expect(button(/^Skills/).textContent).toContain('docs')
+  expect(root.textContent).toContain('replaces existing versions')
+  await click(button('Choose items…'))
+  await click(button('Clear selection'))
+  await click(root.querySelector<HTMLElement>('[aria-label=Back]')!)
+  expect(button('Bring').disabled).toBe(true)
+  expect(button('Choose items…').disabled).toBe(false)
+})
+
+it('explains a surviving permission and requires a new choice before another import', async () => {
+  const entry = item('setting/project-connectors')
+  const error = 'Folder permissions were saved. All-folder permissions were not saved. The disk is full.'
+  const failure = { key: entry.key, name: entry.name, partial: true as const, error }
+  bridge.listSource.mockResolvedValueOnce(listOf(entry)).mockResolvedValue(listOf({ ...entry, ...failure, state: 'both' }))
+  bridge.takeFromSource.mockResolvedValue({ brought: [], failed: [failure], review: [entry.key] })
+  await show(<SourcesPanel />)
+  await click(box(entry.key))
+  await click(button('Bring 1 item'))
+  expect(row(entry.key)).toContain(error)
+  expect(root.textContent).toContain('1 item partly brought')
+  expect(root.textContent).not.toMatch(/not brought|Retry/i)
+  expect(box(entry.key).checked).toBe(false)
+  await click(button('Review changes'))
+  expect(document.activeElement).toBe(box(entry.key))
+  expect(bridge.takeFromSource).toHaveBeenCalledTimes(1)
+})
+
+it('shows a cleanup warning next to a completed transfer without offering Retry', async () => {
+  const skill = item('skill/a', { state: 'both' })
+  bridge.listSource.mockResolvedValueOnce(listOf(skill)).mockResolvedValue(listOf({ ...skill, state: 'same' }))
+  bridge.takeFromSource.mockResolvedValue({ brought: [skill.key], failed: [], warning: 'Old copy in use.' })
+  await show(<SourcesPanel />)
+  await click(box(skill.key))
+  await click(button('Bring 1 item'))
+  expect(root.textContent).toContain('1 item brought into KBridge')
+  expect(root.textContent).toContain('Old copy in use.')
+  expect(root.textContent).not.toMatch(/not brought|Retry/i)
+})
+
+it('offers an explicit second choice to finish plugin setup from Review changes', async () => {
+  const entry = item('plugin/a@shop')
+  const failure = { key: entry.key, name: entry.name, partial: true as const, error: 'Setup did not finish.' }
+  bridge.listSource.mockResolvedValueOnce(listOf(entry)).mockResolvedValue(listOf({ ...entry, ...failure, state: 'both', settingsOnly: true }))
+  bridge.takeFromSource.mockResolvedValueOnce({ brought: [], failed: [failure], review: [entry.key] })
+  await show(<SourcesPanel />)
+  if (!box(entry.key).checked) await click(box(entry.key))
+  await click(button('Bring 1 item'))
+  await click(button('Review changes'))
+  expect(document.activeElement).toBe(box(entry.key))
+  expect(box(entry.key).checked).toBe(false)
+  expect(row(entry.key)).toContain('Bring missing settings only')
+  expect(row(entry.key)).not.toMatch(/In KBridge|replaces/)
+  bridge.listSource.mockResolvedValue(listOf({ ...entry, state: 'same' }))
+  bridge.takeFromSource.mockResolvedValue({ brought: [entry.key], failed: [] })
+  await click(box(entry.key))
+  await click(button('Bring 1 item'))
+  expect(bridge.takeFromSource).toHaveBeenCalledTimes(2)
+  expect(row(entry.key)).toContain('In KBridge')
+  expect(row(entry.key)).not.toContain('Partly brought')
 })

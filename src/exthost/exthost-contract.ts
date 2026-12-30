@@ -124,6 +124,7 @@ export interface ExtHost extends Disposable {
   resolveWebviewView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null }, hidden?: boolean): void
   /** Re-create + deserialize webview panels saved from a prior run (once, on the
    *  first renderer connect so the create broadcasts reach a live renderer). */
+  disconnectModals(): void
   restoreWebviews(): void
   /** Renderer reports a panel's latest webview state → persist for restore. */
   webviewPersistState(id: string, state: unknown, provider?: string, hasState?: boolean, project?: string | null, owner?: string): boolean

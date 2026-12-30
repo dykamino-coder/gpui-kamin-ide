@@ -74,7 +74,11 @@ pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoEle
                     return;
                 }
                 let ks = &ev.keystroke;
-                if ks.modifiers.control && ks.modifiers.shift && ks.key == "p" {
+                if ks.modifiers.control
+                    && ks.modifiers.shift
+                    && ks.key == "p"
+                    && !crate::host::webview_page::is_modal(id)
+                {
                     return;
                 }
                 if crate::dead_key::left_to_system(ev) {

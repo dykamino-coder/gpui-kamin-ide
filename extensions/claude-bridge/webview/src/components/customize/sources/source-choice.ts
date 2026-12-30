@@ -1,4 +1,6 @@
 // What a person may choose of a source, and what comes along with it.
+import { eventHint, hookCondition } from '../hooks/hook-condition'
+import { formatReviewText } from '../hooks/hook-approval-display'
 import type { SourceInfo, SourceItem, SourceItemKind } from '@kamin/bridge-contracts/extension-source'
 
 export const GROUPS: Array<{ kind: SourceItemKind; title: string; icon: string }> = [
@@ -25,15 +27,30 @@ const FILTERS: Record<SourceFilter, readonly SourceItem['state'][] | null> = {
 export const inFilter = (item: SourceItem, filter: SourceFilter): boolean =>
   !!item.error || (FILTERS[filter]?.includes(item.state) ?? true)
 
+// Source hook names carry the event and an optional matcher. Plugin summaries
+// have only event names, so a tool-specific condition would be misleading.
+export function sourceName({ kind, name }: SourceItem): string {
+  if (kind !== 'hook') return name
+  const [event, ...matcher] = name.split(' · ')
+  return hookCondition(event!, formatReviewText(matcher.join(' · ')))
+}
+
 export function found(item: SourceItem, query: string): boolean {
-  const text = `${item.name} ${item.description ?? ''}`.toLowerCase()
+  const text = `${item.name} ${item.kind === 'hook' ? sourceName(item) : ''} ${item.description ?? ''}`.toLowerCase()
   return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
 }
 
-export const canBring = ({ state }: SourceItem): boolean => state !== 'same' && state !== 'gone'
+// Older hosts may return a version match alongside a partial registration.
+const reviewSetup = (item: SourceItem) => item.settingsOnly || (item.kind === 'plugin' && item.partial && item.state === 'same')
+
+export const canBring = (item: SourceItem): boolean => item.state !== 'gone' && (item.state !== 'same' || !!reviewSetup(item))
 
 /** Replaces nothing of the person's own: may be chosen many at once. */
-export const replacesNothing = ({ state }: SourceItem): boolean => state === 'new' || state === 'changed'
+export const needsChoice = (item: SourceItem): boolean =>
+  !!item.partial || !!item.settingsOnly || runsByItself(item) || item.kind === 'connector' || item.kind === 'setting' || item.kind === 'sign-in'
+
+export const replacesNothing = (item: SourceItem): boolean =>
+  !needsChoice(item) && (item.state === 'new' || item.state === 'changed')
 
 /** Turned on there, so what Bridge used while it still read that folder. */
 export const wasInUse = ({ state, off }: SourceItem): boolean => state === 'new' && !off
@@ -47,7 +64,7 @@ export function neededBy(items: SourceItem[], chosen: ReadonlySet<string>): Map<
   for (const item of open) {
     for (const key of item.needs ?? []) {
       const other = byKey.get(key)
-      if (!other || (other.state !== 'new' && other.state !== 'removed')) continue
+      if (!other || needsChoice(other) || (other.state !== 'new' && other.state !== 'removed')) continue
       const names = needed.get(key)
       if (names) names.push(item.name)
       else {
@@ -63,18 +80,25 @@ export function neededBy(items: SourceItem[], chosen: ReadonlySet<string>): Map<
 export const runsByItself = ({ kind, hooks }: SourceItem): boolean => kind === 'hook' || !!hooks?.length
 
 /** The kinds a person knows by name; the others stand together in one line. */
-const NAMED: readonly SourceItemKind[] = ['plugin', 'hook', 'skill', 'connector']
+const NAMED: readonly SourceItemKind[] = ['plugin', 'hook', 'skill', 'connector', 'setting', 'sign-in']
 
 export interface SummaryLine { title: string; icon: string; about: string; items: SourceItem[] }
 
 /** What there is, in a few lines. */
-export function summaryOf(items: SourceItem[]): SummaryLine[] {
+export function summaryOf(items: SourceItem[], reviewing = true): SummaryLine[] {
   const groups = GROUPS.map(group => ({ ...group, items: items.filter(({ kind }) => kind === group.kind) })).filter(group => group.items.length > 0)
   const named = groups.filter(({ kind }) => NAMED.includes(kind))
   const others = groups.filter(({ kind }) => !NAMED.includes(kind))
+  const names = (rows: SourceItem[]) => rows.some(needsChoice)
+    ? rows.map(item => [sourceName(item), item.description, ...item.notes ?? []].filter((value): value is string => !!value).map(formatReviewText).join(' · ')).join('\n')
+    : rows.slice(0, 3).map(sourceName).join(', ')
+    + (rows.length > 3 ? ` and ${rows.length - 3} more` : '')
   const line = ({ kind, title, icon, items: own }: (typeof groups)[number]): SummaryLine => ({
     title, icon, items: own,
-    about: kind === 'hook' ? 'Commands that run by themselves while an agent works' : own.map(({ name }) => name).join(', '),
+    about: kind === 'hook'
+      ? reviewing ? `Only bring hooks you trust.\n${names(own)}` : names(own)
+      : reviewing && own.some(runsByItself) && !items.some(item => item.kind === 'hook')
+        ? `${names(own)}. Only bring plugins you trust. They can run commands automatically.` : names(own),
   })
   if (others.length < 2) return [...named, ...others].map(line)
   return [...named.map(line), {
@@ -87,7 +111,7 @@ export function summaryOf(items: SourceItem[]): SummaryLine[] {
 const STATES: Partial<Record<SourceItem['state'], string>> = {
   changed: 'Changed', both: 'Different', kept: 'Yours', removed: 'Removed', same: 'In KBridge', gone: 'Not found',
 }
-export const stateName = ({ state }: SourceItem): string | undefined => STATES[state]
+export const stateName = (item: SourceItem): string | undefined => reviewSetup(item) ? 'Review setup' : STATES[item.state]
 
 /** The parts a list falls into; none while it is all of one part. */
 export function filtersOf(items: SourceItem[]): SourceFilter[] {
@@ -101,11 +125,12 @@ export function notesOf(item: SourceItem, needs: string[] | undefined, from: Sou
   if (state === 'same') return []
   return [
     ...(change ? [change] : []),
-    ...(state === 'both' ? ['Different here and there: bringing it replaces what KBridge has'] : []),
-    ...(state === 'kept' ? ['You changed it in KBridge: bringing it replaces your version'] : []),
+    ...(item.settingsOnly ? ['Bring missing settings only. Your files and existing choices stay as they are.'] : []),
+    ...(!item.settingsOnly && state === 'both' ? ['Different here and there: bringing it replaces what KBridge has'] : []),
+    ...(!item.settingsOnly && state === 'kept' ? ['You changed it in KBridge: bringing it replaces your version'] : []),
     ...(state === 'removed' ? ['You removed it from KBridge'] : []),
     ...(needs ? [`Comes along: needed by ${needs.join(', ')}`] : []),
-    ...(hooks?.length ? [`Runs commands by itself: ${hooks.join(', ')}`] : []),
+    ...(hooks?.length ? [`Runs commands automatically ${hooks.map(event => eventHint(event) || `on ${formatReviewText(event)}`).join(', ')}`] : []),
     ...(off ? [`Turned off in ${from.name}`] : []),
     ...(signInAgain ? ['You will have to sign in again'] : []),
     ...(notes ?? []),

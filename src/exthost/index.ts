@@ -247,6 +247,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     webviewViewState: (id, active, visible, column) => { webviews.updateViewState(id, active, visible, column) },
     webviewDisposed: (id) => { webviews.disposeFromRenderer(id) },
     resolveWebviewView: (viewId, snapshot, hidden) => { webviews.resolveView(viewId, snapshot, hidden) },
+    disconnectModals: () => { webviews.disconnectModals() },
     restoreWebviews: () => { webviews.restore(type => loader.activateByWebviewPanel(type)) },
     webviewPersistState: (id, state, provider, hasState, project, owner) => webviews.persistPanelState(id, state, provider, hasState, project, owner),
     flushWebviewState: () => webviews.flushState(),

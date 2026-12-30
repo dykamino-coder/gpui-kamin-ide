@@ -166,3 +166,16 @@ it('closes only the upper dialog and preserves the form, focus and scroll lock b
     document.body.style.overflow = original
   }
 })
+
+it('makes only the top dialog interactive and releases its siblings in order', async () => {
+  await show('a')
+  expect(composer.inert).toBe(true)
+  await show('a', 'b')
+  expect(document.getElementById('a')!.inert).toBe(true)
+  expect(document.getElementById('b')!.inert).not.toBe(true)
+  await show('a')
+  expect(document.getElementById('a')!.inert).toBe(false)
+  expect(composer.inert).toBe(true)
+  await show()
+  expect(composer.inert).toBe(false)
+})

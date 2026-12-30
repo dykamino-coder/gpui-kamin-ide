@@ -155,3 +155,16 @@ export function forgetExtensionViews(
     forget(id)
   }
 }
+
+/** A page's queued frames, in order, in one call. A frame whose delivery threw
+ *  ends the answer: it and the rest stay unanswered (sent again). */
+export function deliverInOrder(msgs: readonly unknown[], deliver: (msg: unknown) => boolean): boolean[] {
+  const answers: boolean[] = []
+  for (const msg of msgs) {
+    try { answers.push(deliver(msg)) } catch (error) {
+      console.error("[webview] delivery of a queued frame failed", error)
+      break
+    }
+  }
+  return answers
+}

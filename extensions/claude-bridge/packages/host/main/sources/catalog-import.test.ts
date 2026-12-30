@@ -4,8 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { runGit } from '../lib/git-async'
 import { refreshAllMarketplaces, marketplaceAhead, refreshMarketplaceOnce } from '../marketplace/refresh'
 import { installListed } from '../plugins/operations'
-import { testHome } from './home.test-support'
-import { takeFromSource } from './transfer'
+import { takeListed, testHome } from './home.test-support'
 
 vi.mock('@kaminide/host-compat', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 const { at, put, json, text } = testHome()
@@ -15,7 +14,7 @@ const known = '.kbridge/plugins/known_marketplaces.json'
 const manifest = '.claude-plugin/marketplace.json'
 const plugin = '.claude-plugin/plugin.json'
 const catalog = { name: 'shop', plugins: [{ name: 'lint', source: './plugins/lint' }] }
-const take = () => takeFromSource('claude', ['marketplace/shop'])
+const take = () => takeListed('claude', ['marketplace/shop'])
 
 function fixture(address: object = { source: 'directory', path: at(source) }) {
   put('.claude/plugins/known_marketplaces.json', { shop: { installLocation: at(source), source: address } })
@@ -91,6 +90,25 @@ it('leaves a full checkout intact and never treats it as a partial copy', async 
   expect((await take()).failed).toEqual([])
   expect(text(`${copy}/plugins/other/readme`)).toBe('offline')
   expect(json(known).shop.catalogOrigin).toBeUndefined()
+})
+
+it('refuses to replace a full local checkout with a different catalog', async () => {
+  fixture()
+  const previous = { shop: { installLocation: at(copy), source: { source: 'git', url: 'https://example.test/old' } } }
+  put(known, previous)
+  put(copy + '/readme', 'offline')
+  expect((await take()).failed).toMatchObject([{ error: expect.stringContaining('local copy') }])
+  expect(text(copy + '/readme')).toBe('offline')
+  expect(json(known)).toEqual(previous)
+})
+
+it('registers a change of source even when the catalog bytes match', async () => {
+  fixture()
+  expect((await take()).failed).toEqual([])
+  const address = { source: 'git', url: 'https://example.test/catalog' }
+  fixture(address)
+  expect((await take()).failed).toEqual([])
+  expect(json(known).shop.source).toEqual(address)
 })
 
 it('rejects paths above the source, including those supplied by the page', async () => {

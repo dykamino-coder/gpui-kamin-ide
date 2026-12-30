@@ -19,6 +19,7 @@ export interface SourcePaths {
   namedIn(content: Buffer): boolean
   /** The value with every path to a brought thing led to Bridge's folder. */
   moved<T>(value: T): T
+  planned<T>(value: T): T
 }
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -99,12 +100,12 @@ function ledInto(value: unknown, folders: SourceFolder[]): { needs: string[]; le
 const namedIn = (content: Buffer, { root }: SourceFolder): boolean =>
   content.includes(path.basename(root)) && !content.includes(0) && !mentions(content.toString('utf8'), root).next().done
 
-function movedText(text: string, folder: SourceFolder): string {
+function movedText(text: string, folder: SourceFolder, plan: boolean): string {
   const root = bridgeHome().root
   const beside = path.dirname(root) === path.dirname(folder.root)
   let out = ''
   let end = 0
-  for (const place of placesIn(text, folder, root)) {
+  for (const place of placesIn(text, folder, plan ? folder.root : root)) {
     if (!place.parts) continue
     const quoted = place.start === 0 || place.quote !== '' || /["'`]/.test(text[place.start - 1]!)
     // The home stays as it was written: a shell takes `~` with a space behind it, but not that space itself.
@@ -118,15 +119,16 @@ function movedText(text: string, folder: SourceFolder): string {
   return out + text.slice(end)
 }
 
-function moved<T>(value: T, folders: SourceFolder[]): T {
-  if (typeof value === 'string') return folders.reduce<string>(movedText, value) as T
-  if (Array.isArray(value)) return value.map((inner) => moved(inner, folders)) as T
-  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, moved(inner, folders)])) as T
+function moved<T>(value: T, folders: SourceFolder[], plan = false): T {
+  if (typeof value === 'string') return folders.reduce<string>((text, folder) => movedText(text, folder, plan), value) as T
+  if (Array.isArray(value)) return value.map((inner) => moved(inner, folders, plan)) as T
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, moved(inner, folders, plan)])) as T
   return value
 }
 
 export const sourcePaths = (folders: SourceFolder[]): SourcePaths => ({
   ledInto: (value) => ledInto(value, folders),
   namedIn: (content) => folders.some((folder) => namedIn(content, folder)),
+  planned: (value) => moved(value, folders, true),
   moved: (value) => moved(value, folders),
 })

@@ -11,7 +11,9 @@ pub(crate) fn add_menus_context(
     r: &RootView,
     tx: &smol::channel::Sender<ShellEvent>,
 ) -> OverlayLayer {
-    if let Some(menu) = r.web_menu.as_ref() {
+    if let Some(menu) = r.web_menu.as_ref()
+        && !crate::host::webview_page::is_modal(&menu.view)
+    {
         layer = layer.child(crate::ui::web_menu::web_menu(menu, tx));
     }
 

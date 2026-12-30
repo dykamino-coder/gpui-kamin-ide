@@ -1,3 +1,4 @@
+import { hookScope } from './sync/hook-scope'
 import { flushStateWrites } from '../state-writer'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -79,7 +80,7 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
   })
 
   it('uses one profile approval store for IPC, install review and sync snapshots', async () => {
-    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
+    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' }, await hookScope({ installPath: fixture.pluginRoot }))
     initBridgeState(profile('a'))
     registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
     expect(await invoke('hooks:set-plugin-approval', 'sample@local', [hash])).toMatchObject({ ok: true })
@@ -94,7 +95,7 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
   })
 
   it('refuses an answer to an outdated hook review and keeps the approval given meanwhile', async () => {
-    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
+    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' }, await hookScope({ installPath: fixture.pluginRoot }))
     initBridgeState(profile('a'))
     registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
     const opened = { hooks: [hash], approved: [] } // both windows show the same waiting review
@@ -115,7 +116,7 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
   })
 
   it('saves one of two answers given to the same review at once', async () => {
-    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' })
+    const hash = hashPluginHook('PreToolUse', 'Read', { type: 'command', command: 'synthetic-guard' }, await hookScope({ installPath: fixture.pluginRoot }))
     initBridgeState(profile('a'))
     registerHooksIPC({ configStore: new ConfigStore(profile('a')), getProjectPaths: () => [] })
     const opened = { hooks: [hash], approved: [] }

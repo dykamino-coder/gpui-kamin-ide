@@ -1,11 +1,11 @@
 import fs from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import { userSettingsText } from '../hooks/user-hooks'
-import { testHome } from './home.test-support'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
 import { giveUp, offerFrom, putOff } from './offer'
 import { changeLedger, readLedger } from './ledger'
 import { changeOwn } from '../own-files'
-import { foundSources, listSource, takeFromSource } from './transfer'
+import { foundSources, listSource } from './transfer'
 
 const { at, put, keys } = testHome()
 const guard = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node guard.mjs' }] }] } }

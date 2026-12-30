@@ -42,6 +42,7 @@ const CLOSE_REASON_CHARS = 120
 const ORDERLY_CLOSE = new Set([CLOSE_NORMAL, CLOSE_GOING_AWAY, CLOSE_NO_STATUS])
 
 export interface WsRpcServerOptions {
+  disconnected?: () => void
   connected?: (client: RpcEndpoint) => void
   maxBufferedBytes?: number
 }
@@ -133,6 +134,7 @@ export async function startWsRpcServer(methods: MethodTable, options: WsRpcServe
       options.connected?.(endpoint)
       ws.on("close", (code) => {
         clients.delete(endpoint)
+        if (!clients.size) options.disconnected?.()
         if (dropped) return
         if (!ORDERLY_CLOSE.has(code)) console.error(`[ws] shell client closed with code ${code}`)
         // Reject this endpoint's in-flight host→shell calls — otherwise a

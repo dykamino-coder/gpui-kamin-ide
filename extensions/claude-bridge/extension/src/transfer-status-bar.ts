@@ -13,21 +13,38 @@ export function transferStatusBar(): vscode.Disposable & { show: (at: SourceProg
     void vscode.commands.executeCommand(`${SOURCES_VIEW}.focus`)
   })
   let item: vscode.StatusBarItem | undefined
+  let pending: ReturnType<typeof setTimeout> | undefined
+  let latest: SourceProgress | undefined
+
+  function clear(): void {
+    clearTimeout(pending)
+    pending = undefined
+    latest = undefined
+    item?.dispose()
+    item = undefined
+  }
+
+  function display(): void {
+    pending = undefined
+    if (!latest) return
+    const { done, total, name } = latest
+    const first = !item
+    if (!item) {
+      item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, PRIORITY)
+      item.command = OPEN_COMMAND
+    }
+    item.text = `$(cloud-download) Bringing your things: ${done} of ${total}`
+    item.tooltip = name ? `Now: ${name}. Click to see it.` : 'Click to see it.'
+    if (first) item.show()
+  }
+
   return {
-    show({ done, total, name, result, error }) {
-      if (result || error) {
-        item?.dispose()
-        item = undefined
-        return
-      }
-      if (!item) {
-        item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, PRIORITY)
-        item.command = OPEN_COMMAND
-        item.show()
-      }
-      item.text = `$(cloud-download) Bringing your things: ${done} of ${total}`
-      item.tooltip = name ? `Now: ${name}. Click to see it.` : 'Click to see it.'
+    show(at) {
+      if (at.result || at.error) return clear()
+      latest = at
+      if (item) display()
+      else pending ??= setTimeout(display, 400)
     },
-    dispose() { item?.dispose(); command.dispose() },
+    dispose() { clear(); command.dispose() },
   }
 }

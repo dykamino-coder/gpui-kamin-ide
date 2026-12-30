@@ -428,7 +428,8 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   await call(client.hooks.putOffReview(review), 'hooks:put-off-review', ['p@m', ['h1']], undefined)
   await call(client.sources.found(), 'sources:found', [], [{ id: 'claude', name: 'Claude Code', folder: '~/.claude' }])
   await call(client.sources.list('claude'), 'sources:list', ['claude'], { source: 'claude', items: [], unreadable: [] })
-  await call(client.sources.take('claude', ['skill/a']), 'sources:take', ['claude', ['skill/a']], { brought: ['skill/a'], failed: [] })
+  const selection = { operation: 'bring-a', revisions: { 'skill/a': 'listed' } }
+  await call(client.sources.take('claude', ['skill/a'], selection), 'sources:take', ['claude', ['skill/a'], selection], { brought: ['skill/a'], failed: [] })
   await call(client.sources.leave('claude', ['skill/a']), 'sources:leave', ['claude', ['skill/a']], undefined)
 
   const extensions = { version: 'v1', items: [], unreadable: [] }

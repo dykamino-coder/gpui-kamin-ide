@@ -1,23 +1,25 @@
+import { useLongWait } from '../../../lib/wait-clock'
+import { type PendingApproval, hookOwner } from './hook-approval-queue'
+import { useHookReview } from './useHookReview'
 import modal from '@kamin/bridge-ui/Modal.module.css'
 import { ChoiceInput } from '../../ui/Field'
+import field from '@kamin/bridge-ui/Field.module.css'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { QuestionHeader, useQuestionSize } from '../Question'
+import q from '../Question.module.css'
 import { CopyDeclaration } from './CopyDeclaration'
+import { hookCondition } from './hook-condition'
+import { engineName } from '../../../lib/engine-icon'
 import { HookSummaryLine } from './HookSummaryLine'
-import { hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
-import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
-import { tellUploaded } from './review-notices'
-import { withSaveTimeout } from './save-timeout'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
-import { showToast } from '../../../signals/toasts'
 import {
-  approvalSelectionKey, eventHint, formatHookDeclaration, formatReviewText,
+  approvalSelectionKey, handlerTypeLabel, formatHookDeclaration, formatReviewText,
   handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
-import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface SelectionState {
   approvalKey: string
@@ -32,13 +34,10 @@ const EMPTY_SELECTION = new Set<string>()
  *  manifest auto-approves; any change re-prompts. Every waiting plugin is
  *  reviewed in turn (hook-approval-queue.ts); `requestedOnly` opens one only
  *  when asked by name. */
-export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOnly?: boolean } = {}): JSX.Element | null {
-  const bridge = useBridge()
-  const { queue, setQueue, reread, known, decideLater } = useHookApprovalQueue(requestedOnly)
-  const pending = queue[0] ?? null
+export function PluginHookApprovalModal({ requestedOnly = false, initial }: { requestedOnly?: boolean; initial?: PendingApproval } = {}): JSX.Element | null {
+  const { pending, known, saving, save, notNow, checking, verify, checkStatus } = useHookReview(requestedOnly, initial)
+  const showSaving = useLongWait(saving)
   const [selection, setSelection] = useState<SelectionState>({ approvalKey: '', hashes: new Set() })
-  const [savingId, setSavingId] = useState<string | null>(null)
-  const saving = pending !== null && savingId === pending.pluginId
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const dialogRef = useRef<HTMLDivElement>(null)
   const open = pending !== null && known // closed, with its selection kept, until a page just shown has read the queue
@@ -59,8 +58,10 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
   // One focus session spans the entire queue. Switching its head must not
   // restore/re-capture a button in the preceding dialog as the return target.
+  useQuestionSize(dialogRef, open, expanded)
   useDialogFocus(open, dialogRef)
-  useEscapeLayer(open, escapePriority.dialog, notNow, () => dialogRef.current)
+  // A saving program dialog leaves Escape to the native recovery action.
+  useEscapeLayer(open && !(initial && saving), escapePriority.dialog, notNow, () => dialogRef.current)
 
   useLayoutEffect(() => {
     if (pendingApprovalKey) dialogRef.current?.focus()
@@ -68,40 +69,12 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
   if (!open) return null
 
-  async function save(hashes: string[], failure: string): Promise<void> {
-    if (!pending) return
-    const { pluginId, hooks, approvedHashes = [] } = pending
-    const saved = () => setSavingId(id => (id === pluginId ? null : id))
-    setSavingId(pluginId)
-    try {
-      const result = await withSaveTimeout(ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
-      if (!result?.ok) throw new Error(result?.error || failure)
-      void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), owner.name, hashes.length)
-      setQueue(current => current.filter(item => item.pluginId !== pluginId))
-      saved()
-    } catch (err) {
-      saved() // not after the recovery read below: it may take a second timeout
-      showToast({ type: 'error', title: owner.name, message: errorText(err) })
-      // The host may have written the store even though we never saw the reply.
-      // Re-read the pending set so a save that did land still closes the modal
-      // instead of asking the user to redo a decision the bridge already has.
-      try {
-        await withSaveTimeout(reread())
-      } catch { /* keep the queue as-is — the toast already asked for a retry */ }
-    }
-  }
-
   const approveSelected = (): Promise<void> => save(Array.from(selected), 'Approval could not be saved')
   const rejectAll = (): Promise<void> => save([], 'Rejection could not be saved')
 
-  function notNow(): void {
-    if (!pending || saving) return
-    decideLater(pending)
-    if (requestedOnly || waitingHooks(pending).length === 0) return
-    showToast({ type: 'info', title: owner.name, message: 'Its hooks do not run until you allow them. You will be asked again at the next start.' })
-  }
-
-  const count = pending.hooks.length
+  const commands = pending.hooks.every(h => handlerTypeLabel(h.handler) === 'command')
+  const noun = commands ? 'command' : 'hook'
+  const amount = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`
   const owner = hookOwner(pending.pluginId)
   const reviewableHashes = pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)
   const allSelected = reviewableHashes.length > 0 && reviewableHashes.every(hash => selected.has(hash))
@@ -122,144 +95,85 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
 
 
   return (
-    <div class={modal.overlay}>
+    <div class={modal.overlay} onClick={event => { if (event.target === event.currentTarget) notNow() }}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="plugin-hook-approval-title"
-        aria-describedby="plugin-hook-approval-description"
+        aria-describedby="plugin-hook-approval-title-description"
         tabIndex={-1}
-        class={modal.modal}
-        style="width:640px"
+        class={`${modal.modal} ${q.sheet}`}
       >
-        <div class={modal.header} style="display:block">
-          <h2 id="plugin-hook-approval-title" class={modal.title} style="margin-bottom:var(--space-2)">
-            Allow hooks from {owner.project ? 'the project ' : ''}{owner.name}?
-          </h2>
-          <p id="plugin-hook-approval-description" style="margin:0;color:var(--text-secondary);font-size:var(--fs-sm);line-height:var(--lh-base)">
+        <div class={q.body}>
+          <QuestionHeader id="plugin-hook-approval-title" icon="fa-shield-halved"
+            title={`Allow ${noun}s from ${owner.project ? 'the project ' : ''}${owner.name}?`}>
             {owner.project
-              ? <>The settings in <code>{owner.folder}</code> want</>
-              : 'This plugin wants'} to run {count === 1 ? 'a command' : `${count} commands`} automatically
-            during your chats. Allow only what you trust; nothing runs until you allow it.
-            {owner.project && ' If the project changes a command, you are asked again.'}
-          </p>
-        </div>
-
-        <div class={modal.body}>
-          {pending.hooks.map((h, index) => {
-            const danger = looksDangerous(h.handler)
-            const reviewable = isReviewableHandler(h.handler)
-            const matcher = h.matcher ? formatReviewText(h.matcher) : ''
-            const hint = eventHint(h.event)
-            const timeout = handlerTimeout(h.handler)
-            const open = expanded.has(h.hash)
-            const checkboxId = `plugin-hook-${h.hash}`
-            return (
-              <div
-                key={h.hash}
-                style={`padding:var(--space-3) 0;${index > 0 ? 'border-top:1px solid var(--tint-surface-soft);' : ''}min-width:0`}
-              >
-                {/* Grid, not a flex row: the event name and Details share the
-                    first line, and everything else spans the full width under
-                    the name, so a narrow chat panel neither overlaps the name
-                    with Details nor wraps the description one word per line. */}
-                <div
-                  data-hook-row
-                  style="display:grid;grid-template-columns:max-content minmax(0,1fr) auto;column-gap:var(--space-3);row-gap:2px;align-items:start;min-width:0"
-                >
-                  <ChoiceInput
-                    id={checkboxId}
-                    checked={selected.has(h.hash)}
-                    disabled={saving || !reviewable}
-                    onChange={(e) => { toggle(h.hash, e.currentTarget.checked) }}
-                    style="grid-column:1;grid-row:1;margin-top:3px"
-                  />
-                  <label
-                    for={checkboxId}
-                    data-hook-name
-                    style="grid-column:2;grid-row:1;min-width:0;cursor:pointer;font-size:var(--fs-sm);font-weight:600;color:var(--text-primary);overflow-wrap:anywhere;line-height:var(--lh-base)"
-                  >
-                    {h.event}
-                  </label>
-                  <Button variant="ghost" size="compact"
-                    aria-expanded={open}
-                    onClick={() => { toggleDetails(h.hash) }}
-                    style="grid-column:3;grid-row:1"
-                  >
-                    {open ? 'Hide' : 'Details'}
-                  </Button>
-                  <label
-                    for={checkboxId}
-                    data-hook-body
-                    style="grid-column:2 / -1;grid-row:2;min-width:0;cursor:pointer"
-                  >
-                    {(hint || matcher || timeout || danger || !reviewable) && (
-                      <div style="display:flex;gap:2px var(--space-2);align-items:baseline;flex-wrap:wrap;min-width:0">
-                        {(hint || matcher) && (
-                          <span style="font-size:var(--fs-xs);color:var(--text-muted);overflow-wrap:anywhere">
-                            {hint}{matcher ? `${hint ? ', ' : ''}for ${matcher}` : ''}
-                          </span>
-                        )}
-                        {timeout && <span style="font-size:var(--fs-xs);color:var(--text-muted);white-space:nowrap">· up to {timeout}s</span>}
-                        {danger && (
-                          <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600;white-space:nowrap">
-                            Dangerous command
-                          </span>
-                        )}
-                        {!reviewable && (
-                          <span style="font-size:var(--fs-xxs);padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-red-soft);color:var(--accent-red);font-weight:600;white-space:nowrap">
-                            Invalid — can’t be allowed
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <HookSummaryLine handler={h.handler} event={h.event} />
-                  </label>
-                </div>
-                {open && (
-                  <div style="margin:var(--space-2) 0 0 calc(15px + var(--space-3));position:relative">
-                    <pre style="
-                      margin:0;font-size:var(--fs-xs);color:var(--text-primary);
-                      font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word;
-                      background:var(--bg-raised);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);
-                      max-height:220px;overflow:auto;user-select:text;
-                    ">
-                      {formatHookDeclaration(h.handler)}
-                    </pre>
-                    <CopyDeclaration disabled={saving} pluginId={pending.pluginId} handler={h.handler} />
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-
-        <div class={modal.footer}>
-          <Button variant="ghost" size="compact"
-            onClick={() => setSelection({
-              approvalKey: pendingApprovalKey,
-              hashes: allSelected ? new Set() : new Set(reviewableHashes),
-            })}
-            disabled={saving || reviewableHashes.length === 0}
-            style="margin-right:auto"
-          >
-            {allSelected ? 'Clear selection' : 'Select all'}
-          </Button>
-          <div data-hook-actions class={styles.actions}>
-            <Button variant="ghost" onClick={notNow} disabled={saving}>
-              Not now
-            </Button>
-            <Button variant="danger" onClick={rejectAll} disabled={saving}>
-              Reject all
-            </Button>
-            <Button variant="primary"
-              onClick={approveSelected}
-              disabled={saving || selected.size === 0}
+              ? <>Choose which {noun}s in <code>{owner.folder}</code> may run automatically. Changes require approval again.</>
+              : <>This plugin can run {noun}s automatically during chats. Choose which to allow on this computer.</>}
+          </QuestionHeader>
+          <div class={styles.picker}>
+            <span>{amount(pending.hooks.length)}</span>
+            <Button variant="ghost" size="compact"
+              onClick={() => setSelection({
+                approvalKey: pendingApprovalKey,
+                hashes: allSelected ? new Set() : new Set(reviewableHashes),
+              })}
+              disabled={saving || !reviewableHashes.length}
             >
-              {saving ? 'Saving…' : selected.size === count ? `Allow ${count === 1 ? 'hook' : `all ${count}`}` : `Allow ${selected.size} of ${count}`}
+              {allSelected ? 'Clear selection' : 'Select all'}
             </Button>
           </div>
+          <div class={q.plate}>
+            {pending.hooks.map(h => {
+              const danger = looksDangerous(h.handler)
+              const reviewable = isReviewableHandler(h.handler)
+              const matcher = h.matcher ? formatReviewText(h.matcher) : ''
+              const timeout = handlerTimeout(h.handler)
+              const shown = expanded.has(h.hash)
+              const condition = hookCondition(h.event, matcher)
+              const details = shown ? 'Hide details' : 'Show details'
+              return (
+                <div key={h.hash} class={q.entry}>
+                  <div data-hook-row class={styles.row}>
+                    <label>
+                      <ChoiceInput class={field.compact}
+                        checked={selected.has(h.hash)} disabled={saving || !reviewable}
+                        onChange={event => toggle(h.hash, event.currentTarget.checked)} />
+                      <span data-hook-body>
+                        <span data-hook-name class={styles.condition}>{condition}</span>
+                        <HookSummaryLine handler={h.handler} event={h.event} />
+                        {(h.installation || h.engines) && <span class={styles.scope}>
+                          {h.engines?.length ? h.engines.map(engineName).join(', ') : 'All engines'}
+                          {h.installation && ` · ${formatReviewText(h.installation)}`}
+                        </span>}
+                        {danger && <span class={styles.alert}>Dangerous command</span>}
+                        {!reviewable && <span class={styles.alert}>Invalid — can’t be allowed</span>}
+                      </span>
+                    </label>
+                    <Button variant="ghost" size="icon" icon={shown ? 'fa-chevron-up' : 'fa-chevron-down'}
+                      aria-expanded={shown} aria-label={`${details}: ${condition}`} data-tooltip={details}
+                      onClick={() => toggleDetails(h.hash)} />
+                  </div>
+                  {shown && (
+                    <div class={styles.details}>
+                      <div>{formatReviewText(h.event)}{matcher && ` · ${matcher}`}{timeout && ` · up to ${timeout}s`}</div>
+                      <pre>{formatHookDeclaration(h.handler)}</pre>
+                      <CopyDeclaration disabled={saving} pluginId={pending.pluginId} handler={h.handler} />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+        <div data-hook-actions class={`${q.footer} ${styles.actions}`}>
+          <Button variant="ghost" class={q.start} onClick={rejectAll} disabled={saving || verify || checking}>Reject all</Button>
+          <Button onClick={notNow} disabled={saving}>Not now</Button>
+          {verify ? <Button variant="primary" disabled={checking} onClick={() => checkStatus()}>Check status</Button>
+            : <Button variant="primary" onClick={approveSelected} disabled={saving || checking || !selected.size}>
+                {showSaving ? 'Saving…' : selected.size ? `Allow ${amount(selected.size)}` : 'Allow selected'}
+              </Button>}
         </div>
       </div>
     </div>

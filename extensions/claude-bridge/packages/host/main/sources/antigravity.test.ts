@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
-import { testHome } from './home.test-support'
-import { foundSources, listSource, takeFromSource } from './transfer'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
+import { foundSources, listSource } from './transfer'
 
 const { at, put, text, json } = testHome()
 const PLUGIN = '.gemini/config/plugins/desk'

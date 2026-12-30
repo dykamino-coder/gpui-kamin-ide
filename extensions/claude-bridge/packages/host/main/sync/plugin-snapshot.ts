@@ -9,7 +9,7 @@ import { attachSkillResources, skippedComponent } from './component-resources'
 import { orderedFiles } from './component-walk'
 import { addDeclaredCommands, collectComponentFiles, loadNonSensitiveOptions } from './plugin-components'
 import { manifestPathRefs, readText } from './plugin-files'
-import { filterApprovedHooks, rewritePluginMcpMatchers } from './plugin-hooks'
+import { approvedPluginHooks, rewritePluginMcpMatchers } from './plugin-hooks'
 import { collectPluginModuleTree } from './plugin-modules'
 
 function proxyManifest(manifest: Record<string, unknown>, fallbackName: string): Record<string, unknown> {
@@ -106,7 +106,7 @@ export async function buildPluginSnapshots(
 
       await addDeclaredCommands(plugin.installPath, manifest, options, commands, componentSources)
       const pluginName = plugin.name
-      const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest)))
+      const approvedHooks = rewritePluginMcpMatchers(pluginName, await approvedPluginHooks(plugin, collectPluginHooks(plugin.installPath, manifest), cwd))
       for (const [event, matchers] of Object.entries(monitorHooks)) {
         approvedHooks[event] = [...(approvedHooks[event] ?? []), ...matchers]
       }

@@ -74,6 +74,10 @@ impl RootView {
                     .column,
             );
         }
+        for id in self.page_windows.queue.pages.keys() {
+            visible.push(id.clone());
+            retained.push(id.clone());
+        }
         let (seen, kept) = self.zen_pages(zen);
         visible.extend(seen);
         retained.extend(kept);

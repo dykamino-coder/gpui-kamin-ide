@@ -1,3 +1,4 @@
+import { useLongWait } from '../../../lib/wait-clock'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { SourceInfo, SourceProgress } from '@kamin/bridge-contracts/extension-source'
@@ -20,6 +21,7 @@ function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
 
   const [running, setRunning] = useState<SourceProgress>()
 
+  const visible = useLongWait(!!running)
   useEffect(() => {
     const read = () => bridge.getSourceOffer(from.id).then((offer) => {
       setLeft(offer.left)
@@ -29,7 +31,7 @@ function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
     void read()
     return bridge.onSourceProgress((at) => {
       if (at.source !== from.id) return
-      if (at.result || at.error) void read()
+      if (at.result || at.error) { setRunning(undefined); void read() }
       else setRunning(at)
     })
   }, [bridge, from])
@@ -40,14 +42,14 @@ function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
     }
   }
 
-  if (!left && !running && !question) return null
+  if (!left && !running && visible && !question) return null
   return (
     <>
       {running && !question && <div class={`${styles.note} ${styles.left}`}><TransferProgress at={running} /></div>}
-      {left > 0 && !running && <div class={`${styles.note} ${styles.left}`} role="status">
+      {left > 0 && !visible && <div class={`${styles.note} ${styles.left}`} role="status">
         <i class="fas fa-download" aria-hidden="true" />
         <span class={styles.outcome}>{count(left, 'item')} from {from.name} {left === 1 ? 'is' : 'are'} not in KBridge and {left === 1 ? 'does' : 'do'} not work here.</span>
-        <Button onClick={() => void choose()}>Choose…</Button>
+        <Button disabled={!!running} onClick={() => void choose()}>Choose items…</Button>
       </div>}
       {question && <SourceOfferDialog {...question} choosing onClose={(rest) => { setQuestion(undefined); setLeft(rest) }} />}
     </>

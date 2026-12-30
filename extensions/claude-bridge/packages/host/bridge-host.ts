@@ -2,6 +2,11 @@
 // its adapter (extension/src/bridge-host.ts), the browser workspace directly.
 // The pages and their frames are PageHost's; here the services behind them are
 // started and connected: chats, drafts, delivery state, connectors, plugins, sync.
+import type { ProgramQuestion, ReviewVersion } from '@kamin/bridge-contracts/program-question'
+import { putOffHookReview } from './main/sync/hook-approvals'
+import { reportProgramReviews } from './main/sync/review-upload'
+import { foundSources } from './main/sources/transfer'
+import { putOff } from './main/sources/offer'
 import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
@@ -72,10 +77,25 @@ export class BridgeHost extends PageHost {
   private notices?: ReturnType<typeof chatNotices>
   private readonly releases: Array<() => unknown> = []
 
+  async deferQuestion(question: ProgramQuestion, review?: ReviewVersion): Promise<void> {
+    if (question.kind === 'hooks') {
+      if (review) putOffHookReview(question.id, review.hooks, review.approved)
+      return
+    }
+    if (question.requested) return
+    const source = foundSources().find(item => item.id === question.id)
+    if (source) await putOff(source.id)
+  }
+
   constructor(context: vscode.ExtensionContext, opts: BridgeHostOptions) {
     const storageDir = context.globalStorageUri.fsPath
     initBridgeState(storageDir, { isDefaultProfile: !!opts.defaultProfile })
     super(sink => new TabManager(sink, storageDir), { partedPosts: opts.partedPosts })
+    const reviews = reportProgramReviews((owner, result) => {
+      if (!result.ok) void vscode.window.showWarningMessage(
+        `${owner}: your answer is saved here, but the server did not get it. Open chats may still use the previous permissions.`)
+    })
+    this.releases.push(reviews.dispose)
     const window = this.sink
     const tabs = this.tabManager
     // Let vendored code that broadcasts via BrowserWindow.getAllWindows()

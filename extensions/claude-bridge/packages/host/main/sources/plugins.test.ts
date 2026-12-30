@@ -3,8 +3,8 @@ import path from 'node:path'
 import { expect, it } from 'vitest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import { loadPluginOptions } from '../plugins/options'
-import { testHome } from './home.test-support'
-import { listSource, takeFromSource } from './transfer'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
+import { listSource } from './transfer'
 
 const { at, put, json, text, states } = testHome()
 const cache = (id: string, version: string) => {
@@ -128,4 +128,21 @@ it('copies links inside a plugin as links, even in a circle, and follows one tha
   expect(fs.realpathSync(path.join(own, 'node_modules/lint'))).toBe(fs.realpathSync(own))
   expect(fs.lstatSync(path.join(own, 'tool')).isSymbolicLink()).toBe(false)
   expect(fs.readFileSync(path.join(own, 'tool/run.js'), 'utf8')).toBe('run')
+})
+
+it('shows a plugin command and refuses a changed implementation at the same version', async () => {
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'sample' }] }] }
+  installed({ 'lint@shop': '1' }, { 'lint@shop': { hooks } })
+  const file = `${cache('lint@shop', '1')}/scripts/sample`
+  put(file, 'original')
+  const { items, revisions } = await listSource('claude')
+  const plugin = items.find(item => item.kind === 'plugin')!
+  expect(plugin.notes).toContain('sample')
+  const { takeFromSource: bring } = await import('./transfer')
+  put(file, 'replacement')
+  expect((await bring('claude', [plugin.key], undefined, revisions)).review).toEqual([plugin.key])
+  put(file, 'original')
+  const result = await bring('claude', [plugin.key], at => { if (!at.done) put(file, 'during copy') }, revisions)
+  expect(result.review).toEqual([plugin.key])
+  expect(await listEnabledInstalledPlugins()).toEqual([])
 })

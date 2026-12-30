@@ -5,17 +5,10 @@ import path from 'path'
 import type { PluginCatalog } from './catalog'
 import { readEffectivePluginManifest } from './effective-manifest'
 import { bridgeHome, projectClaudeDir } from '../bridge-home'
-import { installedPluginRows, pluginSwitches, type InstalledRow } from './installed'
+import { installedPluginRows, installFor, pluginSwitches } from './installed'
 import { readPluginJson } from './json-file'
 import { splitPluginId } from './plugin-id'
 import { PluginScan } from './scan'
-
-/** The install a chat in `cwd` uses: this folder's own, else the person's. */
-function installFor(rows: readonly InstalledRow[], cwd: string | undefined): InstalledRow | undefined {
-  const present = rows.filter(row => row.installPath)
-  return present.find(row => cwd && typeof row.projectPath === 'string' && path.relative(cwd, row.projectPath) === '')
-    ?? present.find(row => !row.projectPath && (!row.scope || row.scope === 'user' || row.scope === 'managed'))
-}
 
 /** Where each plugin is, switched off or not. */
 export function installedPluginPaths(workspace?: { cwd?: string }): Map<string, string> {

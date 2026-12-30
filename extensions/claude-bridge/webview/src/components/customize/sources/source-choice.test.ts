@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
-import { filtersOf, found, inFilter, neededBy, notesOf, runsByItself, summaryOf, wasInUse } from './source-choice'
+import { filtersOf, found, inFilter, neededBy, notesOf, sourceName, runsByItself, summaryOf, wasInUse } from './source-choice'
 
 const item = (key: string, state: SourceItem['state'] = 'new', more: Partial<SourceItem> = {}): SourceItem =>
   ({ key, kind: key.split('/')[0] as SourceItem['kind'], name: key.split('/')[1]!, state, ...more })
@@ -47,7 +47,7 @@ it('says what bringing it means', () => {
 it('sums up what there is in a few lines, each with its things', () => {
   const lines = summaryOf([item('rule/style'), item('skill/review'), item('hook/1', 'new', { description: 'node guard.mjs' }), item('skill/deploy'), item('agent/tester')])
   expect(lines.map(({ title, about, items: own }) => [title, about, own.length])).toEqual([
-    ['Hooks', 'Commands that run by themselves while an agent works', 1], ['Skills', 'review, deploy', 2], ['And more', 'Agents, Rules', 2],
+    ['Hooks', expect.stringContaining('node guard.mjs'), 1], ['Skills', 'review, deploy', 2], ['And more', 'Agents, Rules', 2],
   ])
   expect(summaryOf([item('rule/style')]).map(({ title }) => title)).toEqual(['Rules'])
 })
@@ -57,4 +57,28 @@ it('offers a filter only for a list that falls into parts', () => {
   expect(filtersOf([item('skill/a', 'same')])).toEqual([])
   expect(filtersOf([item('skill/a'), item('skill/b', 'same')])).toEqual(['all', 'new'])
   expect(filtersOf([item('skill/a'), item('skill/b', 'both')])).toEqual(['all', 'new', 'changed'])
+})
+
+it('keeps the automatic command warning when hooks come only with a plugin', () => {
+  const plugin = item('plugin/lint', 'new', { hooks: ['Stop'] })
+  expect(summaryOf([plugin])[0]!.about).toContain('Only bring plugins you trust')
+  expect(summaryOf([plugin], false)[0]!.about).toBe('lint')
+})
+
+it('describes a particular file operation only when the source supplies its matcher', () => {
+  const from = { id: 'claude' as const, name: 'Example', folder: 'examples' }
+  const plugin = item('plugin/format', 'new', { hooks: ['PostToolUse'] })
+  expect(notesOf(plugin, undefined, from)).toEqual(['Runs commands automatically after a tool runs'])
+  const write = item('hook/a', 'new', { name: 'PostToolUse · Write' })
+  expect(sourceName(write)).toBe('After writing a file')
+  expect(found(write, 'writing')).toBe(true)
+  expect(found(write, 'PostToolUse')).toBe(true)
+  expect(sourceName(item('hook/b', 'new', { name: 'Custom · x · y' }))).toBe('Custom · x · y')
+})
+
+it('names every server, its target and each project agreement in the short offer', () => {
+  const rows = ['one', 'two', 'three', 'four'].map(name => item('connector/' + name, 'new', { description: 'run-' + name }))
+  const lines = summaryOf([...rows, item('setting/project-connectors', 'new', { notes: ['Project A — Allow all project servers: true'] }), item('rule/a')])
+  expect(lines[0]!.about).toContain('four · run-four')
+  expect(lines.map(line => line.about).join(' ')).toContain('Project A — Allow all project servers: true')
 })

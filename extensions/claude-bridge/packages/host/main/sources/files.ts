@@ -1,5 +1,6 @@
 // The person's skills, commands, agents, rules and instructions in the folders
 // of a source. A skill or an agent may be a folder: all in it is one thing.
+import { ChangedCopy } from './found'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { SourceItemKind } from '@kamin/bridge-contracts/extension-source'
@@ -49,13 +50,19 @@ export const instructionsAt = (from: string, id = path.basename(from)): Place =>
 
 /** A thing that gets another text in Bridge than it has in the source. */
 export function written({ mark, paths }: Context, { text, to, ...about }: Omit<Found, 'theirs' | 'ours' | 'take'> & { text: string; to: string }): Found {
-  const isFile = fs.statSync(to, { throwIfNoEntry: false })?.isFile()
+  const current = () => fs.statSync(to, { throwIfNoEntry: false })?.isFile()
+    ? mark(fs.readFileSync(to, 'utf8')) : fs.existsSync(to) ? mark('') : undefined
+  const ours = current()
   return {
     ...about, theirs: mark(text), leadsBack: paths.namedIn(Buffer.from(text)) || undefined,
-    ours: isFile ? mark(fs.readFileSync(to, 'utf8')) : fs.existsSync(to) ? mark('') : undefined,
+    ours,
     async take() {
       await fs.promises.mkdir(path.dirname(to), { recursive: true })
       await fs.promises.writeFile(`${to}.part`, text)
+      if (current() !== ours) {
+        await fs.promises.unlink(`${to}.part`)
+        throw new ChangedCopy()
+      }
       await fs.promises.rename(`${to}.part`, to)
       return mark(text)
     },
@@ -68,13 +75,17 @@ export async function findFiles(context: Context, places: Place[], failed: Faile
   for (const { kind, id, from, to, about, off } of places) {
     try {
       const { print: theirPrint, leadsBack } = await readTree(from, context)
+      const current = async () => fs.existsSync(to) ? (await readTree(to, context)).print : undefined
+      const ours = await current()
       found.push({
         kind, id, name: kind === 'instructions' ? id : id.replace(/\.md$/i, ''), description: await describe(about),
         theirs: theirPrint, leadsBack, off,
-        ours: fs.existsSync(to) ? (await readTree(to, context)).print : undefined,
-        async take(step) {
-          await copyTree(from, to, { step })
-          return (await readTree(to, context)).print
+        ours,
+        async take(report) {
+          await copyTree(from, to, { report, async check(copy) {
+            if ((await readTree(copy, context)).print !== theirPrint || await current() !== ours) throw new ChangedCopy()
+          } })
+          return theirPrint
         },
       })
     } catch (error) {

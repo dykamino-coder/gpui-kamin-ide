@@ -3,6 +3,7 @@ import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { Button } from '../../ui/Button'
 import { Strip } from '../../ui/Strip'
 import { summaryOf } from './source-choice'
+import q from '../Question.module.css'
 import styles from './SourceOffer.module.css'
 
 /** What a program has, kind by kind, in as many lines as one takes in at a glance.
@@ -13,10 +14,10 @@ export function SourceSummary({ items, disabled, onOpen }: {
   onOpen: (key: string) => void
 }): JSX.Element {
   return (
-    <div class={styles.plate}>
+    <div class={q.plate}>
       <Strip items="button" />
-      {summaryOf(items).map(({ title, icon, about, items: own }) => (
-        <Button key={title} size="bare" class={styles.kind} disabled={disabled} onClick={() => onOpen(own[0]!.key)}>
+      {summaryOf(items, !disabled).map(({ title, icon, about, items: own }) => (
+        <Button key={title} size="bare" class={`${q.entry} ${styles.kind}`} disabled={disabled} onClick={() => onOpen(own[0]!.key)}>
           <i class={`fas ${icon}`} aria-hidden="true" />
           <span class={styles.kindText}>
             <span class={styles.kindName}>{title} <span class={styles.size}>{own.length}</span></span>
