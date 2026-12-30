@@ -90,6 +90,27 @@ fn samples(scene: &Scene, is_external: &impl Fn(u32) -> bool) -> bool {
             .any(|layer| samples(layer.scene(), is_external))
 }
 
+// KaminIDE patch: ground_of in shaders.hlsl chooses ONE key for every
+// pixel from the nine intersections of these columns and rows. Even a
+// vote outside the window's content mask can change the visible part.
+fn may_change_ground(hit: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> bool {
+    if sprite.pad & gpui::SPRITE_KEYED == 0 {
+        return false;
+    }
+    let key = sprite.wash;
+    let [_, r, g, b] = (key.a as u32).to_be_bytes();
+    if [key.r, key.g, key.b].map(|v| (v * 255.0).round() as u8) == [r, g, b] {
+        return false;
+    }
+    let tile = sprite.tile.bounds;
+    let samples = |start: i32, len: i32, origin: i32, size: i32| {
+        let lo = start - origin;
+        [0, (size - 1) / 2, size - 1].into_iter().any(|p| (lo..lo + len).contains(&p))
+    };
+    samples(hit.origin.x.0, hit.size.width.0, tile.origin.x.0, tile.size.width.0)
+        && samples(hit.origin.y.0, hit.size.height.0, tile.origin.y.0, tile.size.height.0)
+}
+
 /// `rect` (texture pixels) as window pixels the sprite may repaint.
 fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
     let tile = sprite.tile.bounds;
@@ -102,6 +123,7 @@ fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
         == TransformationMatrix::unit()
         && tile.size.width.0 > 0
         && tile.size.height.0 > 0
+        && !may_change_ground(hit, sprite)
     {
         let sx = b.size.width.0 / tile.size.width.0 as f32;
         let sy = b.size.height.0 / tile.size.height.0 as f32;
@@ -116,7 +138,7 @@ fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
             y0 + hit.size.height.0 as f32 * sy + my,
         )
     } else {
-        // A transformed sprite: its whole bounds (the mask still clips it).
+        // A transform or a possible change of ground affects the visible sprite.
         (
             b.origin.x.0,
             b.origin.y.0,
@@ -143,6 +165,7 @@ fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
 
 #[cfg(test)]
 mod tests {
+    mod ground;
     use super::*;
     use gpui::{AtlasTextureId, AtlasTextureKind, AtlasTile, ContentMask, Point, ScaledPixels, Size, TileId};
 
