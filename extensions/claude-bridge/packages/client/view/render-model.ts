@@ -126,6 +126,9 @@ function computeModel(
       : e)
   }
 
+  // До первой реплики выбор модели уже виден в селекторе.
+  if (isLatestSegment && segIdx === 0 && visibleMerged.every(row =>
+    row.type === 'system' && row.subtype === 'engine_switch' && !row.parentUuid)) visibleMerged.length = 0
   const ver = `${tools.revision}|${interruptFlags.size}|${skippedFlags.size}`
 
   return { merged, toolResults, visibleMerged, ver, workPauses: workPauses(timingRows, shownEntries) }

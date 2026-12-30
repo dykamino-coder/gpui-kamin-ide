@@ -1,14 +1,6 @@
 // A turn's intermediate steps as ONE foldable row (owner task 10.12, for our
 // hosts and for embedders of this library).
 //
-// A turn runs from a real user prompt to the next one. Its steps — tool calls
-// and their results, thinking and service deliveries — sit
-// between the prompt and the answer; a long turn of 40 tool calls was 40+ rows
-// of tape before the answer. The fold pass replaces each run of steps with one
-// synthetic `turn_steps` row holding the steps it stands for (the same pattern
-// as `tool_group`'s `_groupEntries`), so a folded turn takes one slot of the
-// render window and its steps are neither rendered nor measured.
-//
 // Human prompts and main-agent prose are never folded. Questions, plan approvals,
 // widgets, generated media and the live streaming row also stay visible. They split
 // the run where it stands. Rows arrive from every engine in the same projected
@@ -47,6 +39,7 @@ export interface TurnSteps {
   taskStopped?: number
   taskRunning?: number
   teammateReports?: number
+  noticesOnly?: boolean
   serviceEvents?: number
   serviceFailed?: number
   /** This block's share of the engine's recorded time (ms). */
