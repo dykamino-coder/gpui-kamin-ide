@@ -7,8 +7,11 @@ styles in order after global/theme tokens:
 2. `jsonl.css`: transcript entries, content blocks and viewer states.
 3. `widgets.css`: input, permissions, tools/customize panels and shared controls.
 
-These are the styles used by current KaminIDE roots. The standalone client,
-window chrome and sidebar styles were removed. Keep colours, spacing, radii
-and fonts tied to the shared `var(--*)` theme tokens. Component-specific new
-styles should live next to their component; these files preserve the existing
-cascade for the shared roots.
+KaminADE and the browser workspace share the KBridge pages. The native title
+bar and the Zen canvas live in the GPUI shell. The chat header and the chat
+or console below it live in the page.
+
+Use [the shared controls](../../../../packages/ui/README.md) for buttons,
+fields, switches and strips. `../variables.css` imports the generated design
+values and the common control styles. Keep colours, spacing, radii and fonts
+tied to the theme tokens. Put component-specific styles beside the component.
