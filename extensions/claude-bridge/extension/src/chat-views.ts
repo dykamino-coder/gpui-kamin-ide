@@ -54,6 +54,7 @@ export class ChatViews {
   /** What the page of a session is given. */
   of(sessionId: string): OneChat {
     return { chat: () => this.sessions.chatOf(sessionId), name: () => nameOf(sessionId),
+      editor: () => kaminide.sessions.getEditorSelection?.(sessionId) ?? null,
       sameAccount: (a, b) => this.host.getTabManager().acts.sameAccount(a, b),
       front: () => (kaminide.sessions.active?.id ?? sessionId) === sessionId }
   }

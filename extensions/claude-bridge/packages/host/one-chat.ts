@@ -36,6 +36,7 @@ export function frameOfChat(frame: HostFrame, page: OneChat, isChat: (id: string
 export interface OneChat {
   chat: () => string | undefined
   name?: () => string | undefined
+  editor?: () => NonNullable<StartState['editor']>['selection']
   front?: () => boolean
   sameAccount?: (a: string, b: string) => boolean
 }
@@ -49,7 +50,8 @@ export function answerOfChat(page: Page, channel: string, result: unknown): unkn
   switch (channel) {
     case 'view:start': {
       const { activeSwitch: _, ...start } = result as StartState
-      return { ...start, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one) }
+      const editor = chat && one.editor ? { tabId: chat, selection: one.editor() } : undefined
+      return { ...start, editor, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one) }
     }
     case 'tab:list': return only(result, one)
     case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }

@@ -16,7 +16,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 import { pageHostOf, settle, type TestFrame } from './bridge-host.test-support'
 import { answerOfChat, tellChat } from './one-chat'
 
-const ONE = { chat: () => 'a', name: () => 'Harbour', sameAccount: (a: string, b: string) => a === 'a' && b === 'b' }
+const ONE = { chat: () => 'a', name: () => 'Harbour', editor: () => null, sameAccount: (a: string, b: string) => a === 'a' && b === 'b' }
 const LISTED = { id: 'a', name: 'Harbour' }
 function pages() {
   const f = pageHostOf({ tabs: {
@@ -76,6 +76,7 @@ it('starts such a page on its chat, whichever is in front', async () => {
   const start = await ask('view:start')
   expect(start).toMatchObject({ tabs: [LISTED], persisted: [], activeTabId: 'a', kept: true })
   expect(start).not.toHaveProperty('activeSwitch')
+  expect(start).toMatchObject({ editor: { tabId: 'a', selection: null } })
   expect(await ask('tab:list')).toEqual([LISTED])
   expect(await ask('tab:get-active')).toBe('a')
 })

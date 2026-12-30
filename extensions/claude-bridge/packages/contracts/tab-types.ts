@@ -1,3 +1,4 @@
+import type { FilePanelSelection } from './file-panel-state.js'
 import type { PermissionState } from '@kamin/bridge-client/protocol'
 import type { ConnectionState } from './connection-types.js'
 import type { ConnectionRefusal } from './connection-types.js'
@@ -115,6 +116,8 @@ export interface OnePage { name: string; front: boolean }
 
 export interface StartState {
   one?: OnePage
+  /** Снимок для первого кадра Zen, до чтения истории и следующих событий. */
+  editor?: { tabId: string; selection: FilePanelSelection | null }
   layout?: LayoutState
   config: ConnectionConfig
   tabs: TabInfo[]

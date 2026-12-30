@@ -17,6 +17,7 @@ import { tabScrollMemory, rememberScroll } from '../signals/scroll-memory'
 import { isTurnStepsOpen, toggleTurnSteps, turnStepsOpen, turnStepsMode } from '../signals/turn-steps'
 import { lastModelNames, namingModels } from '../signals/agent'
 import { tabs, activeTabId } from '../signals/tabs'
+import { activeSelection, hostEditorSelection } from '../signals/file-viewer'
 import { boundTabId } from '../signals/session-binding'
 
 const flush = async () => { for (let i = 0; i < 30; i++) await act(() => Promise.resolve()) }
@@ -50,6 +51,7 @@ function Probe({ api }: { api: ReturnType<typeof bridge> }) {
 
 let root: HTMLDivElement
 beforeEach(() => {
+  hostEditorSelection.value = null
   lastModelNames.value = {}
   root = document.createElement('div')
   document.body.append(root)
@@ -82,6 +84,20 @@ it('the start reply asked at load is the only start read, and the chat asks only
   act(() => { boundTabId.value = 'b' })
   act(() => { boundTabId.value = 'a' })
   expect(api.requestJsonlReplay).not.toHaveBeenCalled()
+})
+
+it.each(['a', 'b'])('the first frame takes only its editor from the start reply for %s', async tabId => {
+  const selection = { path: 'about.html', startLine: 1, endLine: 1, text: '' }
+  const activeSwitch = { seq: tabId === 'a' ? 1 : 2, generation: 0 }
+  const api = bridge({ getStartState: async () => ({ ...start, activeSwitch, editor: { tabId, selection } }) })
+  const seen: unknown[] = []
+  const stop = activeTabId.subscribe(id => { if (id) seen.push(activeSelection.peek()) })
+  try {
+    askStartState(api.getStartState)
+    act(() => render(<Probe api={api} />, root))
+    await flush()
+    expect(seen).toEqual([tabId === 'b' ? selection : null])
+  } finally { stop() }
 })
 
 it('has the real model label when the first tab snapshot arrives, even if layout IPC stalls', async () => {

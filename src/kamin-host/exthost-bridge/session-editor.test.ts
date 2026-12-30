@@ -37,5 +37,8 @@ it("keeps selections per session, including distinct ranges of the same file", a
   await report("b", { ...b, startLine: 0 })
   expect(api.getEditorSelection("b")).toBeNull()
   expect(changes).toEqual(["a", "b", "a", "b"])
+  await report("a", { ...a, text: "x".repeat(40_001) })
+  expect(api.getEditorSelection("a")?.text).toBe("x".repeat(40_000) + "\n… [truncated]")
+  await report("a", null)
   api.dispose()
 })
