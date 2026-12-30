@@ -1,3 +1,4 @@
+import { initialWindow, mirrorLines } from './mirror-window.js'
 import { transcriptStorage, utf8Text } from './transcript-storage.js'
 
 export class MirrorRange {
@@ -10,7 +11,7 @@ export class MirrorRange {
     // whole records) leaves only its tail in it. Grow the window until it holds
     // a record or covers the file start, so an empty page always means that no
     // older record is held locally. Read errors reach the caller.
-    let window = Math.max(256 * 1024, count * 4096)
+    let window = initialWindow(count)
     for (;;) {
       const out = await this.readRangeWindow(beforePos, count, window, localEnd)
       if (out.length > 0 || localEnd <= window) return out
@@ -18,19 +19,7 @@ export class MirrorRange {
     }
   }
   private async readRangeWindow(beforePos: number, count: number, windowSize: number, localEnd: number): Promise<unknown[]> {
-    // Sized to comfortably hold `count` records; the first (partial) line of a
-    // mid-file read is dropped below.
-    const window = Math.min(localEnd, windowSize)
-    const start = localEnd - window
-    let text: string
-    const fh = await transcriptStorage().open(this.file)
-    try {
-      const buf = new Uint8Array(window)
-      const { bytesRead } = await fh.read(buf, 0, window, start)
-      text = utf8Text(buf, 0, bytesRead)
-    } finally { await fh.close() }
-    const lines = text.split('\n')
-    if (start > 0 && lines.length) lines.shift() // partial leading line
+    const lines = await mirrorLines(this.file, windowSize, localEnd)
     const out: unknown[] = []
     for (const line of lines) {
       if (!line) continue

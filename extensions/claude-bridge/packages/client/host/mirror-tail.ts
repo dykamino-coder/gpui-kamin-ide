@@ -1,3 +1,4 @@
+import { initialWindow, mirrorLines } from './mirror-window.js'
 import { transcriptStorage, utf8Text } from './transcript-storage.js'
 
 type Filter = (row: { type?: unknown }) => boolean
@@ -27,24 +28,12 @@ export function readMirrorTail(file: string, limit: number, writing: boolean, ke
  *  parse. Return fewer rows when the window cannot fill the request. */
 async function scan(file: string, maxRecords: number, keep?: Filter): Promise<unknown[]> {
   if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return []
-  let start: number
-  let text: string
+  let lines: string[]
   try {
-    const fh = await transcriptStorage().open(file)
-    try {
-      const { size } = await fh.stat()
-      if (!size) return []
-      const window = Math.min(size, Math.max(256 * 1024, maxRecords * 4096))
-      start = size - window
-      const buf = new Uint8Array(window)
-      const { bytesRead } = await fh.read(buf, 0, window, start)
-      text = utf8Text(buf, 0, bytesRead)
-    } finally { await fh.close() }
+    lines = await mirrorLines(file, initialWindow(maxRecords))
   } catch {
     return []
   }
-  const lines = text.split('\n')
-  if (start > 0 && lines.length) lines.shift() // drop the partial leading line
   const recs: unknown[] = []
   for (let i = lines.length - 1; i >= 0 && recs.length < maxRecords; i--) {
     if (!lines[i]) continue
