@@ -141,13 +141,13 @@ export interface EngineDriver {
   resumeSettings?(settingsDir: string, nativeId: string): ResumeSettings
   /** Prepares a native session that has no manifest; repairing its format is up to the engine. */
   prepareNativeResume?(settingsDir: string, nativeId: string): Promise<unknown>
-  /** Start the session. The driver must, as both current drivers do:
+  /** Start the session. Each driver must:
    *  - call `host.register(session)` once the session exists (the core then
    *    names its engine, maps it and releases admission); a start that fails
    *    after that is torn down by the core;
    *  - give it a `pty` whose `kill()` stops the engine politely, a second
-   *    `kill('SIGKILL')` hard, and whose exit calls `host.finalizeExit`;
-   *  - emit `session:created` on the event bus;
+   *    `kill('SIGKILL')` hard;
+   *  - call `wireInteractiveLifecycle` once ready to handle exit and publish `session:created`;
    *  - write the native transcript where `nativeTranscriptPath` of its
    *    settings directory and native id points (the segment pump and resume
    *    read it there), and set `attachTranscript` when the config defers it. */

@@ -15,7 +15,6 @@ import type { CodexAgentSession } from '../codex/codex-session'
 import { bridgeMcpThreadConfig, mergeTables } from '../codex/config-toml'
 import { consoleBanner } from '../codex/console-render'
 import { VirtualPty } from '../codex/virtual-pty'
-import { eventBus } from '../events/bus'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { continueHookNotices, queueConfigurationNotice } from '../hooks/hook-notices'
@@ -30,7 +29,7 @@ import { CodexSessionBinding } from './codex-session-binding'
 import { CodexThreadStart, type CodexPlacement } from './codex-thread-start'
 import { elicitInChat } from './mcp-elicitation'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
-import { interactiveSession } from './pty-launch'
+import { interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { attachOutputDebounce } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { startupStep } from './session-startup'
@@ -178,27 +177,7 @@ export async function createCodexSession(
     })
     showTransferredTurns(session, config, vpty)
 
-    vpty.onExit(({ exitCode }) => {
-      lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: false })
-      session.state = 'exited'
-      binding.dispose()
-      // An engine switch ends this engine on purpose; the chat goes on.
-      if (session.isRestarting) return
-      deps.finalizeExit(sessionId, exitCode)
-    })
-
-    eventBus.emit('session:created', {
-      sessionId,
-      engine: 'codex',
-      tokenId,
-      userName,
-      cwd: config.cwd || '',
-      state: 'running' as const,
-      createdAt: session.createdAt.toISOString(),
-      lastActivityAt: session.lastActivityAt.toISOString(),
-      mcpCallCount: 0,
-      inputCount: 0,
-    })
+    wireInteractiveLifecycle(session, deps, binding)
     lifecycleLog('session_create', {
       sessionId,
       isSubAgent: Boolean(session.isSubAgent),
