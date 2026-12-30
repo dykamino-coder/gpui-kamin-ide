@@ -86,7 +86,15 @@ impl Zen {
 impl RootView {
     pub(crate) fn change_zen(&mut self, event: ZenEvent, cx: &mut Context<Self>) {
         match event {
-            ZenEvent::Toggle => self.set_zen(!self.zen.on, cx),
+            ZenEvent::Toggle => {
+                // By what is on the screen: Customize covers a mode that is on,
+                // and without an open chat there is none to come to.
+                let on = !self.zen_shown() && self.has_open_chat();
+                if on {
+                    self.cz.customize_open = false;
+                }
+                self.set_zen(on, cx);
+            }
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {
                     self.apply_sessions(ShellEvent::ActivateSession(id), cx);
@@ -161,11 +169,11 @@ impl RootView {
     /// Whether the chats stand where the panels are otherwise. Without an open
     /// chat there is nothing to put there.
     pub(crate) fn zen_shown(&self) -> bool {
-        self.zen.on
-            && !self.cz.customize_open
-            && self
-                .sessions
-                .as_ref()
-                .is_some_and(|snap| snap.sessions.iter().any(|session| session.open))
+        self.zen.on && !self.cz.customize_open && self.has_open_chat()
+    }
+
+    fn has_open_chat(&self) -> bool {
+        (self.sessions.as_ref())
+            .is_some_and(|snap| snap.sessions.iter().any(|session| session.open))
     }
 }
