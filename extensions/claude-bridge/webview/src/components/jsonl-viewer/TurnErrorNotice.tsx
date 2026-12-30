@@ -47,7 +47,6 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
   const message = plainNotice(raw, 'The request failed')
   const details = notice?.details ?? (raw !== message ? raw : '')
   const kind = notice?.kind
-  const cut = entry.subtype === 'turn_interrupted'
   const limit = kind === 'rate_limit'
   const action = notice?.action ?? 'retry'
   const tabId = activeTabId.value
@@ -60,8 +59,8 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
         .catch(() => { /* no server configured: nothing to open */ })
   }
   return (
-    <div class={`jsonl-entry turn-error${cut ? ' turn-cut' : limit ? ' turn-error-limit' : ''}`} data-error-kind={kind} data-action={action} role="status">
-      <i class={`fas ${cut ? 'fa-circle-stop' : limit ? 'fa-clock' : 'fa-triangle-exclamation'} turn-error-mark`} aria-hidden="true" />
+    <div class={`jsonl-entry turn-error${limit ? ' turn-error-limit' : ''}`} data-error-kind={kind} data-action={action} role="status">
+      <i class={`fas ${limit ? 'fa-clock' : 'fa-triangle-exclamation'} turn-error-mark`} aria-hidden="true" />
       <span class="turn-error-body">
         {limit && <span class="turn-error-title">Usage limit</span>}
         <span class="turn-error-text">{message}</span>

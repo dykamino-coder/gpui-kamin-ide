@@ -202,20 +202,3 @@ describe('Antigravity transcript projection', () => {
     expect(fs.readFileSync(output, 'utf8')).toBe(original)
   })
 })
-
-it('keeps an unfinished planner response once across reopen without exposing thinking', () => {
-  const input = path.join(root, 'cut.jsonl')
-  const output = path.join(root, 'cut-out.jsonl')
-  const mapper = new AntigravityTranscript(input, output, 'native', vi.fn())
-  const shown = new Map()
-  mapper.streaming = (entry) => {
-    shown.set(entry.message!.id, { blocks: new Map([[0, 'Words']]), timestamp: new Date().toISOString() })
-  }
-  mapper.preview({ step_index: 3, content: 'Words', thinking: 'private' })
-  expect(mapper.interrupted(shown)).toHaveLength(1)
-  const reopened = new AntigravityTranscript(input, output, 'native', vi.fn())
-  fs.writeFileSync(input, stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'Words' }))
-  reopened.drain()
-  expect(rows(output)).toHaveLength(1)
-  expect(rows(output)[0].message.content).toEqual([{ type: 'text', text: 'Words' }])
-})

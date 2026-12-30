@@ -121,11 +121,6 @@ function computeModel(
     const visible = entryIsVisible(e, ctx)
     if (visible || (isWorkStop(e) && (!e.uuid || !ctx.chainUuids || ctx.chainUuids.has(e.uuid)))) timingRows.push(e)
     if (replaced.has(e) || isInterruptUserEntry(e) || isSkippedUserEntry(e) || !visible) continue
-    // The cause under the answer replaces its generic abort badge.
-    if (e.isAbortedMidStream && merged[i + 1]?.subtype === 'turn_interrupted') {
-      visibleMerged.push({ ...e, isAbortedMidStream: false })
-      continue
-    }
     const interrupted = interruptFlags.has(e)
     const skipped = skippedFlags.has(e)
     visibleMerged.push(interrupted || skipped

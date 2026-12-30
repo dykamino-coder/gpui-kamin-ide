@@ -13,26 +13,6 @@ const MAX_STOPPED = 100
 // Freeze only the interrupted tab. Canonical rows still reconcile normally.
 const stoppedAnswers = new Map<string, Set<string>>()
 
-// A disconnected page keeps the words but nobody is typing. Leave the
-// snapshot replaceable: a reattached live engine can resume the same id.
-export function pauseStreamingForTab(tabId: string): void {
-  const held = heldConversation(tabId)
-  const rows = held?.window ?? heldRows(tabId)
-  const pause = (row: JsonlEntryData) => ({ ...row, __streaming: false, __streamingActiveBlock: undefined })
-  if (held) {
-    for (const row of rows) {
-      const id = row.message?.id
-      if (row.__streaming && id && !held.streams.has(id)) held.stream(id, pause(row))
-    }
-    for (const [id, row] of held.streams) if (row.__streaming) held.stream(id, pause(row))
-    return
-  }
-  const from = rows.findIndex(row => row.__streaming)
-  if (from < 0) return
-  dropGrownStubs(tabId)
-  showRows(tabId, rows.map(row => row.__streaming ? pause(row) : row), from)
-}
-
 export function abortStreamingForTab(tabId: string): void {
   const stopped = stoppedAnswers.get(tabId) ?? new Set<string>()
   const held = heldConversation(tabId)

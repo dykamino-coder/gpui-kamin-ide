@@ -1,7 +1,6 @@
 // Starts the Claude CLI: its settings and CLAUDE.md, the synced user data, the
 // environment, the live answer, the mod transport, the process itself and what
 // watches it (transcript, status line, exit). The CLI writes its own transcript.
-import { finishClaudeAnswer } from './claude-unfinished'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -196,7 +195,6 @@ export async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     attachOutputDebounce(session)
     watchTranscript(launch, session, usage)
     session.statusLineWatcher = watchSessionStatusLine(session, path.join(settingsDir, '.claude'))
-    pty.onExit(() => finishClaudeAnswer(session))
     wireInteractiveLifecycle(launch, session)
     logCreated(launch, session)
     debugLog('PTY session created', { sessionId, pid: pty.pid })

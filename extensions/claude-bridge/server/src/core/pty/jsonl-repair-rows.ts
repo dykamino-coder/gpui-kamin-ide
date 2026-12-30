@@ -56,22 +56,6 @@ export function isCompactCheckpoint(e: Entry | null): boolean {
   return /compacted\s*\(ctrl[+\s]*o/i.test(text)
 }
 
-// The CLI sometimes flushes all the prose at exit but does not have time to
-// mark the abort. Preserve text only. An unfinished call and its results
-// still go through the existing repair, never into the next request.
-export function interruptedProse(e: Entry): boolean {
-  const m = e.message
-  if (e.type !== 'assistant' || m?.stop_reason !== null || m.model === '<synthetic>' || e.isAbortedMidStream)
-    return false
-  if (typeof m.id !== 'string' || !m.id.startsWith('msg_')) return false
-  const content = m.content
-  return typeof content === 'string'
-    ? !!content.trim()
-    : Array.isArray(content) &&
-        content.length > 0 &&
-        content.every((block) => block?.type === 'text' && typeof block.text === 'string' && block.text.trim())
-}
-
 /** True iff the assistant entry would break the previous_message_id chain. */
 export function isBrokenAssistant(e: Entry | null): boolean {
   if (!e || e.type !== 'assistant') return false

@@ -19,7 +19,6 @@ import type { JournalActivity } from './journal-activity'
 import { leaveSharedConversation } from './leave-conversation'
 import { PersonWaits } from './person-waits'
 import { declareConversationIdentity } from './session-conversation-identity'
-import { finishUnwritten } from './unfinished-answer'
 import { previewStream } from './stream-delivery'
 import { publishSessionTitle, sendToClient } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
@@ -176,9 +175,6 @@ export class AntigravityConversation {
     this.waits?.dispose()
     this.drain()
     this.planner.close()
-    const { session, conversation } = this.chat
-    if (session && conversation && !this.failed)
-      finishUnwritten(session, (shown) => conversation.transcript.interrupted(shown))
   }
 
   private showError(error: string): void {

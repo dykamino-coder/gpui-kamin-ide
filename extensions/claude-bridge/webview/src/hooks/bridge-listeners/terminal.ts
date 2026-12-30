@@ -1,4 +1,3 @@
-import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
 import { askHost } from '../../lib/page-shown'
 import {
@@ -93,7 +92,6 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   // PTY exit
   const unsubExit = bridge.onExit((tabId: string, code: number) => {
     if (isClosedTab(tabId)) return
-    pauseStreamingForTab(tabId)
     forgetActivitySource(tabId)
     const entry = terminalRegistry.get(tabId)
     if (entry) {
