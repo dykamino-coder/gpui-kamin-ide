@@ -7,9 +7,9 @@ use gpui::prelude::*;
 use gpui::{Div, SharedString, div, px};
 use kamin_theme::Palette;
 
-const INSET: f32 = 2.0;
+pub(crate) const SWITCH_INSET: f32 = 2.0;
 const EDGE: f32 = 9.0;
-const KNOB: f32 = EDGE - INSET;
+const KNOB: f32 = EDGE - SWITCH_INSET;
 
 /// The views of the switch `name`: the ground of the chosen one flows to the
 /// next.
@@ -24,7 +24,7 @@ pub(crate) fn switch(strip: Strip, p: &Palette) -> Div {
         .relative()
         .flex()
         .flex_shrink_0()
-        .p(px(INSET))
+        .p(px(SWITCH_INSET))
         .rounded(px(EDGE))
         .bg(rgba(p.raise))
         .child(strip.ground())
@@ -38,7 +38,18 @@ pub(crate) fn switch_item(
     on: bool,
     p: &Palette,
 ) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
-    let (id, bright) = (id.into(), rgba(p.text_primary));
+    let id = id.into();
+    switch_cell(strip, id.clone(), on, p).child(strip.label(id, text.into(), rgba(p.text_primary)))
+}
+
+/// A segment with custom content, such as a sign and an optional label.
+pub(crate) fn switch_cell(
+    strip: Strip,
+    id: SharedString,
+    on: bool,
+    p: &Palette,
+) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
+    let bright = rgba(p.text_primary);
     let ground = if on {
         Ground::Chosen(rgba(p.bg_surface))
     } else {
@@ -58,5 +69,4 @@ pub(crate) fn switch_item(
         .cursor_pointer()
         .text_color(rgba(p.text_muted))
         .focus_ring(&id, KNOB, rgba(p.accent_primary))
-        .child(strip.label(id, text.into(), bright))
 }
