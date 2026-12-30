@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ProgramQuestion, QuestionReply } from '@kamin/bridge-contracts/program-question'
-import { vscodeApi } from './webview-api'
+import { sendToProgram } from './webview-api'
 
 export const programDialog = globalThis.document?.documentElement.dataset.programDialog
 
 export function tellDialog(programDialog: 'ready' | 'saving' | 'failed' | 'done', data?: { busy?: boolean; left?: number }): void {
-  vscodeApi.postMessage({ programDialog, ...data })
+  sendToProgram({ programDialog, ...data })
 }
 
 /** Until the shell declines, keep the local dialog out of the DOM entirely.
@@ -36,10 +36,10 @@ export function useProgramQuestion(question: ProgramQuestion | null, open: boole
     }
   }, [key, remote])
   useLayoutEffect(() => {
-    if (!open || !active.current) return
+    if (!open || !question || !active.current) return
     // The previous view may have slept through the reply. Asking again on
     // reveal joins the same dialog when it still exists.
-    try { vscodeApi.postMessage({ programQuestion: question, ticket: active.current }) }
+    try { sendToProgram({ programQuestion: question, ticket: active.current }) }
     catch { if (key) setFallback(key) }
   }, [open, key, remote])
   return remote

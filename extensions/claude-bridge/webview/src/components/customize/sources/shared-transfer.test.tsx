@@ -126,9 +126,14 @@ it('shows the result while the directory is still being read after a transfer', 
 it('shows ongoing work in the chosen Zen chat after the quiet interval and removes it on return', async () => {
   bridge.getSourceOffer.mockResolvedValue({ left: 0, running: at })
   onePage.value = { front: true, name: 'Harbour' }
-  await show(<SourceOfferModal />)
-  expect(course()).toBeUndefined()
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 430)) })
+  vi.useFakeTimers()
+  try {
+    await act(async () => { render(<SourceOfferModal />, root) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(399) })
+    expect(course()).toBeUndefined()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  } finally { vi.useRealTimers() }
   expect(course()).toBe('1 of 2 · b')
   await act(() => { onePage.value = undefined })
   expect(course()).toBeUndefined()

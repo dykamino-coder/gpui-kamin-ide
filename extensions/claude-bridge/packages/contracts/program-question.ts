@@ -7,3 +7,8 @@ export interface ProgramQuestion {
 }
 export type QuestionEnd = 'local' | 'answered' | 'dismissed'
 export type QuestionReply = { questionEnd: QuestionEnd; ticket: string; left?: number }
+
+
+export type ProgramFrame =
+  | { programQuestion: ProgramQuestion; ticket: string }
+  | { programDialog: 'ready' | 'saving' | 'failed' | 'done'; busy?: boolean; left?: number }

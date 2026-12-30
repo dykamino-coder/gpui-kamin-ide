@@ -52,7 +52,8 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
   // One focus session spans the entire queue. Switching its head must not
   // restore/re-capture a button in the preceding dialog as the return target.
   useDialogFocus(open, dialogRef)
-  useEscapeLayer(open, escapePriority.dialog, notNow, () => dialogRef.current)
+  // A saving program dialog leaves Escape to the native recovery action.
+  useEscapeLayer(open && !(initial && saving), escapePriority.dialog, notNow, () => dialogRef.current)
 
   useLayoutEffect(() => {
     if (pendingApprovalKey) dialogRef.current?.focus()
