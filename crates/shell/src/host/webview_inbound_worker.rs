@@ -19,6 +19,7 @@ const SLOW_MS: u128 = 100;
 static UNBATCHED_LINK: Mutex<Option<u64>> = Mutex::new(None);
 
 pub(super) struct Flight {
+    pub(super) replaced: bool,
     request: kamin_ws::PendingRequest,
     link: u64,
     /// How many head jobs it carries.
@@ -166,6 +167,7 @@ fn send(address: &Address, entry: &mut Entry, generation: u64, client: &kamin_ws
         ("kamin:webview:inboundBatch", Value::Array(msgs))
     };
     entry.flight = Some(Flight {
+        replaced: false,
         request: client.request_pending_with_wake(
             method,
             vec![json!(id), msg, json!(address.0)],
@@ -222,7 +224,7 @@ fn answered(
             address.1,
             flight.count - answers.len()
         ));
-        entry.sent_on = Some(flight.link);
+        entry.sent_on = (!flight.replaced).then_some(flight.link);
     }
     // A frame the host answered late is named in the journal (page requests
     // wait for this): how long the oldest waited, and in how large a request.

@@ -2,12 +2,16 @@
 use super::*;
 use gpui::{AppContext as _, TestAppContext};
 
-#[gpui::test]
-fn panel_scale_replays_all_sessions_from_the_same_window(cx: &mut TestAppContext) {
+fn with_root(cx: &mut TestAppContext, check: impl FnOnce(&mut RootView)) {
     cx.update(gpui_component::init);
     let (tx, _rx) = smol::channel::unbounded();
     let view = cx.new(|cx| RootView::initial_state(tx, cx));
-    view.update(cx, |root, _| {
+    view.update(cx, |root, _| check(root));
+}
+
+#[gpui::test]
+fn panel_scale_replays_all_sessions_from_the_same_window(cx: &mut TestAppContext) {
+    with_root(cx, |root| {
         root.layout.sidebar_width_px = 243.;
         root.layout.right_panel_width_px = 320.;
         let beta = root.layout.clone();
@@ -21,10 +25,7 @@ fn panel_scale_replays_all_sessions_from_the_same_window(cx: &mut TestAppContext
 
 #[gpui::test]
 fn panel_scale_round_trip_preserves_original_pixels(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    let (tx, _rx) = smol::channel::unbounded();
-    let view = cx.new(|cx| RootView::initial_state(tx, cx));
-    view.update(cx, |root, _| {
+    with_root(cx, |root| {
         root.layout.sidebar_width_px = 243.;
         root.settle_panel_widths(1800.);
         root.settle_panel_widths(900.);
@@ -35,10 +36,7 @@ fn panel_scale_round_trip_preserves_original_pixels(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn panel_scale_reloads_after_drag_in_a_different_window(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    let (tx, _rx) = smol::channel::unbounded();
-    let view = cx.new(|cx| RootView::initial_state(tx, cx));
-    view.update(cx, |root, _| {
+    with_root(cx, |root| {
         root.layout.sidebar_width_px = 240.;
         root.layout.right_panel_width_px = 320.;
         root.settle_panel_widths(1200.);
@@ -56,10 +54,7 @@ fn panel_scale_reloads_after_drag_in_a_different_window(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn panel_scale_resizing_one_side_does_not_commit_the_other_floor(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    let (tx, _rx) = smol::channel::unbounded();
-    let view = cx.new(|cx| RootView::initial_state(tx, cx));
-    view.update(cx, |root, _| {
+    with_root(cx, |root| {
         root.layout.right_panel_width_px = 173.;
         root.settle_panel_widths(1800.);
         root.begin_panel_resize(900.);
@@ -71,10 +66,7 @@ fn panel_scale_resizing_one_side_does_not_commit_the_other_floor(cx: &mut TestAp
 }
 
 fn startup(cx: &mut TestAppContext, check: impl FnOnce(&mut RootView)) {
-    cx.update(gpui_component::init);
-    let (tx, _rx) = smol::channel::unbounded();
-    let view = cx.new(|cx| RootView::initial_state(tx, cx));
-    view.update(cx, |root, _| {
+    with_root(cx, |root| {
         root.layout.sidebar_width_px = 387.;
         root.layout.right_panel_width_px = 550.;
         root.layout.panel_viewport_width_px = None;

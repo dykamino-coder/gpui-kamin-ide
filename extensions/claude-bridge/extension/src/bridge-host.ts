@@ -138,6 +138,14 @@ export class BridgeHost extends BridgeHostCore {
    *  interrupt would stop a newer turn. It goes to the tab that shows its
    *  chat now. Page notices have no page any more. */
   protected override inbound(msg: InboundMessage): InboundMessage | undefined {
+    // A supervised restart can deliver an old Enter before the view even
+    // attaches. Its page checks admission and returns a missing message to
+    // the input. Never run a stale copy from the journal.
+    const authority = (msg as { nativeAuthority?: unknown } | null)?.nativeAuthority
+    if (authority && msg.kind === 'send' && msg.channel === 'pty-submit-text') {
+      const id = msg.args?.[0]
+      if (typeof id !== 'string' || this.getTabManager().getConnection(id)?.getState().authority !== authority) return undefined
+    }
     if ((msg as { __kaminReplayed?: unknown } | null)?.__kaminReplayed !== true) return msg
     if (msg.kind !== 'send' && msg.kind !== 'invoke') return undefined
     if (!REPLAYABLE_CHANNELS.has(msg.channel)) {

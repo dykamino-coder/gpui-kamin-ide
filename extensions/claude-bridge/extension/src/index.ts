@@ -144,7 +144,9 @@ export function activate(context: vscode.ExtensionContext): void {
         // A changed document is what makes the host load the page again.
         const load = (): void => {
           const html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString())
-          view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html
+          const lineage = role === "chat" && sessionsBridge.pageLineage
+          const first = lineage ? `${html}<!-- kamin-chat:${lineage} -->` : html
+          view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : first
         }
         load()
         const webview = view.webview

@@ -8,7 +8,7 @@ vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => null, setSta
 import { connectDrafts, DraftNotice, returnSubmission } from './drafts'
 import { activateSession } from './shell/session-actions'
 vi.mock('./shell/session-actions', () => ({ activateSession: vi.fn() }))
-import { bindOwnedDraft, draftOwner, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
+import { bindOwnedDraft, draftOwner, draftValue, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
 import { useInputDraft } from '../components/input-bar/useInputDraft'
 import { activeTabId, tabs } from '../signals/tabs'
 import { engineCatalogs } from '../signals/agent'
@@ -183,4 +183,45 @@ it('the reason does not hide that the draft is not saved', async () => {
   expect(notice()).toBe('Blocked by a hook.Draft could not be saved: disk full. It will be tried again. Keep this page open.')
   expect(buttons()).toEqual(['Try now'])
   unbind()
+})
+
+it('keeps the whole draft while a native host disappears during a save', async () => {
+  const id = 'typing-over-restart'
+  const message = 'abcdefghij'.repeat(12) + 'done'
+  let state = { revision: 0, value: { text: '', attachments: [] } }
+  let away = false
+  let late!: (reply: unknown) => void
+  f.invoke.mockImplementation(async (channel, _id, base, patch) => {
+    if (channel !== 'workspace:draft:update') return state
+    if (away) return new Promise(resolve => { late = resolve })
+    if (base !== state.revision) return { accepted: false, state }
+    state = { revision: base + 1, value: { ...state.value, ...patch } }
+    return { accepted: true, state }
+  })
+  connectDrafts()
+  list([id])
+  const owner = draftOwner(id)
+  const stop = bindOwnedDraft(id, () => {})
+  vi.useFakeTimers()
+  try {
+    await vi.advanceTimersByTimeAsync(100)
+    for (let i = 0; i < message.length; i++) {
+      if (i === 30) away = true
+      if (i === 74) {
+        away = false
+        const previous = state
+        window.dispatchEvent(new Event('kamin-host-replaced'))
+        await vi.advanceTimersByTimeAsync(0)
+        late({ accepted: true, state: previous })
+      }
+      writeDraft(owner, { text: draftValue(owner).text + message[i], attachments: [] })
+      await vi.advanceTimersByTimeAsync(90)
+      expect(draftValue(owner).text).toBe(message.slice(0, i + 1))
+    }
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(state.value.text).toBe(message)
+  } finally {
+    vi.useRealTimers()
+    stop()
+  }
 })

@@ -98,6 +98,42 @@ pub fn reload_on_next_html() {
     reload_set().lock().unwrap().extend(ids);
 }
 
+/// Retain only an explicitly resumable chat of this exact owner. Its HTML
+/// includes a lineage created with the tabs and recovered with them. A cold
+/// document has no target and an explicit reload changes the HTML.
+pub(crate) fn resume_chat(owner: &str, html: &str, document: &str) -> bool {
+    let id = super::webview_owner::view_id(owner);
+    if (id != CHAT_VIEW_ID && chat_of(&id).is_none()) || !html.contains("<!-- kamin-chat:") {
+        return false;
+    }
+    let target = super::webview_page::bootstrap(owner);
+    if !can_resume(owner, html, &target) {
+        return false;
+    }
+    // The same ordered pull lane as posts. This is a shell control envelope,
+    // never data from postMessage. An absent renderer takes the normal load.
+    let marker = serde_json::json!([{"resumeChat":true,"owner":owner,"document":document}]);
+    if !crate::web::deliver(&id, owner, document, marker.to_string()) {
+        return false;
+    }
+    if let Some((old, _, served)) = html_store().lock().unwrap().get_mut(owner)
+        && old == html
+    {
+        *served = target;
+        reload_set().lock().unwrap().remove(owner);
+        return true;
+    }
+    false
+}
+
+fn can_resume(owner: &str, html: &str, target: &str) -> bool {
+    html_store()
+        .lock()
+        .unwrap()
+        .get(owner)
+        .is_some_and(|(old, _, served)| old == html && !served.is_empty() && served != target)
+}
+
 /// Положить HTML вью в стор; вернуть URL для навигации.
 pub fn stage_html(view_id: &str, html: String) -> String {
     let key = crate::host::webview_owner::key(view_id);

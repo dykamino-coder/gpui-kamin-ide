@@ -7,6 +7,56 @@ use std::{
 };
 const WAIT: Duration = Duration::from_secs(60);
 
+/// Reply to each request, including the last one selected by the observer.
+fn document_host<T: Send + 'static>(
+    mut observe: impl FnMut(usize, String, Vec<serde_json::Value>) -> (T, bool) + Send + 'static,
+) -> (Arc<WsClient>, std::thread::JoinHandle<Vec<T>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket.set_read_timeout(Some(WAIT)).unwrap();
+        let mut ws = tungstenite::accept(socket).unwrap();
+        let mut seen = Vec::new();
+        loop {
+            let tungstenite::Message::Text(data) = ws.read().unwrap() else {
+                panic!("expected document request")
+            };
+            let RpcFrame::Req { id, method, params } = serde_json::from_str(&data).unwrap() else {
+                panic!()
+            };
+            let (item, done) = observe(seen.len() + 1, method, params);
+            seen.push(item);
+            let reply = RpcFrame::Res {
+                id,
+                ok: true,
+                value: None,
+                error: None,
+            };
+            ws.send(tungstenite::Message::text(
+                serde_json::to_string(&reply).unwrap(),
+            ))
+            .unwrap();
+            if done {
+                break;
+            }
+        }
+        let _ = ws.close(None);
+        seen
+    });
+    let client = Arc::new(
+        WsClient::connect(
+            port,
+            "fixture",
+            Arc::new(|_, _| {}),
+            Arc::new(|_, _, _| HostReply::Later),
+            Arc::new(|| {}),
+        )
+        .unwrap(),
+    );
+    (client, server)
+}
+
 #[gpui::test]
 fn extension_documents_coalesce_while_waiting_for_host(cx: &mut TestAppContext) {
     burst(cx, 1);
@@ -31,53 +81,17 @@ fn burst(cx: &mut TestAppContext, lines: usize) {
     let mut sync = Vec::new();
     let tab = fixture(&initial, visual);
     // Start the socket timeout only after GPUI and the editor are ready.
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
     let (seen, started) = mpsc::channel();
     let (release, gate) = mpsc::channel();
-    let server = std::thread::spawn(move || {
-        let (socket, _) = listener.accept().unwrap();
-        socket.set_read_timeout(Some(WAIT)).unwrap();
-        let mut ws = tungstenite::accept(socket).unwrap();
-        let mut versions = Vec::new();
-        while let Ok(tungstenite::Message::Text(data)) = ws.read() {
-            let RpcFrame::Req { id, method, params } = serde_json::from_str(&data).unwrap() else {
-                panic!()
-            };
-            assert_eq!(method, "kamin:doc:open");
-            let version = params[0]["version"].as_u64().unwrap();
-            versions.push(version);
-            if version == 1 {
-                seen.send(()).unwrap();
-                gate.recv_timeout(WAIT).unwrap();
-            }
-            let reply = RpcFrame::Res {
-                id,
-                ok: true,
-                value: None,
-                error: None,
-            };
-            ws.send(tungstenite::Message::text(
-                serde_json::to_string(&reply).unwrap(),
-            ))
-            .unwrap();
-            if version == 100 {
-                break;
-            }
+    let (client, server) = document_host(move |_, method, params| {
+        assert_eq!(method, "kamin:doc:open");
+        let version = params[0]["version"].as_u64().unwrap();
+        if version == 1 {
+            seen.send(()).unwrap();
+            gate.recv_timeout(WAIT).unwrap();
         }
-        let _ = ws.close(None);
-        versions
+        (version, version == 100)
     });
-    let client = Arc::new(
-        WsClient::connect(
-            port,
-            "fixture",
-            Arc::new(|_, _| {}),
-            Arc::new(|_, _, _| HostReply::Later),
-            Arc::new(|| {}),
-        )
-        .unwrap(),
-    );
     visual.update(|window, cx| {
         root.update(cx, |root, cx| {
             root.ed.editor_tabs = vec![tab];
@@ -133,45 +147,10 @@ fn extension_documents_handoff_publishes_the_survivor_before_retiring_the_previo
     let second = tab(&first.path, "surviving", visual);
     let a = first.document_owner.clone();
     let b = second.document_owner.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let server = std::thread::spawn(move || {
-        let (socket, _) = listener.accept().unwrap();
-        socket.set_read_timeout(Some(WAIT)).unwrap();
-        let mut ws = tungstenite::accept(socket).unwrap();
-        let mut seen = Vec::new();
-        for _ in 0..4 {
-            let tungstenite::Message::Text(data) = ws.read().unwrap() else {
-                panic!()
-            };
-            let RpcFrame::Req { id, method, params } = serde_json::from_str(&data).unwrap() else {
-                panic!()
-            };
-            seen.push((method, params[1].as_str().unwrap().to_owned()));
-            let reply = RpcFrame::Res {
-                id,
-                ok: true,
-                value: None,
-                error: None,
-            };
-            ws.send(tungstenite::Message::text(
-                serde_json::to_string(&reply).unwrap(),
-            ))
-            .unwrap();
-        }
-        let _ = ws.close(None);
-        seen
+    let (client, server) = document_host(|number, method, params| {
+        let owner = params[1].as_str().unwrap().to_owned();
+        ((method, owner), number == 4)
     });
-    let client = Arc::new(
-        WsClient::connect(
-            port,
-            "fixture",
-            Arc::new(|_, _| {}),
-            Arc::new(|_, _, _| HostReply::Later),
-            Arc::new(|| {}),
-        )
-        .unwrap(),
-    );
     visual.update(|_, cx| {
         root.update(cx, |root, cx| {
             root.ed.editor_tabs = vec![first];

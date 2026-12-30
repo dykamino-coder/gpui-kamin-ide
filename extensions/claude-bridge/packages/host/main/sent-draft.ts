@@ -9,6 +9,20 @@ import { sentSource } from './ipc/sent-source'
 import type { Address } from '../submission-address'
 import type { NativeSubmissions } from './native-submissions'
 
+/** A delayed POST can still follow the query from a different view. Only
+ * BridgeHost.inbound's own connection stamp can rule out that arrival. */
+export async function nativeAdmission(
+  submissions: Pick<NativeSubmissions, 'admission'>, authority: (tab: string) => string | undefined,
+  tab: string, id: string, stamp: unknown, origin: unknown,
+) {
+  if (typeof stamp !== 'string' || !stamp || typeof origin !== 'string' || !origin) return null
+  const current = authority(tab)
+  if (!current) return null
+  const live = current === stamp || (origin !== tab && authority(origin) === stamp)
+  const answer = await submissions.admission(tab, id)
+  return answer.admitted ? 'received' : live ? 'pending' : 'not-received'
+}
+
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
   submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'> & Partial<Pick<NativeSubmissions, 'delivery' | 'submitMessage'>>,

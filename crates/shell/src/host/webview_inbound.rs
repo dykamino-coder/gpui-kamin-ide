@@ -96,6 +96,8 @@ pub(crate) fn forget(owner: &str) {
     wake();
 }
 
+pub(super) use lifecycle::resumed;
+
 pub(crate) fn wake() {
     start_worker();
     let _ = WAKE.0.try_send(());
