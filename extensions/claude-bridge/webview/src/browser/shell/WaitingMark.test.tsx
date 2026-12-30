@@ -16,6 +16,7 @@ it('a chat that waits for the person has the same mark in the list and on its ta
   act(() => render(<><SessionTabs /><SessionSidebar /></>, document.body))
   const marks = (within: string) => [...document.querySelectorAll(`${within} [aria-label="Waiting for you"]`)]
   const [onTab, inList] = [marks('[role=tab]'), marks('.ws-session-row')]
+  expect(document.querySelector('.ws-status')).toBeNull()
   expect(onTab).toHaveLength(1)
   expect(onTab[0]!.closest('[role=tab]')!.textContent).toContain('asker')
   expect(inList).toHaveLength(1)

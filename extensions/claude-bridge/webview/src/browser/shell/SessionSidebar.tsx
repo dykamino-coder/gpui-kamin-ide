@@ -86,7 +86,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
           {expanded && <PastChats chats={history} row={session => <div class="ws-session-row ws-saved" key={session.conversationId}>
             <Button size="bare" class="ws-session-open" title={session.label}
               onClick={() => { void resumeSession(session.conversationId, cwd); onOpen?.() }}>
-              <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
+              <EngineIcon engine={session.engine} muted /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
               <SessionAge createdAt={session.lastActivity} />
             </Button>
             <Button size="bare" class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
