@@ -236,8 +236,10 @@ pub(crate) fn is_live() -> bool {
 }
 
 /// Погасить CEF при выходе.
-pub fn shutdown() {
-    if LIVE.swap(false, Ordering::Relaxed) {
-        exit::stop_cef();
+pub(crate) fn shutdown(save_and_stop_host: impl FnOnce() -> bool) {
+    if LIVE.swap(false, Ordering::SeqCst) {
+        exit::stop_cef(save_and_stop_host);
+    } else {
+        save_and_stop_host();
     }
 }

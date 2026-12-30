@@ -53,9 +53,9 @@ pub(crate) fn closing() {
     }
 }
 use std::time::{Duration, Instant};
-// Layout 1.5s + page worker 5s + browsers 2s + CEF log 0.5s +
-// page state 1s + host 8s + final log 0.5s = 18.5s. CefShutdown has
-// no bound (observed up to 4.4s), so allow 6.5s more including scheduling.
+// Layout 1.5s + page worker 5s + browsers 2.6s + cookies 1s +
+// page state 1s + host 8s + guarded CEF 4s + final log 0.5s.
+// A failed persistence barrier requires a normal CEF shutdown.
 const LIMIT: Duration = Duration::from_secs(25);
 const POLL: Duration = Duration::from_millis(25);
 

@@ -60,7 +60,14 @@ fn host_audit_handoff_last_pending_value_and_clear_reach_next_document() {
             "teardown":true,"clear":clear,"token":token}));
         let requests = requests.as_array().unwrap();
         let outstanding = &requests.iter().find(|r| r["url"] == "/__ipc").unwrap()["body"];
-        let handoff = &requests.iter().find(|r| r["url"] == "/__handoff").unwrap()["body"];
+        let posts: Vec<_> = requests
+            .iter()
+            .filter(|r| r["url"] == "/__handoff")
+            .collect();
+        assert_eq!(posts.len(), 2, "only the sealed token may retry");
+        assert_eq!(posts[0], posts[1], "retry preserves state and sequence");
+        // The first POST never arrived.
+        let handoff = &posts[1]["body"];
         assert!(take_completed(&id, &owner, incarnation + 1, handoff).is_none());
         let accepted = take_completed(&id, &owner, incarnation, handoff).unwrap();
         assert!((accepted.done)());

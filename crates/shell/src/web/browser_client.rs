@@ -185,7 +185,10 @@ cef::wrap_life_span_handler! {
         /// асинхронное, потому что синхронное разрешено лишь с потока CEF.
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             let Some(browser) = browser else { return };
-            super::process::exit::opened();
+            if !super::process::exit::opened(browser.identifier()) {
+                if let Some(host) = browser.host() { host.close_browser(1); }
+                return;
+            }
             let result = super::browsers::created(&self.id, self.incarnation, browser.clone());
             let Some(host) = browser.host() else { return };
             match result {
@@ -224,8 +227,8 @@ cef::wrap_life_span_handler! {
         }
 
         /// CEF закрыл браузер: выход ждёт последнего.
-        fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            super::process::exit::closed();
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser { super::process::exit::closed(browser.identifier()); }
         }
     }
 }

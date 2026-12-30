@@ -98,9 +98,12 @@
   // Seal on the renderer thread before native may replace the document. This bypasses
   // an outstanding state POST; its higher sequence makes that older POST harmless.
   window.__kaminHandoff=function(token){
-    if(sealed!==null)return;sealed=token;
+    // A lost final POST may be requested again. Re-send the same sealed
+    // snapshot and sequence, never seal a different request over this one.
+    if(sealed!==null&&sealed!==token)return;
+    if(sealed===null){sealed=token;++n}
     if(retry){clearTimeout(retry);retry=null}
-    var body=JSON.stringify({token:token,document:d,sequence:++n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
+    var body=JSON.stringify({token:token,document:d,sequence:n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
     fetch('/__handoff',{method:'POST',body:body}).catch(function(e){console.error('KaminIDE state handoff failed',e)});
   };
   window.__kaminCancelHandoff=function(token){

@@ -22,6 +22,8 @@ const { readFileSync } = require('node:fs');
     await Promise.resolve();
     api.setState(input.clear ? undefined : { text: 'last character' });
     window.__kaminHandoff(input.token);
+    window.__kaminHandoff(input.token + 1);
+    window.__kaminHandoff(input.token);
     process.stdout.write(JSON.stringify(requests));
   } else {
     const state = api.getState();
