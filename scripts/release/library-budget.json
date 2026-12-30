@@ -56,8 +56,8 @@
    "packages/client/host/tab-frame-host.ts": 3290,
    "packages/client/host/tab-hooks.ts": 3792,
    "packages/client/host/tab-parts.ts": 5782,
-   "packages/client/host/tab-session.ts": 6911,
-   "packages/client/host/tab-start.ts": 6496,
+   "packages/client/host/tab-session.ts": 7012,
+   "packages/client/host/tab-start.ts": 7514,
    "packages/client/host/tab-tools.ts": 5323,
    "packages/client/host/terminal-drawn-relay.ts": 1944,
    "packages/client/host/transcript-download.ts": 3812,
@@ -541,7 +541,7 @@
    "packages/host/main/tab-id.ts": 207,
    "packages/host/main/tab-manager.ts": 8436,
    "packages/host/main/tabs-state-store.ts": 2323,
-   "packages/host/main/tabs/account-models.ts": 2479,
+   "packages/host/main/tabs/account-models.ts": 2498,
    "packages/host/main/tabs/attach.ts": 1178,
    "packages/host/main/tabs/disconnected.ts": 1210,
    "packages/host/main/tabs/new-tab.ts": 1146,
@@ -707,10 +707,10 @@
   }
  },
  "client": {
-  "packed": 209920,
+  "packed": 210944,
   "jsGzip": 97280,
   "modules": {
-   "dist/chat-view.js": 92264,
+   "dist/chat-view.js": 93057,
    "dist/chunk-3HDBNTCH.js": 1641,
    "dist/chunk-AUBRDLAR.js": 961,
    "dist/chunk-JBLZU4WC.js": 148,
