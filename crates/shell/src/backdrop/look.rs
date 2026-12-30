@@ -60,9 +60,17 @@ impl Default for Look {
 
 impl Look {
     pub(crate) fn load() -> Self {
-        crate::layout_store::load_raw_key(KEY)
+        Self::of(crate::layout_store::load_raw_key(KEY))
+    }
+
+    fn of(saved: Option<serde_json::Value>) -> Self {
+        saved
             .and_then(|saved| serde_json::from_value(saved).ok())
             .unwrap_or_default()
+    }
+
+    pub(super) fn on_disk(layout: &serde_json::Value) -> Self {
+        Self::of(layout.get(KEY).cloned())
     }
 
     pub(crate) fn save(&self) {

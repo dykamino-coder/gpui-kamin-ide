@@ -41,7 +41,7 @@ pub fn run() {
         crate::web::shutdown(|| save_and_stop_host(layout))
     });
     crate::web::flush_startup_log(LOG_LIMIT);
-    crate::web::hurry_the_end();
+    crate::web::exit::hurry::now();
 }
 
 /// Whether all is saved. What is not is named to the person by the next start.

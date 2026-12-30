@@ -59,13 +59,16 @@ pub fn save_presets(presets: &[LayoutPreset]) {
 
 fn with_layout<T>(read: impl FnOnce(&mut Value) -> T) -> T {
     let mut known = LAYOUT.lock().unwrap_or_else(PoisonError::into_inner);
-    read(known.get_or_insert_with(|| {
-        std::fs::read(layout_path())
-            .ok()
-            .and_then(|body| serde_json::from_slice(&body).ok())
-            .filter(Value::is_object)
-            .unwrap_or_else(|| serde_json::json!({}))
-    }))
+    read(known.get_or_insert_with(on_disk))
+}
+
+/// `layout.json` as it is now, for who comes before the program may rely on it.
+pub(crate) fn on_disk() -> Value {
+    std::fs::read(layout_path())
+        .ok()
+        .and_then(|body| serde_json::from_slice(&body).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}))
 }
 
 /// Add these keys to `layout.json`; its other keys stay.

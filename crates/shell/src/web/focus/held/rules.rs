@@ -86,9 +86,10 @@ impl<K: Left> State<K> {
         self.presses.0
     }
 
-    /// The person has chosen a chat that is not there yet, or may have.
+    /// A chat is to come that is not there yet: the person has chosen it, or
+    /// may have, or the program has just started with it.
     pub(super) fn waits(&self) -> bool {
-        self.presses.0 > self.presses.1 || self.presses.0 > 0 && self.held.is_some()
+        self.presses.0 > self.presses.1 || self.held.is_some()
     }
 
     /// The press is handled: the keys since go to the chat it chose. The others

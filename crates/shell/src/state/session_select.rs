@@ -15,6 +15,8 @@ pub(crate) struct SessionSelection {
     intent: Option<(u64, String)>,
     /// The active session of the last host snapshot.
     host_active: Option<String>,
+    /// The program has just started: the keyboard is for the open chat.
+    pub(super) opening: bool,
 }
 
 impl SessionSelection {
