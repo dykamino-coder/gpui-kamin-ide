@@ -5,7 +5,9 @@ import { EventEmitter } from "./shared.js"
 import { type ClosedPage, deliverControlFrame, ownMessage } from "./webview-control-frames.js"
 import { EarlyViewMessages } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
-import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
+import { createModalPage, type ModalOptions } from "./webview-modal.js"
+import { acceptSnapshot, deliverInOrder, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
+import type { PageHost } from "./webview-page.js"
 import { createEditorPanel } from "./webview-panel.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
 import { WebviewRestoration, type ChooseLegacyOwner } from "./webview-restoration.js"
@@ -117,6 +119,12 @@ export class Webviews {
   }
 
   /** Start restoration once a renderer connects; retry failed/pending entries. */
+  /** The shell drops its modal queue with the connection. Retire its owners
+   * so waiting pages can recover locally and new requests get a new turn. */
+  disconnectModals(): void {
+    for (const panel of this.panels.values()) if (panel.modal) panel.hostDispose?.()
+  }
+
   restore(activate?: (viewType: string) => Promise<void>): void {
     this.restoration.restore(activate)
   }
@@ -240,11 +248,18 @@ export class Webviews {
   }
 
   createPanel(viewType: string, title: string, showOptions: unknown, options: CreateWebviewOptions, extensionRoot?: string, restoreState?: unknown, ownerExtId?: string) {
-    const id = idOf(++this.seq)
-    const owner = JSON.stringify(["editor", ownerExtId ?? "", this.lifetime, id, true])
-    return createEditorPanel({ posts: this.posts, workspace: this.workspace, panels: this.panels,
-      panelMeta: this.panelMeta, panelProviders: this.panelProviders, panelOwner: this.panelOwner,
-      persist: () => { this.persist() } }, id, owner, viewType, title, showOptions, options, extensionRoot, restoreState, ownerExtId)
+    const [id, owner] = this.newPage(ownerExtId)
+    return createEditorPanel(this.pageHost(), id, owner, viewType, title, showOptions, options, extensionRoot, restoreState, ownerExtId)
+  }
+  createModal(viewType: string, title: string, options: ModalOptions, extensionRoot: string | undefined, ownerExtId: string) {
+    return createModalPage(this.pageHost(), ...this.newPage(ownerExtId), viewType, title, options, extensionRoot, ownerExtId)
+  }
+  private newPage(ownerExtId = "", id = idOf(++this.seq)): [id: string, owner: string] {
+    return [id, JSON.stringify(["editor", ownerExtId, this.lifetime, id, true])]
+  }
+  private pageHost(): PageHost {
+    return { posts: this.posts, workspace: this.workspace, panels: this.panels, panelMeta: this.panelMeta,
+      panelProviders: this.panelProviders, panelOwner: this.panelOwner, persist: () => { this.persist() } }
   }
 
   /** Extensions whose package.json declares `kaminWebviewReplay`: frames their
@@ -263,17 +278,8 @@ export class Webviews {
     if (control !== undefined) return control
     return deliverOwnedMessage(this.messageOwner(), id, ownMessage(ctx, id, msg, owner), owner)
   }
-  /** A page's queued frames, in order, in one call. A frame whose delivery
-   *  threw ends the answer: it and the rest stay unanswered (sent again). */
   deliverMessages(id: string, msgs: readonly unknown[], owner?: string): boolean[] {
-    const answers: boolean[] = []
-    for (const msg of msgs) {
-      try { answers.push(this.deliverMessage(id, msg, owner)) } catch (error) {
-        console.error("[webview] delivery of a queued frame failed", error)
-        break
-      }
-    }
-    return answers
+    return deliverInOrder(msgs, msg => this.deliverMessage(id, msg, owner))
   }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */

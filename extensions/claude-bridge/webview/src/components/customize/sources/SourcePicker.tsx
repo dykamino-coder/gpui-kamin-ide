@@ -1,4 +1,6 @@
-import { ChoiceInput, TextInput } from '../../ui/Field'
+import { ChoiceInput } from '../../ui/Field'
+import field from '@kamin/bridge-ui/Field.module.css'
+import { TextInput } from '../../ui/Field'
 import type { JSX } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
@@ -18,7 +20,7 @@ function GroupHead({ group, view, busy }: { group: Group; view: SourceView; busy
   return (
     <label class={styles.head}>
       {group.items.some(canBring)
-        ? <ChoiceInput
+        ? <ChoiceInput class={field.compact}
             checked={all}
             mixed={chosen > 0 && !all}
             disabled={busy || keys.length === 0}
@@ -42,7 +44,7 @@ export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
     row?.scrollIntoView?.({ block: 'center' })
     row?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
   }, [shown])
-  const busy = !!view.progress
+  const busy = view.loading || !!view.progress
   const filters = filtersOf(items)
   const filter = filters.includes(view.filter) ? view.filter : 'all'
   const groups = GROUPS.map(group => ({

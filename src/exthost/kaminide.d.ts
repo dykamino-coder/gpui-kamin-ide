@@ -5,6 +5,8 @@
 // types. Keep it in sync with `KaminProject`/`KaminSession` in src/api/types.ts
 // and the `SessionsApi` surface.
 declare module "kaminide" {
+  import type { Uri, Webview } from "vscode"
+
   /** A project = an explicitly opened folder (null folderPath = the "No folder" bucket). */
   export interface KaminProject {
     readonly id: string
@@ -95,6 +97,39 @@ declare module "kaminide" {
   export interface OwnedMessageOptions extends TransientMessageOptions {
     owner: string
   }
+  /** API 2.6.0+. The size of a modal in CSS pixels; the program keeps it inside its window. */
+  export interface ModalSize { width: number; height: number }
+  export interface ModalOptions {
+    enableScripts?: boolean
+    localResourceRoots?: readonly Uri[]
+    /** Whether Escape and a click beside it close it. Default true. */
+    closable?: boolean
+  }
+  /** API 2.6.0+. A dialog of the whole program with a page of the extension in it: one
+   *  in the middle of the window, over everything, in every mode. The program brings
+   *  the ground, the corners, the shadow, the dimming, the keyboard and the way out;
+   *  the page brings only its content, on a transparent background.
+   *
+   *  Its page lives from the start, unseen, so it can load and measure itself. `show`
+   *  asks for its turn: one modal is on the screen at a time, the next waits, and it
+   *  appears only with a finished picture of that size. A second `show` changes the
+   *  size in one step. Closed, its page is gone; ending or reloading the extension
+   *  takes its modals with it.
+   *
+   *  `closable = false` is for a moment in which closing would lose something. If the
+   *  person tries to leave all the same, the program offers a way out of its own. */
+  export interface Modal extends Disposable {
+    readonly webview: Webview
+    readonly viewType: string
+    title: string
+    closable: boolean
+    readonly visible: boolean
+    readonly onDidChangeVisibility: Event<boolean>
+    /** `closed` by the person, `disposed` by the extension, `unshown` when it left
+     *  without having been seen, which is no answer of the person. */
+    readonly onDidDispose: Event<"closed" | "disposed" | "unshown">
+    show(size: ModalSize): void
+  }
   export interface WindowApi {
     showTransientMessage(message: string, options?: TransientMessageOptions, ...items: string[]): Promise<string | undefined>
     /** API 2.2.0+ — feature-detect. */
@@ -104,6 +139,8 @@ declare module "kaminide" {
     /** API 2.3.0+ — the paths of the files and folders on the OS clipboard, in
      *  their order; empty when it holds none. */
     readClipboardFiles?(): Promise<string[]>
+    /** API 2.6.0+ — a dialog of the program with a page of the extension. */
+    createModal?(viewType: string, title: string, options?: ModalOptions): Modal
   }
 
   export const version: string

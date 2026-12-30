@@ -11,6 +11,7 @@ import { trustedFolder } from '../catalog-icons/local'
 import { marketplaceFiles, pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { readPluginJsonAsync } from '../plugins/json-file'
 import { withSourcesLock } from '../sources/lock'
+import type { CopyReport } from '../sources/found'
 import { copyTree } from '../sources/tree'
 
 // Some catalogues have no index. Keep the same two levels the browser lists
@@ -35,7 +36,7 @@ async function describeFolders(root: string): Promise<Buffer> {
   return Buffer.from(JSON.stringify({ plugins }))
 }
 
-export async function copyCatalog(from: string, to: string, step?: (part: number) => void): Promise<boolean> {
+export async function copyCatalog(from: string, to: string, transfer?: { report: CopyReport; publish(): Promise<void> }): Promise<boolean> {
   const files = marketplaceFiles(from)
   const descriptions = new Map<string, Buffer>()
   if (!files.length) descriptions.set(PLUGIN_MARKETPLACE_CANDIDATES[0]!, await describeFolders(from))
@@ -59,7 +60,12 @@ export async function copyCatalog(from: string, to: string, step?: (part: number
       const old = path.join(to, relative)
       changed ||= !await trustedFolder(to, old) || !contents.equals(await fs.promises.readFile(old))
     }
-    if (changed) await copyTree(stage, to, { step })
+    // Even an unchanged snapshot can be newly registered. Keep a replacement
+    // reversible until the registry accepts it.
+    if (changed) await copyTree(stage, to, transfer ?? {
+      report: { step: () => {}, kept: new Set(), warn: note => console.warn(note) },
+    })
+    else await transfer?.publish()
     return changed
   } finally {
     await fs.promises.rm(stage, { recursive: true, force: true })

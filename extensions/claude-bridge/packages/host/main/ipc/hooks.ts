@@ -262,7 +262,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // Without an owner: every review that waits. With one: that review, also an answered one.
   ipcMain.handle('hooks:list-pending-plugin-approvals', (_e, owner?: string) =>
     owner ? hookApprovalOf(owner) : listPendingHookApprovals())
-  ipcMain.handle('hooks:put-off-review', (_e, owner: string, hashes: string[]) => putOffHookReview(owner, hashes))
+  ipcMain.handle('hooks:put-off-review', (_e, owner: string, hashes: string[], approved?: string[]) => putOffHookReview(owner, hashes, approved))
   ipcMain.handle('hooks:get-plugin-approval', async (_e, pluginId: string) => {
     try {
       const hashes = readJsonObject(bridgeStatePath('plugin-hook-approvals.json'))[pluginId]
@@ -274,13 +274,13 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   ipcMain.handle('hooks:set-plugin-approval', async (_e, pluginId: string, hashes: string[], seen?: SeenReview) => {
     try {
       const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
-      const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen)
+      const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen, hashes)
       await changeJsonAtomic(approvalsFile, parsed => {
         parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
         return true
       })
       announceHookReview(pluginId)
-      uploadReview(ctx, pluginId)
+      uploadReview(ctx, pluginId, seen?.program)
       return { ok: true }
     } catch (err) {
       return hookFailure(err)

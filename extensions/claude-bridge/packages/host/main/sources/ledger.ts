@@ -8,7 +8,7 @@ import { ordered } from '../sync/project-hooks'
 import { objectOf } from './found'
 
 export interface Taken { theirs: string; ours: string }
-export interface Failure { name: string; error: string; detail?: string }
+export interface Failure { name: string; error: string; detail?: string; partial?: true }
 export interface Ledger {
   taken: Record<string, Taken>
   failed: Record<string, Failure>

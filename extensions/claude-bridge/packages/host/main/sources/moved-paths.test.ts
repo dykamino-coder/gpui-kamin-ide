@@ -1,9 +1,9 @@
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { testHome } from './home.test-support'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
 import { claudeFolders } from './claude'
 import { sourcePaths } from './moved-paths'
-import { listSource, takeFromSource } from './transfer'
+import { listSource } from './transfer'
 
 const { at, put, json, states } = testHome()
 const ledInto = (value: unknown) => sourcePaths(claudeFolders()).ledInto(value)
@@ -78,4 +78,15 @@ it('says that a file of a skill names the folder of Claude Code, and copies it a
   put('.claude/commands/note.md', 'Read @~/.claude/notes.md first.')
   const { items } = await listSource('claude')
   expect(items.map(({ key, leadsBack }) => [key, leadsBack])).toEqual([['skill/guard', true], ['skill/plain', undefined], ['command/note.md', true]])
+})
+
+it('never redirects a hook to another local copy without choosing its dependency', async () => {
+  put('.claude/skills/calendar/SKILL.md', 'new')
+  put('.kbridge/skills/calendar/SKILL.md', 'different')
+  put('.claude/settings.json', { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'read ~/.claude/skills/calendar/SKILL.md' }] }] } })
+  const { items } = await listSource('claude')
+  const hook = items.find(item => item.kind === 'hook')!
+  expect(hook.description).toContain('.kbridge/skills/calendar')
+  expect((await takeFromSource('claude', [hook.key])).review).toEqual([hook.key])
+  expect((await takeFromSource('claude', items.map(item => item.key))).brought).toContain(hook.key)
 })

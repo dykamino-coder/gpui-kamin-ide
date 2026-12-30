@@ -89,6 +89,7 @@ impl RootView {
             last_mouse: (0.0, 0.0),
             last_frame_viewport: (0.0, 0.0),
             pending_html: std::collections::HashMap::new(),
+            page_windows: Default::default(),
             modal: None,
             modal_input: None,
             modal_input_sub: None,

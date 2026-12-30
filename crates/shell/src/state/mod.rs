@@ -82,6 +82,8 @@ pub mod toast_owners;
 pub mod tools;
 
 mod editor_panels;
+mod page_modal;
+mod page_windows;
 pub(crate) mod style;
 mod sync_web_visibility;
 mod webview_visibility;

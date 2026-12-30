@@ -9,8 +9,11 @@ async function toChoose(source: SourceId): Promise<SourceOffer> {
   return { left: list.items.filter(({ state }) => state === 'new').length, list }
 }
 
+const leaving = new Set<SourceId>()
+
 /** `firstUse`: this program started without anything of an earlier use. */
 export async function offerFrom(source: SourceId, firstUse = false): Promise<SourceOffer> {
+  if (leaving.has(source)) return { left: 0 }
   const { offered, left, fresh } = readLedger(source)
   const first = fresh || !usedBefore(source) || firstUse && !offered ? { fresh: true } : {}
   if (offered) return { left, ...first }
@@ -26,8 +29,12 @@ export async function offerFrom(source: SourceId, firstUse = false): Promise<Sou
 }
 
 export async function putOff(source: SourceId): Promise<void> {
-  const { left } = await toChoose(source)
-  await changeLedger(source, (ledger) => { Object.assign(ledger, { offered: true, left }) })
+  if (leaving.has(source)) return
+  leaving.add(source)
+  try {
+    const { left } = await toChoose(source)
+    await changeLedger(source, (ledger) => { Object.assign(ledger, { offered: true, left }) })
+  } finally { leaving.delete(source) }
 }
 
 /** The person does without these. A chosen hook that is missing stops the

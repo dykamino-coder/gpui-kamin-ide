@@ -45,6 +45,10 @@ async function runHook(msg: any, cwd: string | undefined, tabId: string): Promis
   const { handleMonitorTriggerCommand } = await import('../plugin-monitors')
   if (await handleMonitorTriggerCommand(tabId, String(msg.command ?? ''), msg.payload ?? {}, msg.pluginId))
     return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
+  if (msg.pluginId && !verifiedPluginRoot) {
+    const { verifyPluginCommand } = await import('../hooks/verify-codex-tool-hook')
+    verifiedPluginRoot = await verifyPluginCommand(msg, cwd)
+  }
   const { executeHook } = await import('../hooks/executor')
   return (await executeHook(msg, cwd, { verifiedPluginRoot })) as HookResult
 }

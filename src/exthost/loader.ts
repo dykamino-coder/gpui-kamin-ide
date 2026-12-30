@@ -99,7 +99,7 @@ export class ExtensionLoader {
     const extId = findOwningExtension(parentPath, this.ownerCache) ?? "unknown"
     let api = this.kaminideCache.get(extId)
     if (!api) {
-      api = createKaminideApi(this.opts.sessionsApi, this.opts.showMessage, this.opts.closeMessages, extId, this.opts.readClipboardFiles)
+      api = createKaminideApi(this.opts.sessionsApi, this.opts.showMessage, this.opts.closeMessages, extId, this.opts.readClipboardFiles, (type, title, options) => this.opts.webviews.createModal(type, title, options, this.known.get(extId)?.path, extId))
       this.kaminideCache.set(extId, api)
     }
     return api

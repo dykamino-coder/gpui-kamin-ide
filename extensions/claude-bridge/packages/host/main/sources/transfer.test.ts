@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { testHome } from './home.test-support'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
 import { withSourcesLock } from './lock'
-import { listSource, stateOf, takeFromSource } from './transfer'
+import { listSource, stateOf } from './transfer'
+import * as ledger from './ledger'
 
 const { at, put, text, json, states, keys } = testHome()
 
@@ -23,6 +24,18 @@ it.each([
   ['both', 'b', 'mine', { theirs: 'a', ours: 'a' }],
 ] as const)('says %s for %s there and %s here', (state, theirs, ours, taken) => {
   expect(stateOf({ theirs, ours }, taken)).toBe(state)
+})
+
+it('keeps a confirmed copy when the final history write fails', async () => {
+  put('.claude/skills/review/SKILL.md', 'Read it.')
+  const write = ledger.changeLedger
+  const history = vi.spyOn(ledger, 'changeLedger').mockImplementationOnce(write)
+    .mockRejectedValueOnce(Object.assign(new Error('Disk full'), { code: 'ENOSPC' }))
+  try {
+    const result = await takeFromSource('claude', ['skill/review'])
+    expect(text('.kbridge/skills/review/SKILL.md')).toBe('Read it.')
+    expect(result).toMatchObject({ brought: ['skill/review'], failed: [], warning: expect.stringContaining('history') })
+  } finally { history.mockRestore() }
 })
 
 it('lists what Claude Code has and brings nothing by itself', async () => {
@@ -213,4 +226,30 @@ it('tells how much of a large thing is there, and leaves nothing behind when a f
   expect(failed).toEqual([{ key: 'skill/other', name: 'other', error: 'unreadable' }])
   expect(fs.readdirSync(at('.kbridge/incoming'))).toEqual([])
   expect(fs.existsSync(at('.kbridge/skills/other'))).toBe(false)
+})
+
+it('binds the choice to the source and local connector even under a stable key', async () => {
+  const { takeFromSource: take } = await import('./transfer')
+  const old = { command: 'sample-A' }
+  put('.claude.json', { mcpServers: { calendar: old } })
+  const { revisions } = await listSource('claude')
+  const key = 'connector/calendar'
+  put('.claude.json', { mcpServers: { calendar: { command: 'sample-B' } } })
+  expect((await take('claude', [key], undefined, revisions)).review).toEqual([key])
+  put('.claude.json', { mcpServers: { calendar: old } })
+  put('.kbridge/mcp.json', { mcpServers: { calendar: { command: 'keep-local' } } })
+  expect((await take('claude', [key], undefined, revisions)).review).toEqual([key])
+  expect((await take('claude', [key])).brought).toEqual([])
+  expect(json('.kbridge/mcp.json').mcpServers.calendar.command).toBe('keep-local')
+})
+
+it('rechecks the connector inside the write transaction', async () => {
+  const { takeFromSource: take } = await import('./transfer')
+  put('.claude.json', { mcpServers: { calendar: { command: 'sample' } } })
+  const { revisions } = await listSource('claude')
+  const result = await take('claude', ['connector/calendar'], ({ done }) => {
+    if (!done) put('.kbridge/mcp.json', { mcpServers: { calendar: { command: 'keep-local' } } })
+  }, revisions)
+  expect(result.brought).toEqual([])
+  expect(json('.kbridge/mcp.json').mcpServers.calendar.command).toBe('keep-local')
 })

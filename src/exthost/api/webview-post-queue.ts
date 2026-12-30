@@ -11,7 +11,7 @@ interface Post extends PostTarget {
   done: Promise<boolean>
   timer: ReturnType<typeof setTimeout>
 }
-interface Barrier { after: number; bytes: number; run: () => unknown; waiting?: boolean }
+interface Barrier { terminal?: boolean; after: number; bytes: number; run: () => unknown; waiting?: boolean }
 const MAX_MESSAGE_BYTES = 1_048_576
 const MAX_PENDING_BYTES = 16_777_216
 const MAX_OWNER_BYTES = 4_194_304
@@ -188,7 +188,7 @@ export class WebviewPostQueue {
 
   /** Extension controls wait for preceding posts of this recipient only.
    * A deadline releases uncertain posts; neither a neighbor nor the host waits. */
-  broadcastAfterPosts(channel: string, payload: unknown): void {
+  broadcastAfterPosts(channel: string, payload: unknown, terminal = false): void {
     const address = payload as { id?: string; owner?: string } | null
     const owner = address?.owner ?? address?.id
     if (!owner) { this.broadcast(channel, payload); return }
@@ -196,12 +196,16 @@ export class WebviewPostQueue {
     // Controls have their own per-item ceiling: HTML is not a postMessage body.
     const wire = JSON.stringify(payload)
     const bytes = Buffer.byteLength(wire, "utf8")
-    if (bytes > MAX_CONTROL_BYTES || !this.hasCapacity(owner, bytes)) {
+    // A modal has one terminal frame. It must remain ordered, even when a
+    // different page consumes all post slots. Limit the extra state updates.
+    const reserved = channel === "kamin:webview:modal" && bytes <= 4096 &&
+      this.pending.size + this.controlCount < MAX_PENDING_POSTS + 32
+    if (bytes > MAX_CONTROL_BYTES || !(terminal || reserved || this.hasCapacity(owner, bytes))) {
       throw new RangeError("KaminIDE webview publication capacity exceeded")
     }
     const snapshot: unknown = JSON.parse(wire)
     const barriers = this.barriers.get(owner) ?? []
-    barriers.push({ after: this.sequence, bytes, run: () => this.broadcast(channel, snapshot) })
+    barriers.push({ terminal, after: this.sequence, bytes, run: () => this.broadcast(channel, snapshot) })
     this.controlBytes += bytes
     this.controlCount++
     this.barriers.set(owner, barriers)
@@ -225,6 +229,7 @@ export class WebviewPostQueue {
             if (this.barriers.get(owner)?.[0] !== barrier) return
             barrier.waiting = false
             if (accepted === false) { this.blocked.add(owner); this.retry(); return }
+            if (barrier.terminal) this.documents.delete(owner)
             barriers.shift(); this.controlBytes -= barrier.bytes; this.controlCount--
             this.release(owner)
           }, (error: unknown) => {
@@ -234,6 +239,7 @@ export class WebviewPostQueue {
           })
           break
         }
+        if (barrier.terminal) this.documents.delete(owner)
         barriers.shift()
         this.controlBytes -= barrier.bytes
         this.controlCount--

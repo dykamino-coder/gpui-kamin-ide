@@ -1,8 +1,10 @@
 import { ChoiceInput } from '../../ui/Field'
+import field from '@kamin/bridge-ui/Field.module.css'
 import type { JSX } from 'preact'
 import type { SourceInfo, SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { Button } from '../../ui/Button'
-import { canBring, notesOf, stateName } from './source-choice'
+import { formatReviewText } from '../hooks/hook-approval-display'
+import { canBring, notesOf, sourceName, stateName } from './source-choice'
 import styles from './Sources.module.css'
 
 interface Props {
@@ -24,23 +26,25 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
     <div class={styles.row} data-source-item={item.key}>
       <label class={styles.choice}>
         {canBring(item)
-          ? <ChoiceInput
+          ? <ChoiceInput class={field.compact}
               checked={chosen || !!needs}
               disabled={busy || (!!needs && !chosen)}
               onChange={event => onChoose(event.currentTarget.checked)}
             />
           : <i class={`fas ${item.state === 'same' ? 'fa-check' : 'fa-minus'} ${styles.mark}`} aria-hidden="true" />}
         <span class={styles.text}>
-          <span class={styles.name}>{item.name}</span>
-          {item.description && <span class={item.kind === 'hook' ? styles.command : styles.desc} title={item.description}>{item.description}</span>}
-          {notes.length > 0 && <span class={styles.notes}>{notes.join(' · ')}</span>}
-          {item.error && <span class={styles.failure}>Was not brought: {item.error}</span>}
+          <span class={styles.name}>{sourceName(item)}</span>
+          {item.description && <span class={item.kind === 'hook' ? styles.command : styles.desc} title={item.description}>{formatReviewText(item.description)}</span>}
+          {notes.length > 0 && <span class={styles.notes}>{notes.map(formatReviewText).join(' · ')}</span>}
+          {item.error && <span class={styles.failure}>{item.partial ? 'Partly brought' : 'Was not brought'}: {item.error}</span>}
           {item.detail && <span class={styles.detail}>{item.detail}</span>}
           {refused && <span class={styles.failure} role="alert">Could not be given up: {refused}</span>}
         </span>
       </label>
       {stateName(item) && <span class={styles.state}>{stateName(item)}</span>}
-      {item.error && <Button class={styles.leave} disabled={busy} onClick={onLeave} title="KBridge does without it and no longer reports it">Don't bring</Button>}
+      {item.error && <Button class={styles.leave} disabled={busy} onClick={onLeave} title={item.partial ? 'Keep the saved changes and dismiss this notice' : 'KBridge does without it and no longer reports it'}>
+        {item.partial ? 'Dismiss' : "Don't bring"}
+      </Button>}
     </div>
   )
 }

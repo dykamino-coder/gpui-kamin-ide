@@ -7,6 +7,7 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, value: &Value) -> b
     if !matches!(
         channel,
         "kamin:webview:create"
+            | "kamin:webview:modal"
             | "kamin:webview:html"
             | "kamin:webview:title"
             | "kamin:webview:reveal"
@@ -22,7 +23,9 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, value: &Value) -> b
         return true;
     };
     if channel == "kamin:webview:create" {
-        if value["kind"] != "editor" || !super::webview_page::register_editor(id, owner) {
+        if !matches!(value["kind"].as_str(), Some("editor" | "modal"))
+            || !super::webview_page::register_editor(id, owner)
+        {
             return true;
         }
         super::webview_state::bind(owner, value["provider"].as_str().unwrap_or("anonymous"));
@@ -50,7 +53,10 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, value: &Value) -> b
             crate::host::webview_documents::stage_html(owner, html);
         }
         "kamin:webview:create" | "kamin:webview:options" => {
-            super::webview_page::grant(owner, roots)
+            super::webview_page::grant(owner, roots);
+            if value["kind"] == "modal" {
+                super::webview_page::mark_modal(owner);
+            }
         }
         "kamin:webview:dispose" => close(id),
         _ => {}
@@ -62,6 +68,14 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, value: &Value) -> b
 pub(crate) fn close(id: &str) {
     let owner = super::webview_owner::key(id);
     VIEW_STATES.lock().unwrap().remove(&owner);
+    // У одноразового диалога нет повторного resolve. Ожидание снимка
+    // от уже скрытой страницы может навсегда удержать её renderer.
+    if super::webview_page::is_modal(id) {
+        crate::web::modal::dispose(id, &owner);
+        crate::host::webview_documents::drop_html(&owner);
+        super::webview_state::forget(&owner);
+        return;
+    }
     crate::web::dispose_then(id, move || {
         crate::host::webview_documents::drop_html(&owner);
         super::webview_state::forget(&owner);

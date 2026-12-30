@@ -59,6 +59,7 @@ pub struct RootView {
     /// HTML, пришедший до создания вебвью (гонка): viewId → html.
     pub pending_html: std::collections::HashMap<String, String>,
     /// Активная модалка-оверлей (confirm/prompt), None = закрыта.
+    pub(super) page_windows: super::page_windows::PageWindows,
     pub modal: Option<Modal>,
     /// Инпут prompt-модалки.
     pub modal_input: Option<gpui::Entity<gpui_component::input::InputState>>,

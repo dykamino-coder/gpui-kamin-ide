@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { listSource } from './transfer'
+import { listSource, takeFromSource } from './transfer'
 
 /** A person's home folder that lives as long as one test. There is a space in
  *  it, as in the name of many people. */
@@ -39,4 +39,10 @@ export function testHome() {
       return (await listSource('claude')).items.filter(({ kind, name }) => wanted(`${kind} ${name}`)).map(({ key }) => key)
     },
   }
+}
+
+export async function takeListed(source: Parameters<typeof takeFromSource>[0], keys: readonly string[],
+  progress?: Parameters<typeof takeFromSource>[2]) {
+  const { revisions } = await listSource(source)
+  return takeFromSource(source, keys, progress, revisions)
 }

@@ -2,6 +2,7 @@ import modal from '@kamin/bridge-ui/Modal.module.css'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList } from '@kamin/bridge-contracts/extension-source'
+import { programDialog, tellDialog, useProgramQuestion } from '../../../lib/program-question'
 import { useBridge } from '../../../hooks/useBridge'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
@@ -9,7 +10,9 @@ import { Button } from '../../ui/Button'
 import { SourcePicker } from './SourcePicker'
 import { SourceSummary } from './SourceSummary'
 import { Outcome, SourceTransferBar } from './SourceTransferBar'
-import { count, runsByItself, wasInUse } from './source-choice'
+import { QuestionHeader, useQuestionSize } from '../Question'
+import q from '../Question.module.css'
+import { count, needsChoice, wasInUse } from './source-choice'
 import { useSource } from './useSource'
 import styles from './SourceOffer.module.css'
 
@@ -26,31 +29,51 @@ export interface SourceQuestion {
  *  `onClose(left)`: how many things were put off. `open`: it stands here now; closed,
  *  it keeps what is selected. `onWork`: its transfer runs or has just ended, and is
  *  seen to the end where it was begun. `choosing`: it was opened to choose. */
-export function SourceOfferDialog({ from, list, fresh, open = true, choosing = false, onWork, onClose }: SourceQuestion & {
+interface Props extends SourceQuestion {
   open?: boolean
   choosing?: boolean
   onWork?: (working: boolean) => void
   onClose: (left: number) => void
-}): JSX.Element | null {
+}
+
+/** Only the page presenting the list subscribes to its changes and reloads it. */
+export function SourceOfferDialog(props: Props): JSX.Element | null {
+  const { from, choosing, onClose, list } = props
+  const remote = useProgramQuestion({ kind: 'source', id: from.id, requested: !!choosing }, props.open !== false,
+    reply => onClose(reply.left ?? list.items.filter(item => item.state === 'new').length))
+  return remote ? null : <Offer {...props} />
+}
+
+function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClose }: Props): JSX.Element | null {
   const bridge = useBridge()
-  const view = useSource(from, list, wasInUse)
+  const view = useSource(from, list, item => wasInUse(item) && !needsChoice(item))
   const dialog = useRef<HTMLDivElement>(null)
-  const head = useRef<HTMLElement>(null)
+  const head = useRef<HTMLDivElement>(null)
   const told = useRef<HTMLDivElement>(null)
   // What was offered stays on the plate while it comes and after.
-  const [offered] = useState(() => list.items.filter(wasInUse))
-  const [picking, setPicking] = useState(choosing || !offered.length)
-  const { result, progress, chosen, needed } = view
-  const decided = !!result?.brought.length
-  const working = !!progress || !!result
-  useEffect(() => { onWork?.(working) }, [working])
-  // In a low window what is told now may stand over or under the edge: the end stands on top, a failure below.
-  useEffect(() => { if (working) (result && !result.failed.length ? head : told).current?.scrollIntoView({ block: 'nearest' }) }, [!progress, result])
+  const selected = () => view.items.filter(({ key }) => view.chosen.has(key) || view.needed.has(key))
+  const [offered, setOffered] = useState(selected)
+  const [picking, setPicking] = useState(choosing || !list.items.some(wasInUse))
+  const review = view.items.filter(item => wasInUse(item) && needsChoice(item) && !view.chosen.has(item.key))
+  const { result, progress } = view
+  const partial = result?.failed.some(item => item.partial)
+  const decided = !!result?.brought.length || partial
+  const working = !!progress || !!result || !!view.uncertain
+  useEffect(() => {
+    onWork?.(working)
+    if (programDialog) tellDialog('working', { busy: working })
+  }, [working])
+  // In a small window scroll to a failure, otherwise to the current step.
+  useEffect(() => {
+    if (view.showProgress || result) (result?.failed.length ? told : head).current?.scrollIntoView({ block: 'nearest' })
+  }, [view.showProgress, result])
+  useQuestionSize(dialog, open, picking ? 'list' : 'summary')
   useDialogFocus(open, dialog)
-  const back = picking && !choosing && offered.length > 0 && !working
+  const back = picking && !choosing && list.items.some(wasInUse) && !working
   useEscapeLayer(open, escapePriority.dialog, () => { if (back) leave(); else void close() }, () => dialog.current)
 
   function leave(): void {
+    setOffered(selected())
     setPicking(false)
     dialog.current?.focus()
   }
@@ -62,24 +85,29 @@ export function SourceOfferDialog({ from, list, fresh, open = true, choosing = f
 
   async function close(): Promise<void> {
     if (progress || decided) return onClose(0)
-    onClose(view.items.filter(({ state }) => state === 'new').length)
-    try { await bridge.putOffSource(from.id) } catch { /* it is asked again at the next start */ }
+    const left = view.items.filter(({ state }) => state === 'new').length
+    if (programDialog) return tellDialog('later', { left })
+    void bridge.putOffSource(from.id).catch(() => {})
+    onClose(left)
   }
 
   if (!open) return null
-  const taken = offered.filter(({ key }) => chosen.has(key) || needed.has(key)).length
-  const off = list.items.some(({ state, off }) => state === 'new' && off)
-  const differ = list.items.filter(({ state }) => state === 'changed' || state === 'both' || state === 'kept').length
+  const replaces = offered.some(({ state }) => state === 'kept' || state === 'both' || state === 'changed')
+  const skipped = list.items.filter(item => !view.chosen.has(item.key) && !view.needed.has(item.key))
+  const off = skipped.some(({ state, off }) => state === 'new' && off)
+  const differ = skipped.filter(({ state }) => state === 'changed' || state === 'both' || state === 'kept').length
   const came = result?.brought.length ?? 0
   const lost = result?.failed.length ?? 0
-  const title = progress ? `Bringing your setup from ${from.name}`
+  const signedOut = result && offered.some(item => item.signInAgain && result.brought.includes(item.key))
+  const title = view.showProgress ? `Bringing your setup from ${from.name}`
+    : view.uncertain || partial ? `Review your import from ${from.name}`
     : lost ? `${count(lost, 'item')} from ${from.name} ${lost === 1 ? 'was' : 'were'} not brought`
       : result ? `Your setup from ${from.name} is here` : `Bring your setup from ${from.name}?`
-  const notNow = <Button variant="ghost" onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
+  const notNow = <Button disabled={!!progress} onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
   return (
-    <div class={modal.overlay}>
+    <div class={modal.overlay} onClick={event => { if (event.target === event.currentTarget) void close() }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1}
-        class={[modal.modal, styles.dialog, picking && styles.picking].filter(Boolean).join(' ')}>
+        class={[modal.modal, q.sheet, picking && styles.picking].filter(Boolean).join(' ')}>
         {picking
           ? (
             <>
@@ -87,7 +115,7 @@ export function SourceOfferDialog({ from, list, fresh, open = true, choosing = f
                 {back && <Button size="icon" variant="ghost" icon="fa-arrow-left" aria-label="Back" data-tooltip="Back" onClick={leave} />}
                 <div>
                   <h2 id="source-offer-title">Choose what to bring from {from.name}</h2>
-                  <p>It is copied to ~/.kbridge. {from.folder} stays as it is.</p>
+                  <p>KBridge copies your selection to ~/.kbridge. Your originals stay in {from.folder}.</p>
                 </div>
               </header>
               <SourcePicker view={view} />
@@ -96,36 +124,39 @@ export function SourceOfferDialog({ from, list, fresh, open = true, choosing = f
           )
           : (
             <>
-              <div class={styles.body}>
-                <header ref={head} class={styles.head}>
-                  <h2 id="source-offer-title">{title}</h2>
-                  <p>
-                    {result
-                      ? came ? `${count(came, 'item')} ${came === 1 ? 'was' : 'were'} brought and ${came === 1 ? 'works' : 'work'} here now.` : 'What is here is as it was before.'
-                      : fresh
-                        ? `What you have in ${from.name} can work here too. It is copied, and ${from.name} stays as it is.`
-                        : `Until now it was used straight from ${from.name}. Now KBridge keeps copies of its own, and ${from.name} stays as it is.`}
-                  </p>
-                </header>
-                <SourceSummary items={offered} disabled={working} onOpen={choose} />
+              <div class={q.body}>
+                <div ref={head} class={styles.summary}>
+                  <QuestionHeader id="source-offer-title" title={title}
+                    icon={lost || view.uncertain ? 'fa-triangle-exclamation' : result ? 'fa-check' : 'fa-download'}>
+                    {view.showProgress ? 'You can close this window and keep working.'
+                      : view.uncertain ? 'Check which items are already in KBridge before trying again.'
+                      : result ? came ? `${count(came, 'item')} ${came === 1 ? 'was' : 'were'} copied to KBridge.` : 'Check the items below before trying again.'
+                        : offered.length || review.length ? `KBridge copies only your selection. Your originals stay in ${from.name}.`
+                          : 'Choose the items you want to copy into KBridge.'}
+                  </QuestionHeader>
+                </div>
+                {!!offered.length && <SourceSummary items={result ? offered.filter(item => result.brought.includes(item.key)) : offered}
+                  disabled={working} onOpen={choose} />}
+                {!working && review.length > 0 && <>
+                  <p class={styles.review}>Not selected. Review these items individually before bringing them.</p>
+                  <SourceSummary items={review} disabled={false} onOpen={choose} />
+                </>}
                 <div ref={told} class={styles.after}>
-                  <div class={working ? styles.said : undefined}>
-                    {(off || differ > 0) && (
-                      <p>
-                        {off && `What is turned off in ${from.name} is left out. `}
-                        {differ > 0 && `${count(differ, 'item')} you already have here in another version ${differ === 1 ? 'stays' : 'stay'} as before.`}
-                      </p>
-                    )}
-                    <p>{fresh ? 'If not now, nothing is copied.' : 'If not now, all this stops working here.'} You can bring it any time in Customize{'\u00a0→\u00a0'}Sources.</p>
-                  </div>
-                  {progress && <p>This can take a few minutes. You can close this window and go on working: it goes on, and you are told when all is here.</p>}
-                  {result && <Outcome view={view} told onShow={choose} />}
+                  <p class={view.showProgress || result ? styles.said : undefined}>
+                    {replaces && 'Your selection replaces existing versions in KBridge. '}
+                    {off && `Disabled items in ${from.name} are skipped. `}
+                    {differ > 0 && `${count(differ, 'existing version')} will be kept. `}
+                    {!fresh && 'KBridge now uses its own copies. Items you skip will stop working here. '}
+                    You can bring more later in Customize{'\u00a0→\u00a0'}Sources.
+                  </p>
+                  {view.showProgress && <p>KBridge will notify you when the transfer finishes.</p>}
+                  {result && !lost && !signedOut
+                    && <p>Review your setup or bring more items in Customize → Sources.</p>}
+                  <Outcome view={view} told onShow={choose} />
                 </div>
               </div>
-              {offered.some(runsByItself) && <p class={[styles.trust, working && styles.said].filter(Boolean).join(' ')}>Hooks run commands on this computer by themselves: bring them only if you trust them.</p>}
-              <SourceTransferBar view={view} outcome={false} onBring={() => void view.take(view.keys)} onDone={() => void close()} onLeave={() => void close()}
-                label={taken === offered.length ? 'Bring everything' : undefined}
-                start={<Button variant="ghost" class={styles.start} onClick={() => { choose(); dialog.current?.focus() }}>Choose…</Button>}>{notNow}</SourceTransferBar>
+              <SourceTransferBar view={view} class={q.footer} outcome={false} onBring={() => void view.take(view.keys)} onDone={() => void close()} onLeave={() => void close()}
+                start={<Button variant="ghost" disabled={!!progress} class={q.start} onClick={() => { choose(); dialog.current?.focus() }}>Choose items…</Button>}>{notNow}</SourceTransferBar>
             </>
           )}
       </div>

@@ -8,7 +8,7 @@ function Summary({ handler }: { handler: ApprovalHandler }): JSX.Element {
   const summary = handlerSummary(handler)
   const [head, tail] = handlerTypeLabel(handler) === 'command' ? splitSummary(summary) : [summary, '']
   return (
-    <div
+    <span
       title={summary}
       style="display:flex;align-items:flex-start;margin-top:2px;min-width:0;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-secondary)"
     >
@@ -23,7 +23,7 @@ function Summary({ handler }: { handler: ApprovalHandler }): JSX.Element {
           {tail}
         </span>
       )}
-    </div>
+    </span>
   )
 }
 
@@ -33,7 +33,7 @@ export function HookSummaryLine({ handler, event }: { handler: ApprovalHandler; 
   return (
     <>
       <Summary handler={handler} />
-      {notRun && <div data-not-run style="margin-top:2px;font-size:var(--fs-xs);color:var(--accent-orange)">{notRun}</div>}
+      {notRun && <span data-not-run style="display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--accent-orange)">{notRun}</span>}
     </>
   )
 }

@@ -4,9 +4,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { userSettingsText } from '../hooks/user-hooks'
 import { resetSyncTimers, syncUserData } from '../sync/sync-client'
-import { testHome } from './home.test-support'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
 import { offerFrom } from './offer'
-import { foundSources, listSource, takeFromSource } from './transfer'
+import { foundSources, listSource } from './transfer'
 
 const { at, put, text, json } = testHome()
 const windows = process.platform === 'win32'

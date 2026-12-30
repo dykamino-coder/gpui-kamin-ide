@@ -71,6 +71,7 @@ pub(crate) mod inline_name;
 pub mod layout_popover;
 pub mod logs_panel;
 pub mod modal;
+pub(crate) mod page_modal;
 pub mod panel_placeholder;
 pub mod panels;
 pub(crate) mod picker_hide;

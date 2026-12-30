@@ -155,3 +155,17 @@ fn a_page_whose_document_was_turned_away_is_replaced() {
         webview_editor::close(editor.id);
     }
 }
+
+#[test]
+fn page_modal_close_does_not_wait_for_a_snapshot_from_a_hidden_renderer() {
+    let _serial = view_resolution::serial_test();
+    let _cef = super::super::input::test_dispatch::capture();
+    let dialog = Editor::new("page-modal-ephemeral");
+    webview_page::mark_modal(&dialog.owner);
+    webview_editor::close(dialog.id);
+    assert!(!pending(dialog.id));
+    assert!(!super::super::browsers::exists(dialog.id));
+    assert!(!webview_documents::has_html(&dialog.owner));
+    assert!(webview_page::editor_owner(dialog.id).is_none());
+    assert!(!webview_page::retained(dialog.id));
+}

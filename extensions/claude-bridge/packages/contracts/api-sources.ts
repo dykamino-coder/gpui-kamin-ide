@@ -7,7 +7,7 @@ export interface SourcesApi {
   /** Reads the folder of that program. */
   listSource(source: SourceId): Promise<SourceList>
   /** Brings the items with these keys, in place of Bridge's own; no others. */
-  takeFromSource(source: SourceId, keys: string[]): Promise<SourceTransfer>
+  takeFromSource(source: SourceId, keys: string[], selection: import('./extension-source').SourceSelection): Promise<SourceTransfer>
   /** Gives up items whose transfer failed: they are no longer missed. */
   leaveInSource(source: SourceId, keys: string[]): Promise<void>
   /** Reads the folder of that program until the person has decided once. */
