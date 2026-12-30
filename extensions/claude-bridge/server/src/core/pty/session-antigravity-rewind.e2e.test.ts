@@ -130,6 +130,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
               {
                 type: 'session:created',
                 reattached: true,
+                engine: 'antigravity',
               },
             )
             expect(await resumed.next(final)).toMatchObject({

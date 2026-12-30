@@ -83,7 +83,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       resumed = await Client.open(port)
       resumed.send({ type: 'session:resume', token: 'tok-a', conversationId, codexHookProtocol: 1, protocolVersion: 1 })
       const created = await resumed.next((f) => f.type === 'session:created')
-      expect(created.reattached).toBe(true)
+      expect(created).toMatchObject({ reattached: true, engine: 'antigravity' })
       await resumed.output('turn-end tool read')
       const { sessionCliControl } = await import('./session-cli-control')
       await expect.poll(() => sessionCliControl(own.session)?.liveWork(), { timeout: 60_000 }).toBeNull()

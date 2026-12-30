@@ -65,6 +65,7 @@ it.each(ENGINES)(
     const before = await openTab(engine)
     await vi.waitFor(() => expect(before.getExtendedState().status).toBe('authenticated'), 20_000)
     const session = getSession(before.getExtendedState().sessionId!)!
+    expect(session.engine).toBe(engine)
     const history = ['one', 'two', 'three', 'four']
     for (const word of history) {
       ask(before, engine, word)
@@ -91,6 +92,7 @@ it.each(ENGINES)(
     const after = await openTab(engine, conversationId)
     await vi.waitFor(() => expect(uuids(after.getChatEntries())).toEqual(uuids(file())), 20_000)
     expect(after.getExtendedState().sessionId).toBe(session.id)
+    expect(after.getEngine()).toBe(engine)
     // What comes next goes on top of it.
     ask(after, engine, 'later')
     await vi.waitFor(() => expect(answered(after.getChatEntries(), ['later'])).toEqual(['later']), 20_000)

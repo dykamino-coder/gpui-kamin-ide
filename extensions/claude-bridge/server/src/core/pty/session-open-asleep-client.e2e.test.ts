@@ -112,7 +112,7 @@ it.each([
 
     if (act === 'permission change') tab.setPermissionMode('readOnly')
     else tab.reconnect()
-    await vi.waitFor(async () => expect(await sessions()).toHaveLength(1), 30_000)
+    await vi.waitFor(async () => expect((await sessions()).map((s) => s.engine)).toEqual([engine]), 30_000)
   },
   90_000,
 )

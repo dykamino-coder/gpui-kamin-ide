@@ -11,10 +11,11 @@ import { antigravityInputGrammar } from './antigravity-permission-mode'
 // opens between turns (Claude's /mcp, agy's panels) holds the chat busy, and
 // Escape from the console closes it; from the chat it sent Ctrl+C, which left
 // the dialog open and the chat busy.
-function fixture() {
+function fixture(engine: PtySession['engine'] = 'claude') {
   const write = vi.fn()
   const session = {
     id: 'escape',
+    engine,
     state: 'running',
     pty: { write, onData: vi.fn(() => ({ dispose() {} })) },
     ws: { readyState: 1, bufferedAmount: 0, send: () => {} },
@@ -70,7 +71,7 @@ describe('Stop or Escape from the chat while a CLI dialog holds it', () => {
 
   it('closes an Antigravity panel shown on its screen between turns the same way', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
-    const f = fixture()
+    const f = fixture('antigravity')
     const screen = new TerminalInputScreen(antigravityInputGrammar)
     const control = new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen, holdQueue: true })
     try {
@@ -96,10 +97,11 @@ describe('Stop or Escape from the chat while a CLI dialog holds it', () => {
       '/mcp after a resize',
       'MCP Servers\r\n  ✓ bridge  Tools: Read\r\n\r\nKeyboard: ↑/↓ Navigate  enter Actions  esc Exit',
     ],
+    ['a picker under the editor', '────────\r\n> \r\n────────\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel'],
     ['a scrolled view', 'Tools of bridge\r\n  Read\r\n↑/↓ Scroll  esc Close'],
   ])('recognises the Antigravity %s as a panel the chat can close', async (_name, painted) => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
-    const f = fixture()
+    const f = fixture('antigravity')
     const screen = new TerminalInputScreen(antigravityInputGrammar)
     const control = new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen, holdQueue: true })
     try {
@@ -118,7 +120,7 @@ describe('Stop or Escape from the chat while a CLI dialog holds it', () => {
 
   it('leaves a picker painting without its selected row to the navigation that opened it', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
-    const f = fixture()
+    const f = fixture('antigravity')
     const screen = new TerminalInputScreen(antigravityInputGrammar)
     const control = new SessionCliControl(f.session, undefined, undefined, { inputScreen: screen, holdQueue: true })
     try {

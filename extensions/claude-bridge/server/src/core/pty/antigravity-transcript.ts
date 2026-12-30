@@ -11,6 +11,7 @@ import { AntigravityProjectionLog } from './antigravity-projection-log'
 import { repairProjection } from './antigravity-projection-repair'
 import { migrateSource, type Replay } from './antigravity-source-migration'
 import { projectStep, type AntigravityEntry, type StepContext } from './antigravity-step-entries'
+import { retainPendingCalls } from './antigravity-results'
 import { StepLedger } from './antigravity-step-ledger'
 import { AntigravityStepStream } from './antigravity-step-stream'
 import type { PersonWaits } from './person-waits'
@@ -193,8 +194,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
         if (fork) this.fork(index, known.parent)
         else if (old) this.fork(index, old.parent)
         else {
-          this.cursor.calls = []
-          this.cursor.gaps = []
+          retainPendingCalls(this.cursor, this.ledger)
           if (known) return
         }
       }
