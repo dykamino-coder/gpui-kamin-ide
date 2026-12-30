@@ -33,6 +33,15 @@ const button = () => root.querySelector<HTMLButtonElement>('button')
 beforeEach(() => { activeTabId.value = 'tab' })
 afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); submitText.mockClear() })
 
+it('offers Retry through an engine stop, but never through a submitted quote of one', () => {
+  const aborted = row('user', 'marker', '<turn_aborted>interrupted</turn_aborted>')
+  show([cut[0]!, aborted, notice])
+  expect(button()?.textContent).toBe('Retry')
+  show([cut[0]!, { ...aborted, submissionId: 'actual-input' }, notice])
+  expect(button()).toBeNull()
+  expect(submitText).not.toHaveBeenCalled()
+})
+
 it('sends the message of the cut turn with its attachments on a click, once', () => {
   show(cut)
   expect(submitText).not.toHaveBeenCalled()
