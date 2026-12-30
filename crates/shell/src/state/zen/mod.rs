@@ -22,7 +22,7 @@ use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;
 use stay::Arrival;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use wheel::Turn;
 
@@ -50,11 +50,8 @@ pub(crate) struct Zen {
     typing: Option<String>,
     /// Its page, and since when that is loaded.
     drawn: Option<(String, Instant)>,
-    arrival: Arrival,
-    /// All pages that were missing have drawn something since.
-    loaded: Option<Instant>,
-    /// The chats that were missing when the person came: they come together.
-    late: Vec<String>,
+    /// Only views still opening or fading into place.
+    late: HashMap<String, Arrival>,
     /// The pages whose chats are there.
     there: HashSet<String>,
     left: Option<Instant>,
@@ -72,11 +69,6 @@ impl Zen {
             console: crate::layout_store::load_raw_key("zenConsole")
                 == Some(serde_json::Value::Bool(true)),
             comes: on,
-            arrival: if on {
-                Arrival::Began(Instant::now())
-            } else {
-                Arrival::Over
-            },
             order: crate::layout_store::load_string_list("zenOrder"),
             ..Default::default()
         }
@@ -193,7 +185,6 @@ impl RootView {
         if on {
             self.zen.comes = true;
             self.zen.reveal = None;
-            self.zen.arrival = Arrival::Began(Instant::now());
             self.chat_stays_away();
         } else if let Some(chat) = active.as_ref().filter(|_| self.usual_page_follows()) {
             held::begin(CHAT_VIEW_ID, chat);

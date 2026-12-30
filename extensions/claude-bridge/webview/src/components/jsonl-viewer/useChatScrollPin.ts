@@ -29,6 +29,7 @@ export function useChatScrollPin(
   onNearTop?: (fill?: boolean) => void,
   /** Which conversation segment of the tab is shown; '' when the caller has none. */
   viewKey = '',
+  drag?: (active: boolean) => void,
 ): ScrollPinHandle {
   const reader = useRef<ScrollReader | null>(null)
   const onNearTopRef = useRef(onNearTop)
@@ -179,6 +180,7 @@ export function useChatScrollPin(
     h.addEventListener('scroll', onScroll, { passive: true })
     const detachInput = listenForScrollInput(h, askOlder, active => {
       dragging = active
+      drag?.(active)
       if (active) motion.cancel()
     })
 
@@ -230,7 +232,7 @@ export function useChatScrollPin(
       mo?.disconnect()
       resize?.disconnect()
     }
-  }, [currentTabId, hasEntries, viewKey])
+  }, [currentTabId, hasEntries, viewKey, drag])
 
   // Mirror the active tab onto the ref each render.
   useEffect(() => { tabRef.current = activeTabId.value ?? null })

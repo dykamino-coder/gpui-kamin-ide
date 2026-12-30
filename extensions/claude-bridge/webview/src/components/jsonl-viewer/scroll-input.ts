@@ -20,6 +20,7 @@ export function listenForScrollInput(h: HTMLElement, askOlder: () => void, setDr
   const doc = h.ownerDocument as Document | undefined
   doc?.addEventListener('pointerup', onPointerUp)
   doc?.addEventListener('pointercancel', onPointerUp)
+  doc?.defaultView?.addEventListener('blur', onPointerUp)
 
   return () => {
     h.removeEventListener('wheel', onWheel)
@@ -28,5 +29,6 @@ export function listenForScrollInput(h: HTMLElement, askOlder: () => void, setDr
     h.removeEventListener('touchmove', onTouchMove)
     doc?.removeEventListener('pointerup', onPointerUp)
     doc?.removeEventListener('pointercancel', onPointerUp)
+    doc?.defaultView?.removeEventListener('blur', onPointerUp)
   }
 }

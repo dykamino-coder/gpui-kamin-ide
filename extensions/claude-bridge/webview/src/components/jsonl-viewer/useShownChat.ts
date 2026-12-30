@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
+import { getJsonlEntries } from '../../signals/jsonl'
 import { reconnectNonce } from '../../signals/connection'
 import { markOpen } from '../../signals/open-timeline'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { boundTabId, shownTabId } from '../../signals/session-binding'
-import { failTabLoad, STALLED_REASON } from '../../signals/tab-load'
+import { failTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
 import { appliedSwitch } from '../../signals/tabs'
 import { useJsonlReplay } from './useJsonlReplay'
 
-// A stalled host can omit replay completion. Normal replay clears the loading state on its first batch.
+// A host can omit completion, or the preparation of the first rows can stall.
+// Either way the native owner of the draft needs the final binding report.
 const REPLAY_WATCHDOG_MS = 20_000
 
 /** Says which chat the page really SHOWS. During the replay of a big chat the
@@ -16,7 +18,7 @@ const REPLAY_WATCHDOG_MS = 20_000
  *  message typed against what is visible would go to a chat nobody sees: until
  *  the two agree the composer does not send. Returns the tab whose transcript is
  *  still coming, with its setter. */
-export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string | null, held: number, missing: boolean, generation: number) {
+export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string | null, held: number, missing: boolean, generation: number, preparing = false) {
   const [replaying, setReplaying] = useState<string | null>(tab)
   const replayed = useJsonlReplay(bridge, tab, setReplaying, generation)
 
@@ -29,10 +31,10 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
     if (held > 0) markOpen(tab, 'first-entries')
     // Only rows on the screen prove it, or a replay that ended with none, also
     // while this tab was in the background: that end is not reported twice.
-    else if (!replayed.has(tab)) return
+    else if (preparing || !replayed.has(tab)) return
     boundTabId.value = tab
     markOpen(tab, 'bound')
-  }, [tab, held])
+  }, [tab, held, preparing])
 
   // The host repaints its session list and title bar at the click, long before
   // the rows are here. Only the chat page reports: the tool panels show no transcript.
@@ -53,20 +55,23 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   }, [shown, tab, applied, connection])
 
   // A missing conversation already has recovery actions in the composer.
+  // A retry clears the failure. Give it a new deadline even if the first
+  // partial replay is still held behind the cover.
+  const waiting = (preparing || replaying === tab) && !!tab && !tabLoadFailures.value.has(tab)
   useEffect(() => {
-    if (missing || replaying !== tab || held > 0) return
+    if (!waiting || missing || held > 0 || !tab) return
     const timer = window.setTimeout(() => {
       markOpen(tab, 'watchdog-giveup')
       setReplaying((now) => (now === tab ? null : now))
-      // Its replay did end once: no answer now is no failure.
-      if (!tab || replayed.has(tab)) return
+      // A confirmed empty conversation needs no further answer.
+      if (replayed.has(tab) && !getJsonlEntries(tab).length) return
       // Giving up is a visible failure with a retry, not an empty chat. Not
       // bound: a timeout does not prove that the history is empty.
       failTabLoad(tab, STALLED_REASON)
       setReplayProgress(tab, null)
     }, REPLAY_WATCHDOG_MS)
     return () => window.clearTimeout(timer)
-  }, [replaying, tab, held, missing])
+  }, [waiting, tab, held, missing])
 
   return [replaying, setReplaying] as const
 }

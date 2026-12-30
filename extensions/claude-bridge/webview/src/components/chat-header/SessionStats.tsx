@@ -7,6 +7,7 @@ import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { compactSegments, activeSegmentIdx } from '../../signals/compact-segments'
 import { replayProgressByTab } from '../../signals/replay-progress'
+import { noUsageBefore } from '../../signals/tab-load'
 import { costByTab, usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
 import { computeContextStats } from '../../utils/session-cost'
@@ -103,7 +104,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   // summing its own records shows a placeholder until history has settled.
   const replayingId = activeTabId.value
   const costSettling = replayingId && !costByTab.value.has(replayingId) && !saved.value &&
-    (replayProgressByTab.value.get(replayingId) != null || (getJsonlEntries(replayingId)[0]?._pos ?? 0) > 0)
+    (replayProgressByTab.value.get(replayingId) != null || (getJsonlEntries(replayingId)[0]?._pos ?? 0) > (noUsageBefore.value.get(replayingId) ?? 0))
 
   const pressure = s.pct === null ? null : s.pct * 100 / (s.autoCompactPercent || 100)
   const band = pressure !== null && pressure >= DANGER_PCT ? 'danger' : pressure !== null && pressure >= WARN_PCT ? 'warn' : 'ok'

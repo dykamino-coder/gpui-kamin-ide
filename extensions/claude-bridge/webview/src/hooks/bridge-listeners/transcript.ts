@@ -112,7 +112,10 @@ export function listenToTranscript(
       clearLiveHistory(tabId)
       // Open a replay generation: the published tree stays as it is until
       // this generation completes; a newer replay supersedes it.
-      if (agentData) replayGeneration.set(tabId, agentReplays.begin(tabId))
+      if (agentData) {
+        replayGeneration.set(tabId, agentReplays.begin(tabId))
+        if (status.earlierAgents) agentReplays.stage(tabId, status.earlierAgents)
+      }
       if (tools) resetToolUsage(tabId)
     }
     if (status.replayComplete && !tabJsonlLive.value.has(tabId)) {
