@@ -219,3 +219,16 @@ it('rechecks after another host dies during the admission request', async () => 
   await vi.waitFor(() => { expect(stored.size).toBe(0) })
   expect(first.submitText.mock.calls).toEqual([['tab', wire, id, draft], ['tab', wire, id, draft]])
 })
+
+it('never mistakes an incomplete admission answer for permission to repeat an Enter', async () => {
+  const first = await page({ createdAt: '2026-01-01' })
+  first.send()
+  first.replaceHost('replacement')
+  host.admission.mockResolvedValueOnce({})
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await first.settle()
+    expect(first.submitText).toHaveBeenCalledTimes(1)
+    expect(stored.size).toBe(1)
+  } finally { warn.mockRestore() }
+})

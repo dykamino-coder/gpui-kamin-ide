@@ -75,6 +75,7 @@ export function sendAnswered(id: string): void {
 /** Escape takes back what waits: a page that ends now must not send it later. */
 export function takeBackSends(tabId: string): void {
   const list = read()
+  if (!list.length && !written.size) return
   const chat = chatOf(tabId)
   for (const item of written.values()) if (item.chat === chat) item.back = true
   if (list.some(item => item.chat === chat)) write(list.map(item => item.chat === chat ? { ...item, back: true } : item))
@@ -139,7 +140,11 @@ async function settle(bridge: KaminBridgeApi, tab: TabInfo, item: Unanswered): P
   const { id, message, draft } = item
   // A lost receipt is not a lost send. The original enters this same FIFO
   // before our question, including when it was still being filed on disk.
-  const admission = () => inv('submission:draft', tab.id, id, 'admission') as Promise<{ admitted: boolean }>
+  const admission = async () => {
+    const answer = await inv('submission:draft', tab.id, id, 'admission') as { admitted?: unknown } | null
+    if (typeof answer?.admitted !== 'boolean') throw new Error('Message admission is unknown')
+    return { admitted: answer.admitted }
+  }
   const { admitted } = await admission()
   if (admitted) { written.delete(id); strike(id); return }
   // While the question was in flight the person may have pressed Escape,
