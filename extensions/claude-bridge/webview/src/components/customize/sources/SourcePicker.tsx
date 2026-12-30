@@ -54,7 +54,7 @@ export function SourcePicker({ view }: { view: SourceView }): JSX.Element {
   return (
     <>
       <div class={styles.tools}>
-        <PanelTabs
+        <PanelTabs label="Filter by change"
           tabs={[{ key: 'all', label: 'All', count: items.length }, { key: 'new', label: 'New', count: size('new') }, { key: 'changed', label: 'Changed', count: size('changed') }]}
           active={filter}
           onChange={setFilter}

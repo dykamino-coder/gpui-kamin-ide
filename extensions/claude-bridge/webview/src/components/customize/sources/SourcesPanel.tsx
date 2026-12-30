@@ -61,7 +61,7 @@ export function SourcesPanel(): JSX.Element {
   const from = found?.find(({ id }) => id === chosen) ?? found?.[0]
   return (
     <div class={styles.panel}>
-      {found && found.length > 1 && <PanelTabs tabs={found.map(({ id, name }) => ({ key: id, label: name }))} active={from!.id} onChange={setChosen} />}
+      {found && found.length > 1 && <PanelTabs label="Import source" tabs={found.map(({ id, name }) => ({ key: id, label: name }))} active={from!.id} onChange={setChosen} />}
       {from
         ? <SourcePage key={from.id} from={from} />
         : error
