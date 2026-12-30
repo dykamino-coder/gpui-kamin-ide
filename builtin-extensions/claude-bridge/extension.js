@@ -65821,6 +65821,20 @@ async function discoverOwnConnectors() {
 
 // ../packages/host/main/sources/connectors.ts
 init_own_files();
+
+// ../packages/host/main/sources/paired.ts
+init_own_files();
+async function changeTogether(report2, retained, ...changes) {
+  try {
+    await changeOwn(...changes);
+  } catch (error) {
+    if (!(error instanceof AggregateError)) throw error;
+    report2.kept.add(retained);
+    throw error.errors[0] ?? error;
+  }
+}
+
+// ../packages/host/main/sources/connectors.ts
 init_found();
 var AGREED = ["enabledMcpjsonServers", "disabledMcpjsonServers", "enableAllProjectMcpServers", "hasTrustDialogAccepted"];
 var AGREED_EVERYWHERE = AGREED.slice(0, 3);
@@ -65870,15 +65884,14 @@ function oneConnector({ mark, paths: paths2 }, signIns, name, entry, folder) {
     signInAgain: signIn.length > 0 && !signIn.some(({ mine }) => mine) || void 0,
     theirs: mark(entry),
     ours: here2 === void 0 ? void 0 : mark(here2),
-    async take() {
+    async take(report2) {
       const moved2 = paths2.moved(entry);
       assertCopy(mark, target, moved2);
-      await changeOwn("connectors", (own) => {
+      await changeTogether(report2, "The connector was saved, but its sign-in registration was not.", "connectors", (own) => {
         const servers2 = serversIn(own);
         assertCopy(mark, here2, field(servers2, name));
         put(servers2, name, moved2);
-      });
-      if (url) await takeRegistration(url, signIns);
+      }, url ? () => takeRegistration(url, signIns) : void 0);
       return mark(moved2);
     }
   };
@@ -65938,16 +65951,23 @@ function findAgreements({ mark }, { settings: settings3, connectors: connectors2
     ],
     theirs: mark(theirs),
     ours: mark(here2) === none ? void 0 : mark(here2),
-    async take() {
-      if (Object.keys(objectOf(theirs.user)).length) await changeOwn("settings", (own) => {
+    async take(report2) {
+      const everywhere = Object.keys(objectOf(theirs.user)).length ? () => changeOwn("settings", (own) => {
         assertCopy(mark, here2.user, pick(own, AGREED_EVERYWHERE));
         Object.assign(own, theirs.user);
-      });
-      await changeOwn("connectors", (own) => {
-        assertCopy(mark, here2.projects, of({}, own.projects, folders).projects);
-        const projects = inside3(own, "projects");
-        for (const [folder, agreed] of Object.entries(folders)) Object.assign(inside3(projects, folder), agreed);
-      });
+      }) : void 0;
+      if (!Object.keys(folders).length) await everywhere?.();
+      else await changeTogether(
+        report2,
+        "Folder permissions were saved. All-folder permissions were not saved.",
+        "connectors",
+        (own) => {
+          assertCopy(mark, here2.projects, of({}, own.projects, folders).projects);
+          const projects = inside3(own, "projects");
+          for (const [folder, agreed] of Object.entries(folders)) Object.assign(inside3(projects, folder), agreed);
+        },
+        everywhere
+      );
       return mark(theirs);
     }
   }];
@@ -66037,7 +66057,7 @@ async function requireSpace(folder, bytes) {
 var REPLACED = ".replaced";
 var PLACE = ".place";
 var incoming = () => import_node_path28.default.join(bridgeHome().root, "incoming");
-async function clearIncoming() {
+async function clearIncoming(warn) {
   const folder = incoming();
   const names2 = import_node_fs24.default.existsSync(folder) ? await import_node_fs24.default.promises.readdir(folder) : [];
   for (const name of names2.filter((one) => one.endsWith(PLACE))) {
@@ -66047,7 +66067,7 @@ async function clearIncoming() {
     await import_node_fs24.default.promises.mkdir(import_node_path28.default.dirname(to), { recursive: true });
     await import_node_fs24.default.promises.rename(taken2, to);
   }
-  await import_node_fs24.default.promises.rm(folder, { recursive: true, force: true });
+  await import_node_fs24.default.promises.rm(folder, { recursive: true, force: true }).catch(() => warn("Some temporary files from an earlier import are still in use."));
 }
 var AT_ONCE = 16;
 async function eachAtOnce(all2, work) {
@@ -66065,7 +66085,7 @@ async function eachAtOnce(all2, work) {
   const failed2 = ended.find(({ status }) => status === "rejected");
   if (failed2) throw failed2.reason;
 }
-async function copyTree(from, to, { change, step, check: check2 } = {}) {
+async function copyTree(from, to, { change, report: report2, check: check2, publish: publish2 }) {
   const files3 = await filesOf2(from, () => true);
   const total2 = files3.reduce((sum, { size }) => sum + size, 0);
   const part = import_node_path28.default.join(incoming(), (0, import_node_crypto12.randomUUID)());
@@ -66080,7 +66100,7 @@ async function copyTree(from, to, { change, step, check: check2 } = {}) {
       if (link?.folder && windows2) await import_node_fs24.default.promises.symlink(import_node_path28.default.join(to, link.to), target, "junction");
       else if (link && !windows2) await import_node_fs24.default.promises.symlink(import_node_path28.default.relative(import_node_path28.default.dirname(import_node_path28.default.join(to, relative)), import_node_path28.default.join(to, link.to)), target);
       else await import_node_fs24.default.promises.copyFile(full, target);
-      step?.((copied += size) / (total2 || 1));
+      report2.step((copied += size) / (total2 || 1));
     });
     await check2?.(part);
     await change?.(part);
@@ -66093,14 +66113,39 @@ async function copyTree(from, to, { change, step, check: check2 } = {}) {
     }
     try {
       await import_node_fs24.default.promises.rename(part, to);
+      if (publish2) {
+        try {
+          await publish2();
+        } catch (error) {
+          await import_node_fs24.default.promises.rename(to, part).catch((rollback) => {
+            report2.kept.add("The new folder was copied, but its registration failed.");
+            throw rollback;
+          });
+          throw error;
+        }
+      }
     } catch (error) {
-      if (had) await import_node_fs24.default.promises.rename(replaced, to);
+      if (had && !import_node_fs24.default.existsSync(to)) {
+        try {
+          await import_node_fs24.default.promises.rename(replaced, to);
+        } catch (rollback) {
+          report2.kept.add("The previous copy is in the recovery folder. KBridge could not put it back.");
+          throw rollback;
+        }
+      }
       throw error;
     }
-    await import_node_fs24.default.promises.rm(replaced, { recursive: true, force: true });
-    await import_node_fs24.default.promises.rm(part + PLACE, { force: true });
-  } finally {
-    await import_node_fs24.default.promises.rm(part, { recursive: true, force: true });
+    if (had) {
+      try {
+        await import_node_fs24.default.promises.rm(part + PLACE, { force: true });
+        await import_node_fs24.default.promises.rm(replaced, { recursive: true, force: true });
+      } catch {
+        report2.warn("The previous copy could not be cleaned up. KBridge will try again on the next import.");
+      }
+    }
+  } catch (error) {
+    await import_node_fs24.default.promises.rm(part, { recursive: true, force: true }).catch(() => report2.warn("Temporary files could not be removed."));
+    throw error;
   }
 }
 
@@ -66167,11 +66212,11 @@ async function findFiles(context3, places2, failed2) {
         leadsBack,
         off,
         ours,
-        async take(step) {
-          await copyTree(from, to, { step, async check(copy) {
+        async take(report2) {
+          await copyTree(from, to, { report: report2, async check(copy) {
             if ((await readTree(copy, context3)).print !== theirPrint || await current3() !== ours) throw new ChangedCopy();
           } });
-          return (await readTree(to, context3)).print;
+          return theirPrint;
         }
       });
     } catch (error) {
@@ -66454,17 +66499,18 @@ function findMarketplaces({ mark }, { root, marketplaces: theirs }) {
       proof: mark([entry, own]),
       theirs: mark(entry.source),
       ours: own.source === void 0 ? void 0 : mark(own.source),
-      async take(step) {
+      async take(report2) {
         assertValidName(name, "marketplace name");
         if (own.source === void 0) refuseReservedName(name);
         const from = String(entry.installLocation ?? "");
         const copied = isInside2(root, from);
         const to = import_node_path31.default.join(bridgeHome().marketplaces, name);
-        if (copied) await copyTree(from, to, { step });
-        await changeOwn("knownMarketplaces", (known2) => {
+        const publish2 = () => changeOwn("knownMarketplaces", (known2) => {
           assertCopy(mark, own, objectOf(field(known2, name)));
           put(known2, name, { ...entry, installLocation: copied ? to : from });
         });
+        if (copied) await copyTree(from, to, { report: report2, publish: publish2 });
+        else await publish2();
         return mark(entry.source);
       }
     }];
@@ -66475,7 +66521,7 @@ var rowsOf = (installed3, id) => {
   return Array.isArray(rows3) ? rows3.filter((row2) => isObject(row2) && typeof row2.installPath === "string") : [];
 };
 var versions = (rows3) => rows3.map((row2) => [row2.projectPath ?? "", row2.version && row2.version !== "unknown" ? row2.version : row2.gitCommitSha ?? ""]).sort();
-async function copyFiles(id, from, { root, form }, check2, step) {
+async function copyFiles(id, from, { root, form }, check2, report2) {
   const { name, marketplace } = splitPluginId(id);
   const parent = cacheParent(name, marketplace);
   if (!isInside2(root, from)) {
@@ -66485,10 +66531,19 @@ async function copyFiles(id, from, { root, form }, check2, step) {
   if (!import_node_fs27.default.existsSync(from)) throw new Error(`Its files are not in ${from}`);
   const base = import_node_path31.default.join(parent, import_node_path31.default.basename(from));
   const to = import_node_fs27.default.existsSync(base) ? `${base}-${(0, import_node_crypto13.randomUUID)().slice(0, 8)}` : base;
-  await copyTree(from, to, { step, check: check2, change: form && ((copy) => form.change(copy, from)) });
+  await copyTree(from, to, { report: report2, check: check2, change: form && ((copy) => form.change(copy, from)) });
   return to;
 }
-async function bringValues(id, { settings: settings3, credentials }) {
+async function keepOff(id, report2) {
+  let changed2 = false;
+  await changeOwn("settings", (own) => {
+    if (field(objectOf(own.enabledPlugins), id) !== void 0) return false;
+    own.enabledPlugins = { ...objectOf(own.enabledPlugins), [id]: false };
+    changed2 = true;
+  });
+  if (changed2) report2.kept.add("The plugin switch was set to off.");
+}
+async function bringValues(id, { settings: settings3, credentials }, report2) {
   const secrets = field(objectOf(credentials.pluginSecrets), id);
   const saved = field(objectOf(settings3.pluginConfigs), id);
   const on = field(objectOf(settings3.enabledPlugins), id);
@@ -66497,15 +66552,18 @@ async function bringValues(id, { settings: settings3, credentials }) {
     put(all2, id, value2);
     target[group] = all2;
   };
-  let hasValues = field(objectOf(readOwn("settings").pluginConfigs), id) !== void 0;
-  if (!hasValues) await changeOwn("credentials", (mine) => {
-    hasValues = field(objectOf(mine.pluginSecrets), id) !== void 0;
-    if (secrets === void 0 || hasValues) return false;
-    add(mine, "pluginSecrets", secrets);
-  });
-  await changeOwn("settings", (own) => {
-    if (saved !== void 0 && !hasValues && field(objectOf(own.pluginConfigs), id) === void 0) add(own, "pluginConfigs", saved);
+  let importSecrets = false;
+  await changeTogether(report2, "Plugin settings were saved, but its private options were not.", "settings", (own) => {
+    if ((saved !== void 0 || secrets !== void 0) && field(objectOf(own.pluginConfigs), id) === void 0 && field(objectOf(readOwn("credentials").pluginSecrets), id) === void 0) {
+      if (saved !== void 0) add(own, "pluginConfigs", saved);
+      importSecrets = secrets !== void 0;
+    }
     if (typeof on === "boolean" && field(objectOf(own.enabledPlugins), id) === void 0) add(own, "enabledPlugins", on);
+  }, async () => {
+    if (importSecrets) await changeOwn("credentials", (mine) => {
+      if (field(objectOf(mine.pluginSecrets), id) !== void 0) throw new ChangedCopy();
+      add(mine, "pluginSecrets", secrets);
+    });
   });
 }
 async function onePlugin(context3, files3, id, rows3, own) {
@@ -66535,9 +66593,11 @@ async function onePlugin(context3, files3, id, rows3, own) {
   };
   for (const { installPath } of rows3) fingerprints.set(installPath, await inspect(installPath, true));
   const hooks = [...events2];
+  const on = field(objectOf(files3.settings.enabledPlugins), id);
   const proof2 = mark([
     rows3,
     own,
+    on,
     [...fingerprints],
     field(objectOf(files3.settings.pluginConfigs), id),
     field(objectOf(files3.credentials.pluginSecrets), id)
@@ -66552,29 +66612,34 @@ async function onePlugin(context3, files3, id, rows3, own) {
     notes,
     ...hooks.length ? { hooks } : {},
     ...here2 && there && here2 !== there ? { change: `${here2} \u2192 ${there}` } : {},
-    off: field(objectOf(files3.settings.enabledPlugins), id) === false || void 0,
+    off: on === false || void 0,
     description: [marketplace, rows3[0].version, manifest.description].filter((part) => typeof part === "string" && part).join(" \xB7 "),
     theirs: mark(versions(rows3)),
     ours: own.length ? mark(versions(own)) : void 0,
-    async take(step) {
+    async take(report2) {
       const moved2 = /* @__PURE__ */ new Map();
       for (const { installPath } of rows3) {
         if (moved2.has(installPath)) continue;
         const check2 = async (copy) => {
           if (await inspect(copy) !== fingerprints.get(installPath)) throw new ChangedCopy();
         };
-        moved2.set(installPath, await copyFiles(id, installPath, files3, check2, step));
+        const target = await copyFiles(id, installPath, files3, check2, report2);
+        moved2.set(installPath, target);
+        if (target !== installPath) report2.kept.add("Plugin files were copied to the cache.");
       }
       const data = pluginDataDir(id);
       const theirData = files3.data && import_node_path31.default.join(files3.data, import_node_path31.default.basename(data));
-      if (theirData && import_node_fs27.default.existsSync(theirData) && !import_node_fs27.default.existsSync(data)) await copyTree(theirData, data);
-      await bringValues(id, files3);
-      await changeOwn("installedPlugins", (installed3) => {
+      if (theirData && import_node_fs27.default.existsSync(theirData) && !import_node_fs27.default.existsSync(data)) {
+        await copyTree(theirData, data, { report: report2 });
+        report2.kept.add("Plugin data was copied.");
+      }
+      await changeTogether(report2, "The plugin was registered, but setup did not finish.", "installedPlugins", async (installed3) => {
         assertCopy(mark, own, rowsOf(installed3, id));
+        if (on === false) await keepOff(id, report2);
         const plugins2 = { ...objectOf(installed3.plugins) };
         put(plugins2, id, rows3.map((row2) => ({ ...row2, installPath: moved2.get(row2.installPath) })));
         Object.assign(installed3, { version: 2, plugins: plugins2 });
-      });
+      }, () => bringValues(id, files3, report2));
       return mark(versions(rows3));
     }
   };
@@ -67108,7 +67173,7 @@ var takenOf = ({ kind, id, was }, { taken: taken2 }) => taken2[keyOf3(kind, was 
 function shown(found, ledger) {
   const { id, kind, proof: _proof, theirs: _theirs, ours: _ours, was: _was, take: _take, needs, notes, ...rest } = found;
   const key2 = keyOf3(kind, id);
-  const { error, detail } = ledger.failed[key2] ?? {};
+  const { error, detail, partial } = ledger.failed[key2] ?? {};
   return {
     ...rest,
     kind,
@@ -67117,6 +67182,7 @@ function shown(found, ledger) {
     ...needs?.length ? { needs } : {},
     ...notes?.length ? { notes } : {},
     ...error ? { error } : {},
+    ...partial ? { partial } : {},
     ...detail ? { detail } : {}
   };
 }
@@ -67132,7 +67198,8 @@ var STEP_MS = 250;
 function takeFromSource(source, keys, progress = () => {
 }, seen) {
   return withSourcesLock(async () => {
-    await clearIncoming();
+    const warnings = /* @__PURE__ */ new Set();
+    await clearIncoming((note) => warnings.add(note));
     const chosen = new Set(keys);
     const ledger = readLedger(source);
     const { found, revisions } = await look(source, ledger, true);
@@ -67143,7 +67210,7 @@ function takeFromSource(source, keys, progress = () => {
       try {
         await changeLedger(source, change);
       } catch (error) {
-        result.warning ??= "KBridge could not save the import history. " + inWords(error).message;
+        warnings.add("KBridge could not save the import history. " + inWords(error).message);
       }
     };
     for (const [done, item2] of items2.entries()) {
@@ -67168,8 +67235,9 @@ function takeFromSource(source, keys, progress = () => {
         result.failed.push({ key: key2, name: item2.name, error });
         continue;
       }
+      const kept2 = /* @__PURE__ */ new Set();
       try {
-        const ours = stateOf(item2, takenOf(item2, ledger)) === "same" ? item2.ours : await item2.take(step);
+        const ours = stateOf(item2, takenOf(item2, ledger)) === "same" ? item2.ours : await item2.take({ step, kept: kept2, warn: (note) => warnings.add(item2.name + ": " + note) });
         await record7(({ taken: taken2, failed: failed2 }) => {
           if (item2.was) delete taken2[keyOf3(item2.kind, item2.was)];
           taken2[key2] = { theirs: item2.theirs, ours };
@@ -67177,8 +67245,12 @@ function takeFromSource(source, keys, progress = () => {
         });
         result.brought.push(key2);
       } catch (error) {
-        if (error instanceof ChangedCopy) (result.review ??= []).push(key2);
-        const failure3 = { name: item2.name, ...explain(error) };
+        if (kept2.size || error instanceof ChangedCopy) (result.review ??= []).push(key2);
+        const reason2 = explain(error);
+        const failure3 = { name: item2.name, ...reason2, ...kept2.size && {
+          partial: true,
+          error: [...kept2, reason2.error].join(" ")
+        } };
         result.failed.push({ key: key2, ...failure3 });
         await record7(({ failed: failed2 }) => {
           failed2[key2] = failure3;
@@ -67194,6 +67266,7 @@ function takeFromSource(source, keys, progress = () => {
     await record7((kept2) => {
       Object.assign(kept2, { offered: true, left: 0 });
     });
+    if (warnings.size) result.warning = [...warnings].join(" ");
     progress({ source, done: items2.length, total: items2.length, name: "" });
     return result;
   });
