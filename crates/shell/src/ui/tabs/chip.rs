@@ -20,19 +20,13 @@ pub(crate) fn chip(
     is_active: bool,
     dragging: bool,
     switching: bool,
-    chip_w: f32,
+    size: super::widths::Space,
     tx: &Tx,
     p: &Palette,
-    window: &mut gpui::Window,
 ) -> AnyElement {
     let full = title.to_string();
-    let space = super::chip_style::for_name(
-        &full,
-        title.folder.is_some(),
-        chip_w,
-        is_active && s.open,
-        window,
-    );
+    let chip_w = size.width;
+    let space = super::chip_style::insets(chip_w, size.text, is_active && s.open);
     let mut tab = super::chip_style::chip_style(s, is_active, first, chip_w, space, p);
     let ink = rgba(if is_active {
         p.text_primary
@@ -128,7 +122,7 @@ pub(crate) fn chip(
                 .justify_center()
                 .child(leading),
         )
-        .child(title.label(p))
+        .child(title.label(p).mr(px(-space.pull)))
         .when(s.open, |t| {
             t.child(super::chip_action::disconnect(
                 &s.id,
@@ -136,7 +130,7 @@ pub(crate) fn chip(
                 tx,
                 p,
                 "tabdc",
-                (!is_active).then_some(space.gap),
+                (!is_active).then_some(super::chip_action::GAP),
             ))
         });
     #[allow(clippy::let_and_return)]
@@ -148,9 +142,9 @@ pub(crate) fn chip(
     )
     .into_any_element()
 }
-/// The widest a tab gets.
+/// The usual maximum, unless a longer title can use the room.
 pub(crate) const CHIP_W: f32 = 220.0;
-/// The narrowest: about eight letters are read, the rest go to the menu.
+/// The slot budget for overflow, before sharing room between titles.
 pub(crate) const CHIP_MIN_W: f32 = 130.0;
 /// Between two tabs.
 pub(crate) const CHIP_GAP: f32 = 4.0;

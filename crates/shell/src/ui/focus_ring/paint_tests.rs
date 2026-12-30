@@ -42,10 +42,12 @@ impl Render for ClippedSessions {
                     false,
                     false,
                     false,
-                    120.,
+                    crate::ui::tabs::widths::Space {
+                        width: 120.,
+                        text: 52.,
+                    },
                     &self.tx,
                     p,
-                    window,
                 )
             } else {
                 crate::ui::sessions::row::session_row(
