@@ -60,6 +60,7 @@ async function fillPastRotation(dir: string): Promise<number> {
       emitted += 1
     }
   }
+  await mod.drainIncidentLog()
   return emitted
 }
 
