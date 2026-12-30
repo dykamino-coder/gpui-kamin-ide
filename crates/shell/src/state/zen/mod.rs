@@ -3,6 +3,7 @@
 //! (`chat-views.ts` of the Bridge names it), so what is typed in it cannot go to
 //! another. The canvas moves finished pictures of the pages.
 
+mod arrivals;
 mod canvas;
 mod head;
 mod hold;
@@ -18,10 +19,10 @@ use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::held;
+use arrivals::Arrival;
 use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;
-use stay::Arrival;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use wheel::Turn;
@@ -186,6 +187,11 @@ impl RootView {
             self.zen.comes = true;
             self.zen.reveal = None;
             self.chat_stays_away();
+            // Entering Zen changes pages even when the chat stays the same.
+            // Hold its keys until frame_focus gives that page the keyboard.
+            if let Some(chat) = active {
+                held::begin(&chat_view_of(&chat), &chat);
+            }
         } else if let Some(chat) = active.as_ref().filter(|_| self.usual_page_follows()) {
             held::begin(CHAT_VIEW_ID, chat);
         } else if let Some(chat) = active {
