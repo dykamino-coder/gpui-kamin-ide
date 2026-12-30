@@ -2,6 +2,14 @@
 (function () {
   var s=window.__kaminInitialState,n=0,d=window.__kaminDocument,V=__VIEW__;
   var target=window.__kaminTarget,serial=0,out=[],outBytes=0,sending=false,failed=false,failedReason='';
+  // Give the page the first chance to handle Escape, including a nested menu.
+  if(target && target.modal)window.addEventListener('keydown',function(e){
+    if(e.key!=='Escape'||e.repeat)return;
+    setTimeout(function(){
+      fetch('/__ipc',{method:'POST',body:JSON.stringify({__view:V,__kaminEscape:e.defaultPrevented,
+        owner:target.owner,document:target.document})}).catch(function(){});
+    },0);
+  },true);
   // Includes base64 attachments and their envelope; native uses the same ceiling.
   var LIMIT=33554432,COUNT=512,BYTES=67108864;
   function size(v){return new TextEncoder().encode(v).length}

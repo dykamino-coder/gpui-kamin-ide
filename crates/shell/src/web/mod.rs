@@ -61,6 +61,7 @@ pub(crate) mod ime;
 mod input;
 mod key_codes;
 mod keyboard;
+pub(crate) mod modal;
 #[cfg(feature = "probe")]
 pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,

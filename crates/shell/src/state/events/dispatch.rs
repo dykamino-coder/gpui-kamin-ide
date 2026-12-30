@@ -11,6 +11,8 @@ impl crate::root::RootView {
             | ShellEvent::HostRpc { .. }
             | ShellEvent::WsConnected
             | ShellEvent::WsDisconnected
+            | ShellEvent::PageDismiss(..)
+            | ShellEvent::PageEscape(..)
             | ShellEvent::HostEvent { .. } => self.apply_connection(event, cx),
             ShellEvent::SessionListFailed(..)
             | ShellEvent::SessionListRetry(..)

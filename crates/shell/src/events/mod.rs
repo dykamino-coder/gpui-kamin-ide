@@ -33,6 +33,8 @@ pub enum ShellEvent {
     WsDisconnected,
     /// Любое host-событие: (channel, payload) — маршрутизация в сторы на UI-стороне.
     HostEvent(String, Value),
+    PageEscape(String, bool),
+    PageDismiss(String, bool),
     /// Ответ kamin:sessions:list / kamin:sessions:changed.
     Sessions(Value),
     SessionListFailed(String),

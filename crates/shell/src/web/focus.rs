@@ -43,6 +43,10 @@ static FOCUSED: Mutex<FocusState> = Mutex::new(FocusState {
     active: false,
 });
 
+pub(super) fn owner() -> Option<String> {
+    FOCUSED.lock().ok()?.owner.clone()
+}
+
 /// Новый браузер наследует состояние окна, даже если пропустил deactivate.
 pub(crate) fn owns_focus(id: &str) -> bool {
     FOCUSED.lock().is_ok_and(|f| f.owns_focus(id))

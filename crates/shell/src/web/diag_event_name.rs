@@ -122,6 +122,8 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::WsConnected => "host/WsConnected",
         ShellEvent::WsDisconnected => "host/WsDisconnected",
         ShellEvent::HostRpc(..) => "host/HostRpc",
+        ShellEvent::PageEscape(..) => "host/PageEscape",
+        ShellEvent::PageDismiss(..) => "host/PageDismiss",
     }
 }
 

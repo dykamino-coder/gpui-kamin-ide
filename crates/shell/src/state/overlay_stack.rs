@@ -79,6 +79,7 @@ impl RootView {
         let view = cx.entity();
         layer =
             crate::overlay::layers::pickers::add_pickers(layer, view, self, p, &tx, vh, window, cx);
+        layer = self.page_layer(layer, vw, vh);
         let modal_data = self.modal.clone();
         layer = self.add_modal(layer, modal_data, p, &tx, window, cx);
         // Живой тултип — ПОСЛЕДНИМ: подсказки элементов внутри поповеров/меню
