@@ -23,13 +23,11 @@ interface Unanswered {
   back?: boolean | undefined
 }
 const KEY = 'kbridge.unanswered', KEPT = 64, CHECK_AGAIN_MS = 5_000
-const checking = new Set<string>()
-const settling = new Map<string, number>()
+const settling = new Set<string>()
 /** Written by this page: a receipt for any other message costs no storage read. */
 const written = new Map<string, Unanswered>()
 // A private copy is authoritative only if shared storage failed from the start.
 const privateOnly = new Set<string>()
-const pending = (id: string) => privateOnly.has(id) ? written.get(id) : read().find(row => row.id === id)
 const open = (tabId: string): TabInfo | undefined => tabs.peek().find(tab => tab.id === tabId)
 const chatOf = (tabId: string): string => open(tabId)?.chatKey ?? tabId
 
@@ -83,30 +81,27 @@ export const settlingSends = (tabId: string): boolean => settling.has(tabId)
 /** Settles what the pages before this one could not learn the fate of. */
 export function settleSends(bridge: KaminBridgeApi, tabId: string): void {
   const tab = open(tabId)
-  if (!tab) return
+  if (!tab?.connectionAuthority || settling.has(tabId)) return
   const chat = chatOf(tabId)
   const waiting = new Map(read().map(item => [item.id, item]))
   for (const item of written.values()) if (!waiting.has(item.id)) waiting.set(item.id, item)
-  for (const item of waiting.values()) {
-    if (item.chat !== chat || checking.has(item.id) || item.account !== tab.account) continue
-    if (written.has(item.id) && written.get(item.id)?.stay === tab.connectionAuthority) continue
-    checking.add(item.id)
-    settling.set(tabId, (settling.get(tabId) ?? 0) + 1)
-    void settle(tab, item).catch(error => {
-      if (!sameDestination(tab, item) || !pending(item.id)) return
-      status(tab.id, item, error === waitingForInput ? 'returning' : 'unknown')
-      checkAgain(bridge)
-    }).finally(() => {
-      checking.delete(item.id)
-      const left = settling.get(tabId)! - 1
-      if (left) settling.set(tabId, left)
-      else settling.delete(tabId)
-      // Another replacement may have arrived during this query. Its tab
-      // notification skipped the in-flight identity. Check it once now.
-      const current = open(tabId)
-      if (current && current.connectionAuthority !== tab.connectionAuthority) settleSends(bridge, tabId)
-    })
-  }
+  // A query in another view can leave a local placeholder after the sender
+  // received a receipt or took the message back. It isn't a final receipt.
+  const rows = submissions.peek().get(tabId)
+  const kept = rows?.filter(row => !row.unanswered || row.state !== 'uncertain' || waiting.has(row.id))
+  if (kept && kept.length !== rows?.length) submissions.value = new Map(submissions.peek()).set(tabId, kept)
+
+  // Even on a different page, a frame queued on this connection can still
+  // arrive AFTER a negative answer. Only a new authority fences that frame.
+  const items = [...waiting.values()].filter(item => item.chat === chat && item.account === tab.account &&
+    item.stay && item.stay !== tab.connectionAuthority)
+  if (!items.length) return
+  settling.add(tabId)
+  void settle(bridge, tab, items).finally(() => {
+    settling.delete(tabId)
+    // A replacement may have arrived during this check.
+    if (open(tabId) && !sameDestination(tab, items[0]!)) settleSends(bridge, tabId)
+  })
 }
 
 /** For the chat in front of the person: when it is opened, and when its page is shown again. */
@@ -152,7 +147,6 @@ function sameDestination(tab: TabInfo, item: Unanswered): boolean {
 }
 
 // Local status only. A real receipt would clear the recovery record.
-const waitingForInput = new Error('Draft not ready')
 function status(tab: string, item: Unanswered, result: 'admitted' | 'unknown' | 'returning'): void {
   const admitted = result === 'admitted'
   const rows = submissions.peek().get(tab) ?? []
@@ -168,45 +162,81 @@ function status(tab: string, item: Unanswered, result: 'admitted' | 'unknown' | 
   submissions.value = new Map(submissions.peek()).set(tab, next)
 }
 
-async function settle(tab: TabInfo, item: Unanswered): Promise<void> {
-  const { id, draft } = item
-  const answer = await inv('submission:draft', tab.id, id, 'admission') as { admitted?: unknown } | null
-  if (!sameDestination(tab, item)) return
-  if (typeof answer?.admitted !== 'boolean') throw new Error('Message admission is unknown')
-  if (answer.admitted) {
-    status(tab.id, item, 'admitted')
-    written.delete(id)
-    if (!privateOnly.delete(id)) strike(id)
-    return
+async function settle(bridge: KaminBridgeApi, tab: TabInfo, items: Unanswered[]): Promise<void> {
+  // Ask concurrently, then use send order, regardless of the order of replies.
+  const answers = await Promise.all(items.map(async item => {
+    try {
+      const reply = await inv('submission:draft', tab.id, item.id, 'admission') as { admitted?: unknown } | null
+      if (typeof reply?.admitted === 'boolean') return reply.admitted
+    } catch { /* No answer is not a refusal. */ }
+    return undefined
+  }))
+  if (!sameDestination(tab, items[0]!)) return
+  const missing: Unanswered[] = []
+  // A later batch goes in front of this one. Hold older messages behind an
+  // unknown answer until their place in the input is certain.
+  let blocked = false
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (answers[i] === true) {
+      status(tab.id, item, 'admitted')
+      forget(item.id)
+    } else if (answers[i] === undefined || blocked) {
+      blocked = true
+      status(tab.id, item, answers[i] === undefined ? 'unknown' : 'returning')
+      checkAgain(bridge)
+    } else missing.push(item)
   }
-  const restore = async () => {
-    if (!sameDestination(tab, item)) return
-    const record = pending(id)
-    if (!record) {
-      // Another view already took it back. Drop only our optimistic row.
-      if (written.has(id)) receiveSubmission(tab.id, { id, state: 'cancelled' })
-      return
+  if (!missing.length) return
+  const restore = () => putBack(tab, missing)
+  try {
+    // Both views share the same draft, so claim the whole group together.
+    if (globalThis.navigator?.locks) await navigator.locks.request('kbridge.return.' + missing[0]!.chat, restore)
+    else await restore()
+  } catch {
+    if (!sameDestination(tab, missing[0]!)) return
+    for (const item of missing) status(tab.id, item, 'returning')
+    checkAgain(bridge)
+  }
+}
+
+function forget(id: string): void {
+  written.delete(id)
+  if (!privateOnly.delete(id)) strike(id)
+}
+
+async function putBack(tab: TabInfo, newestFirst: Unanswered[]): Promise<void> {
+  const same = () => sameDestination(tab, newestFirst[0]!)
+  if (!same()) return
+  const live = new Map(read().map(row => [row.id, row]))
+  const records: Unanswered[] = []
+  for (const { id } of newestFirst) {
+    const record = privateOnly.has(id) ? written.get(id) : live.get(id)
+    if (record) records.push(record)
+    else if (written.has(id)) receiveSubmission(tab.id, { id, state: 'cancelled' })
+  }
+  if (!records.length) return
+  const port = inputDraftPort()
+  if (!port) throw new Error('No composer yet')
+  let applied = false
+  const editing = port.edit(tab.id, current => {
+    // The tab may have gone away or received a receipt during its first read.
+    if (!same() || port.ready?.(tab.id) === false) return current
+    const pending = new Set(read().map(row => row.id))
+    if (records.some(row => !pending.has(row.id) && !privateOnly.has(row.id))) return current
+    applied = true
+    for (const [index, { draft }] of records.entries()) {
+      if (!index && returnInto(current, draft, undefined, false).verdict === 'held') continue
+      current = withReturned(current, draft).draft
     }
-    const port = inputDraftPort()
-    if (!port) throw waitingForInput
-    let applied = false
-    const editing = port.edit(tab.id, current => {
-      // The initial read can finish after this tab was closed or rebound.
-      if (!sameDestination(tab, item) || !pending(id) || port.ready?.(tab.id) === false) return current
-      applied = true
-      return returnInto(current, draft, undefined, false).verdict === 'held' ? current : withReturned(current, draft).draft
-    })
-    if (editing) await editing
-    if (!applied) throw waitingForInput
-    written.delete(id)
-    if (!privateOnly.delete(id)) strike(id)
-    if (!sameDestination(tab, item)) return
-    const why = record.back ? 'You pressed Escape.' : 'The host did not accept it. Press Enter to send.'
-    receiveSubmission(tab.id, { id, state: 'cancelled', warning: why })
-    if (typeof window !== 'undefined') showToast({ type: 'info', title: 'Message returned to the input', message: why })
+    return current
+  })
+  if (editing) await editing
+  if (!applied) throw new Error('Draft not ready')
+  const why = records.every(row => row.back) ? 'You pressed Escape.' : 'The host did not accept the text. Press Enter to send.'
+  for (const { id } of records) {
+    forget(id)
+    if (same()) receiveSubmission(tab.id, { id, state: 'cancelled', warning: why })
   }
-  // Ordinary and Zen pages can recover concurrently. Only one may edit the
-  // shared draft. A closed document releases the lock without consuming it.
-  if (globalThis.navigator?.locks) await navigator.locks.request('kbridge.return.' + id, restore)
-  else await restore()
+  if (same() && typeof window !== 'undefined') showToast({ type: 'info', title: 'Text returned to the input', message: why })
 }
