@@ -209,6 +209,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void | Promise<void> {
     // A hidden page, or one refusing delivery, is sent no console output; a
     // late report from its terminal must not make a CLI wait for it again.
+    if (!this.views.acceptsTerminal(source, msg.channel, args)) return
     if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.takesOutput(source)) return
     if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
