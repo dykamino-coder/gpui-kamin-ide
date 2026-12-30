@@ -396,6 +396,14 @@ When supplied, `offset` counts UTF-16 code units in the block before the append.
 A gap or duplicate returns `false` and leaves the block intact. Replace the
 entry on the next full snapshot. Older peers can still omit `offset`.
 
+To restore input history, call `inputPrompts(entries, status.earlierPrompts)`.
+Its `texts` array holds up to `PROMPT_LIMIT` (100) recent prompts in chronological
+order, with consecutive duplicates collapsed. The optional `EarlierPrompts`
+snapshot supplies the texts from before the opening page. Rows with `_pos`
+below its `before` boundary are skipped when older pages arrive.
+`hasCliXmlTags(text)` recognizes messages made entirely of known CLI elements.
+It returns `false` when ordinary text surrounds a quoted element.
+
 To restore agent cards, feed the original ordered records to the index before
 folding assistant messages for display. Keep one index per conversation.
 
