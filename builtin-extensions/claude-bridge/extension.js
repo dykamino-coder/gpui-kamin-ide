@@ -55092,7 +55092,7 @@ __export(index_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(index_exports);
-var vscode10 = __toESM(require("vscode"), 1);
+var vscode11 = __toESM(require("vscode"), 1);
 init_state_writer();
 init_shell_prewarm();
 
@@ -84854,23 +84854,37 @@ function transferStatusBar() {
     void vscode9.commands.executeCommand(`${SOURCES_VIEW}.focus`);
   });
   let item2;
+  let pending8;
+  let latest;
+  function clear() {
+    clearTimeout(pending8);
+    pending8 = void 0;
+    latest = void 0;
+    item2?.dispose();
+    item2 = void 0;
+  }
+  function display() {
+    pending8 = void 0;
+    if (!latest) return;
+    const { done, total: total2, name } = latest;
+    const first = !item2;
+    if (!item2) {
+      item2 = vscode9.window.createStatusBarItem(vscode9.StatusBarAlignment.Left, PRIORITY);
+      item2.command = OPEN_COMMAND;
+    }
+    item2.text = `$(cloud-download) Bringing your things: ${done} of ${total2}`;
+    item2.tooltip = name ? `Now: ${name}. Click to see it.` : "Click to see it.";
+    if (first) item2.show();
+  }
   return {
-    show({ done, total: total2, name, result, error }) {
-      if (result || error) {
-        item2?.dispose();
-        item2 = void 0;
-        return;
-      }
-      if (!item2) {
-        item2 = vscode9.window.createStatusBarItem(vscode9.StatusBarAlignment.Left, PRIORITY);
-        item2.command = OPEN_COMMAND;
-        item2.show();
-      }
-      item2.text = `$(cloud-download) Bringing your things: ${done} of ${total2}`;
-      item2.tooltip = name ? `Now: ${name}. Click to see it.` : "Click to see it.";
+    show(at2) {
+      if (at2.result || at2.error) return clear();
+      latest = at2;
+      if (item2) display();
+      else pending8 ??= setTimeout(display, 400);
     },
     dispose() {
-      item2?.dispose();
+      clear();
       command.dispose();
     }
   };
@@ -85983,6 +85997,107 @@ var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzDesign"
 ];
 
+// src/program-questions.ts
+var vscode10 = __toESM(require("vscode"), 1);
+var ProgramQuestions = class {
+  constructor(api, host, context3) {
+    this.api = api;
+    this.host = host;
+    this.context = context3;
+  }
+  api;
+  host;
+  context;
+  entries = /* @__PURE__ */ new Map();
+  mark(html) {
+    return typeof this.api?.createModal === "function" ? html.replace("<html ", "<html data-program-questions ") : html;
+  }
+  listen(view) {
+    const subscription = view.onDidReceiveMessage((message) => {
+      if (!message?.programQuestion || message.__kaminReplayed || typeof message.ticket !== "string") return;
+      const { kind, id, requested } = message.programQuestion;
+      if (kind !== "source" && kind !== "hooks" || typeof id !== "string" || !id || id.length > 32768) return;
+      this.ask(view, message.ticket, { kind, id, requested: requested === true });
+    });
+    return { dispose: () => {
+      subscription.dispose();
+      for (const entry of this.entries.values()) entry.waiting.delete(view);
+    } };
+  }
+  ask(view, ticket, question) {
+    const key2 = JSON.stringify([question.kind, question.id]);
+    const existing = this.entries.get(key2);
+    if (existing) {
+      existing.waiting.set(view, ticket);
+      return;
+    }
+    const waiting5 = /* @__PURE__ */ new Map([[view, ticket]]);
+    const finish = (questionEnd, left) => {
+      this.entries.delete(key2);
+      for (const [page, id] of waiting5) {
+        void page.postMessage({ questionEnd, ticket: id, left }).then(void 0, () => {
+        });
+      }
+      waiting5.clear();
+    };
+    let modal;
+    try {
+      if (!this.api?.createModal) return finish("local");
+      const pages2 = vscode10.Uri.joinPath(this.context.extensionUri, PAGES_DIR);
+      const source = question.kind === "source";
+      const dialog2 = this.api.createModal(
+        "kbridge." + question.kind,
+        source ? "Bring your setup" : "Review hooks",
+        { enableScripts: true, localResourceRoots: [pages2] }
+      );
+      modal = dialog2;
+      this.entries.set(key2, { modal, waiting: waiting5 });
+      let answer2;
+      let left;
+      const timeout = setTimeout(() => dialog2.dispose(), 12e3);
+      const owned = [];
+      dialog2.onDidDispose((reason2) => {
+        clearTimeout(timeout);
+        for (const stop of owned) stop.dispose();
+        finish(answer2 ?? (reason2 === "closed" ? "dismissed" : "local"), left);
+      });
+      owned.push(this.host.attach(dialog2.webview, "customize", { untilReady: true }));
+      owned.push(dialog2.webview.onDidReceiveMessage((message) => {
+        switch (message?.programDialog) {
+          case "ready":
+            clearTimeout(timeout);
+            dialog2.show({
+              width: 650,
+              height: Number.isFinite(message.height) ? Math.ceil(Math.max(160, Math.min(4096, message.height))) : 520
+            });
+            break;
+          case "saving":
+            dialog2.closable = !message.busy;
+            break;
+          case "done":
+            answer2 = "answered";
+            if (Number.isSafeInteger(message.left)) left = message.left;
+            dialog2.dispose();
+            break;
+          case "failed":
+            dialog2.dispose();
+            break;
+        }
+      }));
+      const base = dialog2.webview.asWebviewUri(pages2).toString();
+      const html = loadWebviewHtml(this.context.extensionPath, "customize.html", base);
+      dialog2.webview.html = html.replace("<html ", '<html data-program-dialog="' + encodeURIComponent(JSON.stringify(question)) + '" ');
+    } catch {
+      if (modal) modal.dispose();
+      else finish("local");
+    }
+  }
+  dispose() {
+    for (const { modal } of this.entries.values()) modal.dispose();
+    this.entries.clear();
+  }
+};
+
 // src/chat-views.ts
 var kaminide12 = __toESM(require("kaminide"), 1);
 var chatViewId = (sessionId) => `claudeBridgeChat.${sessionId}`;
@@ -86111,10 +86226,10 @@ function activate(context3) {
     configureOwnedNotices(null);
   }
   const openChat = () => {
-    void vscode10.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode10.commands.executeCommand("workbench.view.extension.claudeBridge"));
+    void vscode11.commands.executeCommand(`${CHAT_VIEW_ID}.focus`).then(void 0, () => vscode11.commands.executeCommand("workbench.view.extension.claudeBridge"));
   };
   const openTools = () => {
-    void vscode10.commands.executeCommand("claudeBridgePlanView.focus");
+    void vscode11.commands.executeCommand("claudeBridgePlanView.focus");
   };
   const transfer = transferStatusBar();
   context3.subscriptions.push(transfer);
@@ -86126,6 +86241,7 @@ function activate(context3) {
     onOpenPermissionConsole: (id) => permissionConsole.request(id),
     onRegenerateTitle: (tabId) => sessionsBridge.regenerateTitleByTab(tabId)
   });
+  const questions = new ProgramQuestions(kWindow, host, context3);
   const permissionConsole = new PermissionConsoleFocus(
     (id) => {
       const tabs2 = host.getTabManager();
@@ -86133,10 +86249,10 @@ function activate(context3) {
       return tabs2.getActiveTabId() === id && connection?.hasConsole() ? connection.getSessionId() : void 0;
     },
     () => {
-      void vscode10.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
+      void vscode11.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");
     },
     () => {
-      void vscode10.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
+      void vscode11.commands.executeCommand("claudeBridgeConsoleView.focus", { keyboardFocus: true });
     },
     // A failed transport drops the request; the next reveal offers it again.
     (view, frame) => host.sendTo(view, frame).catch(() => false)
@@ -86152,6 +86268,7 @@ function activate(context3) {
   const dispose = (leaving) => {
     if (disposed) return;
     disposed = true;
+    questions.dispose();
     sessionsBridge.dispose();
     host.dispose(leaving);
   };
@@ -86167,7 +86284,7 @@ function activate(context3) {
     if (!panel || panel.warned) return;
     panel.warned = true;
     try {
-      const choice = await vscode10.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
+      const choice = await vscode11.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
       if (choice === "Reload" && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
     } catch (error) {
       console.warn("[bridge] panel recovery failed", error);
@@ -86179,11 +86296,11 @@ function activate(context3) {
     const provider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`);
-        const pages2 = vscode10.Uri.joinPath(context3.extensionUri, PAGES_DIR);
+        const pages2 = vscode11.Uri.joinPath(context3.extensionUri, PAGES_DIR);
         view.webview.options = { enableScripts: true, localResourceRoots: [pages2] };
         let loads = 0;
         const load = () => {
-          const html = loadWebviewHtml(context3.extensionPath, htmlFile, view.webview.asWebviewUri(pages2).toString());
+          const html = questions.mark(loadWebviewHtml(context3.extensionPath, htmlFile, view.webview.asWebviewUri(pages2).toString()));
           view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html;
         };
         load();
@@ -86196,7 +86313,7 @@ function activate(context3) {
           ...sessionId ? { one: chatViews.of(sessionId) } : {}
         });
         if (viewId === "claudeBridgeConsoleView") permissionConsole.attach(view);
-        const owned = [attached, { dispose: () => reloads.delete(webview) }];
+        const owned = [attached, questions.listen(webview), { dispose: () => reloads.delete(webview) }];
         const visibility = () => host.setWebviewVisible(view.webview, view.visible);
         if (sessionId) owned.push(chatViews.show(sessionId, view));
         visibility();
@@ -86204,7 +86321,7 @@ function activate(context3) {
         viewLifetimes.bind(view, ...owned);
       }
     };
-    return vscode10.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
+    return vscode11.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
   };
   const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId));
   host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
@@ -86212,36 +86329,36 @@ function activate(context3) {
   for (const id of TOOLS_VIEWS.keys()) context3.subscriptions.push(registerView(id, "tools.html", "tools"));
   for (const id of CUSTOMIZE_VIEW_IDS) context3.subscriptions.push(registerView(id, "customize.html", "customize"));
   context3.subscriptions.push(
-    vscode10.commands.registerCommand("claude-bridge.openChat", openChat),
-    vscode10.commands.registerCommand("claude-bridge.openTools", openTools),
-    vscode10.commands.registerCommand("claude-bridge.reconnect", openChat),
+    vscode11.commands.registerCommand("claude-bridge.openChat", openChat),
+    vscode11.commands.registerCommand("claude-bridge.openTools", openTools),
+    vscode11.commands.registerCommand("claude-bridge.reconnect", openChat),
     // Native session context menu → regenerate the AI title from chat (/rename).
-    vscode10.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
+    vscode11.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
       if (typeof kaminId === "string") sessionsBridge.regenerateTitleByKamin(kaminId);
     }),
     // Everything the extension does itself is also a command: end-to-end
     // tests call these and do not imitate clicks.
     // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
-    vscode10.commands.registerCommand("claude-bridge.sendMessage", (text8, expectedTabId) => typeof text8 === "string" && host.cmdSendMessage(text8, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
-    vscode10.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
+    vscode11.commands.registerCommand("claude-bridge.sendMessage", (text8, expectedTabId) => typeof text8 === "string" && host.cmdSendMessage(text8, expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
+    vscode11.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
     // Tools panel and end-to-end tests: show the uses of a tool in the chat.
-    vscode10.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
+    vscode11.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
     // The life of a session. The host's own sessions API creates and activates
     // it, and sessionsBridge then opens the tab.
-    vscode10.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide13.sessions.createSession({
+    vscode11.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide13.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}
     })),
-    vscode10.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide13.sessions.setActiveSession(kaminId) : false),
-    vscode10.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
-    vscode10.commands.registerCommand(
+    vscode11.commands.registerCommand("claude-bridge.activateSession", async (kaminId) => typeof kaminId === "string" ? await kaminide13.sessions.setActiveSession(kaminId) : false),
+    vscode11.commands.registerCommand("claude-bridge.closeSession", (expectedTabId) => host.cmdCloseSession(expectedTabId)),
+    vscode11.commands.registerCommand(
       "claude-bridge.deleteSession",
       (kaminId) => typeof kaminId === "string" && kaminId ? sessionsBridge.deleteSession(kaminId) : Promise.resolve({ ok: false, error: "Invalid session id." })
     ),
-    vscode10.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
+    vscode11.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
   );
 }
 var stopHost;
