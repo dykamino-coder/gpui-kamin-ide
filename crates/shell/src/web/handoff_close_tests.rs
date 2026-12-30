@@ -142,7 +142,8 @@ fn a_page_whose_document_was_turned_away_is_replaced() {
         waiting.started = Instant::now() - Duration::from_secs(3);
         drop(pending_now);
         if answered {
-            let message = json!({"document":page,"sequence":1,"token":token});
+            // The page may even be older than the document served last.
+            let message = json!({"document":served,"sequence":1,"token":token});
             finish(
                 editor.id,
                 take_completed(editor.id, &editor.owner, editor.incarnation, &message).unwrap(),

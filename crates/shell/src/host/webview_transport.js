@@ -20,8 +20,8 @@
       if(reload){var b=document.createElement('button');b.textContent='Reload';b.onclick=function(){leaving();location.reload()};el.appendChild(b)}
     }catch(e){/* no DOM yet: the flag above still reports it */}
   }
-  // The page keeps what the host does not have yet: what is typed outlives it.
-  function leaving(){try{if(window.__kaminLeaving)window.__kaminLeaving()}catch(e){console.error('KaminIDE unsaved text',e)}}
+  // The page keeps what the host does not have yet, to its last key: it outlives the page.
+  function leaving(){try{if(window.__kaminLeaving)window.__kaminLeaving()}catch(e){console.error('KaminIDE unsaved text',e)}} window.addEventListener('pagehide',leaving);
   // The shell has turned this document away: whatever it sends is lost, and it
   // looks alive on the screen. It loads itself again as soon as the shell has a
   // page for the view; a page that is turned away again and again stops there.

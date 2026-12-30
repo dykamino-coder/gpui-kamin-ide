@@ -104,12 +104,18 @@ fn take_completed(
     Some({
         let mut pending = PENDING.lock().unwrap();
         let p = pending.get(id)?;
+        let document = message["document"].as_u64()?;
         if p.owner != owner
             || p.incarnation != incarnation
             || message["token"].as_u64() != Some(p.token)
-            || message["document"].as_u64() != Some(p.document)
-            || (p.counts() && !crate::host::webview_state::receive_owned(owner, message))
         {
+            return None;
+        }
+        // The token says which page was asked, and it answers for itself. Its state
+        // counts only from the document that was served and is still the current one:
+        // any other has been turned away, and nothing more will come from it.
+        let counts = document == p.document && p.counts();
+        if counts && !crate::host::webview_state::receive_owned(owner, message) {
             return None;
         }
         pending.remove(id).unwrap()
