@@ -79,6 +79,10 @@ it('names the stalled tools panel, keeps one warning open and reloads only a sti
   const title = Object.values(manifest.contributes.views).flat().find(v => v.id === id)!.name
   let respond!: (choice: string) => void
   warn.mockReturnValueOnce(new Promise(resolve => { respond = resolve }))
+  view.visible = false
+  await notify(webview)
+  expect(warn).not.toHaveBeenCalled()
+  view.visible = true
   const first = notify(webview)
   await notify(webview)
   expect(warn).toHaveBeenCalledOnce()

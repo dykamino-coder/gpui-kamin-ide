@@ -75,7 +75,36 @@ pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'sta
             },
         );
     }
-    super::browsers::execute_script(id, &format!("window.__kaminHandoff({token})"));
+    request(id.to_owned(), incarnation, token);
+}
+
+// A throttled page must be able to post its final snapshot. Wake Chromium only:
+// the panel stays hidden for the extension and never starts a catch-up.
+fn request(id: String, incarnation: u64, token: u64) {
+    super::input::run_on_cef(move || {
+        if PENDING
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_none_or(|p| p.token != token)
+        {
+            return;
+        }
+        super::input::with_host(&id, incarnation, |host| {
+            use cef::{ImplBrowser, ImplBrowserHost, ImplFrame};
+            if !super::visibility::is_awake(&id) {
+                host.was_hidden(0);
+            }
+            if let Some(frame) = host.browser().and_then(|b| b.main_frame()) {
+                let js = format!("window.__kaminHandoff({token})");
+                frame.execute_java_script(
+                    Some(&js.as_str().into()),
+                    Some(&"kamin://deliver".into()),
+                    0,
+                );
+            }
+        });
+    });
 }
 
 pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_json::Value) -> bool {
@@ -91,11 +120,24 @@ pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_js
 
 fn finish(id: &str, completed: Pending) {
     if super::browsers::token(id) == Some(completed.incarnation) && !(completed.done)() {
-        super::browsers::execute_script(
-            id,
-            &format!("window.__kaminCancelHandoff({})", completed.token),
-        );
+        cancel(id, completed.incarnation, completed.token);
     }
+}
+
+fn cancel(id: &str, incarnation: u64, token: u64) {
+    super::browsers::execute_script(id, &format!("window.__kaminCancelHandoff({token})"));
+    let id = id.to_owned();
+    super::input::run_on_cef(move || {
+        super::input::with_host(&id, incarnation, |host| {
+            use cef::ImplBrowserHost;
+            if !pending(&id)
+                && !super::visibility::is_awake(&id)
+                && !crate::host::webview_page::retained(&id)
+            {
+                host.was_hidden(1);
+            }
+        });
+    });
 }
 
 fn take_completed(
@@ -138,30 +180,7 @@ pub(super) fn retry_exit() -> usize {
         .collect();
     let count = waiting.len();
     for (id, incarnation, token) in waiting {
-        super::input::run_on_cef(move || {
-            if PENDING
-                .lock()
-                .unwrap()
-                .get(&id)
-                .is_none_or(|p| p.token != token)
-            {
-                return;
-            }
-            super::input::with_host(&id, incarnation, |host| {
-                use cef::{ImplBrowser, ImplBrowserHost, ImplFrame};
-                if !super::visibility::is_awake(&id) {
-                    host.was_hidden(0);
-                }
-                if let Some(frame) = host.browser().and_then(|b| b.main_frame()) {
-                    let js = format!("window.__kaminHandoff({token})");
-                    frame.execute_java_script(
-                        Some(&js.as_str().into()),
-                        Some(&"kamin://deliver".into()),
-                        0,
-                    );
-                }
-            });
-        });
+        request(id, incarnation, token);
     }
     count
 }
@@ -216,10 +235,7 @@ pub(super) fn watchdog() {
             p.answered
         ));
         if super::browsers::token(&id) == Some(p.incarnation) {
-            super::browsers::execute_script(
-                &id,
-                &format!("window.__kaminCancelHandoff({})", p.token),
-            );
+            cancel(&id, p.incarnation, p.token);
         }
     }
 }

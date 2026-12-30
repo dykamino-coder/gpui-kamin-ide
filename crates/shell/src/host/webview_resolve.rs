@@ -53,14 +53,14 @@ pub(crate) fn request_view(client: &WsClient, id: &str) {
             vec![
                 serde_json::json!(id),
                 serde_json::Value::Null,
-                (!crate::web::is_awake(id)).into(),
+                (!crate::web::is_visible(id)).into(),
             ],
         );
         return;
     }
     request.run(|| {
-        // A new host knows nothing of the pages that went to sleep before it.
-        let hidden = !crate::web::is_awake(id);
+        // The layout owns visibility, including views without a browser and a minimized window.
+        let hidden = !crate::web::is_visible(id);
         client
             .request(
                 "kamin:webviewView:resolve",
@@ -71,7 +71,7 @@ pub(crate) fn request_view(client: &WsClient, id: &str) {
                 ],
             )
             .map(|_| {
-                if crate::web::is_awake(id) == hidden {
+                if crate::web::is_visible(id) == hidden {
                     crate::web::notify_view_state(id, hidden);
                 }
             })
