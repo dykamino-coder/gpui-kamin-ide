@@ -18,7 +18,6 @@ fn gestures(
     pressed: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     moved: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
     released: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
-    keys: gpui::FocusHandle,
 ) -> impl IntoElement {
     let listen = move |window: &mut Window| {
         window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
@@ -37,14 +36,7 @@ fn gestures(
             }
         });
     };
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, cx| {
-            crate::web::ime::register("", &keys, bounds, window, cx);
-            listen(window)
-        },
-    )
-    .absolute()
+    canvas(|_, _, _| (), move |_, (), window, _| listen(window)).absolute()
 }
 
 impl RootView {
@@ -57,7 +49,6 @@ impl RootView {
             cx.listener(Self::mouse_pressed),
             cx.listener(Self::mouse_moved),
             cx.listener(Self::mouse_released),
-            self.focus_handle.clone(),
         ))
     }
 
