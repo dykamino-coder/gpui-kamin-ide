@@ -28,6 +28,7 @@ import { ToolResults, type PrependedSince, type ToolResultMap } from './tool-res
 import {
   groupChatSegment,
   buildInterruptSkipFlags,
+  replacedStops,
   entryIsVisible,
   isInterruptUserEntry,
   isSkippedUserEntry,
@@ -99,7 +100,8 @@ function computeModel(
   // instead of building its own is what stopped the duplication.
   const toolResults = tools.map
   const visCtx = { toolResults, isLatestSegment, chainUuids }
-  const { interruptFlags, skippedFlags } = buildInterruptSkipFlags(merged)
+  const replaced = replacedStops(merged)
+  const { interruptFlags, skippedFlags } = buildInterruptSkipFlags(merged, replaced)
 
   // The in-flight turn bypasses chain membership during the stub hand-off.
   // All other filters still apply, including to bookkeeping after the reply.
@@ -118,7 +120,7 @@ function computeModel(
     const ctx = i >= tip ? tipCtx : visCtx
     const visible = entryIsVisible(e, ctx)
     if (visible || (isWorkStop(e) && (!e.uuid || !ctx.chainUuids || ctx.chainUuids.has(e.uuid)))) timingRows.push(e)
-    if (isInterruptUserEntry(e) || isSkippedUserEntry(e) || !visible) continue
+    if (replaced.has(e) || isInterruptUserEntry(e) || isSkippedUserEntry(e) || !visible) continue
     const interrupted = interruptFlags.has(e)
     const skipped = skippedFlags.has(e)
     visibleMerged.push(interrupted || skipped

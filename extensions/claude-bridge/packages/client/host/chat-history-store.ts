@@ -212,8 +212,11 @@ export class ChatHistoryStore {
     }
     // Append only live rows. Replay arrives tail-first, so advancing the cursor
     // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
-    if (!replay && this.mirrorHead)
-      void this.mirror?.append(entries, this.mirrorHead)
+    if (!replay && this.mirrorHead) {
+      // Queued work belongs to this cache even if the tab changes conversation.
+      const held = this.cachedJsonlEntries
+      void this.mirror?.append(entries, this.mirrorHead, () => held)
+    }
     if (added.length) recordsAdded(this, added)
   }
 

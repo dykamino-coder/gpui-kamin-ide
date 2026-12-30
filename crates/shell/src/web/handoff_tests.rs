@@ -153,3 +153,42 @@ fn host_audit_ttl_handoff_rechecks_visibility_before_closing_renderer() {
     super::super::browsers::dispose_owner_now(id, &owner);
     webview_editor::close(id);
 }
+
+#[test]
+fn silent_hidden_panel_keeps_its_state_and_retries_only_after_reveal() {
+    let _serial = view_resolution::serial_test();
+    let _cef = super::super::input::test_dispatch::capture();
+    let id = "silent-ttl-panel";
+    let owner = json!(["editor", "audit.handoff", "silent", id, false]).to_string();
+    assert!(webview_page::register_editor(id, &owner));
+    webview_state::begin_document(&owner);
+    let (_, _browser) = super::super::browsers::ready_fixture(id, &owner, 1);
+    let now = Instant::now();
+    let tick = |seconds, shown| {
+        let mut visible = std::collections::HashSet::new();
+        if shown {
+            visible.insert(id.to_owned());
+        }
+        super::super::lifecycle::reap_hidden_at(
+            vec![id.into()],
+            &visible,
+            &Default::default(),
+            now + Duration::from_secs(seconds),
+        );
+    };
+    tick(0, false);
+    tick(21, false);
+    PENDING.lock().unwrap().get_mut(id).unwrap().started = now - Duration::from_secs(3);
+    watchdog();
+    for at in [24, 27, 45, 240] {
+        tick(at, false);
+        assert!(!pending(id));
+        assert!(super::super::browsers::exists(id));
+    }
+    tick(241, true);
+    tick(242, false);
+    tick(263, false);
+    assert!(PENDING.lock().unwrap().remove(id).is_some());
+    super::super::browsers::dispose_owner_now(id, &owner);
+    webview_editor::close(id);
+}

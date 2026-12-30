@@ -1,8 +1,10 @@
 //! Владелец жизненного цикла: видимость и ревизия управляют экземпляром renderer.
 use super::*;
 /// Когда вью пропало из раскладки (для отсрочки выгрузки).
-static HIDDEN_AT: LazyLock<Mutex<std::collections::HashMap<String, std::time::Instant>>> =
-    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+// None: this hidden interval already had its eviction attempt. A silent page keeps
+// its state until reveal or explicit close, without a recurring handoff timer.
+type Hidden = std::collections::HashMap<String, Option<std::time::Instant>>;
+static HIDDEN_AT: LazyLock<Mutex<Hidden>> = LazyLock::new(Default::default);
 
 /// Сколько скрытое вью живёт до выгрузки. Достаточно, чтобы щёлканье по тулам
 /// туда-обратно не убивало renderer, и мало, чтобы память возвращалась.
@@ -33,30 +35,26 @@ pub(super) fn reap_hidden_at(
         if NEVER_REAP.contains(&id.as_str()) {
             continue;
         }
-        if visible.contains(&id) {
+        if visible.contains(&id) || retained.contains(&id) {
             if let Ok(mut m) = HIDDEN_AT.lock() {
                 m.remove(&id);
             }
-            continue;
-        }
-        if retained.contains(&id) {
             continue;
         }
         let expired = {
             let Ok(mut m) = HIDDEN_AT.lock() else {
                 continue;
             };
-            let deadline = *m.entry(id.clone()).or_insert(now) + HIDDEN_TTL;
+            let attempt = m.entry(id.clone()).or_insert(Some(now + HIDDEN_TTL));
+            let Some(deadline) = *attempt else { continue };
             if deadline > now {
                 respawn::REAP.at(deadline);
-            }
-            now >= deadline
-        };
-        if expired {
-            respawn::REAP.at(now + std::time::Duration::from_secs(1));
-            if handoff::pending(&id) {
                 continue;
             }
+            *attempt = None;
+            !handoff::pending(&id)
+        };
+        if expired {
             browsers::close_if(&id.clone(), move || {
                 let (visible, retained) = visibility::reap_sets();
                 if visible.contains(&id) || retained.contains(&id) {
