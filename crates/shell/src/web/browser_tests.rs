@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn a_frame_opened_across_a_restart_cannot_publish_to_the_replacement() {
+    let id = "replaced-during-frame";
+    let request = || {
+        RUNTIME
+            .lock()
+            .unwrap()
+            .request(id, id, None, false, Instant::now())
+            .unwrap()
+    };
+    let first = request();
+    close(id);
+    let second = request();
+    let mut published = Vec::new();
+    publish(id, first, || published.push(first));
+    publish(id, second, || published.push(second));
+    RUNTIME.lock().unwrap().dispose(id);
+    assert_eq!(published, [second]);
+}
+
+#[test]
 fn host_audit_h19_close_cancels_pending_creation() {
     let id = "host-audit-pending-creation";
     RUNTIME
