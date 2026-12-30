@@ -4,7 +4,7 @@
 use super::Zen;
 use super::arrivals::PATIENCE;
 use super::places::Place;
-use crate::host::webview_documents::{chat_view_of, has_html};
+use crate::host::webview_documents::{chat_of, chat_view_of, has_html};
 use crate::root::RootView;
 use crate::web::PanelLoad;
 use gpui::prelude::*;
@@ -15,11 +15,6 @@ use std::time::{Duration, Instant};
 /// The pages wait this long for the next visit. They draw nothing meanwhile.
 const KEEP: Duration = Duration::from_secs(30 * 60);
 
-// About 20–35 MiB per renderer. Keep one row behind a scroll and the
-// usual ten-chat workspace across a trip to the editor.
-const ROW: usize = 3;
-const WORKSPACE: usize = 10;
-
 fn ready(view: &str) -> bool {
     has_html(view)
         && matches!(
@@ -29,29 +24,30 @@ fn ready(view: &str) -> bool {
 }
 
 impl Zen {
-    /// Keep the edge the reader would cross first on turning back.
+    /// Keep the nearest visited pages on either side. After a jump the
+    /// last screen can be farther away than one visited earlier.
     pub(super) fn scroll_pages(&mut self, next: Vec<String>) {
-        let upwards = self
-            .stand
-            .iter()
-            .find_map(|(id, _)| {
-                let view = chat_view_of(id);
-                let old = self.seen.contains(&view);
-                let new = next.contains(&view);
-                (old != new).then_some(new)
-            })
-            .unwrap_or(false);
         let mut left = self
             .seen
             .iter()
+            .chain(&self.warm)
             .filter(|id| !next.contains(id) && !self.waits_to_start(id))
             .cloned()
             .collect::<Vec<_>>();
-        if !upwards {
-            left.reverse();
+        let spare = self.budget.behind(next.len());
+        if left.len() > spare {
+            let position = |view: &String| {
+                let chat = chat_of(view)?;
+                self.stand.iter().position(|(id, _)| id == chat)
+            };
+            let screen: Vec<_> = next.iter().filter_map(position).collect();
+            left.sort_by_cached_key(|view| {
+                position(view)
+                    .and_then(|i| screen.iter().map(|j| i.abs_diff(*j)).min())
+                    .unwrap_or(usize::MAX)
+            });
+            left.truncate(spare);
         }
-        left.extend(self.warm.drain(..).filter(|id| !next.contains(id)));
-        left.truncate(ROW);
         self.warm = left;
         self.seen = next;
     }
@@ -73,7 +69,7 @@ impl Zen {
             .chain(self.seen.iter().filter(|id| Some(*id) != first.as_ref()))
             .chain(&self.warm)
             .filter(|id| self.all.contains(id) && !self.waits_to_start(id))
-            .take(WORKSPACE)
+            .take(self.budget.workspace())
             .cloned()
             .collect()
     }

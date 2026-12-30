@@ -4,6 +4,7 @@
 //! another. The canvas moves finished pictures of the pages.
 
 mod arrivals;
+mod budget;
 mod canvas;
 mod head;
 mod hold;
@@ -43,6 +44,7 @@ pub(crate) struct Zen {
     all: Vec<String>,
     /// Nearest offscreen renderers. Other open chats keep just their state.
     warm: Vec<String>,
+    budget: budget::Budget,
     expiry: Option<gpui::Task<()>>,
     slides: Slides,
     /// The head of a chat or the lane under the pressed button.
