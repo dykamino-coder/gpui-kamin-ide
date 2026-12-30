@@ -55,6 +55,27 @@ const until = async (check: () => boolean) => {
 const uuids = (frames: any[]) =>
   frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries.map((e: any) => e.uuid))
 
+it('publishes the full sleeping chat cost even when its only priced answer precedes the page', async () => {
+  const file = transcript()
+  const answer = JSON.parse(record('priced', 'assistant'))
+  Object.assign(answer.message, { id: 'answer', model: 'claude-haiku-4-5', usage: { input_tokens: 1000, output_tokens: 100 } })
+  fs.appendFileSync(file, JSON.stringify(answer) + '\n' + Array.from({ length: 210 }, (_, i) => record('u' + i, 'user')).join(''))
+  const before = fs.readFileSync(file)
+  const { ws, frames } = client()
+  const preview = previewHistory({
+    ws, sessionId: 'asleep', engine: 'claude', conversation: false, transcript: file, history: { mode: 'paged' },
+    index: () => true,
+  })
+  try {
+    await preview.done
+    await until(() => frames.some(f => f.segmentIndex))
+    expect(uuids(frames)).not.toContain('priced')
+    expect(frames.some(f => f.segmentIndex)).toBe(true)
+    expect(frames.find(f => f.type === 'session:cost')?.cost.cost).toBeCloseTo(0.0015, 6)
+    expect(fs.readFileSync(file)).toEqual(before)
+  } finally { preview.stop() }
+})
+
 it('sends the paged history at once and hands the session watcher where it ended', async () => {
   const file = transcript()
   const { ws, frames } = client()
