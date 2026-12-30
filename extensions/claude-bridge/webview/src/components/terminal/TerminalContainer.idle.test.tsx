@@ -41,17 +41,17 @@ async function show(tab: Partial<TabInfo>): Promise<HTMLElement> {
 
 const running = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[style]')].some(el => /animation:\s*kamin-sweep/.test(el.getAttribute('style') ?? ''))
 
-it('a dormant chat says when its console starts and runs no bar', async () => {
+it('a dormant chat shows the recent history until its console starts', async () => {
   const root = await show({ status: 'disconnected', dormant: true })
-  expect(root.textContent).toContain('starts when you send a message')
-  expect(running(root)).toBe(false)
+  expect(root.textContent).toContain('Starting console')
+  expect(root.textContent).not.toContain('asleep')
 })
 
-it.each(['claude', 'codex', 'antigravity'] as const)('a sleeping %s chat says so instead of connecting for ever', async engine => {
+it.each(['claude', 'codex', 'antigravity'] as const)('a sleeping %s chat opens with recent history', async engine => {
   setTabHibernation('ours', 'asleep')
   const root = await show({ status: 'connected', sessionId: 'runtime', engine })
-  expect(root.textContent).toContain('starts when you send a message')
-  expect(running(root)).toBe(false)
+  expect(root.textContent).toContain('Starting console')
+  expect(root.textContent).not.toContain('asleep')
 })
 
 it('a console that appears asks for what its chat printed before', async () => {
@@ -70,6 +70,6 @@ it('a chat that is not connected runs no bar', async () => {
 
 it.each(['connecting', 'connected'] as const)('a chat that is %s and has no output yet runs the bar', async status => {
   const root = await show({ status, sessionId: 'runtime' })
-  expect(root.textContent).toContain('Connecting to session')
+  expect(root.textContent).toContain('Starting console')
   expect(running(root)).toBe(true)
 })

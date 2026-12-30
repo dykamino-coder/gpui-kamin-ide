@@ -27,7 +27,7 @@ export function WorkspaceConsole({ requested }: { requested: boolean }) {
   // Buffer PTY output before the first reveal, including while xterm downloads.
   useLayoutEffect(hostConsoles, [])
   const { panel, pending } = usePanel(requested, loadConsole)
-  return panel ? <panel.TerminalPanel visible showResizeHandle={false} fill /> : requested ? pending : null
+  return panel ? <panel.TerminalPanel visible={requested} showResizeHandle={false} fill /> : requested ? pending : null
 }
 
 export function useSettingsPanels(requested: boolean, sidebar: boolean, close: () => void) {

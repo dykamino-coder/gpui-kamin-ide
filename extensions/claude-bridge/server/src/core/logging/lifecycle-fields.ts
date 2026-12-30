@@ -51,11 +51,15 @@ const RESUME_ENDS = [
 ] as const
 export type ResumeEnd = (typeof RESUME_ENDS)[number]
 
+const SLEEP_REASONS = ['idle', 'capacity', 'plugin-change', 'permission-change'] as const
+export type SleepReason = (typeof SLEEP_REASONS)[number]
+
 const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto', 'dontAsk'] as const
 /** Fields that hold one of a few fixed words. */
 const WORDS = {
   reason: [
     ...DESTROY_REASONS,
+    ...SLEEP_REASONS,
     'session-end',
     'pty-exit',
     'timeout',

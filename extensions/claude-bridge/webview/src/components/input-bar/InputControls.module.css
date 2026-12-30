@@ -51,5 +51,14 @@
 
 @container composer (max-width: 260px) {
   .controls:global(#input-controls) :global(.perm-trigger) { padding-inline: 2px; }
-  .controls > :last-child { max-width: calc(100% - 72px); }
+  /* At 282px the row has 144px left. Keep the shield and the name.
+     Reserve the shortcut only when this turn actually offers one. */
+  .middle:empty { min-width: 0; }
+  .controls > :last-child { flex-shrink: 1; max-width: calc(100% - 22px); }
+  .controls:global(#input-controls) > :last-child :global(.perm-trigger) {
+    font-size: 12px;
+    padding-inline: 0;
+    gap: 2px;
+  }
+  .controls > :last-child :global(.perm-chevron) { display: none; }
 }

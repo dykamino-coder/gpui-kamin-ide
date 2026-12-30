@@ -4,6 +4,7 @@
 import { captureSleepingSessionEnd, NO_SESSION_END } from '../hooks/sleeping-session-end'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { errorLog } from '../logging'
+import type { SleepReason } from '../logging/lifecycle-fields'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { PtySession } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
@@ -31,7 +32,7 @@ export class SocketSleep {
   constructor(private readonly socket: ChatSocket) {
     this.handle = registerHibernationHandle({
       awakeSessionId: () => (this.settled && socket.bound ? socket.authenticatedSessionId : null),
-      hibernate: () => this.hibernate(),
+      hibernate: (reason) => this.hibernate(reason),
       pluginWait: (sessionId, pluginsPending) =>
         sendToClient(socket.ws, { type: 'session:activity', sessionId, hookDriven: true, pluginsPending }),
     })
@@ -48,12 +49,13 @@ export class SocketSleep {
     return !this.asleep && !this.socket.startup && !this.socket.engineSwitch
   }
 
-  hibernate(): boolean {
+  hibernate(reason: SleepReason): boolean {
     const { socket } = this
     const id = socket.authenticatedSessionId
     const session = id ? getSession(id) : undefined
     if (!id || !session || !this.settled || socket.socketGone || !socket.bound) return false
     lifecycleLog('session_hibernate', {
+      reason,
       sessionId: id,
       idleMs: Date.now() - session.lastActivityAt.getTime(),
       conversationId: session.cliConversationId ?? undefined,

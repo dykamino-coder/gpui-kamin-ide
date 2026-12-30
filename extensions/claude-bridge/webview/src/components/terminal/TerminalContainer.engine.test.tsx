@@ -70,7 +70,7 @@ it.each([
 ])('%s that moves to another engine names that one, step by step', async (_name, tab) => {
   h.hasOutput = false
   const root = await show({ engine: 'codex', ...tab })
-  const said = () => root.querySelector('[role="status"] > span')?.textContent
+  const said = () => root.querySelector('[role="status"] span')?.textContent
   expect(said()).toContain('Codex')
   await act(() => { beginEngineSwitch('ours', 'claude', 'claude-haiku-5-5', 'Claude') })
   expect(said()).toBe('Starting Claude…')
