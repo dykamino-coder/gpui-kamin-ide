@@ -1,3 +1,7 @@
+:global(.chat-panel):has(> .container[data-rail-space]) {
+  padding-left: 24px;
+}
+
 .container {
   max-width: var(--chat-max-width);
   width: 100%;

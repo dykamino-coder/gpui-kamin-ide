@@ -101,9 +101,6 @@
     animation: none;
   }
 }
-.rail + :global(.chat-panel) {
-  padding-left: 24px;
-}
 .failure {
   position: absolute;
   inset: 0 12px auto;
