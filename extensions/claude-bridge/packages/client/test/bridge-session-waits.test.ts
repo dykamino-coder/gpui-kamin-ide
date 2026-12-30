@@ -44,6 +44,38 @@ it('close() ends every open wait with `closed` and leaves no timer', async () =>
   expect(await code(chat.ready())).toBe('closed')
 })
 
+it('a refusal during reconnect can still withdraw the next unsent question', async () => {
+  const { chat, net, server } = session()
+  server({ type: 'session:conversation-id', sessionId: 's1', conversationId: 'c1', revision: 1 })
+  net.latest().drop()
+  const controller = new AbortController()
+  chat.onReceipt(row => { if (row.id === 'first' && row.rejected) controller.abort() })
+  chat.submit('first', { id: 'first' })
+  const answer = code(chat.ask('dependent', { signal: controller.signal }))
+  chat.connect()
+  const socket = net.latest()
+  socket.open()
+  vi.spyOn(socket, 'send').mockImplementationOnce(() => { throw new Error('first refused') })
+  server({ type: 'session:created', sessionId: 's1' })
+  expect(controller.signal.aborted).toBe(true)
+  expect(await answer).toBe('aborted')
+  expect(socket.last('session:submitText')).toBeUndefined()
+  chat.close()
+})
+
+it('aborting after transmission leaves the unconfirmed message alone', async () => {
+  const { chat, net, server } = session()
+  const controller = new AbortController()
+  const answer = code(chat.ask('sent', { id: 'one', signal: controller.signal }))
+  controller.abort()
+  expect(await answer).toBe('aborted')
+  expect(net.latest().sent.filter(frame => frame.type === 'session:submitText')).toHaveLength(1)
+  expect(net.latest().last('session:submission-action')).toBeUndefined()
+  server({ type: 'session:submission', id: 'one', state: 'read' })
+  expect(await chat.settled('one')).toMatchObject({ state: 'read' })
+  chat.close()
+})
+
 it('a wait ends with `timeout` or `aborted`, and only once', async () => {
   const { chat } = session(false)
   const timedOut = code(chat.ready({ timeoutMs: 50 }))
