@@ -3,6 +3,7 @@
 use crate::colors::rgba;
 use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use gpui::prelude::*;
 use gpui::{div, px};
@@ -34,7 +35,7 @@ pub(crate) fn term_exit(
         .child(
             ds_btn(DsBtn::Secondary, "term-restart", "Restart", p)
                 .tooltip(crate::ui::tooltip::tooltip("Enter"))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+                .on_press(move |_, _| {
                     let _ = tx.try_send(ShellEvent::Term(TermEvent::TermRestart(id)));
                 }),
         )

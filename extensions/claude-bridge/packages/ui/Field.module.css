@@ -1,6 +1,6 @@
 /* Field wrapper — one label/required/hint/error scaffold so every form stops
    redefining its own `.label` + help-text markup. Wraps any input as children. */
-.field { display: flex; flex-direction: column; min-width: 0; gap: var(--space-1); }
+.field { overflow-wrap: anywhere; display: flex; flex-direction: column; min-width: 0; gap: var(--space-1); }
 
 .label {
   font-size: var(--fs-tab);
@@ -26,14 +26,17 @@
   font-size: var(--fs-sm);
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
+/* Focus takes precedence over an unsaved edit. Never add an outer ring. */
+.input[data-dirty]:not(:focus) { border-color: var(--accent-yellow); }
+.input[aria-invalid="true"]:not(:focus) { border-color: var(--accent-red); }
 /* The border is already part of the field. Focusing it never changes its size. */
-.input:focus {
+button.input:focus, .input:focus {
   outline: none;
   border-color: var(--accent-primary, var(--border-focus));
 }
 
 @media (forced-colors: active) {
-  .input:focus { border-color: Highlight; }
+  button.input:focus, .input:focus { border-color: Highlight; }
 }
 
 .input.compact {

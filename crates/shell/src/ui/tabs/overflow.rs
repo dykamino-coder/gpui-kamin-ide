@@ -37,7 +37,7 @@ pub(crate) fn tabs_overflow_menu(
     let list = Menu::new("tabs-overflow-menu");
     let rows = waiting_first(items).into_iter().map(|s| {
         let title = names.title(s);
-        let mut row = list.item(format!("ovm-{}", s.id), s.name.clone());
+        let mut row = list.item(format!("ovm-{}", s.id), title.name.to_owned());
         if let Some(folder) = title.folder {
             row = row.tail(
                 div()

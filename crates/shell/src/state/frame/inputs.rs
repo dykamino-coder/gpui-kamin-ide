@@ -95,7 +95,7 @@ impl RootView {
             cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.design.index_page = 0;
-                    this.design.index_detail = None;
+                    this.design.close_details();
                     this.design.query = input.read(cx).value().trim().to_lowercase();
                     cx.notify();
                 }

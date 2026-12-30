@@ -8,7 +8,7 @@ import { CatalogIcon } from './CatalogIcon'
 const bridge = vi.hoisted(() => ({ getCatalogIcon: vi.fn() }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 const root = document.createElement('div')
-const logo = 'data:image/png;base64,AA=='
+const logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='
 
 afterEach(() => {
   act(() => render(null, root))
@@ -50,4 +50,54 @@ it('only shows actual child artwork inside the plugin, without repeating its log
   expect(root.querySelector('[data-letters]')).toBeNull()
   expect(root.querySelectorAll('img')).toHaveLength(1)
   expect(root.querySelector('[title="Other"] img')).toBeTruthy()
+})
+
+it('leaves successful images and misses idle, then follows a new revision', async () => {
+  vi.useFakeTimers()
+  try {
+    const svg = 'data:image/svg+xml;base64,PHN2Zy8+'
+    bridge.getCatalogIcon.mockResolvedValueOnce(logo).mockResolvedValueOnce(svg).mockResolvedValue(null)
+    const display = (key: string) => render(<>
+      <CatalogIcon name="Local" iconKey="local:quiet" />
+      <CatalogIcon name="Server" iconKey={key} />
+      <CatalogIcon name="Missing" iconKey="missing:quiet" />
+    </>, root)
+    await act(async () => display('server:first'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(185_000) })
+    expect(root.querySelectorAll('img')).toHaveLength(2)
+    expect(bridge.getCatalogIcon).toHaveBeenCalledTimes(3)
+    await act(async () => display('server:withdrawn'))
+    expect(root.querySelectorAll('img')).toHaveLength(1)
+    await act(async () => display('server:first'))
+    expect(root.querySelectorAll('img')).toHaveLength(1)
+    expect(bridge.getCatalogIcon).toHaveBeenCalledTimes(5)
+  } finally { vi.useRealTimers() }
+})
+
+it('drops offscreen images and skips a backlog when scrolling through 1,000 rows', async () => {
+  const tiles: Element[] = []
+  let notify!: (entries: { target: Element; isIntersecting: boolean }[]) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof notify) { notify = callback }
+    observe(tile: Element) { tiles.push(tile) }
+    unobserve() {}
+  })
+  bridge.getCatalogIcon.mockResolvedValue(logo)
+  const view = (from: number, count: number, isIntersecting: boolean) =>
+    notify(tiles.slice(from, from + count).map(target => ({ target, isIntersecting })))
+  try {
+    await act(async () => render(<>{Array.from({ length: 1000 }, (_, i) =>
+      <CatalogIcon name="Entry" key={i} iconKey={'entry' + i} />)}</>, root))
+    expect(bridge.getCatalogIcon).not.toHaveBeenCalled()
+    await act(async () => {
+      view(0, 996, true)
+      view(0, 996, false)
+      view(996, 4, true)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(bridge.getCatalogIcon.mock.calls.length).toBeLessThanOrEqual(8)
+    expect(root.querySelectorAll('img')).toHaveLength(4)
+    act(() => view(996, 4, false))
+    expect(root.querySelectorAll('img')).toHaveLength(0)
+  } finally { vi.unstubAllGlobals() }
 })

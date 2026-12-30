@@ -1,3 +1,4 @@
+import { DraftPreparation } from './DraftPreparation'
 import { Button } from '../ui/Button'
 import type { ComponentChildren, JSX } from 'preact'
 import { useRef, useState, useEffect, useMemo } from 'preact/hooks'
@@ -17,7 +18,7 @@ import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
-import { PromptTextarea } from './PromptTextarea'
+import { ComposerPrompt } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
 import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
@@ -110,20 +111,6 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const currentOwner = tabId ? captureDraftOwner() : undefined
   const currentOperations = operations.filter((op) => op.owner === currentOwner)
   const sendMode: SendMode = isBusy && !(currentOperations.length === 0 && send.hasContent(textareaRef.current?.value ?? '')) ? 'stop' : 'send'
-  const preparationType =
-    currentOperations.find((op) => op.type !== 'file' && op.type !== 'file-picker')?.type ??
-    currentOperations[0]?.type ??
-    'file'
-  const preparationReason = currentOperations.some((op) => op.status === 'failed')
-    ? 'Resolve the failed attachment or transcription before sending.'
-    : {
-        file: 'Attaching file…',
-        'file-picker': 'Choosing file…',
-        microphone: 'Requesting microphone access…',
-        recording: 'Recording…',
-        transcribing: 'Transcribing…',
-      }[preparationType]
-
   const { held, hold, cancel, changed, matches } = useHeldSend(
     tabId, gate, sendMode === 'stop', textareaRef, handleButtonClick,
   )
@@ -303,6 +290,11 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         <ConnectionErrorNotice error={tab.error ?? ''} refusal={refusal}
           onRetry={tab.resumeNotFound ? undefined : () => waking ? wakeDormant() : bridge.retryStoredConversation(tab.id)} />
       )}
+      {tab?.workspaceSyncWait && !tab.nextRetryAt && (connStatus === 'connected' || connStatus === 'connecting') && (
+        <div role="status" class="workspace-sync-notice">
+          <strong>{tab.workspaceSyncWait}</strong> New messages wait for workspace hooks.
+        </div>
+      )}
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
@@ -322,28 +314,8 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
             </Button>
           </div>
         )}
-        {operations.length > 0 && (
-          <div role="status" class="draft-operations">
-            <span>{preparationReason}</span>
-            {operations.map((op) => (
-              <div key={op.id}>
-                <span>
-                  {op.label}
-                  {op.status === 'failed' ? `: ${op.error}` : ''}
-                </span>
-                {op.status === 'failed' && (
-                  <Button size="compact" onClick={op.retry}>
-                    Retry
-                  </Button>
-                )}
-                <Button size="compact" variant="danger" onClick={op.discard}>
-                  Discard
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-        <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
+        <DraftPreparation operations={operations} currentOperations={currentOperations} />
+        <ComposerPrompt textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
         <div class="composer-actions">
           <AttachButton />
           <VoiceButton voiceState={voiceState} onToggle={voiceHandlers.toggle} />

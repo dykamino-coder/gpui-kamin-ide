@@ -1,7 +1,7 @@
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import type { PluginContents } from '@kamin/bridge-contracts/types'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import type { PluginContentItem } from '@kamin/bridge-contracts/plugin-contents'
 import { CatalogIcon } from '../shared/CatalogIcon'
@@ -19,18 +19,36 @@ export function PluginContentsPreview({ dir, name, marketplace, onIcon }: {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const folder = useRef(dir)
+  const [icons, setIcons] = useState<Map<string, string | undefined>>()
+  useEffect(() => {
+    if (!open) return
+    return bridge.onMcpServersChanged?.(servers => {
+      const keys = new Map<string, string | undefined>()
+      for (const server of servers) {
+        if (server.pluginName === name && server.marketplace === marketplace && server.pluginServerName) {
+          keys.set(server.pluginServerName, server.iconKey)
+        }
+      }
+      setIcons(keys)
+    })
+  }, [bridge, open, name, marketplace])
+
   async function toggle() {
     setOpen(!open)
-    if (open || loading || contents) return
+    if (open || loading) return
+    setIcons(undefined)
+    setContents(null)
     setLoading(true)
     setError(null)
     try {
-      let source: string | null = dir
+      let source: string | null = folder.current
       if (!source) {
         const download = await ownErrors(bridge).retryPluginSource(name, marketplace)
         if (!download.ok) throw new Error(download.error)
         source = await ownErrors(bridge).getPluginSourcePath(name, marketplace)
       }
+      if (source) folder.current = source
       const result = source ? await ownErrors(bridge).getPluginContents(source) : null
       if (result) {
         setContents(result)
@@ -85,7 +103,7 @@ export function PluginContentsPreview({ dir, name, marketplace, onIcon }: {
                     {contents.mcpServers.map((server, index) => (
                       <span key={server} class={styles.mcpBadge}>
                         {server}
-                        {contents.serverIcons?.[index] && <CatalogIcon small ownOnly name={server} iconKey={contents.serverIcons[index]} />}
+                        <CatalogIcon small ownOnly name={server} iconKey={icons ? icons.get(server) : contents.serverIcons?.[index] ?? undefined} />
                       </span>
                     ))}
                   </div>

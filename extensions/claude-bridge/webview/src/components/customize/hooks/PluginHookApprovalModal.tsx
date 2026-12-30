@@ -2,6 +2,7 @@ import { useLongWait } from '../../../lib/wait-clock'
 import { type PendingApproval, hookOwner } from './hook-approval-queue'
 import { useHookReview } from './useHookReview'
 import modal from '@kamin/bridge-ui/Modal.module.css'
+import { ChoiceInput } from '../../ui/Field'
 import field from '@kamin/bridge-ui/Field.module.css'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
@@ -135,7 +136,7 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
                 <div key={h.hash} class={q.entry}>
                   <div data-hook-row class={styles.row}>
                     <label>
-                      <input type="checkbox" class={`${field.checkbox} ${field.compact}`}
+                      <ChoiceInput class={field.compact}
                         checked={selected.has(h.hash)} disabled={saving || !reviewable}
                         onChange={event => toggle(h.hash, event.currentTarget.checked)} />
                       <span data-hook-body>

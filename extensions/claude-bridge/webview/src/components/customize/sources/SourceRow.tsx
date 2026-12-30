@@ -1,3 +1,4 @@
+import { ChoiceInput } from '../../ui/Field'
 import field from '@kamin/bridge-ui/Field.module.css'
 import type { JSX } from 'preact'
 import type { SourceInfo, SourceItem } from '@kamin/bridge-contracts/extension-source'
@@ -24,9 +25,7 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
     <div class={styles.row} data-source-item={item.key}>
       <label class={styles.choice}>
         {canBring(item)
-          ? <input
-              type="checkbox"
-              class={`${field.checkbox} ${field.compact}`}
+          ? <ChoiceInput class={field.compact}
               checked={chosen || !!needs}
               disabled={busy || (!!needs && !chosen)}
               onChange={event => onChoose(event.currentTarget.checked)}

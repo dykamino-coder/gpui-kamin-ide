@@ -38,6 +38,9 @@ declare module "kaminide" {
     readonly startLine: number
     readonly endLine: number
     readonly text: string
+    /** Multiple selections in file order. Positions start at 1, end is exclusive.
+     * Columns and lengths count UTF-16 units. Text joins the ranges with LF. */
+    readonly ranges?: readonly (readonly [line: number, column: number, endLine: number, endColumn: number, length: number])[]
   }
 
   export interface SessionsApi {

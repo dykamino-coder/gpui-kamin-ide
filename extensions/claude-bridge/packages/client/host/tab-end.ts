@@ -4,6 +4,7 @@ import { writeFrame } from '../transport/frames.js'
 import { UPDATE_CLOSE_CODE } from '../transport/policy.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN } from '../transport/socket.js'
 import type { SentRecord } from '../session/sent-record.js'
+import { CLOSED_WARNING } from '../session/outbox.js'
 import { waitForSessionClosed } from './session-close.js'
 import type { TabSocket } from './session-tab-ports.js'
 import type { TabSession } from './tab-session.js'
@@ -11,6 +12,18 @@ import type { TabSession } from './tab-session.js'
 /** The app ends: `closed` by the person, whose agents end with it, or to restart for an `update`. */
 export type Leaving = 'closed' | 'update'
 export interface DisconnectOptions { endSession?: boolean; linger?: boolean; acknowledged?: boolean; leaving?: Leaving | undefined }
+
+export function disposeTab<S extends TabSocket>(tab: TabSession<S>, opts: Pick<DisconnectOptions, 'endSession' | 'leaving'>): void {
+  if (tab.disposed) return
+  const { core } = tab
+  tab.disposed = true
+  core.desk.returnHeld(CLOSED_WARNING)
+  if (core.handoffWait) core.handoff.end([], false)
+  tab.commands.dispose()
+  tab.disconnect(opts)
+  core.handoffWait = undefined
+  tab.history.clearJsonlCache()
+}
 
 export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: DisconnectOptions): void {
   const { link, history, core } = tab
@@ -20,6 +33,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
   const terminal = opts.endSession || tab.disposed
   let waitingForClose = false
   link.halt()
+  tab.start.hooks.cancel()
   tab.hibernating = false
 
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
@@ -80,6 +94,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
 export function failTabSession<S extends TabSocket>(tab: TabSession<S>, error: string, awaitClosed: boolean,
   engineRefusal?: import('../session/engine-description.js').EngineRefusalKind): void {
   const { link, ws } = tab
+  tab.start.hooks.cancel()
   tab.setState({ ...tab.connection.state, status: 'error', error, engineRefusal })
   // The server stops the CLI after this error and still relays its SessionEnd
   // here; it ends with session:closed. Only a server that announced the

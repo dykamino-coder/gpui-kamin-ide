@@ -35,7 +35,7 @@ export class TabActs {
     return this.open.isDrawn(tabId)
   }
 
-  /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
+  /** The chat needs a response even while it is on screen (chat-notices.ts). */
   markAsking(tabId: string, asks: boolean): void {
     const tab = this.open.byId.get(tabId)
     if (!tab) return

@@ -208,6 +208,9 @@ export interface MarketplaceInfo {
 
 // Plugin from a marketplace
 export interface MarketplacePlugin {
+  enabled?: boolean
+  hasOptions?: boolean
+  dependencies?: import('./plugin-contents.js').InstalledPluginInfo['dependencies']
   iconKey?: string
   name: string
   version: string

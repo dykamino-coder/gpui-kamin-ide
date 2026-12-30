@@ -1,70 +1,98 @@
-// Lists carry opaque references only. A renderer cannot choose a path or URL.
-import path from 'node:path'
-import type { ExternalMcpServerConfig } from '@kamin/bridge-contracts/mcp-types'
-import { localImage, type LocalIcon } from './local'
-import { connectorId, digest, offeredIcon, serverImage, type ServerIcon } from './server'
+//! Страница знает только ключ. Разрешение на чтение принадлежит хосту и конкретному соединению.
+import { randomUUID } from 'node:crypto'
+import type { McpServerState } from '../mcp/transports/context'
+import { localImage, localSource, skillSource, type LocalIcon } from './local'
+import { digest, serverImage, serverSource, type ServerIcon } from './server'
 
-type Source = LocalIcon | ServerIcon
-const sources = new Map<string, Source>()
-const pluginKeys = new Map<string, string>()
+// Не зависит от наличия логотипа у плагина. Символ сохраняется при копировании
+// конфигурации в хосте, но не попадает в JSON сервера и страницы.
+export const connectorRoot = Symbol('plugin folder')
+const generation = randomUUID()
+const locals = new Map<string, LocalIcon>()
+const plugins = new Map<string, { base: string; iconKey?: string }>()
 const connectors = new Map<string, string>()
-function index(map: Map<string, string>, id: string, key: string) {
+const servers = new Map<string, WeakRef<ServerIcon>>()
+const connections = new WeakMap<McpServerState, ServerIcon>()
+const pending = new Map<string, Promise<string | null>>()
+
+function index<T>(map: Map<string, T>, id: string, value: T) {
   map.delete(id)
-  map.set(id, key)
+  map.set(id, value)
   if (map.size > 8192) map.delete(map.keys().next().value!)
 }
 
-export function previewKeys(root: string, servers: string[]) {
-  const iconKey = pluginKeys.get(root)
-  if (!iconKey || !sources.has(iconKey)) return
-  const serverIcons = servers.map(name => connectors.get(iconKey + ':' + name))
-  return { iconKey, serverIcons }
+export function previewKeys(root: string, names: string[]) {
+  const plugin = plugins.get(root)
+  if (!plugin) return
+  const serverIcons = names.map(name => connectors.get(root + ':' + name))
+  return { ...plugin, serverIcons }
 }
 
-const pending = new Map<string, Promise<string | null>>()
-let bytes = 0
-
-function remember(source: Source): string {
-  const key = digest(JSON.stringify(source))
-  const prev = sources.get(key)
-  if (prev) sources.delete(key)
-  else if ('src' in source) bytes += source.src?.length ?? 0
-  sources.set(key, source)
-  while (sources.size > 16384 || bytes > 24 * 1024 * 1024) {
-    const first = sources.keys().next().value!
-    const old = sources.get(first)!
-    if ('src' in old) bytes -= old.src?.length ?? 0
-    sources.delete(first)
-  }
+function remember(source?: LocalIcon | null) {
+  if (!source) return
+  // Skill folders have no file stat until visible. Each discovery gets a new key.
+  const key = 'folder' in source ? randomUUID() : digest(generation + JSON.stringify(source))
+  index(locals, key, source)
   return key
 }
 
-export function pluginIcon(root: string, icon: unknown): string | undefined {
+export async function pluginIcon(root: string, icon: unknown, base = root) {
   if (!root) return
-  const key = remember({ root, folder: root, declared: typeof icon === 'string' && icon.length <= 512 ? icon : '' })
-  index(pluginKeys, root, key)
-  return key
+  const declared = typeof icon === 'string' && icon.length <= 512 ? icon : ''
+  const local = await localSource(base, root, declared)
+  if (local === null) return
+  const iconKey = remember(local)
+  index(plugins, root, { base, iconKey })
+  return iconKey
 }
 
-export function skillIcon(file: string, root?: string): string {
-  const folder = path.dirname(file)
-  return remember({ root: root ?? folder, folder })
+export function skillIcon(file: string, root: string, base = root) {
+  return remember(skillSource(base, root, file))
 }
 
-export function serverIcon(config: ExternalMcpServerConfig, icons?: unknown): string {
-  const key = remember(offeredIcon(config, icons) ?? { id: connectorId(config) })
-  if (config.pluginIconKey && config.pluginServerName) index(connectors, config.pluginIconKey + ':' + config.pluginServerName, key)
+export function revokeIcon(state: McpServerState) {
+  connections.get(state)?.cancel.abort()
+  connections.delete(state)
+  const config: typeof state.config & { [connectorRoot]?: string } = state.config
+  const slot = config[connectorRoot] + ':' + config.pluginServerName
+  if (connectors.get(slot) === state.iconKey) connectors.delete(slot)
+  if (state.iconKey) servers.delete(state.iconKey)
+  state.iconKey = undefined
+}
+
+/** Ответ без icons отзывает старое предложение. До первого ответа доступен только диск. */
+export function acceptIcons(state: McpServerState, icons: unknown) {
+  revokeIcon(state)
+  if (!state.config.enabled || state.expectedDisconnect) return
+  connections.set(state, serverSource(state, true, icons))
+  serverIcon(state)
+}
+
+export function serverIcon(state: McpServerState) {
+  if (!state.config.enabled && connections.get(state)?.revision) revokeIcon(state)
+  let source = connections.get(state)
+  if (!source) {
+    source = serverSource(state, false)
+    connections.set(state, source)
+  }
+  const key = state.iconKey ??= 'server:' + randomUUID()
+  index(servers, key, new WeakRef(source))
+  const config: typeof state.config & { [connectorRoot]?: string } = state.config
+  const root = config[connectorRoot]
+  if (root && config.pluginServerName) index(connectors, root + ':' + config.pluginServerName, key)
   return key
 }
 
 export function catalogIcon(key: string): Promise<string | null> {
-  const source = sources.get(key)
-  if (!source) return Promise.resolve(null)
+  const local = locals.get(key)
+  const server = servers.get(key)?.deref()
+  if (!local && !server) return Promise.resolve(null)
   const same = pending.get(key)
   if (same) return same
-  if (pending.size >= 32) return Promise.resolve(null)
-  const read = 'root' in source ? localImage(source) : serverImage(source)
-  const result = read.catch(() => null).finally(() => pending.delete(key))
+  if (pending.size >= 16) return Promise.resolve(null)
+  const read = local ? localImage(local) : serverImage(server!)
+  const result = read.then(url => server?.cancel.signal.aborted ? null : url, () => null)
+    .finally(() => pending.delete(key))
   pending.set(key, result)
   return result
 }

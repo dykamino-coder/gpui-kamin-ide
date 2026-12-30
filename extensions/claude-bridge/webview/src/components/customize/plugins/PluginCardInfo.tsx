@@ -9,7 +9,7 @@ interface Props {
   version?: string
   source: string
   isInstalled: boolean
-  enabled: boolean
+  enabled?: boolean
   issue?: string
   needsDependency?: boolean
 }
@@ -25,7 +25,7 @@ export function PluginCardInfo({ title, iconKey, version, source, isInstalled, e
           {source && <span>{isInstalled ? 'from' : 'by'} {source}</span>}
         </div>
       </div>
-      {isInstalled && <span class={styles.state}>
+      {isInstalled && enabled !== undefined && <span class={styles.state}>
         {enabled && !issue && !needsDependency && <i class="fas fa-check" aria-hidden="true" />}{enabled ? 'Enabled' : 'Disabled'}
       </span>}
       {issue && <span class={styles.issue}><i class="fas fa-exclamation-circle" aria-hidden="true" /> {issue}</span>}

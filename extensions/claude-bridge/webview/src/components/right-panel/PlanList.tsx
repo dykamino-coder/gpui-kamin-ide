@@ -26,7 +26,7 @@ export function PlanList(): JSX.Element {
 
   return (
     <div style="display:flex;flex-direction:column;height:100%">
-      <PanelTabs
+      <PanelTabs label="Tasks by status"
         active={tab}
         onChange={setTab}
         tabs={[

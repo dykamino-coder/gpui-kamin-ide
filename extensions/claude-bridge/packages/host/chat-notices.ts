@@ -2,11 +2,12 @@
 // it is done. A chat on the screen says both itself, so it needs no notice.
 //
 // Every card that waits for the person counts, whoever asked: a permission, a
-// question, a plan, a connector's form. The question ledger holds them all; the
-// notices and the marks of the tabs follow from what is open there.
+// question, a plan, a connector's form. The question ledger holds them all; a
+// lifecycle notification can also signal a wait without a card.
 import type { AskUserQuestionCard } from '@kamin/bridge-contracts/api-prompts'
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 import { PLAN_TOOL } from '@kamin/bridge-contracts/plan-approval'
+import type { SessionActivityUpdate } from '@kamin/bridge-client/protocol'
 import type { QuestionFrame } from '@kamin/bridge-client/transcript'
 import { closeToastsMatching, spawnToast } from './main/notifications/toast-window'
 import type { TabManager } from './main/tab-manager'
@@ -44,6 +45,7 @@ export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 
   }
   /** The open cards that were seen, by the tab their notice belongs to. */
   const known = new Map<string, { tabId: string; requestId: string }>()
+  const waiting = new Set<string>()
   let marked = new Set<string>()
 
   const asked = ({ channel, args }: QuestionFrame): Asked | undefined => {
@@ -66,6 +68,20 @@ export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 
   }
 
   return {
+    observe(channel: string, args: unknown[]): void {
+      const [id, frame] = args
+      if (typeof id !== 'string') return
+      let waits = false
+      if (channel === 'session:activity') {
+        const activity = frame as SessionActivityUpdate | undefined
+        if (!activity?.hibernation && (!activity?.hookDriven || typeof activity.waiting !== 'boolean')) return
+        waits = !activity.hibernation && activity.waiting === true
+      } else if (channel !== 'tab:closed') return
+      if (waiting.has(id) === waits) return
+      if (waits) waiting.add(id)
+      else waiting.delete(id)
+      this.update()
+    },
     /** A card came or went, or the person may see another chat now. A card is
      *  announced once: when it comes and nobody sees it. */
     update(): void {
@@ -75,7 +91,6 @@ export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 
         known.delete(key)
         closeNotice(tabId, requestId)
       }
-      const unseen = cards.filter(({ tabId }) => !onScreen(tabId))
       for (const { key, tabId, card: { requestId }, words } of cards) {
         const before = known.get(key)
         if (onScreen(tabId)) closeNotice(before?.tabId ?? tabId, requestId)
@@ -85,7 +100,8 @@ export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 
         const [title, text] = words(`Tab «${nameOf(tabId)}»`)
         spawnToast({ kind: 'question', tabId, requestId, title, message: text.slice(0, 240), sticky: true })
       }
-      const asking = new Set(unseen.map(({ tabId }) => tabId))
+      // Visibility dismisses a toast. Only a decision dismisses the mark.
+      const asking = new Set([...waiting, ...cards.map(({ tabId }) => tabId)])
       const changed = [...marked, ...asking].filter((tabId) => marked.has(tabId) !== asking.has(tabId))
       marked = asking
       for (const tabId of changed) {

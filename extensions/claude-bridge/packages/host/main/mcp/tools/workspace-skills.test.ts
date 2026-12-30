@@ -187,6 +187,7 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
     for (const name of ['one', 'two']) {
       const installPath = path.join(home, name)
       plugins[name + '@sample'] = [{ scope: 'user', installPath }]
+      await write(path.join(installPath, '.claude-plugin/plugin.json'), JSON.stringify({ name }))
       await skill(path.join(installPath, 'skills'), name)
     }
     const dir = path.join(home, '.kbridge/plugins')

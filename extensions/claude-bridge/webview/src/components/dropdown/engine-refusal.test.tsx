@@ -59,6 +59,13 @@ it.each(['disabled', 'sign-in', 'limit', 'unavailable'] as const)('prefers a typ
   expect(engineRefusal({ ...stopped, engineRefusal: kind, status: 'connected' })).toBeNull()
 })
 
+it('shows the sign-in notice with the literal 6.3.289 refusal and no reason code', () => {
+  const error = 'Antigravity is not signed in on this Bridge server. Ask an administrator to sign in from the dashboard.'
+  expect(engineRefusal({ ...stopped, engine: 'antigravity', error })).toMatchObject({
+    reason: error, kind: 'sign-in', message: 'Antigravity is signed out.',
+  })
+})
+
 it('keeps a missing conversation, token admission and live turn limits separate', () => {
   expect(engineRefusal({ ...stopped, resumeNotFound: true })).toBeNull()
   expect(engineRefusal({ ...stopped, refusal: 'session-limit', status: 'connecting' })).toBeNull()

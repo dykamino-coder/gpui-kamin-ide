@@ -41,7 +41,7 @@ function refusal(engine: AgentEngine, kind: EngineRefusalKind, reason: string): 
   }
 }
 
-export function catalogRefusal(engine: AgentEngine): EngineRefusal | null {
+export function catalogRefusal(engine: AgentEngine, menu = false): EngineRefusal | null {
   const catalog = engineCatalogs.value[engine]
   const auth = engineAuth.value
   const reason = engineBlock(engine, auth, catalog)
@@ -50,7 +50,19 @@ export function catalogRefusal(engine: AgentEngine): EngineRefusal | null {
   const kind = state?.loggedIn === false && state.engineRefusal
   if (kind) return refusal(engine, kind, state.reason ?? reason)
   if (catalog?.unavailable) return refusal(engine, 'unavailable', reason)
-  return refusal(engine, legacyKind(reason, engineInfo(engine).name) ?? 'sign-in', reason)
+  // For the menu only signedOut/loggedIn and explicit codes tell us the kind.
+  return refusal(engine, menu ? 'sign-in' : legacyKind(reason, engineInfo(engine).name) ?? 'sign-in', reason)
+}
+
+/** An old server may return an error with a cached list for naming. It cannot
+ *  offer that list for a pick. A missing answer remains retryable. */
+export function menuRefusal(engine: AgentEngine): EngineRefusal | null {
+  const active = activeEngineRefusal.value
+  if (active?.engine === engine) return active
+  const block = catalogRefusal(engine, true)
+  if (block) return block
+  const list = engineCatalogs.value[engine]
+  return list?.error && !list.noReply ? refusal(engine, 'unavailable', list.error) : null
 }
 
 export function engineRefusal(tab: TabInfo | undefined): EngineRefusal | null {

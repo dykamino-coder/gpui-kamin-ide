@@ -8,12 +8,12 @@ html, body, #root { width: 100%; height: 100%; }
 /* Reserve space for chat AND the shell's session/agents columns. */
 .workspace-preview { width: 40vw; max-width: calc(100% - 1106px); min-width: 240px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--bg-primary); color: var(--text-primary); overflow: auto; }
 .workspace-preview[hidden], .preview-resize[hidden] { display: none; }
-.workspace-preview > header { display: flex; align-items: center; gap: 8px; padding: 8px; font: 14px system-ui; background: var(--bg-raised); color: var(--text-primary); }
-.workspace-preview > header strong { flex: 1; }
-.workspace-preview > [role=status] { font: 14px system-ui; padding: 8px; }
+.workspace-preview > header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); font-size: var(--fs-sm); background: var(--bg-raised); color: var(--text-primary); }
+.workspace-preview > header strong { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.workspace-preview > [role=status] { font-size: var(--fs-sm); padding: var(--space-2); }
 .workspace-preview > [role=status]:empty { display: none; }
 .preview-content { flex: 1; min-height: 0; overflow: auto; }
-.preview-resize { width: 6px; flex-shrink: 0; cursor: col-resize; background: var(--control-border); touch-action: none; }
+.preview-resize { position: relative; width: 6px; flex-shrink: 0; cursor: col-resize; background: var(--control-border); touch-action: none; }
 /* At laptop widths a second column starves chat. Keep both panels usable by
    placing Preview below the complete workspace instead of narrowing chat. */
 @media (max-width: 1439px) {

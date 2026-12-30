@@ -24,6 +24,7 @@ vi.mock('./sync/sync-client', () => ({
 }))
 vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
 import { TabManager } from './tab-manager'
+import { syncUserData } from './sync/sync-client'
 import type { ConnectionConfig } from '../shared/types'
 
 const config = { serverUrl: 'ws://synthetic', token: 'synthetic-token', cwd: '/synthetic-project' } as ConnectionConfig
@@ -35,13 +36,25 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 it('the prior sync cannot claim the replacement connection when an id is reused', async () => {
   const { tabs } = manager()
+  let finish!: () => void
+  vi.mocked(syncUserData).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ok: true })
+  }))
   const id = tabs.createTab(config)
   const first = tabs.getConnection(id)!
+  // The socket opens in parallel with sync so the history can be read.
+  expect(first.connect).toHaveBeenCalledOnce()
   tabs.closeTab(id)
+  expect(first.dispose).toHaveBeenCalledOnce()
   tabs.createTab(config, { id })
+  const replacement = tabs.getConnection(id)!
+  expect(replacement).not.toBe(first)
+  expect(replacement.connect).toHaveBeenCalledOnce()
+  finish()
   await flush()
-  expect(first.connect).not.toHaveBeenCalled()
-  expect(tabs.getConnection(id)!.connect).toHaveBeenCalledOnce()
+  expect(tabs.getConnection(id)).toBe(replacement)
+  expect(first.connect).toHaveBeenCalledOnce()
+  expect(replacement.connect).toHaveBeenCalledOnce()
 })
 it('rejects a resume id owned by a different chat', () => {
   const { tabs } = manager()

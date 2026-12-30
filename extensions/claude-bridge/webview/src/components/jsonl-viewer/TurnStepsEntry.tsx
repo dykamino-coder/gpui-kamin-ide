@@ -1,7 +1,7 @@
 import { EngineIcon } from '../common/EngineIcon'
 import { switchName } from './SystemEntry'
 import { NoticeLine } from './NoticeLine'
-import { delivery, feedKind, serviceLabel, serviceFailure, taskState, type ToolResultMap, workedMs, workedText, type TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
+import { delivery, feedKind, serviceLabel, singleLineNotice, serviceFailure, taskState, type ToolResultMap, workedMs, workedText, type TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import { computed } from '@preact/signals'
 import { useContext, useEffect, useMemo, useState } from 'preact/hooks'
@@ -11,16 +11,16 @@ import { JsonlEntry } from './JsonlEntry'
 import { StepExpansion } from './step-expansion'
 
 /** How long the turn has worked: from its records, live while it runs. */
-function useWorkedMs(info: Fold['_turnSteps']): number | undefined {
+function useWorkedMs(info: Fold['_turnSteps'], waiting: boolean): number | undefined {
   const [, tick] = useState(0)
-  const ticking = info.running && info.startMs !== undefined && info.waitingSince === undefined
+  const ticking = !waiting && info.running && info.startMs !== undefined && info.waitingSince === undefined
   useEffect(() => {
     if (!ticking) return
     const timer = window.setInterval(() => tick(n => n + 1), 1000)
     return () => window.clearInterval(timer)
   }, [ticking])
   // The time of this render: a tick kept from before a wait would be too old.
-  return workedMs(info, Date.now())
+  return waiting ? undefined : workedMs(info, Date.now())
 }
 
 /** The steps of one turn as a quiet foldable row: "12 steps · worked 3 min 12 s".
@@ -29,9 +29,11 @@ function useWorkedMs(info: Fold['_turnSteps']): number | undefined {
 export function TurnStepsEntry({
   entry,
   activity,
+  waiting = false,
   toolResults,
 }: {
   activity?: JSX.Element
+  waiting?: boolean
   entry: Fold
   toolResults?: ToolResultMap
 }): JSX.Element {
@@ -44,7 +46,7 @@ export function TurnStepsEntry({
   const key = String(entry.uuid)
   const choice = useMemo(() => computed(() => isTurnStepsOpen(key)), [key])
   const chosen = choice.value
-  const worked = useWorkedMs(info)
+  const worked = useWorkedMs(info, waiting)
   const time = worked === undefined || worked < 500 ? '' : info.running ? workedText(worked) : `worked ${workedText(worked)}`
   const count = `${info.steps} step${info.steps === 1 ? '' : 's'}`
   const tally = activity && info.tools ? `${info.tools} tool call${info.tools === 1 ? '' : 's'}` : count
@@ -52,7 +54,7 @@ export function TurnStepsEntry({
   const details = entry._stepEntries
   const notices = info.noticesOnly && details.length > 0
   const single = notices && details.length === 1 ? details[0] : undefined
-  if (single && !activity && (delivery(single)?.label || (single.attachment && feedKind(single) === 'system'))) {
+  if (single && !activity && (singleLineNotice(single) || delivery(single)?.label || (single.attachment && feedKind(single) === 'system'))) {
     return <div class="turn-steps"><NoticeLine key={single.uuid} entry={single} /></div>
   }
   const switched = single?.subtype === 'engine_switch'

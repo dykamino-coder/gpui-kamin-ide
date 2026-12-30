@@ -31,5 +31,7 @@ it('marks it as a warning', () => {
   // The suite has no DOM: the vnode tree itself says what is drawn.
   const drawn = JSON.stringify(SystemEntry({ entry: notice }))
   expect(drawn).toContain('"aria-label":"Warning"')
+  expect(drawn).toContain('The check plugin’s post-tool hook failed.')
   expect(drawn).toContain('failed with exit code 1')
+  expect(drawn).not.toContain('entry-role')
 })

@@ -9,7 +9,6 @@ use crate::colors::rgba;
 use crate::events::StyleEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use crate::ui::motion::glide::Strip;
 use crate::ui::pane;
 use crate::ui::slider::slider;
@@ -81,7 +80,6 @@ fn kinds(view: &View, pen: Pen) -> impl IntoElement {
         pane::switch_item(WAYS, id, text, view.look.kind == kind, pen.p)
             .flex_1()
             .justify_center()
-            .focus_ring(id, 7.0, rgba(pen.p.accent_primary))
             .on_press(pen.styles(StyleEvent::Picture(look, true)))
     };
     let switch = pane::switch(WAYS, pen.p)
@@ -133,7 +131,6 @@ pub(super) fn panels(pen: Pen) -> impl IntoElement {
         pane::switch_item(WAYS, id, text, on, pen.p)
             .flex_1()
             .justify_center()
-            .focus_ring(id, 7.0, rgba(pen.p.accent_primary))
             .on_press(act)
     };
     let switch = pane::switch(WAYS, pen.p)

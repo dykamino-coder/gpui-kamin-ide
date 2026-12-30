@@ -7,7 +7,9 @@ import type { ChatRow } from '../chat-row.js'
 import { contextDelivery } from './antigravity.js'
 import { appContext, appEnvelope, appFailure, appNotice } from './codex.js'
 import { attachmentNotice, contextOnly, mailboxNotice } from './claude.js'
-import { plainNotice, words } from './plain.js'
+import { plainNotice, tokenNotice, words } from './plain.js'
+import { reloadNotice } from '../cli-command-merge.js'
+import { hookWarning } from './hook-warning.js'
 
 export { plainNotice }
 
@@ -55,8 +57,20 @@ export function serviceFailure(row: ChatRow) {
     (row.subtype === 'task_notification' && taskState(row) === 'failed')
 }
 
+/** Self-contained status lines need no second copy in an expanded fold. */
+export function singleLineNotice(row: ChatRow): string | undefined {
+  if (row.type !== 'system' || row.level === 'error' || row.level === 'warning' || typeof row.content !== 'string') return
+  return reloadNotice(row.content) ?? tokenNotice(row.content.trim())
+}
+
 export function serviceLabel(row: ChatRow): string {
+  const line = singleLineNotice(row)
+  if (line) return line
   const text = textOf(row)
+  if (row.type === 'system' && row.level === 'warning') {
+    const warning = hookWarning(text)
+    if (warning) return warning
+  }
   const note = delivery(row)
   if (note?.label) return note.label
   if (row.isCompactSummary) return 'Earlier messages were summarized'

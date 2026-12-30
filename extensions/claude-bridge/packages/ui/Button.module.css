@@ -14,12 +14,9 @@
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--transition-fast), color var(--transition-fast),
-    transform var(--motion-normal) var(--ease-press);
 }
 .bare { cursor: pointer; }
 .bare:disabled, .btn:disabled { opacity: var(--disabled-opacity); cursor: default; }
-.btn:not(:disabled):active { transform: scale(0.985); }
 .bare:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent-primary, var(--accent-blue)); outline-offset: 2px; }
 /* Compact actions occupy one quiet line. The glyph keeps a square hit target. */
 .btn.compact, .btn.iconButton {
@@ -38,8 +35,8 @@
 .primary:not(:disabled):hover { background: var(--pill-hover); }
 
 /* Secondary — a neutral surface for the non-committal action. */
-.secondary { background: var(--bg-surface, var(--bg-tertiary)); color: var(--text-primary); }
-.secondary:not(:disabled):hover { background: var(--bg-overlay, var(--bg-hover)); }
+.secondary { background: var(--bg-raised, var(--bg-tertiary)); color: var(--text-primary); }
+.secondary:not(:disabled):hover { background: var(--bg-surface, var(--bg-hover)); }
 
 /* Danger — destructive, but subtle (tinted, not a shouty solid red). */
 .danger { background: color-mix(in srgb, var(--accent-red) 16%, transparent); color: var(--accent-red); }
@@ -47,7 +44,7 @@
 
 /* Ghost — text-only, for tertiary actions. */
 .ghost { background: transparent; color: var(--text-secondary); }
-.ghost:not(:disabled):hover { background: var(--bg-raised, var(--bg-hover)); color: var(--text-primary); }
+.ghost:not(:disabled):hover { background: var(--bg-raised, var(--bg-tertiary)); color: var(--text-primary); }
 
 /* The system takes the grounds away: an edge says that it is a button. */
 @media (forced-colors: active) {

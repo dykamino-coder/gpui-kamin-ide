@@ -13,7 +13,7 @@ import { currentEffort, currentModel, modelMenuRequest, pickedEffortByTab, picke
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { getJsonlEntries } from '../../signals/jsonl'
-import { activeEngineRefusal, catalogRefusal, shortReason } from '../../signals/engine-refusal'
+import { activeEngineRefusal, menuRefusal as blocked, shortReason } from '../../signals/engine-refusal'
 import { switchChatEngine } from '../../lib/switch-chat-engine'
 import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import { pickWaits, waitingLabel, waitingPickByTab } from '../../signals/waiting-pick'
@@ -62,7 +62,6 @@ export function ModelDropdown(): JSX.Element {
   const catalogs = engineCatalogs.value
   const models = (engine: AgentEngine) => modelsOf(engine, catalogs[engine]?.models)
   const refusal = activeEngineRefusal.value
-  const blocked = (engine: AgentEngine) => refusal?.engine === engine ? refusal : catalogRefusal(engine)
   const expandedBlocked = !!expanded && engines.some(info => info.id === expanded && blocked(info.id))
   useEffect(() => { if (expandedBlocked) setExpanded(null) }, [expandedBlocked])
   const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
@@ -198,7 +197,8 @@ export function ModelDropdown(): JSX.Element {
         {runningNote && <div class={styles.notice} role="status">{runningNote} The chat stays on {shownEngineInfo.name} until then.</div>}
         {noEngine && (
           <div class={styles.notice} role="status">
-            {refusal ? 'No engine is available for this chat.' : noEngineNotice(engines.map(info => info.name))}{' '}
+            {refusal || engines.some(info => blocked(info.id)?.kind !== 'sign-in')
+              ? 'No engine is available for this chat.' : noEngineNotice(engines.map(info => info.name))}{' '}
             <Button size="compact" variant="ghost" onClick={openDashboard}>Open the Bridge dashboard</Button>
           </div>
         )}

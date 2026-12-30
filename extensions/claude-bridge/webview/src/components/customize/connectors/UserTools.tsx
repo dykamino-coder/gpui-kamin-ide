@@ -1,5 +1,6 @@
 // Client tool guide. The gateway can offer fewer tools in a particular chat.
-import { useState } from 'preact/hooks'
+import { useBridge } from '../../../hooks/useBridge'
+import { useEffect, useState } from 'preact/hooks'
 import { CLIENT_TOOLS, type ClientToolName } from '@kamin/bridge-contracts/client-tools'
 import { offeredByBridge, TOOL_GROUPS, TOOL_GUIDE } from '@kamin/bridge-contracts/tool-guide'
 import { BUILTIN_TOOLS, toolQuery } from '../../../../shared/builtin-tools'
@@ -15,14 +16,17 @@ const icons: Record<Group, string> = {
 }
 
 const needs = {
-  always: '', bash: '', powershell: '',
+  always: '', bash: 'Requires Bash', powershell: 'Requires PowerShell',
   shell: 'Requires Bash or PowerShell', git: 'Requires Git', preview: 'Browser workspace with previews enabled',
 }
 
-function ToolRow({ name }: { name: ClientToolName }) {
+function ToolRow({ name, available }: { name: ClientToolName; available?: Set<string> }) {
   const { purpose, effect, group } = TOOL_GUIDE[name]
   const tool = CLIENT_TOOLS[name]
-  const requirement = group === 'code' ? 'Requires a language server' : needs[tool.requires]
+  const prerequisite = group === 'code' ? 'Requires a language server' : needs[tool.requires]
+  const missing = tool.route !== 'native-search' && available && !available.has(name)
+  const unavailable = 'Unavailable on this host'
+  const note = prerequisite ? ' · ' + unavailable : unavailable
   const supported = engines.value.filter(engine => offeredByBridge(name, engine.id))
   const coverage = tool.route === 'native-search' ? 'Engine only · outside Bridge'
     : !supported.length ? 'No listed engine'
@@ -33,8 +37,11 @@ function ToolRow({ name }: { name: ClientToolName }) {
     <li class={styles.row}>
       <div>
         <code>{name}</code>
+        {!prerequisite && tool.route !== 'native-search' && (
+          <span class={styles.availability} data-space={note}>{missing && note}</span>
+        )}
         <p>{purpose}</p>
-        {requirement && <small>{requirement}</small>}
+        {prerequisite && <small>{prerequisite}<span data-space={note}>{missing && note}</span></small>}
       </div>
       <div class={styles.access}>
         <strong>{effect}</strong>
@@ -45,6 +52,16 @@ function ToolRow({ name }: { name: ClientToolName }) {
 }
 
 export function UserTools() {
+  const bridge = useBridge()
+  const [available, setAvailable] = useState<Set<string>>()
+  useEffect(() => {
+    let live = true
+    setAvailable(undefined)
+    void bridge?.getHostTools?.().then(names => {
+      if (live && names) setAvailable(new Set(names))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [bridge])
   const [query, setQuery] = useState('')
   const [engine, setEngine] = useState('')
   const [category, setCategory] = useState('')
@@ -52,7 +69,7 @@ export function UserTools() {
   const exact = BUILTIN_TOOLS.find(name => name.toLowerCase() === q)
   const visible = BUILTIN_TOOLS.filter(name => {
     const { purpose, effect, group } = TOOL_GUIDE[name]
-    if ((engine && !offeredByBridge(name, engine)) || (category && group !== category)) return false
+    if ((engine && (!offeredByBridge(name, engine) || (available && !available.has(name)))) || (category && group !== category)) return false
     return exact ? name === exact : [name, purpose, effect].some(text => text.toLowerCase().includes(q))
   })
 
@@ -63,7 +80,7 @@ export function UserTools() {
         <span role="status">{visible.length} of {BUILTIN_TOOLS.length}</span>
       </div>
       <p>What agents can do on your computer or in a workspace. Your setup and permissions can limit access in a chat.</p>
-      <p>Unless noted, tools are available to {engines.value.map(item => item.name).join(', ')}.</p>
+      <p>Engine support · {engines.value.map(item => item.name).join(', ')}. <span>{available ? 'Host availability checked.' : 'Host availability unknown.'}</span></p>
       <div class={styles.filters}>
         <TextInput type="search" aria-label="Search tools" placeholder="Find a tool by name or purpose"
           value={query} onInput={event => setQuery(event.currentTarget.value)} />
@@ -80,7 +97,7 @@ export function UserTools() {
         return (
           <section key={group}>
             <h3><i class={'fas fa-' + icons[group]} aria-hidden="true" />{TOOL_GROUPS[group]} <span>{names.length}</span></h3>
-            <ul>{names.map(name => <ToolRow key={name} name={name} />)}</ul>
+            <ul>{names.map(name => <ToolRow key={name} name={name} available={available} />)}</ul>
           </section>
         )
       })}

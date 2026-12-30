@@ -5,12 +5,14 @@ import { tokenHash } from '../../sync-namespace'
 import type { SyncUserData, SyncProjectData } from '@kamin/bridge-contracts/sync-types'
 import { homeSyncSettings, withoutDisabled } from './home-sync'
 import { pluginStateChanged } from '../plugins/plugin-state'
-import { explainHomeSyncOnce, reportSyncFailure } from './home-sync-notices'
+import { explainHomeSyncOnce, reportSyncFailure, reportSyncWarning } from './home-sync-notices'
 
 export interface SyncResult {
   ok: boolean
   skipped?: boolean
   error?: string
+  /** Safe to show in the composer. No paths, tokens or raw response bodies. */
+  advice?: string
 }
 
 interface SyncTarget {
@@ -27,9 +29,15 @@ export function syncTarget(serverUrl: string, token: string): SyncTarget {
   return { base: `${origin}/api/sync/${tokenId}`, token, origin, tokenId }
 }
 
-/** A sync route of `target`, authorized by its token, within 10 s. */
+/** Small control calls have a deadline. Uploads time out only after a quiet
+ *  interval, including time to validate and store the last bytes. */
 function syncCall(target: SyncTarget, route: 'sync.user' | 'sync.project' | 'sync.published' | 'sync.remove', body?: string) {
-  const http = new BridgeHttp(bridgeHttpBase(target.origin), undefined, { timeoutMs: 10_000 })
+  const snapshot = route === 'sync.user' || route === 'sync.project'
+  const http = new BridgeHttp(bridgeHttpBase(target.origin), undefined, {
+    timeoutMs: snapshot ? 30_000 : 10_000,
+    ...(snapshot && body && body.length >= ASK_FROM_CHARS ? { encodeUpload: (text: string) => Buffer.from(text) } : {}),
+    pinned: true,
+  })
   return http.call(route, {
     params: { tokenId: target.tokenId },
     headers: { Authorization: `Bearer ${target.token}` },
@@ -119,8 +127,16 @@ export function publishSync(
         body = ready.budget.serialize(ready.data)
       }
       const resp = there ? undefined : await syncCall(target, user ? 'sync.user' : 'sync.project', body)
-      if (resp && !resp.ok) return failure(target, `${scope} sync failed: ${resp.status} ${typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)}`)
-      published.set(key, now)
+      if (resp && !resp.ok) {
+        const detail = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)
+        return failure(target, `${scope} sync failed: ${resp.status} ${detail}`, resp.status)
+      }
+      const { omitted } = ready.budget
+      if (omitted.length) {
+        const names = omitted.slice(0, 3).join(', ') + (omitted.length > 3 ? '…' : '')
+        reportSyncWarning(`Workspace synced without ${names}. Reduce these skills to fit the upload limit.`)
+      }
+      published.set(key, performance.now())
       pluginStateChanged('uploaded')
       return { ok: true }
     } catch (err) {
@@ -161,8 +177,17 @@ export async function uploadsSettled(): Promise<void> {
   await Promise.allSettled([...inFlight.values()])
 }
 
-function failure(target: SyncTarget, error: string): SyncResult {
+function failure(target: SyncTarget, error: string, status?: number): SyncResult {
   console.log(`[sync] ${error}`)
   reportSyncFailure(target.base, error)
+  if (status === 413 || error.includes('exceeds server limits')) {
+    return { ok: false, error, advice: 'Workspace upload is too large. Reduce the files in Customize → Synced data.' }
+  }
+  if (status === 401 || status === 403) {
+    return { ok: false, error, advice: 'Bridge refused the upload. Check the connection token and its permissions.' }
+  }
+  if (status && status >= 400 && status < 500) {
+    return { ok: false, error, advice: `Bridge refused the workspace (HTTP ${status}). Check synced files and server settings.` }
+  }
   return { ok: false, error }
 }

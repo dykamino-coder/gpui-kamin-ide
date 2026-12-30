@@ -1,6 +1,6 @@
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { PluginOptionsModal } from './PluginOptionsModal'
 import { showToast } from '../../../signals/toasts'
@@ -12,15 +12,15 @@ interface Props {
   name: string
   marketplace: string
   isCached: boolean
-  enabled: boolean
+  hasOptions?: boolean
+  enabled?: boolean
   uninstall: JSX.Element
   onRefresh: () => void
 }
 
-export function PluginCardActions({ name, marketplace, isCached, enabled, onRefresh, uninstall }: Props): JSX.Element {
+export function PluginCardActions({ name, marketplace, isCached, hasOptions, enabled, onRefresh, uninstall }: Props): JSX.Element {
   const bridge = useBridge()
   const [updating, setUpdating] = useState(false)
-  const [hasUserConfig, setHasUserConfig] = useState(false)
   const [showOptions, setShowOptions] = useState(false)
   const [toggling, setToggling] = useState(false)
   const [restartNotice, setRestartNotice] = useState(false)
@@ -36,19 +36,6 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
     return true
   }
 
-  // Peek at the manifest once per card — if it declares userConfig, show a
-  // Configure button. The heavy work (reading schema, showing modal) happens
-  // only when user clicks. One lightweight IPC call per card.
-  useEffect(() => {
-    if (!isCached) return
-    // Channel may be unimplemented (resolves null) — guard the destructure so
-    // it doesn't TypeError, and only show the config button when a schema came.
-    bridge.getPluginOptionsSchema(pluginId).then((r) => {
-      const schema = (r as { schema?: Record<string, unknown> } | null)?.schema
-      setHasUserConfig(!!schema && Object.keys(schema).length > 0)
-    }).catch(() => { /* no schema, no button */ })
-  }, [pluginId, isCached])
-
   async function handleCache(): Promise<void> {
     setUpdating(true)
     setUpdated('')
@@ -57,7 +44,7 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
       tellUnsent(change)
       const version = change.item?.version
       setUpdated(change.unchanged ? `This is the latest version${version ? `, ${version}` : ''}.` : version ? `Updated: ${version}.` : 'Updated.')
-      onRefresh()
+      await onRefresh()
     } catch (err) {
       showToast({ type: 'error', title: `${name} was not updated`, message: errorText(err) })
     } finally {
@@ -76,7 +63,7 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
         message: 'Existing chats can still use the previous plugin commands and hooks. Close and reopen those chats to apply the change.',
         duration: 12_000,
       })
-      onRefresh()
+      await onRefresh()
     } catch (err) {
       showToast({ type: 'error', title: name, message: errorText(err) })
     } finally {
@@ -91,11 +78,11 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
           title={isCached ? 'Check for updates and install the latest version' : 'Download the plugin files to the local cache'}>
           {updating ? 'Updating…' : isCached ? 'Update' : 'Cache'}
         </Button>
-        <Button size="compact" onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
+        {enabled !== undefined && <Button size="compact" onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
           {enabled ? 'Disable' : 'Enable'}
-        </Button>
+        </Button>}
         <div class={styles.settings}>
-          {hasUserConfig && (
+          {isCached && hasOptions && (
             <Button size="icon" icon="fa-cog" aria-label="Configure plugin options"
               onClick={() => setShowOptions(true)} title="Configure plugin options" />
           )}

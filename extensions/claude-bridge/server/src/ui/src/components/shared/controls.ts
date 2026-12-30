@@ -1,20 +1,19 @@
 // Готовые сочетания общих классов для нативных элементов панели управления.
 import strip from '@kamin/bridge-ui/Strip.module.css'
-import button from '@kamin/bridge-ui/Button.module.css'
+import { buttonClass } from '@kamin/bridge-ui/button'
 export { default as field } from '@kamin/bridge-ui/Field.module.css'
 
-const compact = `${button.btn} ${button.compact}`
-const icon = `${button.btn} ${button.iconButton}`
+const quiet = buttonClass('ghost', 'compact')
 export const action = {
   group: strip.group,
-  option: `${compact} ${button.ghost} ${strip.item}`,
-  bare: button.bare,
-  primary: `${button.btn} ${button.primary}`,
-  secondary: `${button.btn} ${button.secondary}`,
-  ghost: `${button.btn} ${button.ghost}`,
-  compact: `${compact} ${button.secondary}`,
-  quiet: `${compact} ${button.ghost}`,
-  danger: `${compact} ${button.danger}`,
-  icon: `${icon} ${button.ghost}`,
-  deleteIcon: `${icon} ${button.danger}`,
+  option: [quiet, strip.item].join(' '),
+  bare: buttonClass('ghost', 'bare'),
+  primary: buttonClass('primary'),
+  secondary: buttonClass('secondary'),
+  ghost: buttonClass('ghost'),
+  compact: buttonClass('secondary', 'compact'),
+  quiet,
+  danger: buttonClass('danger', 'compact'),
+  icon: buttonClass('ghost', 'icon'),
+  deleteIcon: buttonClass('danger', 'icon'),
 }

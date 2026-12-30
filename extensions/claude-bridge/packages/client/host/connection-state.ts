@@ -50,6 +50,7 @@ export interface RendererConnectionState<F = string> {
   closeCode?: number | undefined
   inputBytes?: number | undefined
   workspaceSyncFailed?: boolean | undefined
+  workspaceSyncWait?: string | undefined
 }
 
 /** The state a tab publishes: a held identity shows as not found, a refusal
@@ -98,6 +99,7 @@ export function toRendererConnectionState<F>(
   authoritySequence: number,
   revision: number,
   workspaceSyncFailed = false,
+  workspaceSyncWait?: string,
 ): RendererConnectionState<F> {
   return {
     status: state.status === 'authenticated' ? 'connected'
@@ -121,6 +123,7 @@ export function toRendererConnectionState<F>(
     closeCode: state.closeCode,
     inputBytes: state.inputBytes,
     ...(workspaceSyncFailed ? { workspaceSyncFailed } : {}),
+    ...(workspaceSyncWait ? { workspaceSyncWait } : {}),
   }
 }
 

@@ -57,11 +57,11 @@ it('the upload result goes to a server that holds the CLI for it, whichever come
     await f.internal.session.start.begin(f.socket)
     const created = () => f.internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', engine: 'codex', cliPending: true })
     if (order === 'server-first') created()
-    f.finishSync(false)
+    f.finishSync(true)
     await flush()
     if (order === 'sync-first') created()
     expect(f.frames.filter((frame) => frame.type === 'session:config-ready')).toEqual([
-      { type: 'session:config-ready', hookSyncFailed: true, codexHookProtocol: 1 },
+      { type: 'session:config-ready', hookSyncFailed: false, codexHookProtocol: 1 },
     ])
   }
 })
@@ -75,7 +75,7 @@ it.each([true, false])('answers the live attach challenge once with the upload r
   f.finishSync(ok)
   await flush()
   ask()
-  expect(f.frames.slice(1)).toEqual([{ type: 'session:config-ready', attachId: 'ticket', hookSyncFailed: !ok, codexHookProtocol: 1 }])
+  expect(f.frames.slice(1)).toEqual(ok ? [{ type: 'session:config-ready', attachId: 'ticket', hookSyncFailed: false, codexHookProtocol: 1 }] : [])
 })
 
 it('retains the pending upload on live attach and repeats it after a failed synchronization', async () => {
@@ -89,7 +89,6 @@ it('retains the pending upload on live attach and repeats it after a failed sync
   f.finishSync(true)
   await flush()
   expect(f.frames.filter(frame => frame.type === 'session:config-ready')).toEqual([
-    { type: 'session:config-ready', attachId: 'first', hookSyncFailed: true, codexHookProtocol: 1 },
     { type: 'session:config-ready', attachId: 'retry', hookSyncFailed: false, codexHookProtocol: 1 },
   ])
 })

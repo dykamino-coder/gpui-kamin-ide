@@ -28,11 +28,6 @@ export function resolvePinnedColor(stored: string | null | undefined): string | 
   return stored
 }
 
-const FALLBACKS = [
-  '#a6e3a1', '#f9e2af', '#cba6f7', '#94e2d5', '#f5c2e7',
-  '#fab387', '#f38ba8', '#74c7ec', '#b4befe', '#eba0ac', '#a6adc8',
-]
-
 function hashString(str: string): number {
   let hash = 0
   for (let i = 0; i < str.length; i++) {
@@ -44,5 +39,5 @@ function hashString(str: string): number {
 export function getAgentColor(name: string | undefined | null): string | null {
   if (!name || !name.trim()) return null
   const idx = hashString(name) % PALETTE_TOKENS.length
-  return `var(${PALETTE_TOKENS[idx]!}, ${FALLBACKS[idx]!})`
+  return `var(${PALETTE_TOKENS[idx]!})`
 }

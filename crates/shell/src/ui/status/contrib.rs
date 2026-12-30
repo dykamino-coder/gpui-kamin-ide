@@ -1,12 +1,12 @@
 //! Вклады расширений в статус-бар: разметка и rich-текст.
 
+use super::item::{GAP, STATUS, control};
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
-use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
+use crate::ui::motion::glide::Ground;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 
 /// Contributed statusbar item от exthost (StatusBarItemState 1:1).
@@ -100,7 +100,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
         .flex()
         .items_center()
         .flex_shrink_0()
-        .gap(px(7.0))
+        .gap(px(GAP))
         .px(px(super::item::SIDE))
         .text_color(fg)
         .children(rich_text(&it.text));
@@ -110,24 +110,19 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
     if let (Some(tip), true) = (&it.tooltip, it.command.is_some()) {
         el = el.tooltip(crate::ui::tooltip::tooltip(tip.clone()));
     }
-    if let Some(cmd) = it.command.clone() {
-        el = el
-            .cursor_pointer()
-            .hover(move |s| s.text_color(hover_fg))
-            .on_press(move |_, _| {
-                let cmd = cmd.clone();
-                crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);
-            });
-    }
-    // Кликабельный элемент — таб-стоп (`:focus-visible`)
-    if it.command.is_none() {
-        return el.into_any_element();
-    }
-    crate::ui::focus_ring::focusable(
+    let id = format!("sb:{}", it.id);
+    let Some(cmd) = it.command.clone() else {
+        return control(STATUS, el, &id, Ground::Own, p, None);
+    };
+    let el = el.hover(move |s| s.text_color(hover_fg));
+    control(
+        STATUS,
         el,
-        &format!("sb:{}", it.id),
-        m::RADIUS_XS,
-        rgba(p.accent_primary),
+        &id,
+        Ground::Hover(rgba(p.raise)),
+        p,
+        Some(Box::new(move || {
+            crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);
+        })),
     )
-    .into_any_element()
 }

@@ -24,7 +24,7 @@
 .group {
   position: relative;
   isolation: isolate;
-  --strip-radius: var(--radius-sm);
+  --strip-radius: calc(var(--strip-edge, var(--radius-sm)) - var(--strip-inset, 0px));
   --strip-tint: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 .group .item,

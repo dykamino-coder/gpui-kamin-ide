@@ -23,7 +23,7 @@ export interface Tab {
   settingsDir?: string // server-side settings directory path
   /** Why the tab has no connection of its own yet. `dormant`: restored, it must
    *  not attach to a server session until the user acts. `syncing`: its start
-   *  owns the first connect until the user and project sync settles. */
+   *  owns the first connect while the workspace upload is scheduled. */
   waits?: 'dormant' | 'syncing' | 'manual'
   /** A card of the chat waits for the person, who does not see it. */
   asks?: boolean
@@ -63,6 +63,7 @@ export function tabInfo(tab: Tab): TabInfo {
     engineRefusal: connection.engineRefusal,
     transportFailure: connection.transportFailure,
     workspaceSyncFailed: connection.workspaceSyncFailed,
+    workspaceSyncWait: connection.workspaceSyncWait,
     effort: tab.effort,
     model: tab.model,
     manuallyDisconnected: tab.waits === 'manual' || undefined,

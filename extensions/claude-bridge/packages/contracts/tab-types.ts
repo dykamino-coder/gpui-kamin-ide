@@ -13,7 +13,7 @@ export interface TabInfo extends PermissionState {
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
   manuallyDisconnected?: boolean
-  /** The chat waits for the person (a question, a plan, a permission), who does not see it. */
+  /** The chat waits for the person (a question, a plan, a permission), including on screen. */
   asks?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
@@ -46,6 +46,7 @@ export interface TabInfo extends PermissionState {
   transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
   workspaceSyncFailed?: boolean
+  workspaceSyncWait?: string
   effort?: string // current effort level (high, low, medium, default)
   model?: string // current model (opus, sonnet, haiku)
   /** The chat's agent (absent from older hosts → Claude). */

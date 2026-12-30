@@ -4,7 +4,7 @@
   inset: 0;
   z-index: 9999;
   display: flex;
-  container-type: inline-size;
+  container-type: size;
   overflow: auto;
   background: var(--page-ground);
   color: var(--text-primary);
@@ -23,6 +23,11 @@
 .form h1 { font-size: var(--fs-xl); line-height: 1.25; margin: 0 0 var(--space-2); }
 .form p { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--text-secondary); }
 @container (max-width: 370px) { .form header p { min-height: 2.9em; } }
+/* In a split chat the available height can be smaller than the window.
+   Keep the submit target and the shared slot intact in both modes. */
+@container (max-height: 30rem) {
+  .form { padding-block: var(--space-3); gap: var(--space-2); }
+}
 .form code { border: none; background: transparent; padding: 0; font-family: var(--font-mono); overflow-wrap: anywhere; font-size: var(--fs-tab); }
 /* Its line is there without a text: the fields under it do not move. */
 .address { display: block; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,3 +1,4 @@
+import { ChoiceInput } from '../../ui/Field'
 import field from '@kamin/bridge-ui/Field.module.css'
 import { TextInput } from '../../ui/Field'
 import type { JSX } from 'preact'
@@ -19,11 +20,9 @@ function GroupHead({ group, view, busy }: { group: Group; view: SourceView; busy
   return (
     <label class={styles.head}>
       {group.items.some(canBring)
-        ? <input
-            type="checkbox"
-            class={`${field.checkbox} ${field.compact}`}
+        ? <ChoiceInput class={field.compact}
             checked={all}
-            ref={(box) => { if (box) box.indeterminate = chosen > 0 && !all }}
+            mixed={chosen > 0 && !all}
             disabled={busy || keys.length === 0}
             onChange={() => view.choose(keys, !all)}
           />

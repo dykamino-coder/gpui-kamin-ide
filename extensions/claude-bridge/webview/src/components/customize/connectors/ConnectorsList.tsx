@@ -33,7 +33,7 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
   const showBuiltin = !q || 'user tools'.includes(q) || BUILTIN_TOOLS.some(name => name.toLowerCase().includes(toolName))
 
   return (
-    <div class={styles.container}>
+    <div data-vertical="" class={styles.container}>
       <Strip items="[data-connector-row]" />
       {showBuiltin && (
         <ConnectorGroup title="Built-in">

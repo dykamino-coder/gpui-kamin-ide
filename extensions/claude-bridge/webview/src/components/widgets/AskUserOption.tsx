@@ -1,3 +1,4 @@
+import { ChoiceInput } from '../ui/Field'
 import styles from './AskUserOption.module.css'
 
 interface AskUserOptionProps {
@@ -15,8 +16,7 @@ interface AskUserOptionProps {
 export function AskUserOption({ label, name, value, checked, kind, onChange }: AskUserOptionProps) {
   return (
     <label class={styles.option}>
-      <input
-        {...(kind === 'checkbox' ? { type: 'checkbox' as const } : { type: 'radio' as const })}
+      <ChoiceInput customMark type={kind ?? 'radio'}
         name={name}
         value={String(value)}
         checked={checked}

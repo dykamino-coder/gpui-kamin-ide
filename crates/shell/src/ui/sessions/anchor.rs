@@ -1,6 +1,7 @@
 //! The row already registers its bounds with CHATS. Its floating actions use
 //! that very same spring, including when a selected row has no visible hover.
 
+use super::pill;
 use super::row::CHATS;
 use crate::colors::rgba;
 use crate::ui::icon::ui_icon;
@@ -124,25 +125,28 @@ pub(super) fn follow(id: &str, width: f32, right: bool, inner: AnyElement) -> An
         *last = Some(trip.clone());
         trip
     });
-    let mut body = div().relative().w(px(width)).h(px(32.0));
+    let mut body = div()
+        .relative()
+        .w(px(width))
+        .h(px(kamin_metrics::SIDEBAR_ROW_HEIGHT));
     if travel.from != to && travel.distance.abs() > 0.1 {
         let old = travel.clone();
         let face = old.from;
         let p = kamin_theme::current_palette();
         let glyph = |name| {
             div()
-                .size(px(24.0))
+                .size(px(pill::BUTTON))
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(ui_icon(name, 14.0).text_color(rgba(p.glass.ink_2)))
         };
-        let ghost = super::pill::pill_wrap("previous-actions".into(), p)
+        let ghost = pill::shell("previous-actions".into(), p)
             .absolute()
             .top_0()
             .left_0()
             .child(glyph(if face.project { "plus" } else { "pencil" }))
-            .when(face.width > 60.0, |el| {
+            .when(face.width > pill::actions_width(false), |el| {
                 el.child(glyph(if face.project {
                     "folder-open"
                 } else {
@@ -163,11 +167,11 @@ mod tests {
     fn both_faces_share_the_remaining_distance() {
         let from = Face {
             project: false,
-            width: 84.0,
+            width: pill::actions_width(true),
         };
         let to = Face {
             project: true,
-            width: 58.0,
+            width: pill::actions_width(false),
         };
         for distance in [-48.0, 48.0] {
             let trip = Travel {

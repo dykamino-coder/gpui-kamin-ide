@@ -1,6 +1,8 @@
 // Only the panel chrome lives here. The host owns mount/props and dev-server
 // availability and pushes `workspace:preview-state` over /bridge; the shared
 // preview view (browser-client) follows it and renders the remote.
+import { bindDivider } from './divider'
+import { domButton } from '@kamin/bridge-ui/button'
 import type { HostPort } from '@kamin/bridge-browser-client/socket'
 import type { PreviewState } from '@kamin/bridge-browser-client/types'
 import { createPreviewView } from '@kamin/bridge-browser-client/preview/view'
@@ -26,19 +28,15 @@ export function installPreviewPanel(port: Required<Pick<HostPort, 'onHostMessage
   layout.append(chat)
   const separator = document.createElement('div')
   separator.className = 'preview-resize'
-  separator.setAttribute('role', 'separator')
-  separator.setAttribute('aria-label', 'Resize Preview')
-  separator.setAttribute('aria-orientation', 'vertical')
-  separator.tabIndex = 0
   const panel = document.createElement('section')
   panel.className = 'workspace-preview'
   panel.setAttribute('aria-label', 'Preview')
   panel.hidden = separator.hidden = true
   const header = document.createElement('header')
   const title = document.createElement('strong')
-  const retry = document.createElement('button')
+  const retry = domButton(document, 'secondary', 'compact')
   retry.textContent = 'Reload preview'
-  const close = document.createElement('button')
+  const close = domButton(document, 'ghost', 'compact')
   close.textContent = 'Close preview'
   header.append(title, retry, close)
   const status = document.createElement('div')
@@ -62,11 +60,24 @@ export function installPreviewPanel(port: Required<Pick<HostPort, 'onHostMessage
   retry.onclick = () => view.reload()
   const workspace = workspaceHttp()
   close.onclick = () => { void workspace.unmountPreview().catch(fail) }
-  const width = (value: number) => { panel.style.width = `${Math.max(240, Math.min(innerWidth - 1106, value))}px` }
-  separator.onpointerdown = event => { separator.setPointerCapture(event.pointerId) }
-  separator.onpointermove = event => { if (separator.hasPointerCapture(event.pointerId)) width(innerWidth - event.clientX) }
-  separator.onkeydown = event => {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); width(panel.offsetWidth + (event.key === 'ArrowLeft' ? 32 : -32)) }
+  const range = () => {
+    const min = 240
+    if (panel.hidden) return { min, max: min, value: min }
+    const max = Math.max(min, layout.clientWidth - 1106)
+    return { min, max, value: Math.max(min, Math.min(max, panel.offsetWidth)) }
   }
-  return () => view.dispose()
+  const divider = bindDivider(separator, {
+    label: 'Resize Preview', edge: 'left', step: 32,
+    show: value => { panel.style.width = value + 'px' },
+  }, range())
+  const observer = new ResizeObserver(() => {
+    if (!panel.hidden && separator.offsetWidth) divider.sync(range())
+  })
+  observer.observe(layout)
+  observer.observe(panel)
+  return () => {
+    observer.disconnect()
+    divider.dispose()
+    view.dispose()
+  }
 }

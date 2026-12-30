@@ -59,7 +59,7 @@ pub(crate) fn add_passive(
                         crate::ui::sessions_list::project_actions_pill(
                             pid, &name, folder, count, tx, p,
                         ),
-                        crate::ui::sessions_list::project_actions_pill_width(
+                        crate::ui::sessions_list::actions_width(
                             folder.is_some_and(|f| !f.is_empty()),
                         ),
                     )
@@ -69,11 +69,9 @@ pub(crate) fn add_passive(
             r.sessions.as_ref().and_then(|snap| {
                 snap.sessions.iter().find(|s| s.id == hp).map(|s| {
                     // rename + [disconnect у открытой] + delete
-                    let n = if s.open { 3.0 } else { 2.0 };
                     (
                         crate::ui::sessions_list::session_actions_pill(s, tx, p),
-                        // buttons + gaps + padding 3×2 + border 1×2
-                        n * 24.0 + (n - 1.0) * 2.0 + 8.0,
+                        crate::ui::sessions_list::actions_width(s.open),
                     )
                 })
             })

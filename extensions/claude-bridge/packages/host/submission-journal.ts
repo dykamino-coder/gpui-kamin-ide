@@ -6,14 +6,14 @@ import { endSubmission, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { PendingReturns, type Returned } from './draft-recovery.js'
 import { durable, observation, owner, Reservations } from './submission-lifetime.js'
 import { deliveryKey, type Delivery, type DurableSubmission, type SubmissionStorage } from './submission-state.js'
-import type { Address } from './submission-address.js'
+import type { Address, Target } from './submission-address.js'
 import { SubmissionWindow, type Held, type SentDraft, type Receipt, type WindowLimits } from './submission-window.js'
 
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 const RETRY_DELAY_MS = 1_000
 
-export type Target = Address & Pick<Delivery, 'model' | 'effort'> & { session: string | undefined; continuedFrom?: string[]; leaving?: string }
+export type { Target } from './submission-address.js'
 export interface DeliveryPort {
   draftOwner?(tab: string): string
   target(tab: string): Target | undefined

@@ -1,21 +1,25 @@
-// One colour per user, the same in every list and chart: the hue is a hash of the name.
-
-function hslToHex(h: number, s: number, l: number): string {
-  s /= 100
-  l /= 100
-  const a = s * Math.min(l, 1 - l)
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12
-    const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)
-    return Math.round(255 * c)
-      .toString(16)
-      .padStart(2, '0')
-  }
-  return `#${f(0)}${f(8)}${f(4)}`
-}
+// Keep each user's stable hue in the list and chart, including SVG gradient stops.
+// Interpolate the page accents so users between two anchors still have distinct tones.
+const wheel = [
+  [0, 'red'],
+  [30, 'orange'],
+  [60, 'yellow'],
+  [120, 'green'],
+  [180, 'cyan'],
+  [240, 'blue'],
+  [275, 'purple'],
+  [360, 'red'],
+] as const
 
 export function userColor(name: string): string {
   let h = 2166136261
   for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619)
-  return hslToHex((h >>> 0) % 360, 50, 66)
+  const hue = (h >>> 0) % 360
+  const next = wheel.findIndex(([angle]) => angle > hue)
+  const [start, left] = wheel[next - 1]!
+  const [end, right] = wheel[next]!
+  const amount = Math.round((100 * (end - hue)) / (end - start))
+  const tone = `color-mix(in srgb, var(--accent-${left}) ${amount}%, var(--accent-${right}))`
+  // The small legend labels need more contrast than an accent dot, especially on light paper.
+  return `color-mix(in srgb, ${tone} 85%, var(--text-primary))`
 }

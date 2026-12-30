@@ -36,7 +36,7 @@ const independent = new Set([
   'show-notification', 'skills:create', 'skills:delete', 'skills:open', 'skills:read',
   'skills:show-in-folder', 'sources:found', 'sources:leave', 'sources:list', 'sources:offer',
   'sources:put-off', 'sources:take', 'sync:force', 'tab:create', 'tab:get-active', 'tab:list',
-  'tab:list-snapshot', 'tabs:restore-state', 'tabs:save-state', 'theme:set', 'toolusage:open', 'view:start',
+  'tab:list-snapshot', 'tabs:restore-state', 'tabs:save-state', 'theme:set', 'tools:available', 'toolusage:open', 'view:start',
   'vscode:is-available', 'vscode:open', 'whisper:transcribe', 'write-clipboard',
 ])
 

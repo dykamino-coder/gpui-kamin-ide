@@ -29,7 +29,12 @@ export function setActiveEditor(uri: string | null): void {
 /** Renderer's cursor/selection moved in `uri`. */
 export function setEditorSelections(uri: string, sels: HostSelection[]): void {
   // The shell reports a selection an extension has set once more.
-  if (JSON.stringify(selections.get(uri)) === JSON.stringify(sels)) return
+  const old = selections.get(uri)
+  if (old?.length === sels.length && sels.every(({ anchor, active }, i) => {
+    const prev = old[i]
+    return anchor.line === prev?.anchor.line && anchor.character === prev.anchor.character
+      && active.line === prev.active.line && active.character === prev.active.character
+  })) return
   selections.set(uri, sels)
   for (const fn of selectionListeners) fn(uri, sels)
 }
@@ -56,12 +61,39 @@ const MAX_SELECTION = 40_000
 const sessionEditors = new Map<string, SessionEditorSelection>()
 const sessionListeners = new Set<(sessionId: string) => void>()
 
+type Ranges = SessionEditorSelection["ranges"]
+const RANGE_FIELDS = 5
+function validRange(value: unknown): value is NonNullable<Ranges>[number] {
+  return Array.isArray(value) && value.length === RANGE_FIELDS && value.every(Number.isSafeInteger)
+}
+
+function sameRanges(a: Ranges, b: Ranges): boolean {
+  if (!a || !b) return a === b
+  return a.length === b.length && a.every((part, i) => part.every((v, j) => v === b[i]?.[j]))
+}
+
 function snapshot(raw: unknown): SessionEditorSelection | null {
   if (!raw || typeof raw !== "object") return null
-  const { path, startLine, endLine, text } = raw as SessionEditorSelection
+  const { path, startLine, endLine, text, ranges } = raw as SessionEditorSelection
   if (typeof path !== "string" || !isAbsolute(path) || typeof text !== "string"
     || !Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) || startLine < 1 || endLine < startLine) return null
-  return Object.freeze({ path, startLine, endLine, text: text.length > MAX_SELECTION ? `${text.slice(0, MAX_SELECTION)}\n… [truncated]` : text })
+  let expected = text.length
+  if (ranges !== undefined) {
+    if (!Array.isArray(ranges) || !ranges.length) return null
+    expected = ranges.length - 1
+    for (const part of ranges) {
+      if (!validRange(part)) return null
+      const [line, column, end, until, length] = part
+      if (line < startLine || line > endLine || end < line || end > endLine + 1
+        || column < 1 || until < 1 || length < 0 || (line === end && until - column !== length)) return null
+      expected += length
+      Object.freeze(part)
+    }
+    Object.freeze(ranges)
+  }
+  const limit = /[\uD800-\uDBFF]/u.test(text.charAt(MAX_SELECTION - 1)) ? MAX_SELECTION - 1 : MAX_SELECTION
+  const kept = Math.max(expected, text.length) > limit ? `${text.slice(0, limit)}\n… [truncated]` : text
+  return Object.freeze({ path, startLine, endLine, text: kept, ...(ranges && { ranges }) })
 }
 
 export function setSessionEditor(id: unknown, raw: unknown): void {
@@ -69,7 +101,7 @@ export function setSessionEditor(id: unknown, raw: unknown): void {
   const next = snapshot(raw)
   const prev = getSessionEditor(id)
   if (prev?.path === next?.path && prev?.startLine === next?.startLine
-    && prev?.endLine === next?.endLine && prev?.text === next?.text) return
+    && prev?.endLine === next?.endLine && prev?.text === next?.text && sameRanges(prev?.ranges, next?.ranges)) return
   if (next) sessionEditors.set(id, next)
   else sessionEditors.delete(id)
   for (const listener of sessionListeners) listener(id)

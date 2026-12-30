@@ -7,7 +7,7 @@ import { pluginIcon } from '../../catalog-icons/registry'
 import { findPluginManifest } from '../../plugins/manifest-file'
 import { PluginCatalog } from '../../plugins/catalog'
 import { declaredFiles } from '../../plugins/declared-files'
-import { resolvePluginSource } from '../../plugins/source'
+import { artworkBase, pluginSource, resolvePluginSource } from '../../plugins/source'
 
 export function registerSourceHandlers(): void {
   ipcMain.handle('plugins:get-source-path', async (_event: IpcMainInvokeEvent, name: string, marketplace: string) =>
@@ -26,7 +26,10 @@ export function registerSourceHandlers(): void {
       const plugin = catalog.listed(pluginName, marketplace)
       if (!plugin) return { ok: false, error: 'Plugin no longer listed' }
       const result = await resolvePluginSource(plugin, marketplace, base)
-      if (result.dir) pluginIcon(result.dir, findPluginManifest(result.dir)?.manifest.icon)
+      if (result.dir) {
+        const boundary = artworkBase(pluginSource(plugin, base), base, result.dir)
+        await pluginIcon(result.dir, findPluginManifest(result.dir)?.manifest.icon, boundary)
+      }
       return result.dir ? { ok: true } : { ok: false, error: result.error ?? 'Source unavailable' }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }

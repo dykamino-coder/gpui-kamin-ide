@@ -12,7 +12,7 @@ it('lists the whole contract and filters by qualified name, effect and engine', 
   const names = () => [...root.querySelectorAll('code')].map(node => node.textContent)
   expect(names().sort()).toEqual(Object.keys(CLIENT_TOOLS).sort())
   expect(root.textContent).not.toContain('All listed engines')
-  expect(root.textContent).not.toContain('Requires PowerShell')
+  expect(root.textContent).toContain('Requires PowerShell')
   const input = root.querySelector('input')!
   function find(value: string) {
     input.value = value
@@ -39,4 +39,25 @@ it('lists the whole contract and filters by qualified name, effect and engine', 
   expect(names()).toContain('Read')
   expect(names()).not.toContain('Bash')
   act(() => render(null, root))
+})
+
+it('labels absent executors and excludes them from the engine offer', async () => {
+  const root = document.createElement('div')
+  const host = window.kaminBridge
+  Object.assign(window, { kaminBridge: { getHostTools: async () => ['Read', 'Bash'] } })
+  try {
+    await act(async () => render(<UserTools />, root))
+    await act(async () => { await Promise.resolve() })
+    const row = (name: string) => [...root.querySelectorAll('code')].find(e => e.textContent === name)?.closest('li')
+    expect(row('PowerShell')?.textContent).toContain('Unavailable on this host')
+    expect(row('Bash')?.textContent).not.toContain('Unavailable')
+    const select = root.querySelectorAll('select')[1]
+    select.selectedIndex = 1
+    act(() => { select.dispatchEvent(new Event('change')) })
+    expect(row('PowerShell')).toBeUndefined()
+    expect(row('Read')).toBeTruthy()
+  } finally {
+    act(() => render(null, root))
+    window.kaminBridge = host
+  }
 })

@@ -1,3 +1,4 @@
+import { Choice } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import type { SkillItem as SkillItemType } from '../../../signals/customize'
 import { CatalogIcon } from '../shared/CatalogIcon'
@@ -11,16 +12,13 @@ interface Props {
 
 export function SkillItem({ skill, isActive, onClick }: Props): JSX.Element {
   return (
-    <div
-      class={`${styles.item} ${isActive ? styles.active : ''}`}
-      onClick={onClick}
-    >
+    <Choice class={styles.item} chosen={isActive} onClick={onClick}>
       <CatalogIcon name={skill.name} iconKey={skill.iconKey}
         pluginIconKey={skill.pluginIconKey} pluginName={skill.source.replace(/^plugin:/, '')} />
-      <div class={styles.info}>
-        <div class={styles.name}>/{skill.name}</div>
-        <div class={styles.desc}>{skill.description}</div>
-      </div>
-    </div>
+      <span class={styles.info}>
+        <span class={styles.name}>/{skill.name}</span>
+        <span class={styles.desc}>{skill.description}</span>
+      </span>
+    </Choice>
   )
 }

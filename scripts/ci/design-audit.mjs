@@ -26,7 +26,7 @@ export function violations(path, source) {
   } : {
     colour: /#[a-f\d]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(\s*[.\d]/gi,
     duration: /(?<![\w.])(?:\d*\.)?\d+(?:ms|s)\b|\b(?:duration|animationDuration|transitionDuration)\s*:\s*\d+/g,
-    control: /<(?:button|input|textarea|select|option|dialog|progress|meter)\b|(?<!\[)role=["'](?:button|switch|checkbox|tab|menuitem)["']/g,
+    control: /<(?:button|input|textarea|select|option|dialog|progress|meter)\b|(?<!\[)\brole\s*(?:=\s*\{?|:)\s*["'](?:button|switch|checkbox|tab|menuitem)["']/g,
   }
   const result = []
   const lines = source.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).split(/\r?\n/)
@@ -38,12 +38,35 @@ export function violations(path, source) {
       for (const hit of line.matchAll(pattern)) result.push({ kind, value: hit[0], line: i + 1 })
     }
   }
+  // A movable background belongs to Strip. Inspect the actual selector,
+  // not a close button, scrollbar or dropdown inside a tab.
+  if (path.endsWith('.css')) {
+    const css = lines.join('\n')
+    for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/(?:^|;)\s*background(?:-color)?\s*:\s*(?!\s*(?:none|transparent)\b)\S/i.test(match[2])) continue
+      const cell = /(?:^|[\s>])\.[\w-]*(?:tab|chip|segment|filter|pill)(?:Active|Selected|Chosen|[.:](?:selected|active|chosen|hover)|\[aria-(?:pressed|selected)=["']?true["']?\])\s*(?=,|$)/im
+      if (cell.test(match[1])) {
+        const line = css.slice(0, match.index + match[1].search(/\S/)).split('\n').length
+        result.push({ kind: 'control', value: 'self-painted strip', line })
+      }
+    }
+  }
+  // DOM builders bypass JSX. Check whole expressions so a wrapped call cannot hide a control.
+  if (/\.[jt]sx?$/.test(path)) {
+    const code = lines.map(line => /^\s*\/\//.test(line) ? '' : line).join('\n')
+    const nodes = /\bcreateElement(?:<[^>]+>)?\s*\(\s*(['"\x60])(button|input|textarea|select|option|dialog|progress|meter)\1|\bsetAttribute\s*\(\s*['"]role['"]\s*,\s*['"](button|switch|checkbox|tab|menuitem)['"]/g
+    for (const hit of code.matchAll(nodes)) {
+      const value = hit[2] ? 'DOM ' + hit[2] : 'DOM role=' + hit[3]
+      result.push({ kind: 'control', value, line: code.slice(0, hit.index).split('\n').length })
+    }
+  }
   return result
 }
 
 export function audit() {
   const rows = {}
-  for (const dir of roots) for (const path of sources(dir)) {
+  const pages = [...roots.flatMap(dir => [...sources(dir)]), bridge + 'webview/browser.html']
+  for (const path of pages) {
     if (path === bridge + 'packages/ui/design.css') continue
     const found = violations(path, readFileSync(new URL(path, root), 'utf8'))
     if (found.length) rows[path] = found

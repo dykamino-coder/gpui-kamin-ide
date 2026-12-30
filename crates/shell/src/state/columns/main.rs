@@ -18,7 +18,11 @@ impl RootView {
         main_split: f32,
         chat_content: AnyElement,
     ) -> AnyElement {
-        if self.layout.main_bottom_visible && !no_sessions {
+        if no_sessions {
+            return crate::ui::card::edge_panel(p, chat_content);
+        }
+        let chat_content = crate::ui::card::card(p, chat_content);
+        if self.layout.main_bottom_visible {
             div()
                 .flex()
                 .flex_col()
@@ -86,45 +90,30 @@ impl RootView {
         has_active: bool,
         welcome_el: AnyElement,
     ) -> AnyElement {
+        let slot_frame = div().id("main-slot").relative().size_full();
         if has_active {
             // Main-слот СО СТРИПОМ («Claude Bridge»-таб + «…»), как оригинал
             let slot = crate::activity::PanelSlot::Main;
             let body = self.tool_body(slot, p, window, cx);
-            crate::ui::card::card(
-                p,
-                div()
-                    .id("main-slot")
-                    .relative()
-                    .size_full()
-                    .child(probe_area("main"))
-                    .children(self.card_drop_hint_top(slot, p))
-                    .child(crate::ui::slot_panel::slot_panel(
-                        slot,
-                        self.activity.state(slot),
-                        "Left",
-                        crate::ui::panel_placeholder::SlotIcon::Main,
-                        false,
-                        self.tool_drag_over_index(slot),
-                        self.tool_dragging_in(slot),
-                        body,
-                        &self.tx,
-                        p,
-                    ))
-                    .into_any_element(),
-            )
-            .into_any_element()
+            slot_frame
+                .child(probe_area("main"))
+                .children(self.card_drop_hint_top(slot, p))
+                .child(crate::ui::slot_panel::slot_panel(
+                    slot,
+                    self.activity.state(slot),
+                    "Left",
+                    crate::ui::panel_placeholder::SlotIcon::Main,
+                    false,
+                    self.tool_drag_over_index(slot),
+                    self.tool_dragging_in(slot),
+                    body,
+                    &self.tx,
+                    p,
+                ))
+                .into_any_element()
         } else {
             // Welcome занимает всю карту, без стрипа-хедера (как оригинал)
-            crate::ui::card::card(
-                p,
-                div()
-                    .id("main-slot")
-                    .relative()
-                    .size_full()
-                    .child(welcome_el)
-                    .into_any_element(),
-            )
-            .into_any_element()
+            slot_frame.child(welcome_el).into_any_element()
         }
     }
 

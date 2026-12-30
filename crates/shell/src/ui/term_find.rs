@@ -1,10 +1,10 @@
 //! Полоса поиска по терминалу: запрос, регистр, счётчик, выше и ниже.
 
+use crate::ui::pane::{self, Face, INLINE};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, Window, div, px};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::Sizable as _;
 use gpui_component::input::{Enter, Escape, Input, InputState};
-use gpui_component::{Disableable as _, IconName, Selectable as _, Sizable as _};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -30,23 +30,26 @@ pub(crate) fn term_find(
     cx: &mut Context<RootView>,
 ) -> impl IntoElement + use<> {
     let step = |id: &'static str, icon, tip: &'static str, up: bool, cx: &mut Context<RootView>| {
-        Button::new(id)
-            .xsmall()
-            .ghost()
-            .icon(icon)
-            .tooltip(tip)
-            .disabled(find.total == 0)
-            .on_click(cx.listener(move |this, _, _, cx| this.term_find_step(up, cx)))
+        let run = cx.listener(move |this, _: &(), _, cx| this.term_find_step(up, cx));
+        pane::action(
+            id,
+            icon,
+            tip,
+            INLINE,
+            Face::of(find.total != 0),
+            p,
+            move |w, cx| run(&(), w, cx),
+        )
     };
-    let close = |this: &mut RootView, window: &mut Window, cx: &mut Context<RootView>| {
-        this.term_find_close(window, cx);
-    };
+    let close = cx.listener(|this, _: &(), window, cx| this.term_find_close(window, cx));
+    let case = cx.listener(|this, _: &(), _, cx| this.term_find_case(cx));
+    let mode = if find.case { Face::On } else { Face::Plain };
     div()
         .id("term-find")
         .key_context("TerminalFind")
         .occlude()
         .on_action(cx.listener(|this, enter: &Enter, _, cx| this.term_find_step(!enter.shift, cx)))
-        .on_action(cx.listener(move |this, _: &Escape, window, cx| close(this, window, cx)))
+        .on_action(cx.listener(|this, _: &Escape, window, cx| this.term_find_close(window, cx)))
         .absolute()
         .top(px(under + 6.0))
         .right(px(22.0))
@@ -58,7 +61,7 @@ pub(crate) fn term_find(
         .rounded(px(m::RADIUS_MD))
         .border_1()
         .border_color(rgba(p.bg_overlay))
-        .bg(rgba(kamin_theme::current_palette().bg_surface))
+        .bg(rgba(p.bg_surface))
         .shadow_md()
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_secondary))
@@ -69,42 +72,41 @@ pub(crate) fn term_find(
                     .focus_bordered(false)
                     .small()
                     .shadow_none()
-                    .suffix(
-                        Button::new("term-find-case")
-                            .xsmall()
-                            .compact()
-                            .text()
-                            .icon(IconName::CaseSensitive)
-                            .tooltip("Match case")
-                            .selected(find.case)
-                            .toggled(find.case)
-                            .on_click(cx.listener(|this, _, _, cx| this.term_find_case(cx))),
-                    ),
+                    .suffix(pane::action(
+                        "term-find-case",
+                        "case-sensitive",
+                        "Match case",
+                        INLINE,
+                        mode,
+                        p,
+                        move |w, cx| case(&(), w, cx),
+                    )),
             ),
         )
         .child(div().min_w(px(80.0)).whitespace_nowrap().child(count(find)))
         .child(step(
             "term-find-up",
-            IconName::ChevronUp,
+            "chevron-up",
             "Previous match (Enter)",
             true,
             cx,
         ))
         .child(step(
             "term-find-down",
-            IconName::ChevronDown,
+            "chevron-down",
             "Next match (Shift+Enter)",
             false,
             cx,
         ))
-        .child(
-            Button::new("term-find-close")
-                .xsmall()
-                .ghost()
-                .icon(IconName::Close)
-                .tooltip("Close (Escape)")
-                .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))),
-        )
+        .child(pane::action(
+            "term-find-close",
+            "x",
+            "Close (Escape)",
+            INLINE,
+            Face::Plain,
+            p,
+            move |w, cx| close(&(), w, cx),
+        ))
 }
 
 /// Поле запроса: выделенное одной строкой становится запросом.

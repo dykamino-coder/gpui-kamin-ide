@@ -18,19 +18,27 @@ initBridgeState(state.home)
 vi.stubEnv('KAMIN_CACHE_DIR', state.home)
 afterAll(() => vi.unstubAllEnvs())
 
-it.each(['claude', 'codex'] as const)('uses the effective %s settings at startup and drains a queued turn after reconnect', async engine => {
+it.each(['claude', 'codex'] as const)('respects the initial %s choice and drains a queued turn after reconnect', async engine => {
   const window = { isDestroyed: () => false, webContents: { send: vi.fn() } }
   const client = new ConnectionManager(
     { serverUrl: `ws://127.0.0.1:${port}`, token: 'tok-a', cwd: state.home, engine, effort: 'high' },
     window as unknown as BrowserWindow, 'tab',
   )
-  const fallback = engine === 'claude'
-  const model = fallback ? 'gpt-fake' : 'gpt-fake-mini'
-  const effort = fallback ? 'medium' : 'low'
+  const refused = engine === 'claude'
+  const model = refused ? 'gpt-fake' : 'gpt-fake-mini'
+  const effort = refused ? 'medium' : 'low'
   try {
-    client.changeModel(fallback ? 'opus' : model, engine)
+    client.changeModel(refused ? 'opus' : model, engine)
     expect(client.changeEffort('low')).toBe(true)
     client.connect()
+    if (refused) {
+      await expect.poll(() => client.getExtendedState().error, { timeout: 5000 }).toContain('Claude is not signed in')
+      expect(client.getEngine()).toBe('claude')
+      expect(client.canSubmit()).toBe(false)
+      expect(client.getConversationId()).toBeFalsy()
+      // Only an explicit pick authorizes the other engine to take a turn.
+      client.changeModel(model, 'codex')
+    }
     await expect.poll(() => {
       const state = client.getExtendedState()
       return state.error || state.status

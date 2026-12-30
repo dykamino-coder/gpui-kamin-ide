@@ -2,8 +2,9 @@ import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { CompatibilityAsk, CompatibilityState } from '@kamin/bridge-contracts/plugin-compatibility'
 import { extensionsTouched } from '../../extensions/changes'
+import { catalogRows } from '../catalog-read'
 import { installedPluginRows } from '../../plugins/installed'
-import { findPluginManifest } from '../../plugins/manifest-file'
+import { pluginManifestObjectAsync } from '../../plugins/manifest-file'
 import { pluginIcon } from '../../catalog-icons/registry'
 import { livePages } from '../../live-pages'
 import { CompatibilityReports, type CompatibilitySources } from '../../plugins/compatibility-report'
@@ -15,12 +16,12 @@ export function registerCompatibilityIPC(sources: Pick<CompatibilitySources, 'co
   reports?.dispose() // a host started again answers with its own sources
   const current = reports = new CompatibilityReports({
     ...sources,
-    localIcons: report => {
+    localIcons: async report => {
       const installed = installedPluginRows()
-      for (const plugin of report.plugins) {
+      await catalogRows(report.plugins, async plugin => {
         const dir = installed[plugin.id]?.[0]?.installPath
-        plugin.iconKey = dir ? pluginIcon(dir, findPluginManifest(dir)?.manifest.icon) : undefined
-      }
+        plugin.iconKey = dir ? await pluginIcon(dir, (await pluginManifestObjectAsync(dir))?.icon) : undefined
+      })
     },
     waiting: () => listPendingHookApprovals(true),
     announce: () => {

@@ -200,7 +200,7 @@ export async function listWorkspaceSkills(input: Record<string, unknown>, contex
     if (budget.remaining <= 0) break
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace, scan)
     signal?.throwIfAborted()
-    await add(plugin.installPath, pluginSkillRefs(plugin.installPath, manifest), 'plugin:' + plugin.key, true)
+    await add(plugin.installPath, await pluginSkillRefs(plugin.installPath, manifest), 'plugin:' + plugin.key, true)
   }
   signal?.throwIfAborted()
   return textResult(JSON.stringify({ skills: [...skills.values()], incomplete: budget.incomplete }))

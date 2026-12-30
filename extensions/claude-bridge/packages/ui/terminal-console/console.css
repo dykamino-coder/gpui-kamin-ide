@@ -1,6 +1,6 @@
 /* The backdrop and the margins follow the theme; the viewport of xterm is black by default. */
 .bridge-console {
-  background: var(--term-bg, var(--bg-terminal, #0a0c0f));
+  background: var(--term-bg, var(--bg-terminal));
 }
 .bridge-console .xterm,
 .bridge-console .xterm-viewport {
@@ -39,38 +39,26 @@
 
 .terminal-context-menu {
   position: fixed;
-  background: var(--bg-surface, var(--bg-secondary, #20242b));
-  border: 1px solid var(--bg-overlay, var(--border-primary, #454b55));
-  border-radius: var(--radius-sm, 4px);
-  padding: 4px 0;
+  background: var(--bg-sidebar, var(--bg-secondary));
+  border: 1px solid var(--ring-soft);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1);
   z-index: 99999;
   min-width: 150px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  font-size: 13px;
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-tab);
 }
 .terminal-context-menu button {
-  border: 0;
-  background: transparent;
   width: 100%;
-  padding: 6px 14px;
-  color: var(--text-primary, #e6edf3);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: inherit;
-  text-align: left;
+  justify-content: flex-start;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
 }
-.terminal-context-menu button:hover,
 .terminal-context-menu button:focus-visible {
-  background: var(--bg-overlay, var(--bg-tertiary, #353b45));
-}
-.terminal-context-menu button:disabled {
-  opacity: 0.45;
-  cursor: default;
+  outline-offset: -2px;
 }
 .terminal-context-menu i {
   width: 16px;
   text-align: center;
-  color: var(--text-muted, #8c96a4);
+  color: var(--text-muted);
 }
