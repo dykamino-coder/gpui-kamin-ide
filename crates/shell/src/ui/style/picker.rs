@@ -1,6 +1,6 @@
 //! The colours of a drawn background.
 
-use super::tiles::RADIUS;
+use super::tiles::{RADIUS, ROOM};
 use super::{PAD, Pen, View};
 use crate::backdrop::Tint;
 use crate::colors::rgba;
@@ -33,7 +33,7 @@ pub(super) fn picker(view: &View, pen: Pen) -> impl IntoElement {
     div()
         .flex_shrink_0()
         .px(px(PAD))
-        .pt(px(12.0))
+        .pt(px(12.0 - ROOM)) // the tiles bring the rest
         .pb(px(4.0))
         .flex()
         .gap(px(12.0))

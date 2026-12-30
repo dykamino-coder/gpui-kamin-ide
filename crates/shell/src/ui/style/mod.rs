@@ -228,12 +228,17 @@ fn more(text: &'static str, pen: Pen) -> gpui::Div {
         .mt(px(8.0))
 }
 
+/// How far the line around what is chosen reaches out when it is `gap` away.
+const fn line_reach(gap: f32) -> f32 {
+    gap + 2.0
+}
+
 /// The line around what is chosen, `gap` away from it.
 fn chosen_line(radius: f32, gap: f32, pen: Pen) -> impl IntoElement {
     div()
         .absolute()
-        .inset(px(-gap - 2.0))
-        .rounded(px(radius + gap + 2.0))
+        .inset(px(-line_reach(gap)))
+        .rounded(px(radius + line_reach(gap)))
         .border_2()
         .border_color(rgba(pen.p.glass.ink))
 }

@@ -1,6 +1,6 @@
 //! The tiles of the photos and of the ready colours.
 
-use super::{PAD, Pen, View, chosen_line};
+use super::{PAD, Pen, View, chosen_line, line_reach};
 use crate::backdrop::{Kind, Look, drawn, thumbs};
 use crate::colors::rgba;
 use crate::events::StyleEvent;
@@ -13,6 +13,10 @@ use std::sync::Arc;
 
 const TILE_H: f32 = 45.0;
 pub(super) const RADIUS: f32 = 10.0;
+const LINE_GAP: f32 = 2.0;
+/// Free above and below the tiles, for the line around the chosen one: what
+/// goes over the edge of the form is cut.
+pub(super) const ROOM: f32 = line_reach(LINE_GAP);
 
 fn picture(photo: &Arc<RenderImage>, radius: f32) -> impl IntoElement {
     img(photo.clone())
@@ -61,7 +65,7 @@ fn tiles() -> gpui::Div {
     div()
         .flex_shrink_0()
         .px(px(PAD))
-        .pt(px(2.0))
+        .py(px(ROOM))
         .grid()
         .grid_cols(5)
         .gap(px(8.0))
@@ -124,7 +128,7 @@ fn tile(
         .on_press(pen.styles(StyleEvent::Picture(look, true)))
         .child(picture(photo, RADIUS))
         .child(ring)
-        .when(on, |tile| tile.child(chosen_line(RADIUS, 2.0, pen)));
+        .when(on, |tile| tile.child(chosen_line(RADIUS, LINE_GAP, pen)));
     focusable(tile, &id, RADIUS, rgba(pen.p.accent_primary)).into_any_element()
 }
 
