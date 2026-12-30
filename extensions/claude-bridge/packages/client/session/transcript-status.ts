@@ -1,3 +1,5 @@
+import type { EarlierPrompts } from './input-prompts.js'
+
 /** The transcript watcher's progress and history cursor. */
 export interface JsonlStatus {
   status: 'searching' | 'watching' | 'error' | 'offline'
@@ -13,6 +15,9 @@ export interface JsonlStatus {
   replayComplete?: boolean
   /** A complete local replay follows in several frames. Draw it as one. */
   opening?: boolean
+  /** Agent replay events from before a verified opening window. */
+  earlierAgents?: unknown[]
+  earlierPrompts?: EarlierPrompts
   /** The host checked that no earlier record contributes to session cost. */
   noUsageBefore?: number
   /** Fingerprint of the transcript file at replay-complete: the hash of its

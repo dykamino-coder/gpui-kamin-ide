@@ -1,4 +1,5 @@
 import type { ChatHistoryStore } from './chat-history-store.js'
+import { indexedOpening } from './indexed-opening.js'
 import { openingHistory } from './opening-history.js'
 import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 import type { SentRecord } from '../session/sent-record.js'
@@ -83,13 +84,19 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { opening?: 
   // parsed.
   const held = this.getChatEntries(REPLAY_TAIL_MAX)
   const opening = opts.opening && opts.to && !opts.mirrorPainted && this.cachedJsonlStatus?.replayComplete
-  const toReplay = opening && !this.cachedSubagentEntries.size && !this.lastSegmentIndex?.boundaries.length
-    ? openingHistory(held) : held
+  const index = this.lastSegmentIndex
+  const indexed = opening && this.lastCost && index ? indexedOpening(held, index) : undefined
+  const toReplay = indexed?.recent ?? (opening && !this.cachedSubagentEntries.size && !index?.boundaries.length
+    ? openingHistory(held) : held)
   send('jsonl-status', this.tabId, {
     ...(opening ? { opening: true } : {}),
+    ...(indexed?.agents.length && { earlierAgents: indexed.agents }),
     status: 'watching',
     replayComplete: false,
   })
+
+  // Start resets the page's tool counts. Supply the index after that reset.
+  if (indexed && index) send('jsonl:boundaries-result', this.tabId, index)
 
   // Everything after the entries must run as the drain's CONTINUATION, not on
   // the next line: the transcript now leaves in bounded, yielding chunks, so a
@@ -112,7 +119,8 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { opening?: 
     if (this.cachedJsonlStatus) {
       send('jsonl-status', this.tabId, {
         ...this.cachedJsonlStatus, historyId: this.historyId,
-        ...(toReplay !== held && { noUsageBefore: toReplay[0]!._pos }),
+        ...(indexed && { earlierPrompts: indexed.prompts }),
+        ...(!indexed && toReplay !== held && { noUsageBefore: toReplay[0]!._pos }),
       })
     } else if (this.state.status !== 'authenticated') {
       // The page was filled from the mirror and the server has sent no

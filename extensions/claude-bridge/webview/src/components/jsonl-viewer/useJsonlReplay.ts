@@ -7,7 +7,7 @@ import { clearRefillDebt, getJsonlEntries, tabNeedsRefill } from '../../signals/
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
-import { completedReplays, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
+import { completedReplays, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import { takeStartReplay } from '../../lib/start-state'
 import { firstScreenShown } from '../../lib/first-screen'
 
@@ -25,6 +25,8 @@ export function useJsonlReplay(
       bridge.onJsonlStatus((tabId, status) => {
         if (isClosedTab(tabId)) return
         if (status?.replayComplete !== undefined || status?.compacted || status?.historyOffline || status?.status === 'error') {
+          if (status.replayComplete && status.earlierPrompts) earlierPrompts.set(tabId, status.earlierPrompts)
+          else earlierPrompts.delete(tabId)
           setUsageStart(tabId, status.replayComplete ? status.noUsageBefore : undefined)
           const pending = status.replayComplete === false && !status.compacted && !status.historyOffline
           openingTab(tabId, pending && (openingTabs.peek().has(tabId) || (!!status.opening && !getJsonlEntries(tabId).length)))

@@ -1,3 +1,4 @@
+import type { EarlierPrompts } from '@kamin/bridge-client/transcript'
 // Why a tab's history could not be loaded, keyed by tab id.
 //
 // Switching to a tab ends in one of three visible states: loading, content, or
@@ -10,6 +11,9 @@ import { signal } from '@preact/signals'
 /** An empty background replay can finish before activation. The confirmation
  * belongs to that transcript only, and ends on eviction or tab close. */
 export const completedReplays = new Set<string>()
+
+// Only read on the first ArrowUp. Same lifetime as this replay's rows.
+export const earlierPrompts = new Map<string, EarlierPrompts>()
 
 /** The host has a finished history in hand. Its partial frames belong in
  * the normal store, but are not yet a screen the reader can use. */
