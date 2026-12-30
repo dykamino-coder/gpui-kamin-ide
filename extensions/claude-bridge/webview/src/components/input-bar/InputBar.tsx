@@ -26,6 +26,7 @@ import { sendHint, SendButton } from './SendButton'
 import type { SendMode } from './SendButton'
 import { AttachButton } from './AttachButton'
 import { VoiceButton } from './VoiceButton'
+import { ScrollDownPill } from './ScrollDownPill'
 import { InputControls } from './InputControls'
 import { SlashAutocomplete } from './SlashAutocomplete'
 import { ActiveFileStatusBar } from './ActiveFileStatusBar'
@@ -343,7 +344,10 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
             ))}
           </div>
         )}
-        <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
+        <div class="composer-prompt">
+          <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
+          <ScrollDownPill />
+        </div>
         <div class="composer-actions">
           <AttachButton />
           <VoiceButton voiceState={voiceState} onToggle={voiceHandlers.toggle} />
