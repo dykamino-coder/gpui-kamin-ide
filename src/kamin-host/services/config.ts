@@ -15,7 +15,7 @@ import { trackWrite } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
 import { renameWithRetry } from "../rename.js"
 import { repairConfig } from "./store-repairs.js"
-import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
+import { getWorkspaceFolder, onWorkspaceSelection, pendingFolderChange } from "./workspace.js"
 
 interface GlobalConfig { values: Record<string, unknown> }
 
@@ -31,7 +31,7 @@ export function initConfig(dataDir: string): void {
   globalStore.onRecovery(() => { fire(Object.keys(getAllConfig())) })
   stopFolder?.()
   followFolder(getWorkspaceFolder().path)
-  stopFolder = onWorkspaceChange(followFolder)
+  stopFolder = onWorkspaceSelection(folder => { followFolder(folder); return initialRead })
 }
 
 /** Merge contributed defaults (flat dotted key → default value). Last wins,
@@ -50,12 +50,13 @@ let stopFolder: (() => void) | undefined
 let stopWatching: (() => void) | undefined
 const SETTINGS_POLL_MS = 350
 
+const deferredKeys = new Set<string>()
 function replaceLayer(next: Record<string, unknown>): void {
   const prev = wsCache ?? {}
   const keys = new Set([...Object.keys(prev), ...Object.keys(next)])
   wsCache = next
   const changed = [...keys].filter(key => !isDeepStrictEqual(prev[key], next[key]))
-  if (changed.length) fire(changed)
+  if (changed.length || deferredKeys.size) fire(changed)
 }
 
 let refreshCurrent: (() => Promise<void>) | undefined
@@ -73,6 +74,8 @@ function followFolder(folder: string | null): void {
     replaceLayer({})
     return
   }
+  let ready!: () => void
+  initialRead = new Promise(resolve => { ready = resolve })
   const path = settingsPath(folder)
   let initial = true
   let warned: string | undefined
@@ -93,7 +96,7 @@ function followFolder(folder: string | null): void {
         // watchFile only reports stat changes. Unlocking a file need not change its stat.
         retry = setTimeout(reload, SETTINGS_POLL_MS).unref()
         // A locked new folder must not inherit the previous folder's overrides.
-        if (initial) { wsCacheFolder = folder; replaceLayer({}) }
+        if (initial) { wsCacheFolder = folder; ready(); replaceLayer({}) }
         return
       }
       text = "{}"
@@ -114,15 +117,17 @@ function followFolder(folder: string | null): void {
       warned = undefined
     }
     wsCacheFolder = folder
+    ready()
     replaceLayer(object ? value as Record<string, unknown> : {})
   }
   refreshCurrent = refresh
   watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, reload)
   stopWatching = () => {
+    ready()
     clearTimeout(retry)
     unwatchFile(path, reload)
   }
-  initialRead = refresh()
+  void refresh()
 }
 
 function readWorkspace(): Record<string, unknown> {
@@ -233,8 +238,23 @@ export function onConfigChange(fn: (keys: readonly string[]) => void): () => voi
 }
 
 function fire(keys: readonly string[]): void {
-  for (const fn of changeListeners) fn(keys)
+  // A global update during a switch must not broadcast fallback settings
+  // while the workspace override is unknown, even for identical A/B layers.
+  for (const key of keys) deferredKeys.add(key)
+  if (loadingSettings()) return
+  const changed = [...deferredKeys]
+  deferredKeys.clear()
+  for (const fn of changeListeners) fn(changed)
 }
 
 export const pendingConfig = () => globalStore?.whenAvailable()
-export const initialSettings = () => initialRead
+export function loadingSettings(): boolean { return wsCacheFolder !== getWorkspaceFolder().path }
+
+export async function initialSettings(): Promise<void> {
+  // A second selection may cancel the read a startup caller first joined.
+  let visit
+  do {
+    visit = getWorkspaceFolder()
+    await Promise.all([initialRead, pendingFolderChange()])
+  } while (visit !== getWorkspaceFolder())
+}

@@ -13,7 +13,7 @@ import { writeBytes } from "../services/file-io.js"
 import { recycler } from "../services/recycle.js"
 import { sealSecret, type SecretRelay, unsealSecret } from "../services/secret-crypto.js"
 import * as storage from "../services/storage.js"
-import { getWorkspaceFolder, onWorkspaceChange } from "../services/workspace.js"
+import { getWorkspaceFolder, onWorkspaceChange, onWorkspaceSelection } from "../services/workspace.js"
 import { editorWrites } from "./editor-writes.js"
 import { HOST_FILES, HOST_FS, HOST_SESSION } from "./protocol.js"
 
@@ -59,6 +59,7 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
   }
   return {
     getFolderPath: () => getWorkspaceFolder().path,
+    onDidSelectFolder: onWorkspaceSelection,
     onDidChangeFolder: (fn) => onWorkspaceChange(fn),
     fs: {
       stat: (p) => call(HOST_FS, "stat", p),

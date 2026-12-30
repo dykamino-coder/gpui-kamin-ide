@@ -22,7 +22,7 @@ import { JsonStore } from "../json-store.js"
 import { isDefaultDataDir } from "./default-profile.js"
 import { repairFolders, repairGlobal, repairPanels, repairSecrets } from "./store-repairs.js"
 import { ViewArchive } from "./view-archive.js"
-import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
+import { getWorkspaceFolder, onWorkspaceSelection } from "./workspace.js"
 
 type Kv = Record<string, unknown>
 interface ExtStates { byExt: Record<string, Kv> }
@@ -65,11 +65,8 @@ export function initStorage(dataDir: string): void {
   archive = new ViewArchive(dataDir)
   activated.clear()
   stopPreparing?.()
-  stopPreparing = onWorkspaceChange(() => {
-    for (const id of activated) {
-      const path = storageDir(id)
-      if (path) void prepareDirectory(path).catch((error: unknown) => { console.warn("Cannot prepare extension storage", error) })
-    }
+  stopPreparing = onWorkspaceSelection(async () => {
+    await Promise.all([...activated].map(prepareWorkspaceStorage))
   })
   globalStore = new JsonStore<ExtStates>(dataDir, "global-state", { byExt: {} }, repairGlobal)
   wsStore = new JsonStore<WsStates>(dataDir, "workspace-state", { byFolder: {} }, repairFolders)
@@ -189,8 +186,15 @@ function fireSecret(extId: string, key: string): void {
  * and start preparing the new workspace as soon as its mirror changes. */
 export async function prepareStorage(extId: string): Promise<void> {
   activated.add(extId)
-  const paths = [globalStorageDir(extId), logDir(extId), storageDir(extId)]
-  await Promise.all(paths.filter((path): path is string => path !== null).map(prepareDirectory))
+  await Promise.all([prepareDirectory(globalStorageDir(extId)), prepareDirectory(logDir(extId)), prepareWorkspaceStorage(extId)])
+}
+
+async function prepareWorkspaceStorage(extId: string): Promise<void> {
+  const path = storageDir(extId)
+  if (!path) return
+  // Optional. A locked workspaceStorage must not prevent unrelated activation.
+  try { await prepareDirectory(path) }
+  catch (error) { console.warn("Cannot prepare extension workspace storage", error) }
 }
 /** context.globalStorageUri — always available. */
 export function globalStorageDir(extId: string): string {

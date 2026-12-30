@@ -57,6 +57,7 @@ export interface ViewRegistration {
 /** Read live workspace folder paths for default localResourceRoots. */
 export interface WorkspaceRootsHost {
   getFolderPath: () => string | null
+  onDidSelectFolder?: (fn: (path: string | null) => void) => () => void
   onDidChangeFolder?: (fn: (path: string | null) => void) => () => void
 }
 

@@ -20,6 +20,35 @@ let current: WorkspaceFolderState = { path: null }
 // `vscode.workspace.onDidChangeWorkspaceFolders` (B1b).
 const changeListeners = new Set<(path: string | null) => void>()
 
+// Ownership changes immediately. Extension callbacks can use the selected
+// settings and workspace storage only after preparation for this visit.
+type Selection = (path: string | null) => void | Promise<void>
+const selections = new Set<Selection>()
+let preparing: Promise<void> | undefined
+export function onWorkspaceSelection(fn: Selection): () => void {
+  selections.add(fn)
+  return () => { selections.delete(fn) }
+}
+export function pendingFolderChange(): Promise<void> | undefined { return preparing }
+
+function announce(folder: WorkspaceFolderState): void {
+  const pending: Promise<void>[] = []
+  for (const select of selections) {
+    const work = select(folder.path)
+    if (work) pending.push(work)
+  }
+  const ready = () => {
+    if (current !== folder) return
+    preparing = undefined
+    for (const fn of changeListeners) {
+      if (current !== folder) break
+      fn(folder.path)
+    }
+  }
+  if (!pending.length) ready()
+  else preparing = Promise.all(pending).then(ready)
+}
+
 /** Subscribe to folder changes. Returns an unsubscribe. */
 export function onWorkspaceChange(fn: (path: string | null) => void): () => void {
   changeListeners.add(fn)
@@ -74,7 +103,7 @@ export function getWorkspaceFolder(): WorkspaceFolderState {
 export function setWorkspaceFolderMirror(path: string | null): void {
   if (path === current.path) return
   current = { path }
-  for (const fn of changeListeners) fn(current.path)
+  announce(current)
 }
 
 /** Publish the selected project immediately. The parent checks for a missing
@@ -84,6 +113,6 @@ export function setWorkspaceFolder(path: string | null): WorkspaceFolderState {
   if (next === current.path && store?.available && store.get().path === next) return current
   store?.set({ path: next })
   current = { path: next }
-  for (const fn of changeListeners) fn(current.path)
+  announce(current)
   return current
 }

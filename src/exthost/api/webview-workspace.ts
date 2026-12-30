@@ -40,7 +40,8 @@ export class WebviewWorkspace {
 
   listen(clear: () => void, restore: (saved: PersistedPanel[]) => void, persist: () => void): void {
     const recovered = this.store?.onRecovery?.(() => { restore(this.load()) })
-    const folders = this.host?.onDidChangeFolder?.(root => {
+    const select = this.host?.onDidSelectFolder ?? this.host?.onDidChangeFolder
+    const folders = select?.call(this.host, root => {
       if (root === this.root) return
       persist()
       this.suspended = true

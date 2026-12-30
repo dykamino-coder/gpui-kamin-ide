@@ -102,3 +102,25 @@ it("removes only old temporary files of this store", () => {
   for (const name of unrelated) expect(existsSync(join(dir, name))).toBe(true)
   expect(existsSync(recent)).toBe(true)
 })
+
+it("an unavailable optional workspace directory does not disable startup extensions", async () => {
+  const dataDir = tmp()
+  const userExtDir = tmp()
+  const fixture = join(userExtDir, "independent")
+  const output = join(fixture, "active")
+  mkdirSync(fixture)
+  writeFileSync(join(dataDir, "workspaceStorage"), "blocked")
+  writeFileSync(join(fixture, "package.json"), JSON.stringify({
+    publisher: "audit", name: "independent", version: "1.0.0", main: "extension.cjs", activationEvents: ["*"],
+  }))
+  writeFileSync(join(fixture, "extension.cjs"), 'exports.activate = () => require("node:fs").writeFileSync(__dirname + "/active", "yes")')
+  const seed = { dataDir, userExtDir, builtinDir: tmp(), workspaceFolder: tmp(),
+    sessions: { snapshot: { projects: [], sessions: [], activeSessionId: null }, active: null } }
+  const endpoint = {
+    call: (method: string) => Promise.resolve(method === HOST_SEED ? seed : []),
+    emit: vi.fn(), handle: vi.fn(), onEvent: vi.fn(),
+  }
+  await runExtHostChild(endpoint as unknown as RpcEndpoint)
+  await vi.waitFor(() => { expect(existsSync(output)).toBe(true) })
+  expect(fs.readFileSync(join(dataDir, "workspaceStorage"), "utf8")).toBe("blocked")
+})

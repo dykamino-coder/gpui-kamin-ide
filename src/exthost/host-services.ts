@@ -245,6 +245,8 @@ export interface WorkspaceHost {
   /** The single open folder's absolute path, or null. Read live on each
    *  `workspace.workspaceFolders` access so it tracks Open Folder. */
   getFolderPath(): string | null
+  /** Immediately revoke the previous folder’s webviews, before storage is ready. */
+  onDidSelectFolder?(listener: (path: string | null) => void): () => void
   /** Notify on open-folder change → `onDidChangeWorkspaceFolders` (B1b). */
   onDidChangeFolder(listener: (path: string | null) => void): () => void
   fs: HostFs
