@@ -73,7 +73,7 @@
 .ws-sidebar .ws-more:hover { background: var(--bg-raised); color: var(--text-primary); }
 .ws-more small { margin-left: 8px; font-size: 12px; }
 .ws-empty { padding: 12px; color: var(--text-muted); line-height: 1.6; }
-.ws-sidebar-resize { position: absolute; top: 0; right: -4px; bottom: 0; z-index: 2; width: 8px; cursor: col-resize; touch-action: none; }
+.ws-sidebar-resize { position: absolute; top: 0; right: -4px; bottom: 0; z-index: 2; width: 8px; cursor: col-resize; }
 
 /* The question before a saved chat goes */
 .ws-delete-confirm { display: flex; flex-direction: column; gap: 12px; margin: 8px; padding: 14px; border-radius: 14px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--ring-soft); font-size: 13px; overflow-wrap: anywhere; }

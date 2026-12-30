@@ -1,6 +1,7 @@
+import { ShellDivider } from './shell/ShellDivider'
 import { Button } from '../components/ui/Button'
 import { Strip } from '../components/ui/Strip'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import { Mark } from '../components/common/Mark'
 import { ChatRoot } from '../roots/ChatRoot'
@@ -27,7 +28,6 @@ import './shell/workspace-dock.css'
 /** Browser frame around the current tool roots; workspace host owns layout. */
 export function WorkspaceShell({ signOut }: { signOut: () => void }) {
   useEffect(connectShell, [])
-  const frame = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
   const settings = sidebarMode.value === 'customize'
   const state = shellState.value
@@ -86,16 +86,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       { id: 'session.close', title: 'Close session', category: 'Sessions', run: () => closeSession(activeTabId.value!) },
     ] : []),
   ]
-  function resizeSidebar(e: PointerEvent) {
-    const el = e.currentTarget as HTMLElement
-    el.setPointerCapture(e.pointerId)
-    let width = state.sidebarWidth
-    const left = frame.current!.getBoundingClientRect().left + el.closest<HTMLElement>('.ws-sidebar-frame')!.offsetLeft
-    const move = (event: PointerEvent) => { width = Math.max(200, Math.min(600, event.clientX - left)); frame.current?.style.setProperty('--ws-sidebar-width', `${width}px`) }
-    const end = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); updateShell({ type: 'resize', sidebarWidth: width }) }
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end)
-  }
-  return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} ref={frame} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
+  return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
     <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}</div>
     <header class="ws-topbar">
       <div class="ws-logo" title="KBridge"><Mark size={32} /></div>
@@ -117,8 +108,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       {(compact ? drawer : state.sidebarVisible) && <div class="ws-sidebar-frame">
         <div hidden={settings}><SessionSidebar onOpen={closeDrawer} /></div>
         {settings && settingsPanels.navigation}
-        <div class="ws-sidebar-resize" role="separator" aria-label="Resize sessions sidebar" aria-orientation="vertical" tabIndex={0} onPointerDown={resizeSidebar}
-          onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); updateShell({ type: 'resize', sidebarWidth: Math.max(200, Math.min(600, state.sidebarWidth + (e.key === 'ArrowRight' ? 20 : -20))) }) } }} />
+        <ShellDivider size="sidebarWidth" />
       </div>}
       <main class="ws-main" hidden={compact && drawer}>
         <DraftNotice />
