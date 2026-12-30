@@ -85,7 +85,8 @@ export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoi
   if (saved.over !== undefined) entry.over = { base, upTo: saved.revision }
   const joined = saved.unsaved ? besideReturned(entry, base, entry.state) : undefined
   const own = !!saved.sent && entry.state.revision === saved.revision + 1 && equal(saved.sent, entry.state.value)
-  const goesOn = !!joined || (!!saved.unsaved && (own || saved.revision === entry.state.revision))
+  // A fresh host can have forgotten that it cleared the field after Send.
+  const goesOn = !!joined || (!!saved.unsaved && (own || saved.revision === entry.state.revision || vacant(entry.state.value)))
   Object.assign(entry, { desired: joined?.value ?? saved.local, over: joined?.over })
   entry.status = goesOn ? 'unsaved' : 'conflict'
   entry.failures = goesOn ? 1 : 0
