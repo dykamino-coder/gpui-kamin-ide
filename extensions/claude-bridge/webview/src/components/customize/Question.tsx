@@ -3,24 +3,29 @@ import { useLayoutEffect } from 'preact/hooks'
 import { programDialog, tellDialog } from '../../lib/program-question'
 import styles from './Question.module.css'
 
-/** Measure the page once before the shell reveals it. Later edits, details,
- * filtering and transfer updates scroll inside the same sheet. */
-export function useQuestionSize(dialog: RefObject<HTMLDivElement | null>, open: boolean, list = false): void {
+/** Only navigation and opening declarations change the requested size.
+ * Selection, filtering and transfer updates keep the current frame. */
+export function useQuestionSize(dialog: RefObject<HTMLDivElement | null>, open: boolean,
+  layout: 'summary' | 'list' | ReadonlySet<string>): void {
   useLayoutEffect(() => {
     const page = dialog.current
     if (!programDialog || !open || !page) return
     let live = true
     void document.fonts.ready.then(() => {
       if (!live) return
+      if (layout === 'list') return tellDialog('ready', { height: 620 })
       // The initial, hidden viewport need not have the final sheet width.
+      const body = page.firstElementChild
+      const previous = body?.scrollTop
       const saved = page.style.cssText
       page.style.cssText = 'width:650px;max-width:none;height:max-content;max-height:none'
       const height = page.getBoundingClientRect().height
       page.style.cssText = saved
-      tellDialog('ready', { height: list ? 620 : Math.ceil(height) })
+      if (body && previous) body.scrollTop = previous
+      tellDialog('ready', { height: Math.ceil(height) })
     })
     return () => { live = false }
-  }, [open, list])
+  }, [open, layout])
 }
 
 interface Props {

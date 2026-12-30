@@ -9,12 +9,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { QuestionHeader, useQuestionSize } from '../Question'
 import q from '../Question.module.css'
 import { CopyDeclaration } from './CopyDeclaration'
+import { hookCondition } from './hook-condition'
 import { HookSummaryLine } from './HookSummaryLine'
 import styles from './PluginHookApprovalModal.module.css'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import {
-  approvalSelectionKey, hookCondition, handlerTypeLabel, formatHookDeclaration, formatReviewText,
+  approvalSelectionKey, handlerTypeLabel, formatHookDeclaration, formatReviewText,
   handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
 
@@ -55,7 +56,7 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
 
   // One focus session spans the entire queue. Switching its head must not
   // restore/re-capture a button in the preceding dialog as the return target.
-  useQuestionSize(dialogRef, open)
+  useQuestionSize(dialogRef, open, expanded)
   useDialogFocus(open, dialogRef)
   // A saving program dialog leaves Escape to the native recovery action.
   useEscapeLayer(open && !(initial && saving), escapePriority.dialog, notNow, () => dialogRef.current)

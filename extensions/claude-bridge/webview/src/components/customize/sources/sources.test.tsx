@@ -149,7 +149,7 @@ it('asks at the first start for all that was in use with one press, and shows th
   await click(button(/^Hooks/))
   expect(document.activeElement).toBe(box('hook/1f'))
   expect(row('hook/1f')).toContain('node guard.mjs')
-  expect(row('plugin/lint')).toContain('Runs commands by itself: Stop')
+  expect(row('plugin/lint')).toContain('Runs commands automatically when a reply ends')
   expect(box('plugin/off').checked).toBe(false)
   expect(button('New')).toBeUndefined()
   await click(root.querySelector<HTMLElement>('[aria-label=Back]')!)

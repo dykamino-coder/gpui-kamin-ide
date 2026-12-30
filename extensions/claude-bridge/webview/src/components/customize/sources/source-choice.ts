@@ -1,4 +1,6 @@
 // What a person may choose of a source, and what comes along with it.
+import { eventHint, hookCondition } from '../hooks/hook-condition'
+import { formatReviewText } from '../hooks/hook-approval-display'
 import type { SourceInfo, SourceItem, SourceItemKind } from '@kamin/bridge-contracts/extension-source'
 
 export const GROUPS: Array<{ kind: SourceItemKind; title: string; icon: string }> = [
@@ -25,8 +27,16 @@ const FILTERS: Record<SourceFilter, readonly SourceItem['state'][] | null> = {
 export const inFilter = (item: SourceItem, filter: SourceFilter): boolean =>
   !!item.error || (FILTERS[filter]?.includes(item.state) ?? true)
 
+// Source hook names carry the event and an optional matcher. Plugin summaries
+// have only event names, so a tool-specific condition would be misleading.
+export function sourceName({ kind, name }: SourceItem): string {
+  if (kind !== 'hook') return name
+  const [event, ...matcher] = name.split(' · ')
+  return hookCondition(event!, formatReviewText(matcher.join(' · ')))
+}
+
 export function found(item: SourceItem, query: string): boolean {
-  const text = `${item.name} ${item.description ?? ''}`.toLowerCase()
+  const text = `${item.name} ${item.kind === 'hook' ? sourceName(item) : ''} ${item.description ?? ''}`.toLowerCase()
   return query.toLowerCase().split(/\s+/).every(word => text.includes(word))
 }
 
@@ -72,7 +82,7 @@ export function summaryOf(items: SourceItem[], reviewing = true): SummaryLine[] 
   const groups = GROUPS.map(group => ({ ...group, items: items.filter(({ kind }) => kind === group.kind) })).filter(group => group.items.length > 0)
   const named = groups.filter(({ kind }) => NAMED.includes(kind))
   const others = groups.filter(({ kind }) => !NAMED.includes(kind))
-  const names = (rows: SourceItem[]) => rows.slice(0, 3).map(({ name }) => name).join(', ')
+  const names = (rows: SourceItem[]) => rows.slice(0, 3).map(sourceName).join(', ')
     + (rows.length > 3 ? ` and ${rows.length - 3} more` : '')
   const line = ({ kind, title, icon, items: own }: (typeof groups)[number]): SummaryLine => ({
     title, icon, items: own,
@@ -110,7 +120,7 @@ export function notesOf(item: SourceItem, needs: string[] | undefined, from: Sou
     ...(state === 'kept' ? ['You changed it in KBridge: bringing it replaces your version'] : []),
     ...(state === 'removed' ? ['You removed it from KBridge'] : []),
     ...(needs ? [`Comes along: needed by ${needs.join(', ')}`] : []),
-    ...(hooks?.length ? [`Runs commands by itself: ${hooks.join(', ')}`] : []),
+    ...(hooks?.length ? [`Runs commands automatically ${hooks.map(event => eventHint(event) || `on ${formatReviewText(event)}`).join(', ')}`] : []),
     ...(off ? [`Turned off in ${from.name}`] : []),
     ...(signInAgain ? ['You will have to sign in again'] : []),
     ...(notes ?? []),

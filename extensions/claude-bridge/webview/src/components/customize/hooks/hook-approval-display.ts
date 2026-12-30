@@ -132,37 +132,6 @@ export function notRunByBridge(handler: ApprovalHandler, event: string): string 
   return `Bridge does not run ${name} hooks.${event === 'PreToolUse' ? ' If you allow it, the tools it checks are blocked.' : ''}`
 }
 
-const EVENT_HINTS: Record<string, string> = {
-  SessionStart: 'when a session starts',
-  SessionEnd: 'when a session ends',
-  Stop: 'when the model finishes a reply',
-  SubagentStop: 'when a subagent finishes',
-  UserPromptSubmit: 'when you send a message',
-  PreToolUse: 'before a tool runs',
-  PostToolUse: 'after a tool runs',
-  Notification: 'on a notification',
-  PreCompact: 'before the conversation is compacted',
-}
-
-/** Plain-language moment a hook event fires at; empty for unknown events. */
-export function eventHint(event: string): string {
-  return Object.hasOwn(EVENT_HINTS, event) ? EVENT_HINTS[event]! : ''
-}
-
-export function hookCondition(event: string, matcher: string): string {
-  if (event === 'Stop' && !matcher) return 'When a reply ends'
-  if (event === 'PreToolUse' || event === 'PostToolUse') {
-    const when = event === 'PreToolUse' ? 'Before' : 'After'
-    if (matcher === 'Edit|Write' || matcher === 'Write|Edit') return `${when} editing or writing a file`
-    if (matcher === 'Write') return `${when} writing a file`
-    if (matcher === 'Edit') return `${when} editing a file`
-    if (matcher === 'Read') return `${when} reading a file`
-  }
-  const hint = eventHint(event)
-  const name = hint ? hint.charAt(0).toUpperCase() + hint.slice(1) : formatReviewText(event)
-  return matcher ? `${name} · ${matcher}` : name
-}
-
 /** One-line, redacted summary of what the hook runs, for the review row.
  *  The full declaration stays one click away. */
 export function handlerSummary(handler: ApprovalHandler): string {

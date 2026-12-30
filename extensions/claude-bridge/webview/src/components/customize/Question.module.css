@@ -4,7 +4,15 @@
   overflow: hidden;
   line-height: 1.45;
 }
-.body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-6) var(--space-6) 0; }
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--space-6) var(--space-6) 0;
+  padding-inline-end: calc(var(--space-6) - var(--scrollbar-track-width));
+}
 .heading { display: flex; align-items: flex-start; gap: var(--space-4); }
 .heading > div { min-width: 0; }
 .sign {
@@ -39,7 +47,7 @@
   .heading { gap: var(--space-3); }
   .heading h2 { font-size: var(--fs-lg); }
   .sign { display: none; }
-  .body { padding: var(--space-4) var(--space-4) 0; }
+  .body { padding: var(--space-4) var(--space-4) 0; padding-inline-end: calc(var(--space-4) - var(--scrollbar-track-width)); }
   .sheet > .footer { padding: var(--space-4); }
 }
 @media (forced-colors: active) { .plate { border: 1px solid CanvasText; } .footer .start { margin-left: 0; } }

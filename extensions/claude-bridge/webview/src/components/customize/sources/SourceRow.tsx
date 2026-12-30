@@ -2,7 +2,7 @@ import field from '@kamin/bridge-ui/Field.module.css'
 import type { JSX } from 'preact'
 import type { SourceInfo, SourceItem } from '@kamin/bridge-contracts/extension-source'
 import { Button } from '../../ui/Button'
-import { canBring, notesOf, stateName } from './source-choice'
+import { canBring, notesOf, sourceName, stateName } from './source-choice'
 import styles from './Sources.module.css'
 
 interface Props {
@@ -33,7 +33,7 @@ export function SourceRow({ item, from, chosen, needs, busy, refused, onChoose, 
             />
           : <i class={`fas ${item.state === 'same' ? 'fa-check' : 'fa-minus'} ${styles.mark}`} aria-hidden="true" />}
         <span class={styles.text}>
-          <span class={styles.name}>{item.name}</span>
+          <span class={styles.name}>{sourceName(item)}</span>
           {item.description && <span class={item.kind === 'hook' ? styles.command : styles.desc} title={item.description}>{item.description}</span>}
           {notes.length > 0 && <span class={styles.notes}>{notes.join(' · ')}</span>}
           {item.error && <span class={styles.failure}>Was not brought: {item.error}</span>}

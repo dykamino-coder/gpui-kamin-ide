@@ -66,6 +66,9 @@ it('leaves older hosts on the embedded page', () => {
 
 it('bounds the preferred size of a long review', () => {
   const { webview, modal } = setup()
+  webview.send({ programDialog: 'ready', height: 409 })
+  webview.send({ programDialog: 'ready', height: 930 })
+  expect(modal.show).toHaveBeenLastCalledWith({ width: 650, height: 930 })
   webview.send({ programDialog: 'ready', height: 5000 })
-  expect(modal.show).toHaveBeenCalledWith({ width: 650, height: 680 })
+  expect(modal.show).toHaveBeenLastCalledWith({ width: 650, height: 4096 })
 })

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { SourceItem } from '@kamin/bridge-contracts/extension-source'
-import { filtersOf, found, inFilter, neededBy, notesOf, runsByItself, summaryOf, wasInUse } from './source-choice'
+import { filtersOf, found, inFilter, neededBy, notesOf, sourceName, runsByItself, summaryOf, wasInUse } from './source-choice'
 
 const item = (key: string, state: SourceItem['state'] = 'new', more: Partial<SourceItem> = {}): SourceItem =>
   ({ key, kind: key.split('/')[0] as SourceItem['kind'], name: key.split('/')[1]!, state, ...more })
@@ -63,4 +63,15 @@ it('keeps the automatic command warning when hooks come only with a plugin', () 
   const plugin = item('plugin/lint', 'new', { hooks: ['Stop'] })
   expect(summaryOf([plugin])[0]!.about).toContain('Only bring plugins you trust')
   expect(summaryOf([plugin], false)[0]!.about).toBe('lint')
+})
+
+it('describes a particular file operation only when the source supplies its matcher', () => {
+  const from = { id: 'claude' as const, name: 'Example', folder: 'examples' }
+  const plugin = item('plugin/format', 'new', { hooks: ['PostToolUse'] })
+  expect(notesOf(plugin, undefined, from)).toEqual(['Runs commands automatically after a tool runs'])
+  const write = item('hook/a', 'new', { name: 'PostToolUse · Write' })
+  expect(sourceName(write)).toBe('After writing a file')
+  expect(found(write, 'writing')).toBe(true)
+  expect(found(write, 'PostToolUse')).toBe(true)
+  expect(sourceName(item('hook/b', 'new', { name: 'Custom · x · y' }))).toBe('Custom · x · y')
 })

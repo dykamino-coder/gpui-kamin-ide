@@ -71,7 +71,7 @@ export class ProgramQuestions {
             clearTimeout(timeout)
             dialog.show({
               width: 650,
-              height: Number.isFinite(message.height) ? Math.ceil(Math.max(160, Math.min(680, message.height))) : 520,
+              height: Number.isFinite(message.height) ? Math.ceil(Math.max(160, Math.min(4096, message.height))) : 520,
             })
             break
           case 'saving': dialog.closable = !message.busy; break

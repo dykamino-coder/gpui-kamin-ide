@@ -70,7 +70,7 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   useEffect(() => {
     if (view.showProgress || result) (result?.failed.length ? told : head).current?.scrollIntoView({ block: 'nearest' })
   }, [view.showProgress, result])
-  useQuestionSize(dialog, open, picking)
+  useQuestionSize(dialog, open, picking ? 'list' : 'summary')
   useDialogFocus(open, dialog)
   const back = picking && !choosing && list.items.some(wasInUse) && !working
   useEscapeLayer(open, escapePriority.dialog, () => { if (back) leave(); else void close() }, () => dialog.current)
@@ -105,7 +105,7 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
   const title = view.showProgress ? `Bringing your setup from ${from.name}`
     : lost ? `${count(lost, 'item')} from ${from.name} ${lost === 1 ? 'was' : 'were'} not brought`
       : result ? `Your setup from ${from.name} is here` : `Bring your setup from ${from.name}?`
-  const notNow = <Button variant="ghost" disabled={!!progress} onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
+  const notNow = <Button disabled={!!progress} onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
   return (
     <div class={modal.overlay} onClick={event => { if (event.target === event.currentTarget) void close() }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1}
