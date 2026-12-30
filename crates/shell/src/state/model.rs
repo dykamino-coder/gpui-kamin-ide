@@ -130,6 +130,9 @@ pub struct RootView {
     pub pending_focus_step: Option<bool>,
     /// Explicit keyboard handoff from a contributed view's focus command.
     pub pending_keyboard_view: Option<String>,
+    /// The page that was not there when it was to have the keyboard.
+    /// And what had it then.
+    pub keyboard_asked: Option<(String, Option<gpui::FocusHandle>)>,
     /// Some(true) — во время сохранения уже запущен преемник или инсталлер.
     pub saving_for_quit: Option<bool>,
     /// Закрыть окно штатно на ближайшем кадре

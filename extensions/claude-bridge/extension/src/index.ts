@@ -28,6 +28,7 @@ import { ViewLifetimes } from "./view-lifetime"
 import { CUSTOMIZE_VIEW_IDS } from "./customize-views"
 import { ProgramQuestions } from "./program-questions"
 import { ChatViews } from "./chat-views"
+import { typedCommands } from "./typed-commands"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
 // Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
@@ -221,9 +222,7 @@ export function activate(context: vscode.ExtensionContext): void {
       })),
     vscode.commands.registerCommand("claude-bridge.activateSession", async (kaminId: unknown) =>
       typeof kaminId === "string" ? await kaminide.sessions.setActiveSession(kaminId) : false),
-    // The program keeps what is typed for a chosen chat until the page shows it.
-    vscode.commands.registerCommand("claude-bridge.showsSession", (kaminId: unknown) =>
-      typeof kaminId === "string" && sessionsBridge.shown.shows(kaminId)),
+    ...typedCommands(host, sessionsBridge),
     vscode.commands.registerCommand("claude-bridge.closeSession", (expectedTabId?: unknown) => host.cmdCloseSession(expectedTabId)),
     vscode.commands.registerCommand("claude-bridge.deleteSession", (kaminId: unknown) =>
       typeof kaminId === "string" && kaminId

@@ -3,13 +3,14 @@
 //! screen until the page has the new one, and gets nothing of what is typed.
 use crate::host::webview_documents::CHAT_VIEW_ID;
 use crate::root::RootView;
+use crate::web::held;
 use gpui::{Context, Window};
 use std::time::Instant;
 
 impl RootView {
     pub(crate) fn chat_comes(&mut self, chat: &str) {
         self.chat_cover = Some((Instant::now(), None));
-        crate::web::held::begin(CHAT_VIEW_ID, chat);
+        held::begin(CHAT_VIEW_ID, chat);
         self.pending_keyboard_view = Some(CHAT_VIEW_ID.to_owned());
     }
 
@@ -21,7 +22,29 @@ impl RootView {
 
     /// The page is starting and shows no chat yet.
     pub(super) fn keys_wait_for(&self, chat: &str) {
-        crate::web::held::begin(CHAT_VIEW_ID, chat);
+        held::begin(CHAT_VIEW_ID, chat);
+    }
+
+    /// The active chat has become another one without a choice here: a new chat,
+    /// one that was closed, an answer of the host. What is typed from now on is
+    /// for the chat the person sees named.
+    pub(super) fn keys_follow(&mut self, before: Option<&str>) {
+        let snap = self.sessions.as_ref();
+        let now = snap.and_then(|snap| snap.active_session_id.clone());
+        if now.as_deref() == before {
+            return;
+        }
+        match now {
+            // Each chat has a page of its own there: only what waits follows.
+            Some(chat) if self.zen_shown() => {
+                if held::waits() {
+                    self.zen_front(&chat);
+                }
+            }
+            Some(chat) => held::follow(CHAT_VIEW_ID, &chat),
+            None => held::leave(),
+        }
+        self.ask_for_chat();
     }
 
     /// The active chat is chosen: its page may not be there yet.
@@ -29,7 +52,7 @@ impl RootView {
         if first {
             self.keys_wait_for(chat);
         }
-        if crate::web::held::waits() {
+        if held::waits() {
             self.pending_keyboard_view = Some(CHAT_VIEW_ID.to_owned());
         }
     }
@@ -57,13 +80,23 @@ impl RootView {
     /// What is typed waits for the chat until the page answers for it.
     pub(crate) fn ask_for_chat(&self) {
         if self.session_select.idle() {
-            crate::host::session_select::ask_page();
+            held::ask();
         }
+    }
+
+    /// It does not come. The page may be on its way to it still.
+    pub(super) fn chat_before_again(&mut self) {
+        self.chat_stays_away();
+        self.keys_follow(None);
     }
 
     /// It does not come, or it is shown elsewhere.
     pub(crate) fn chat_stays_away(&mut self) {
         self.chat_cover = None;
-        crate::web::held::leave();
+        held::leave();
     }
 }
+
+#[cfg(test)]
+#[path = "choice_tests.rs"]
+mod tests;

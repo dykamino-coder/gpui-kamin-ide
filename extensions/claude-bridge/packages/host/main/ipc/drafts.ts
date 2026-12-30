@@ -81,7 +81,7 @@ export interface NativeDrafts {
   /** The draft that comes next to this tab is recovered: `notice` stays with it. */
   recovering(tabId: string, notice: DraftNotice): void
   /** `asked`: the person takes them back now, in this chat. */
-  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[], asked?: boolean): boolean | Promise<boolean>
+  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[], asked?: boolean, failed?: string): boolean | Promise<boolean>
 }
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */

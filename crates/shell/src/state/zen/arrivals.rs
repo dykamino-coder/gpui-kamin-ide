@@ -77,7 +77,7 @@ impl Zen {
             return;
         }
         for view in &self.seen {
-            if !self.there.contains(view) {
+            if !self.there.contains_key(view) {
                 self.late
                     .insert(view.clone(), Arrival::new(has_html(view).then_some(now)));
             }
@@ -96,7 +96,7 @@ impl Zen {
             && let Some(slot) = self.late.get_mut(&view)
         {
             slot.began.get_or_insert(now);
-            if slot.busy(now, self.there.contains(&view)) {
+            if slot.busy(now, self.there.contains_key(&view)) {
                 return;
             }
         }
@@ -106,7 +106,7 @@ impl Zen {
             .filter(|view| {
                 self.late
                     .get(*view)
-                    .is_some_and(|slot| slot.busy(now, self.there.contains(*view)))
+                    .is_some_and(|slot| slot.busy(now, self.there.contains_key(*view)))
             })
             .count();
         let mut free = PARALLEL.saturating_sub(opening);
@@ -132,7 +132,7 @@ impl Zen {
             return 0.0;
         };
         let phase = crate::web::panel_load(view);
-        let there = self.there.contains(view) || phase == PanelLoad::Failed;
+        let there = self.there.contains_key(view) || phase == PanelLoad::Failed;
         let remaining = wait.veil(now, there, phase == PanelLoad::Ready && has_html(view));
         if remaining == 0.0 {
             self.late.remove(view);
@@ -176,13 +176,13 @@ mod tests {
         zen.start_pages(now);
         assert!(!zen.waits_to_start(&view));
         assert!(zen.waits_to_start(&chat_view_of("a")));
-        zen.there.insert(view.clone());
+        zen.there.insert(view.clone(), (1, 1));
         zen.late.get_mut(&view).unwrap().veil(now, true, true);
         zen.start_pages(now);
         assert!(!zen.waits_to_start(&chat_view_of("a")));
         assert!(!zen.waits_to_start(&chat_view_of("c")));
         assert!(zen.waits_to_start(&chat_view_of("d")));
-        zen.there.insert(chat_view_of("b"));
+        zen.there.insert(chat_view_of("b"), (1, 1));
         zen.start_pages(now + FADE);
         assert!(!zen.waits_to_start(&chat_view_of("d")));
         assert!(zen.waits_to_start(&chat_view_of("e")));

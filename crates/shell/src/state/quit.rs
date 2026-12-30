@@ -158,6 +158,7 @@ impl RootView {
             return;
         }
         self.checkpoint(cx);
+        crate::web::held::leave();
         let journal = self.ed.owners.journal.flush();
         let checkpoint = self.ed.owners.generation;
         self.saving_for_quit = Some(handoff);
@@ -180,6 +181,9 @@ impl RootView {
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
+            while !crate::web::held::stored() && Instant::now() < deadline {
+                pause(Duration::from_millis(20)).await;
+            }
             let local = crate::file_writer::flush_before(deadline, &pause).await
                 && written(journal, deadline, &pause).await;
             let _ = this.update(cx, |this, cx| {

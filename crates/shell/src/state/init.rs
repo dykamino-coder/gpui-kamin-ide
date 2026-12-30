@@ -131,6 +131,7 @@ impl RootView {
             quick_pick: None,
             pending_focus_step: None,
             pending_keyboard_view: None,
+            keyboard_asked: None,
             saving_for_quit: None,
             pending_quit: false,
             layout_booted: false,
