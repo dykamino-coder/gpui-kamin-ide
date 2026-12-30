@@ -10,14 +10,8 @@ export const RENDERABLE_ENTRY_TYPES: ReadonlySet<string> = new Set([
   'user', 'assistant', 'system', 'attachment', 'tool_group',
 ])
 
-/** Does an `attachment` row actually DRAW anything?
- *
- *  Most attachments are housekeeping only the model sees (task_reminder,
- *  hook_non_blocking_error, deferred tool lists, …). Exactly two are
- *  user-visible — and only when they carry their payload: a queued_command with
- *  words or a picture, an edited_text_file with a filename. The server's rows
- *  (segment-index.ts) ask this predicate too.
- */
+/** Вложение с собственным содержимым для индекса сегментов. Служебные
+ * уведомления учитываются отдельно при показе ленты (services/index). */
 export function isVisibleAttachment(entry: ChatRow): boolean {
   const att = (entry as { attachment?: { type?: string; prompt?: unknown; filename?: unknown } }).attachment
   if (att?.type === 'queued_command') {

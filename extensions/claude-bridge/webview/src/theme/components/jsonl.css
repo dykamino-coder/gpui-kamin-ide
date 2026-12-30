@@ -48,7 +48,9 @@
   line-height: var(--lh-normal);
   color: var(--text-muted);
 }
-.jsonl-entry-assistant { background: transparent; }
+/* Скругление принадлежит самой плитке. У прозрачной строки нет края,
+   который нужно обрезать вместе с плиткой и фокусом кнопок. */
+.jsonl-entry-assistant { background: transparent; border-radius: 0; overflow: visible; }
 .hook-summary-line {
   cursor: pointer;
   list-style: none;
@@ -89,8 +91,6 @@
    prose, identity dots and tool summaries align in both browser and IDE. */
 .asst-merge-container {
   margin: var(--chat-msg-gap) 0;
-  border-radius: var(--radius-md);
-  overflow: clip;
   background: transparent;
   padding: 0 0 0 var(--chat-gutter);
 }
@@ -100,6 +100,10 @@
   margin: 0;
   border-radius: 0;
   padding: 0;
+}
+/* Между самостоятельными ответами в одной группе оставляем обычный интервал. */
+.asst-merge-container > [data-row-key] + [data-row-key] > .assistant-message {
+  margin-top: var(--chat-msg-gap);
 }
 .jsonl-entry-assistant > .tool-group-header { border-radius: 9px; }
 /* Inside an expanded Tool burst the nested .jsonl-entry cards should

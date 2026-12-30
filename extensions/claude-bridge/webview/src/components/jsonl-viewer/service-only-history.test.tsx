@@ -56,7 +56,7 @@ describe('a chat with service records only', () => {
 
     act(() => render(<JsonlViewer />, root))
 
-    expect(root.textContent).toContain('2 system events')
+    expect(root.textContent).toContain('2 notices')
     expect(root.textContent).not.toContain('No messages yet.')
 
     act(() => { showSystemLines.value = true })
