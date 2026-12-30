@@ -140,7 +140,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
       )}
       {displayText && (
         <div class="user-message-body">
-          {displayText.length <= 16_000 && hasCliXmlTags(displayText)
+          {!entry.submissionId && displayText.length <= 16_000 && hasCliXmlTags(displayText)
             ? <CliXmlContent text={displayText} />
             : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
         </div>

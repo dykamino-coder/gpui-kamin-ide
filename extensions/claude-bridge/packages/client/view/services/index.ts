@@ -24,6 +24,7 @@ export function feedKind(row: ChatRow) {
   if (isAssistantNotice(row) && !row.isApiErrorMessage && !row.isAbortedMidStream && !row.message?.stop_reason) return 'system'
   if (row.type !== 'user' && row.type !== 'attachment') return conversationRecordKind(row)
   const text = textOf(row)
+  if (row.submissionId && !row.isMeta && text) return 'human'
   if (appEnvelope(text)) return 'system'
   const note = contextDelivery(text, !!(row.isMeta || row.attachment?.isMeta))
   if (note) return note.peer ? 'teammate' : 'system'

@@ -101,6 +101,10 @@
   border-radius: 0;
   padding: 0;
 }
+/* Между самостоятельными ответами в одной группе оставляем обычный интервал. */
+.asst-merge-container > [data-row-key] + [data-row-key] > .assistant-message {
+  margin-top: var(--chat-msg-gap);
+}
 .jsonl-entry-assistant > .tool-group-header { border-radius: 9px; }
 /* Inside an expanded Tool burst the nested .jsonl-entry cards should
    read as continuous content, not nested bubbles. Strip all border,

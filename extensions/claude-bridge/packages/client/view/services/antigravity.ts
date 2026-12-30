@@ -5,11 +5,11 @@ const CONTEXT = /^(?:CONFIG|EPHEMERAL_MESSAGE|DIRECTORY_RULES|CONVERSATION_HISTO
 const HEADER = /^\[Message\]\s+(?:timestamp=\S+\s+)?sender=(\S+)\s+(?:priority=\S+\s+)?content=([\s\S]*)$/i
 
 export function contextDelivery(text: string, meta: boolean) {
-  if (meta && CONTEXT.test(text)) return { hidden: true }
+  if (!meta) return
+  if (CONTEXT.test(text)) return { hidden: true }
   const mapped = /^<agent-message\s+from=["']system["']>\s*([\s\S]*?)\s*<\/agent-message>$/i.exec(text)
   if (!mapped && !/^(?:SYSTEM_MESSAGE:\s*)?(?:The following is a <SYSTEM_MESSAGE>|<SYSTEM_MESSAGE>)/.test(text)
-      && !(meta && /^(?:SYSTEM_MESSAGE:|\[Message\] )/.test(text))) return
-  if (!meta && !mapped && !text.endsWith('</SYSTEM_MESSAGE>')) return
+      && !/^(?:SYSTEM_MESSAGE:|\[Message\] )/.test(text)) return
   const start = text.lastIndexOf('<SYSTEM_MESSAGE>')
   const payload = (start < 0 ? text.replace(/^SYSTEM_MESSAGE:\s*/, '') : text.slice(start + 16))
     .replace(/<\/SYSTEM_MESSAGE>\s*$/, '').trim()
