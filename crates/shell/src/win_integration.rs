@@ -76,6 +76,9 @@ fn flush_icon_cache() {
 /// изолирован. Зовётся из фонового потока — reg.exe небыстрый.
 #[cfg(windows)]
 pub fn register_context_menu() {
+    if cfg!(test) {
+        return;
+    }
     #[cfg(debug_assertions)]
     if crate::native_acceptance::config::Config::from_env().no_host {
         return;

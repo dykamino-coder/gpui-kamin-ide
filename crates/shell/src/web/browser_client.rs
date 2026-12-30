@@ -168,7 +168,10 @@ cef::wrap_request_handler! {
             // Не пишем _error_string: Chromium может вернуть URL/путь. Для
             // incident trail достаточно allowlisted status + opaque view ref.
             let status = format!("{:?}", *status.as_ref());
-            kamin_crash::note_renderer_termination(&self.id, &status, error_code);
+            // The crash reporter resolves LOCALAPPDATA outside the shell.
+            if !cfg!(test) {
+                kamin_crash::note_renderer_termination(&self.id, &status, error_code);
+            }
             super::diag::renderer_died();
             super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::RendererExit);
             super::repaint_requested();
