@@ -4,6 +4,7 @@
 //! queued by then, whatever becomes of the page. Frames the host never answered
 //! are delivered again on a new host link and, from the journal on disk, after
 //! a restart once the view's page is ready again (`replay`).
+//!
 //! `submit` runs on the one thread that serves every page: nothing here waits
 //! for the disk.
 use serde_json::{Value, json};
@@ -185,9 +186,6 @@ pub(crate) fn submit(body: String) -> &'static str {
     let Ok(value) = serde_json::from_str::<Value>(&body) else {
         return "rejected";
     };
-    if value["__kaminFeedEdges"].is_object() {
-        return super::webview_state::feed_edges::receive(&value);
-    }
     if value["__kaminState"] == true {
         return if super::webview_state::receive(&value) {
             "ok"

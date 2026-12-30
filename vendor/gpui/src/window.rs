@@ -3544,7 +3544,7 @@ impl Window {
         let size = size(DevicePixels(width), DevicePixels(height));
         self.platform_window
             .register_external_texture(texture, size)
-            .map(|tile| ExternalTexture(tile, None))
+            .map(|tile| ExternalTexture(tile, None, false))
     }
 
     /// KaminIDE patch: подменить кадр в УЖЕ выданном описателе: запись
@@ -3606,7 +3606,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             wash,
-            pattern: crate::Size::default(),
+            pattern: texture.pattern(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
@@ -3634,18 +3634,6 @@ impl Window {
         corner_radii: Corners<Pixels>,
         texture: &ExternalTexture,
     ) {
-        self.paint_external_texture_px_with_fade(bounds_px, corner_radii, texture, None);
-    }
-
-    /// KaminIDE patch: top and bottom strips in page device pixels. Each grows
-    /// from zero to at most 32 pixels as content scrolls past the edge.
-    pub fn paint_external_texture_px_with_fade(
-        &mut self,
-        bounds_px: Bounds<DevicePixels>,
-        corner_radii: Corners<Pixels>,
-        texture: &ExternalTexture,
-        fade: Option<[std::ops::Range<DevicePixels>; 2]>,
-    ) {
         self.invalidator.debug_assert_paint();
         let (pad, wash) = crate::scene::page_sprite(texture.1);
         let scale_factor = self.scale_factor();
@@ -3665,18 +3653,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             wash,
-            pattern: match fade {
-                Some([top, bottom]) if pad & crate::SPRITE_KEYED != 0 => {
-                    // Keep the sprite layout. The integer part is the edge,
-                    // the fractional part an exact six-bit length (see HLSL).
-                    let pack = |at: DevicePixels, strip: std::ops::Range<DevicePixels>| {
-                        let length = strip.end.0.saturating_sub(strip.start.0).clamp(0, 32);
-                        ScaledPixels(at.0 as f32 + length as f32 / 64.0)
-                    };
-                    size(pack(top.start, top), pack(bottom.end, bottom))
-                }
-                _ => crate::Size::default(),
-            },
+            pattern: texture.pattern(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,

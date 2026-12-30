@@ -2216,7 +2216,6 @@ pub struct PolychromeSprite {
     /// image fills cells of this size laid from `bounds.origin` over all of
     /// `bounds`, each cell exactly as a sprite of that cell would draw it.
     /// Zero: one image stretched over `bounds`.
-    /// For keyed pages only, the vertical fade interval (empty by default).
     pub pattern: Size<ScaledPixels>,
     /// KaminIDE patch: the colour the image is mixed with, by its alpha
     /// (`Window::paint_backdrop_image`). Transparent: the image alone. The
@@ -2233,7 +2232,7 @@ pub struct PolychromeSprite {
 /// атласе. Наружу отдаётся как непрозрачный тип: приложение не должно знать
 /// про внутренности атласа.
 #[derive(Clone, Debug)]
-pub struct ExternalTexture(pub(crate) AtlasTile, pub(crate) Option<crate::Rgba>);
+pub struct ExternalTexture(pub(crate) AtlasTile, pub(crate) Option<crate::Rgba>, pub(crate) bool);
 
 /// KaminIDE patch: the ground a page is painted on. After a change of theme the
 /// page shows its last frame until its producer has painted the next one, so
@@ -2254,11 +2253,25 @@ pub(crate) fn page_sprite(ground: Option<crate::Rgba>) -> (u32, crate::Rgba) {
 }
 
 impl ExternalTexture {
+    /// Only the keyed chat producer reserves pixels in the left margin.
+    pub fn with_feed_margin(mut self) -> Self {
+        self.2 = true;
+        self
+    }
+
+    pub(crate) fn pattern(&self) -> crate::Size<crate::ScaledPixels> {
+        if self.2 && self.1.is_some() {
+            crate::size(crate::ScaledPixels(-1.0), crate::ScaledPixels(0.0))
+        } else {
+            Default::default()
+        }
+    }
+
     /// KaminIDE patch: the same frame, painted by its producer on the flat
     /// colour `ground` (`page_ground`); that colour gives way to what lies
     /// under the sprite.
     pub fn on_ground(&self, ground: crate::Rgba) -> Self {
-        Self(self.0.clone(), Some(ground))
+        Self(self.0.clone(), Some(ground), self.2)
     }
 
     /// KaminIDE patch: тот же кадр, но с обрезкой до `width`×`height`
@@ -2271,7 +2284,7 @@ impl ExternalTexture {
         let mut tile = self.0.clone();
         tile.bounds.size.width = crate::DevicePixels(width.max(1)).min(tile.bounds.size.width);
         tile.bounds.size.height = crate::DevicePixels(height.max(1)).min(tile.bounds.size.height);
-        Self(tile, self.1)
+        Self(tile, self.1, self.2)
     }
 
     /// KaminIDE patch: вырезка региона кадра СО СМЕЩЕНИЕМ (физические px).
@@ -2288,7 +2301,7 @@ impl ExternalTexture {
         tile.bounds.origin.y = tile.bounds.origin.y + crate::DevicePixels(y.max(0));
         tile.bounds.size.width = crate::DevicePixels(width.clamp(1, max_w));
         tile.bounds.size.height = crate::DevicePixels(height.clamp(1, max_h));
-        Self(tile, self.1)
+        Self(tile, self.1, self.2)
     }
 
     /// KaminIDE patch: тот же слот атласа, но кадр другого размера.
@@ -2296,7 +2309,7 @@ impl ExternalTexture {
         let mut tile = self.0.clone();
         tile.bounds.size.width = crate::DevicePixels(width.max(1));
         tile.bounds.size.height = crate::DevicePixels(height.max(1));
-        Self(tile, self.1)
+        Self(tile, self.1, self.2)
     }
 
     /// KaminIDE patch: размер кадра в физических px.

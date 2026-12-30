@@ -219,10 +219,8 @@ pub(crate) fn texture_for(
             tile
         }
     };
-    // Копия выше принесла в свою текстуру кадры, пришедшие с прошлой
-    // отрисовки: окно перерисует только то, что в них меняли (`incoming`).
     let copied = super::copy_frame::take_copied(id);
-    if copied && let Some((x, y, w, h)) = incoming::take_damage(id, incoming.frame) {
+    if copied && let Some((x, y, w, h)) = incoming::take_damage(id, incoming.frame, crop.0, tex_w) {
         window.damage_external_texture(&tile, x, y, w, h);
     }
     if let Ok(mut map) = SLOTS.lock()

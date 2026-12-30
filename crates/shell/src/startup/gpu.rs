@@ -53,12 +53,19 @@ pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
             cx.on_idle(kamin_alloc::IDLE_RELEASE_DELAY, kamin_alloc::release_idle_memory);
             #[cfg(windows)]
             match platform.gpu_device_context() {
-                Ok(actual) => crate::web::startup_log(format!(
-                    "[boot] adapter selected policy={requested:?} name={:?} luid={:08X}:{:08X} vendor={:04X} device={:04X} umd={} feature_level={:X} flags={:X} generation={}",
-                    actual.device_name, actual.luid_high_part as u32, actual.luid_low_part,
-                    actual.vendor_id, actual.device_id, actual.driver_version,
-                    actual.feature_level, actual.creation_flags, actual.generation,
-                )),
+                Ok(actual) => {
+                    // DXGI_ADAPTER_FLAG_SOFTWARE. The startup probe can see other adapters.
+                    crate::web::gpu_mode::HARDWARE_WINDOW.store(
+                        actual.queried_from_device && actual.adapter_flags & 2 == 0,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                    crate::web::startup_log(format!(
+                        "[boot] adapter selected policy={requested:?} name={:?} luid={:08X}:{:08X} vendor={:04X} device={:04X} umd={} feature_level={:X} flags={:X} generation={}",
+                        actual.device_name, actual.luid_high_part as u32, actual.luid_low_part,
+                        actual.vendor_id, actual.device_id, actual.driver_version,
+                        actual.feature_level, actual.creation_flags, actual.generation,
+                    ));
+                }
                 Err(error) => fail(error),
             }
             on_launch(cx);

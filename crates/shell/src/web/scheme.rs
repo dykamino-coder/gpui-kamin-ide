@@ -54,6 +54,11 @@ fn document_html(view_id: &str, resource_type: ResourceType) -> Option<String> {
     crate::host::webview_documents::stored_html(view_id)
 }
 
+pub(super) fn feed_page(id: &str) -> bool {
+    use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of};
+    id == CHAT_VIEW_ID || chat_of(id).is_some()
+}
+
 fn html_reply(
     view_id: &str,
     owner: &str,
@@ -73,7 +78,11 @@ fn html_reply(
     );
     let head = super::page_head::block(view_id);
     let motion = super::gpu_mode::reduced_motion_block();
-    let fade = crate::host::webview_state::feed_edges::enabled(view_id);
+    let fade = feed_page(view_id)
+        && super::browsers::accelerated(view_id)
+        && super::gpu_mode::HARDWARE_WINDOW.load(std::sync::atomic::Ordering::Relaxed)
+        && !super::sw_mode()
+        && !super::software_render();
     reply(
         "text/html",
         format!(

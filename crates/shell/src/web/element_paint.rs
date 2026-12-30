@@ -35,6 +35,11 @@ pub(super) fn paint(
     let ground = super::page_ground::key(id);
     if let Some(tex) = got {
         let tex = ground.map_or_else(|| tex.clone(), |ground| tex.on_ground(ground));
+        let tex = if super::scheme::feed_page(id) {
+            tex.with_feed_margin()
+        } else {
+            tex
+        };
         let (tw, th) = tex.size();
         let scale = window.scale_factor();
         let want_w = (f32::from(bounds.size.width) * scale).round() as i32;
@@ -100,14 +105,7 @@ pub(super) fn paint(
             bottom_left: unless(bottom_gap, corners.bottom_left),
             bottom_right: unless(right_gap || bottom_gap, corners.bottom_right),
         };
-        let fade = if mismatched || ground.is_none() {
-            None
-        } else {
-            // The page reports the source frame. At fractional DPI the host
-            // can crop a couple of pixels off its bottom without rescaling.
-            crate::host::webview_state::feed_edges::interval(id, th)
-        };
-        window.paint_external_texture_px_with_fade(draw_px, c, &shown, fade);
+        window.paint_external_texture_px(draw_px, c, &shown);
         if right_gap {
             let strip = shown.region(crop_w - 1, 0, 1, crop_h);
             let rect = gpui::Bounds {

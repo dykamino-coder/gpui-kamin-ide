@@ -40,6 +40,10 @@ const HARDWARE_REPAINT_INTERVAL: Duration = Duration::from_millis(8);
 #[cfg(windows)]
 const VENDOR_MICROSOFT: u32 = 0x1414;
 
+// Set from the device actually selected, before the first page is requested.
+pub(crate) static HARDWARE_WINDOW: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 static SOFTWARE: OnceLock<bool> = OnceLock::new();
 
 /// Рисует ли окно программным растеризатором. Считается ОДИН раз: состав

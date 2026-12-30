@@ -141,14 +141,18 @@ pub(crate) fn pending_damage(id: &str) -> Option<Rect> {
 /// into the own texture. It is cleared only while no later frame arrived:
 /// a later frame may already be in the copy (CEF shares its textures without
 /// a keyed mutex), or may not, so its damage is reported again next time.
-pub(crate) fn take_damage(id: &str, copied: u64) -> Option<Rect> {
+pub(crate) fn take_damage(id: &str, copied: u64, left: i32, width: i32) -> Option<Rect> {
     let mut views = VIEWS.lock().ok()?;
     let latest = views.latest.get(id).map_or(0, |last| last.frame);
-    if latest == copied {
+    let (x, y, w, h) = if latest == copied {
         views.damage.remove(id)
     } else {
         views.damage.get(id).copied()
-    }
+    }?;
+    // The keyed shader samples the two margin pixels across the whole row.
+    // Expand presentation damage only. CEF supplied just the dirty texels.
+    let margin = x < left + 2 && x + w > left && super::super::scheme::feed_page(id);
+    Some((x, y, if margin { width - x } else { w }, h))
 }
 
 /// Забыть кадры вью (`None` — всех вью).

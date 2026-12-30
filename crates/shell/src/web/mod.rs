@@ -54,7 +54,7 @@ mod element_registry;
 mod focus;
 mod frame_size;
 mod frames;
-mod gpu_mode;
+pub(crate) mod gpu_mode;
 mod gpu_texture;
 mod handoff;
 pub(crate) mod ime;

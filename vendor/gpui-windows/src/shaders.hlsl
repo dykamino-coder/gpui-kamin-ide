@@ -1997,15 +1997,25 @@ SubpixelSpriteFragmentOutput keyed_sprite_fragment(KeyedSpriteFragmentInput inpu
     float distance = quad_sdf(local_position, sprite.bounds, sprite.corner_radii);
     float coverage = sprite.opacity * saturate(0.5 - distance)
         * corner_clip_coverage(sprite.corner_clip, input.position.xy);
-    // Keyed pages do not tile. Each pattern component carries the boundary
-    // pixel and a six-bit strip length. Reveal the same gradient progressively
-    // as the page scrolls, without moving its clip over the header or composer.
-    float y = local_position.y - sprite.bounds.origin.y;
-    float2 bounds = floor(sprite.pattern);
-    float2 inward = float2(y - bounds.x, bounds.y - y);
-    float width = min(32.0, sprite.bounds.size.y * 0.035);
-    float2 depth = min(width, frac(sprite.pattern) * 64.0) - inward;
-    coverage *= min(inward.x, inward.y) < 0.0 ? 1.0 : smoothstep(0.0, width, width - max(depth.x, depth.y));
+    // A keyed feed can bring a two-texel margin with each scanline.
+    // Read from this frame, including a cropped or stretched old frame.
+    // R holds linear distance, G/B the interval occupied by floating UI.
+    [branch]
+    if (sprite.pattern.x < 0.0 && tile_last.x >= 1) {
+        int3 origin = int3(tile_first.x, tile_first.y + at.y, 0);
+        float3 tag = t_sprite.Load(origin).rgb * 255.0;
+        [branch]
+        if (all(abs(tag - float3(17.0, 143.0, 219.0)) < 0.5)) {
+            if (at.x < 2) {
+                output.foreground = 0.0;
+                return output;
+            }
+            float3 strip = t_sprite.Load(origin + int3(1, 0, 0)).rgb;
+            float2 span = round(strip.gb * 255.0);
+            if (at.x < span.x * 16.0 || (span.y < 255.0 && at.x >= span.y * 16.0))
+                coverage *= smoothstep(0.0, 1.0, strip.r);
+        }
+    }
     float solid = coverage * (1.0 - min(kept.r, min(kept.g, kept.b)));
     output.foreground = float4((page - key * kept) * coverage, solid);
     output.alpha = float4(1.0 - coverage * (1.0 - kept), 1.0 - solid);
