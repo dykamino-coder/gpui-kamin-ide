@@ -4,9 +4,7 @@
 
 use crate::colors::{mix, parse_hex, rgba, tint};
 use crate::ui::icon::ui_icon;
-use crate::ui::sessions::status_dot::{
-    WAITING_TIP, bridge_status, problem, waits_for_person, working,
-};
+use crate::ui::sessions::status_dot::{Activity, WAITING_TIP, bridge_status};
 use gpui::prelude::*;
 use gpui::{AnyElement, Rgba, SharedString, div, px};
 use kamin_model::Session;
@@ -24,15 +22,16 @@ pub(crate) fn own_color(s: &Session, p: &Palette) -> Option<Rgba> {
 }
 
 /// `ink` is the colour of the glyph of a chat without a colour.
-pub(crate) fn mark(s: &Session, ink: Rgba, p: &Palette) -> AnyElement {
-    sign(s, ink, p, false)
+pub(crate) fn mark(s: &Session, state: Activity<'_>, ink: Rgba, p: &Palette) -> AnyElement {
+    sign(s, ink, p, Some(state))
 }
 
 pub(crate) fn pin(s: &Session, ink: Rgba, p: &Palette) -> AnyElement {
-    sign(s, ink, p, true)
+    sign(s, ink, p, None)
 }
 
-fn sign(s: &Session, ink: Rgba, p: &Palette, pin: bool) -> AnyElement {
+fn sign(s: &Session, ink: Rgba, p: &Palette, state: Option<Activity<'_>>) -> AnyElement {
+    let pin = state.is_none();
     let own = own_color(s, p);
     let light = kamin_theme::current_is_light();
     let (ink, ground) = match own {
@@ -50,12 +49,12 @@ fn sign(s: &Session, ink: Rgba, p: &Palette, pin: bool) -> AnyElement {
                 .into_any_element(),
             None,
         )
-    } else if let Some(reason) = problem(s) {
+    } else if let Some(Activity::Problem(reason)) = state {
         (alert(SLOT, p), Some(reason.to_owned().into()))
-    } else if waits_for_person(s) {
+    } else if state == Some(Activity::Waiting) {
         let full = ui_icon("message-square-full", side).text_color(ink);
         (full.into_any_element(), Some(WAITING_TIP.into()))
-    } else if working(s) {
+    } else if state == Some(Activity::Working) {
         let color = if own.is_some() {
             ink
         } else {

@@ -8,7 +8,7 @@ use crate::ui::sessions::actions::menu_data;
 use crate::ui::sessions::choose::choose;
 use crate::ui::sessions::mark::mark;
 use crate::ui::sessions::pill::pin_btn;
-use crate::ui::sessions::status_dot::{elapsed, waits_for_person, working};
+use crate::ui::sessions::status_dot::{Activity, activity, elapsed};
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, FontWeight, SharedString, div, px};
 use gpui_component::input::InputState;
@@ -29,7 +29,8 @@ pub(crate) fn session_row(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let waits = waits_for_person(s);
+    let state = activity(s);
+    let waits = state == Activity::Waiting;
     let quiet = rgba(p.text_muted);
     let ink = rgba(if is_active || waits {
         p.text_primary
@@ -59,10 +60,10 @@ pub(crate) fn session_row(
         // A closed chat is quieter until the pointer comes
         .when(!open && !is_active, |el| el.opacity(0.82))
         .hover(move |st| st.text_color(bright).opacity(1.0));
-    let sign = mark(s, if is_active { ink } else { quiet }, p);
+    let sign = mark(s, state, if is_active { ink } else { quiet }, p);
 
     let ground = Ground::of(is_active, rgba(p.bg_surface), rgba(p.raise));
-    let tail = trailing(s, quiet, p);
+    let tail = trailing(s, state, quiet, p);
     let pin = pin_btn(s, hover_group, quiet, ink, spacing);
     if let Some(input) = rename {
         let row = CHATS.cell(row, s.id.clone(), ground);
@@ -138,14 +139,14 @@ pub(crate) fn session_row(
 
 /// The right end of the row: the chat asks for an answer, how long it has been
 /// working, or when it was opened.
-fn trailing(s: &Session, quiet: gpui::Rgba, p: &Palette) -> AnyElement {
+fn trailing(s: &Session, state: Activity<'_>, quiet: gpui::Rgba, p: &Palette) -> AnyElement {
     let end = div()
         .id(SharedString::from(format!("srow-time:{}", s.id)))
         .debug_selector(|| format!("session-time:{}", s.id))
         .flex_shrink_0()
         .text_size(px(m::FS_XS))
         .text_color(quiet);
-    if waits_for_person(s) {
+    if state == Activity::Waiting {
         return end
             .h(px(22.0))
             .px(px(9.0))
@@ -158,7 +159,7 @@ fn trailing(s: &Session, quiet: gpui::Rgba, p: &Palette) -> AnyElement {
             .child("Reply")
             .into_any_element();
     }
-    if working(s) {
+    if state == Activity::Working {
         return end.child(elapsed(s, quiet)).into_any_element();
     }
     end.tooltip(crate::ui::tooltip::tooltip(
