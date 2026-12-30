@@ -303,6 +303,11 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         <ConnectionErrorNotice error={tab.error ?? ''} refusal={refusal}
           onRetry={tab.resumeNotFound ? undefined : () => waking ? wakeDormant() : bridge.retryStoredConversation(tab.id)} />
       )}
+      {tab?.workspaceSyncWait && !tab.nextRetryAt && (connStatus === 'connected' || connStatus === 'connecting') && (
+        <div role="status" class="workspace-sync-notice">
+          <strong>{tab.workspaceSyncWait}</strong> New messages wait for workspace hooks.
+        </div>
+      )}
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />

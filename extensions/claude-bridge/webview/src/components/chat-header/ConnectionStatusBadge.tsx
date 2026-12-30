@@ -17,12 +17,11 @@ interface ConnectionStatusBadgeProps {
   transportFailure?: TransportFailure
   /** The tab's last workspace upload failed (ConnectionState.workspaceSyncFailed). */
   syncFailed?: boolean
+  syncWait?: string
 }
 
-/** A failed workspace upload does not block sending, so it is a state of the
- *  connection, not a refusal: the dot turns amber while connected. */
-export const SYNC_FAILED_LABEL =
-  'Workspace sync failed: hooks, skills and commands on the server may be out of date. Retrying automatically; sending still works.'
+/** Hosts without the detailed status may not retry. */
+export const SYNC_FAILED_LABEL = 'Workspace sync failed. Hooks, skills and commands may be out of date.'
 
 const COLOR: Record<ConnectionStatusBadgeProps['status'], string> = {
   connected: 'var(--accent-green)',
@@ -48,13 +47,15 @@ export function retryLabel(secondsLeft: number, attempt: number): string {
 }
 
 /** Диск и точка занимают одни и те же 15 пикселей перед названием. */
-export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed }: ConnectionStatusBadgeProps): JSX.Element {
+export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed, syncWait }: ConnectionStatusBadgeProps): JSX.Element {
   if (status === 'error') {
     return <ProblemMark size={15} reason={error || (transportFailure && failureLabel(transportFailure))} />
   }
   const pending = nextRetryAt !== undefined && status !== 'connected'
-  const synced = !(syncFailed && status === 'connected')
-  const label = synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`
+  const wait = !pending && status !== 'disconnected' && syncWait
+  const synced = !wait && !(syncFailed && status === 'connected')
+  const label = wait ? `${wait} New messages wait for workspace hooks.`
+    : synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`
   const reason = refusal ? refusalLabel(refusal) : transportFailure ? failureLabel(transportFailure) : ''
   const prefix = reason && status !== 'connected' ? reason + ' ' : ''
   const countdown = () => {

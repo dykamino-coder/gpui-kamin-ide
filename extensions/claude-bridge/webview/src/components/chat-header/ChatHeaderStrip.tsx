@@ -43,6 +43,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
             refusal={activeTab?.refusal}
             transportFailure={activeTab?.transportFailure}
             syncFailed={activeTab?.workspaceSyncFailed}
+            syncWait={activeTab?.workspaceSyncWait}
           />
           <SessionMenu key={tabId} tabId={tabId} title={sessionName || 'Session'} connected={connected}
             conversationId={activeTab?.conversationId} />
