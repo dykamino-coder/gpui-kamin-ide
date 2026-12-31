@@ -1,0 +1,5 @@
+The D3D11 device of a hardware adapter is created with
+PREVENT_INTERNAL_THREADING_OPTIMIZATIONS: the driver works on the window
+thread. Its own threads get no core on a busy machine, and each copy and
+present of the window waits for them, up to seconds. A software adapter
+keeps its threads, they rasterize.
