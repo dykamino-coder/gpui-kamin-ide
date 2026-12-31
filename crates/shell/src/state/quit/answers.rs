@@ -3,7 +3,7 @@ use kamin_ws::{PendingRequest, WsClient};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
-async fn reply(
+pub(super) async fn reply(
     request: PendingRequest,
     deadline: Instant,
     pause: &impl AsyncFn(Duration),
