@@ -87535,11 +87535,10 @@ var SessionsBridge = class {
     const record7 = { ...nativeSessionRecord(s), ...this.newChats.choice(s) };
     const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record7, { toRead: userOpened, ...beside ? { background: true, dormant: true } : {} });
     const holder = this.pairs.sessions.get(tabId);
-    const reused = holder !== void 0;
-    if (reused && beside) return;
-    if (reused) this.forgetTab(tabId, true);
+    if (holder && beside) return;
+    if (holder) this.forgetTab(tabId, true);
     this.bind(s.id, tabId, holder);
-    if (!reused && !beside) return;
+    if (!holder && !beside) return;
     if (userOpened) tm.attachDormant(tabId, true);
     if (!beside) tm.switchTab(tabId);
   }
