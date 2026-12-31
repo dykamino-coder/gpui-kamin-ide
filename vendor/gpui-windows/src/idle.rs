@@ -12,6 +12,7 @@ use std::sync::{
     OnceLock,
     atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed},
 };
+use std::sync::Arc;
 use std::time::Duration;
 use windows::Win32::{
     Foundation::HWND,
@@ -19,20 +20,23 @@ use windows::Win32::{
     UI::WindowsAndMessaging::{KillTimer, SetTimer},
 };
 
-/// The registered period (ms) and callback; the first registration holds.
-static IDLE: OnceLock<(u64, fn())> = OnceLock::new();
+type Windows = Arc<parking_lot::RwLock<smallvec::SmallVec<[crate::TrackedWindow; 4]>>>;
+
+/// The registered period (ms), the callback and the windows that release their
+/// scratch textures with it; the first registration holds.
+static IDLE: OnceLock<(u64, fn(), Windows)> = OnceLock::new();
 /// `GetTickCount64` of the last drawn frame.
 static LAST_FRAME: AtomicU64 = AtomicU64::new(0);
 /// Id of the armed thread timer, 0 when none is armed.
 static TIMER: AtomicUsize = AtomicUsize::new(0);
 
-pub(crate) fn on_idle(delay: Duration, callback: fn()) {
+pub(crate) fn on_idle(delay: Duration, callback: fn(), windows: Windows) {
     let ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX).max(1);
-    _ = IDLE.set((ms, callback));
+    _ = IDLE.set((ms, callback, windows));
 }
 
 pub(crate) fn frame_drawn() {
-    let Some(&(delay, _)) = IDLE.get() else {
+    let Some(&(delay, ..)) = IDLE.get() else {
         return;
     };
     LAST_FRAME.store(unsafe { GetTickCount64() }, Relaxed);
@@ -55,7 +59,7 @@ fn remaining(idle: u64, delay: u64) -> Option<u64> {
 }
 
 unsafe extern "system" fn fire(_: HWND, _: u32, id: usize, _: u32) {
-    let Some(&(delay, callback)) = IDLE.get() else {
+    let Some(&(delay, callback, ref windows)) = IDLE.get() else {
         return;
     };
     let idle = unsafe { GetTickCount64() }.saturating_sub(LAST_FRAME.load(Relaxed));
@@ -65,6 +69,13 @@ unsafe extern "system" fn fire(_: HWND, _: u32, id: usize, _: u32) {
             // SAFETY: the timer of this thread that is firing.
             _ = unsafe { KillTimer(None, id) };
             TIMER.store(0, Relaxed);
+            for window in windows.read().iter() {
+                if let Some(window) = crate::window_from_hwnd(window.as_raw())
+                    && let Ok(mut renderer) = window.state.renderer.try_borrow_mut()
+                {
+                    renderer.release_scratch();
+                }
+            }
             callback();
         }
     }
