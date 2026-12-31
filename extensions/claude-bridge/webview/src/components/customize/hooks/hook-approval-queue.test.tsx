@@ -289,7 +289,7 @@ it.each(['dismissed', 'answered'])('keeps B when a reply for A says %s', async q
     listed = [approval('sample')]
     listed[0]!.hooks[0]!.hash = 'B'
     await act(async () => awaiting({ ...listed[0]! }))
-    await act(async () => { window.dispatchEvent(new MessageEvent('message', { data: { ticket, questionEnd } })) })
+    await act(async () => { window.dispatchEvent(new MessageEvent('message', { data: { kind: 'event', channel: 'program:question-end', args: [{ ticket, questionEnd }] } })) })
     expect(send).toHaveBeenCalledTimes(2)
     expect(send.mock.calls[1]![0].ticket).not.toBe(ticket)
     expect(window.kaminBridge.hooksPutOffReview).not.toHaveBeenCalled()

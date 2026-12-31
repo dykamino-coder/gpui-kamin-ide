@@ -44,12 +44,12 @@ export class ProgramQuestions {
   }
 
   private async reply(page: vscode.Webview, result: QuestionReply): Promise<void> {
-    // postMessage resolves true only on the receiving document's acknowledgement.
+    // The page transport orders the reply behind catch-up and reassembles long reviews.
     let delay = 100
     const tickets = this.listening.get(page)
     while (tickets && this.listening.get(page) === tickets) {
       try {
-        if (await page.postMessage(result)) {
+        if (await this.host.sendTo(page, { kind: 'event', channel: 'program:question-end', args: [result] })) {
           tickets.delete(result.ticket)
           return
         }

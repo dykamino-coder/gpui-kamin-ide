@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ProgramQuestion, QuestionReply, ReviewVersion } from '@kamin/bridge-contracts/program-question'
+import { sub } from './bridge-transport'
 import { sendToProgram } from './webview-api'
 
 export const programDialog = globalThis.document?.documentElement.dataset.programDialog
@@ -22,18 +23,18 @@ export function useProgramQuestion(question: ProgramQuestion | null, open: boole
   useLayoutEffect(() => {
     if (!remote || !key || !question) return
     const ticket = crypto.getRandomValues(new Uint32Array(4)).join('-')
-    const message = ({ data }: MessageEvent<QuestionReply>) => {
+    const stop = sub('program:question-end', reply => {
+      const data = reply as QuestionReply
       if (data?.ticket !== ticket || !data.questionEnd) return
-      window.removeEventListener('message', message)
+      stop()
       active.current = undefined
       if (data.questionEnd === 'local') setFallback(key)
       else if (revision && data.revision && revision !== data.revision) next(value => value + 1)
       else receive.current(data)
-    }
-    window.addEventListener('message', message)
+    })
     active.current = ticket
     return () => {
-      window.removeEventListener('message', message)
+      stop()
       active.current = undefined
     }
   }, [key, remote, turn])

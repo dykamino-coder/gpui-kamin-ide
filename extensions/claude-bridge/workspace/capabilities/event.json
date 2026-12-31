@@ -63,6 +63,7 @@
   {"id":"event:plugins:compatibility-changed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/compatibility.ts":1}},
   {"id":"event:plugins:browse-progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/main/ipc/plugins/handlers-browse.ts":1}},
   {"id":"event:sources:progress","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/bridge-host.ts":1}},
+  {"id":"event:program:question-end","status":"explicitly-not-applicable-with-reason","reason":"KaminIDE can share a native dialog across views. The browser answers in its own page and has no native dialog ticket.","evidence":"extension/src/program-questions.ts","sources":{"extension/src/program-questions.ts":1,"webview/src/lib/program-question.ts":1}},
   {"id":"event:pty-exit","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/session-frames.ts":1,"packages/contracts/page-events.ts":1}},
   {"id":"event:pty-missed","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-events.ts":1,"packages/host/catch-up.ts":1}},
   {"id":"event:pty-output","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/client/host/tab-parts.ts":1,"packages/contracts/page-events.ts":1}},
