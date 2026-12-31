@@ -228,7 +228,7 @@ it('returns late letters once to a closed session without opening a tab', async 
   const keep = k.handlers.get('claude-bridge.keepTyped')!
   expect(await keep(row.id, 'receipt-1', 'my sentence')).toBe(true)
   expect(await keep(row.id, 'receipt-1', 'my sentence')).toBe(true)
-  expect(await keep('deleted', 'receipt-2', 'other words')).toBe('missing')
+  expect(await keep('deleted', 'receipt-2', 'other words', 'recipient')).toBe('missing')
   await settle()
   expect(tm.listTabs()).toHaveLength(1)
   expect(draft(tm.getActiveTabId()!)).toBe('')
