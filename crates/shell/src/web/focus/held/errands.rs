@@ -29,7 +29,7 @@ pub(super) fn ask_page(view: &str, number: u64, tab: Option<&str>) {
 
 /// The page answers with `took`. It takes a number once, however often it is told.
 fn give(part: &Given) {
-    let (chat, text) = (json!(part.chat), json!(part.text));
+    let (chat, text) = (json!(part.chat), json!(part.said()));
     let js = format!(
         "window.__kaminPut&&__kaminPut({},{chat},{text})",
         part.number
@@ -125,6 +125,7 @@ fn work() {
                 state().lost(part.number);
             }
         }
+        state().owed.release(Instant::now());
         while let Some(words) = { state().owed.to_store() } {
             let id = format!("typed:{}:{}", *RUN, words.number);
             let answer = command(

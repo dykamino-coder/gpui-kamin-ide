@@ -86,6 +86,8 @@ fn text(id: &str, keystroke: &gpui::Keystroke, mods: u32) {
         return;
     }
     for ch in keystroke.key_char.as_deref().unwrap_or(named).chars() {
+        // GPUI names the text of a simulated Enter "\n"; a page knows it as "\r".
+        let ch = if ch == '\n' { '\r' } else { ch };
         if !ch.is_control() || ch == '\r' || ch == '\t' {
             super::typed::send(id, ch, mods);
         }

@@ -17,9 +17,13 @@ pub(super) trait Written {
 impl Line {
     /// The text, and the line is empty. An Enter at either end divides nothing.
     pub(super) fn take(&mut self) -> String {
+        self.all().trim_matches('\n').to_owned()
+    }
+
+    /// All that stands here, as it is.
+    pub(super) fn all(&mut self) -> String {
         self.keep();
-        let text = std::mem::take(&mut self.text);
-        text.trim_matches('\n').to_owned()
+        std::mem::take(&mut self.text)
     }
 
     /// The text for the page. An Enter at its end stays: it divides what is still
