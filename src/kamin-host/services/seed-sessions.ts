@@ -10,6 +10,7 @@ export interface Persisted {
   projects: KaminProject[]
   sessions: KaminSession[]
   activeSessionId: string | null
+  activeRevision?: number
   /** One-shot marker: the Electron Bridge's saved sessions have been seeded. */
   bridgeImported?: boolean
 }

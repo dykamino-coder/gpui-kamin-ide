@@ -71,10 +71,15 @@ impl RootView {
                 // Ask for a fresh one even if the host has taken the first click.
                 let again =
                     prev.as_ref() == Some(&id) && matches!(self.chat_cover, Some((_, None)));
-                crate::host::session_select::select(generation, id, again);
+                let action = if is_closed {
+                    Some("open")
+                } else {
+                    again.then_some("again")
+                };
+                crate::host::session_select::select(generation, id, action);
             }
             ShellEvent::SessionSelectSettled(generation, answer) => {
-                if answer.is_err() {
+                if answer.is_err() && generation == self.session_select.generation {
                     crate::host::rpc::toast(
                         &self.tx,
                         "error",
@@ -82,15 +87,18 @@ impl RootView {
                             .into(),
                     );
                 }
-                if let Some(active) = self.session_select.settled(generation, answer.ok()) {
+                let decision = answer
+                    .ok()
+                    .and_then(|reply| self.session_select.answer(reply));
+                if let Some(active) = self.session_select.settled(generation, decision) {
                     if let Some(snap) = self.sessions.as_mut() {
                         snap.active_session_id = active;
                     }
                     self.sync_editor_owner(cx);
                     self.switching_to = None;
-                    self.chat_before_again();
-                    self.cover_target = None;
+                    self.chat_before_again(cx);
                     self.pending_view_resolve = false;
+                    return;
                 }
                 self.ask_for_chat();
                 if generation == self.session_select.generation {
@@ -116,6 +124,9 @@ impl RootView {
                 }
                 self.cover_expect_fresh = false;
                 self.chat_is_there();
+                if let Some(chat) = self.cover_target.as_deref() {
+                    crate::web::held::shown(chat);
+                }
             }
             ShellEvent::OpenSessionMenu(data, x, y) => {
                 self.session_menu = Some(crate::ui::context_menu::SessionMenu { data, x, y });

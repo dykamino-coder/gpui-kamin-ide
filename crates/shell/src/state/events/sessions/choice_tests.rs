@@ -74,9 +74,27 @@ fn a_choice_that_fails_gives_the_keys_to_the_chat_before_and_keeps_the_text(
         active(root, "a", cx);
         root.chat_comes("b");
         held::type_in(CHAT_VIEW_ID, "for b\r");
-        root.chat_before_again();
+        root.chat_before_again(cx);
         assert_eq!(held::drafts(), ["b: for b"]);
         held::type_in(CHAT_VIEW_ID, "a");
         assert_eq!(held::waiting(), "a", "until its page says it is back");
+    });
+}
+
+#[gpui::test]
+fn close_after_acceptance_moves_cover_and_new_letters_together(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        active(root, "b", cx);
+        root.chat_comes("a");
+        root.cover_target = Some("a".into());
+        let n = root.session_select.begin("a");
+        root.sessions.as_mut().unwrap().active_session_id = Some("a".into());
+        root.session_select.settled(n, Some(Some("a".into())));
+        held::type_in(CHAT_VIEW_ID, "earlier");
+        snapshot(root, "b", &["b"], cx);
+        assert_eq!(root.cover_target.as_deref(), Some("b"));
+        held::type_in(CHAT_VIEW_ID, "later");
+        held::leave();
+        assert_eq!(held::drafts(), ["a: earlier", "b: later"]);
     });
 }

@@ -99,7 +99,7 @@ impl RootView {
         }
         self.schedule_loader_tick(cx);
         let generation = self.session_select.begin(&target);
-        crate::host::session_select::select(generation, target, active);
+        crate::host::session_select::select(generation, target, Some("again"));
     }
 }
 

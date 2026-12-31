@@ -45,10 +45,12 @@ export function reimportBridgeSessions(): number {
 }
 
 function snapshot(): SessionsSnapshot {
-  return { projects: state().projects, sessions: state().sessions, activeSessionId: state().activeSessionId }
+  const { projects, sessions, activeSessionId, activeRevision = 0 } = state()
+  return { projects, sessions, activeSessionId, activeRevision }
 }
 
 function emit(activeChanged: boolean, choice?: number): void {
+  if (activeChanged) state().activeRevision = (state().activeRevision ?? 0) + 1
   store.set(state())
   publish(activeChanged, choice)
 }
@@ -220,12 +222,17 @@ export function setActiveSession(id: string | null): SessionsSnapshot
 export function setActiveSession(id: string | null, reply: unknown, again?: unknown, choice?: unknown): Pick<SessionsSnapshot, "activeSessionId">
 export function setActiveSession(id: string | null, reply?: unknown, again?: unknown, choice?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
   const session = id === null ? null : state().sessions.find((s) => s.id === id)
-  if (session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
+  // Legacy callers explicitly activate a session. Numbered shell clicks
+  // distinguish opening a closed row from selecting an already open tab.
+  const allowed = !session || session.open || again === "open" || choice === undefined
+  if (allowed && session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
     emit(true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined)
   }
-  return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
+  const { activeSessionId, activeRevision } = snapshot()
+  const answer = choice === undefined ? { activeSessionId } : { activeSessionId, activeRevision }
+  return reply === "active-only" ? answer : snapshot()
 }
 
 /** Publish one strip change and one selection. Bridge owns SessionEnd for

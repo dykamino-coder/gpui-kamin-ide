@@ -3,14 +3,12 @@
 
 use super::owed::Page;
 use super::{page, state};
-
 use serde_json::json;
 use std::sync::Mutex;
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
-/// A page that is there and does not say for so long that the chat is on it is
-/// not going to: from then on it gets what is typed as it is.
+/// Persist the draft periodically. Time alone never grants input to a page.
 const PATIENCE: Duration = Duration::from_secs(180);
 const SOON: Duration = Duration::from_millis(100);
 
@@ -62,13 +60,8 @@ pub(super) fn wait_for(number: u64, view: &str, chat: &str) {
                 if state.waiting(number).is_none() {
                     return;
                 }
-                if page(&view).is_some() {
-                    state.leave();
-                } else {
-                    // It still has to start. The text is safe meanwhile.
-                    state.write_down();
-                    began = Instant::now();
-                }
+                state.write_down();
+                began = Instant::now();
                 drop(state);
                 settle();
             }

@@ -236,6 +236,20 @@ describe("sessions service", () => {
     off.dispose()
   })
 
+  it("a late choice or retry cannot reopen a closed chat or advance the decision", () => {
+    const b = sessions.newSession()
+    const a = sessions.newSession()
+    const { activeRevision } = sessions.deactivateSession(a.id)
+    sessions.renameSession(b.id, "Still B")
+    for (const operation of [null, "again"]) {
+      expect(sessions.setActiveSession(a.id, "active-only", operation, 1))
+        .toEqual({ activeSessionId: b.id, activeRevision })
+      expect(sessions.listSessions().sessions.find(row => row.id === a.id)?.open).toBe(false)
+    }
+    expect(sessions.setActiveSession(a.id, "active-only", "open", 2))
+      .toEqual({ activeSessionId: a.id, activeRevision: activeRevision! + 1 })
+  })
+
   it("setActiveSession reactivates an inactive session", () => {
     const s = sessions.newSession()
     sessions.deactivateSession(s.id)

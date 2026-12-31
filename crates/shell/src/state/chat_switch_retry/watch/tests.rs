@@ -49,6 +49,12 @@ fn check(cx: &mut TestAppContext, change: Change) {
     let root = cx.new(|cx| RootView::initial_state(tx, cx));
     let calls = root.update(cx, |root, cx| {
         root.session_select.store.ready();
+        root.sessions = Some(
+            serde_json::from_value(serde_json::json!({
+                "projects": [], "sessions": [], "activeSessionId": "A"
+            }))
+            .unwrap(),
+        );
         // Return from Zen: no new numbered switch and no keys left to release.
         root.chat_comes("A");
         root.cover_target = Some("A".into());

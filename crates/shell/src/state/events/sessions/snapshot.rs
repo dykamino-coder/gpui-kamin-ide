@@ -4,6 +4,9 @@ use gpui::Context;
 use kamin_model::SessionsSnapshot;
 impl RootView {
     pub(super) fn session_snapshot(&mut self, value: serde_json::Value, cx: &mut Context<Self>) {
+        if !self.session_select.accepts(&value) {
+            return;
+        }
         match serde_json::from_value::<SessionsSnapshot>(value) {
             Ok(mut snap) => {
                 self.session_select.store.ready();
@@ -11,16 +14,6 @@ impl RootView {
                 // хост не подтвердил последний (`session_select`).
                 snap.active_session_id =
                     self.session_select.reconcile(snap.active_session_id.take());
-                // Closing the chosen chat can select its neighbour without
-                // another click. Retire only the abandoned wait, after
-                // reconciliation protected any click still in flight.
-                if matches!(self.chat_cover, Some((_, None)))
-                    && self.cover_target != snap.active_session_id
-                {
-                    self.chat_cover = None;
-                    self.cover_target = None;
-                    self.reset_cover_retry();
-                }
                 // Сессия поднялась → гасим switching-спиннер чипа
                 if let Some(id) = self.switching_to.as_deref()
                     && snap.sessions.iter().any(|s| s.id == id && s.open)
@@ -59,7 +52,7 @@ impl RootView {
                     if starts {
                         self.first_chat_takes_keys();
                     } else if let Some(before) = before {
-                        self.keys_follow(before.active_session_id.as_deref());
+                        self.keys_follow(before.active_session_id.as_deref(), cx);
                     }
                     self.sync_editor_owner(cx);
                     if self.ed.owners.dirty_since_checkpoint {

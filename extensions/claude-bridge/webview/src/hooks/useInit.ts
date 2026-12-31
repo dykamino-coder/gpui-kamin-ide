@@ -192,8 +192,8 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         // A switch during init outranks its older reply. The reply wins
         // over an older one: a page hidden during a switch to another folder's chat
         // learns of it here. Without a number (0) it loses to any real switch.
-        if (activeId && startSwitch) applyTabSwitch(activeId, startSwitch.seq, startSwitch.generation)
-        else applyTabSwitch(activeId || existingTabs[0].id, 0)
+        if (startSwitch) applyTabSwitch(activeId ?? null, startSwitch.seq, startSwitch.generation)
+        else applyTabSwitch(activeId ?? null, 0)
         startSwitch = undefined
         // The chat viewer handles cold start. Refresh its visible tab on folder changes.
         const active = activeTabId.peek()

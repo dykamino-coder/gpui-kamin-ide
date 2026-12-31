@@ -85,7 +85,7 @@ pub(crate) fn fire_then(
     completion: Option<Box<ShellEvent>>,
     seq: u64,
 ) {
-    std::thread::spawn(move || {
+    super::session_select::dispatch(method, move || {
         let id = args.first().and_then(Value::as_str).map(str::to_owned);
         let result = ask(method, args);
         if result.is_err()
@@ -102,7 +102,9 @@ pub(crate) fn fire_then(
 }
 
 pub(crate) fn fire(method: &'static str, args: Vec<Value>) {
-    std::thread::spawn(move || request(method, args, host_link::event_tx().as_ref()));
+    super::session_select::dispatch(method, move || {
+        request(method, args, host_link::event_tx().as_ref())
+    });
 }
 
 #[cfg(test)]

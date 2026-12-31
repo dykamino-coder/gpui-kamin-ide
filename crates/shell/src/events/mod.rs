@@ -156,7 +156,7 @@ pub enum ShellEvent {
     ChatBound(crate::host::shown::Confirmation),
     /// Хост ответил на выбор сессии этого поколения: его активная сессия
     /// после запроса либо отказ (или хоста нет).
-    SessionSelectSettled(u64, Result<Option<String>, String>),
+    SessionSelectSettled(u64, Result<serde_json::Value, String>),
     /// Повтор переключения чата, не подтверждённого в срок (H06).
     RetryChatSwitch,
     /// Открыть контекст-меню сессии в точке (x, y).

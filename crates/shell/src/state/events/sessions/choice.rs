@@ -28,12 +28,15 @@ impl RootView {
     /// The active chat has become another one without a choice here: a new chat,
     /// one that was closed, an answer of the host. What is typed from now on is
     /// for the chat the person sees named.
-    pub(super) fn keys_follow(&mut self, before: Option<&str>) {
+    pub(super) fn keys_follow(&mut self, before: Option<&str>, cx: &mut Context<Self>) {
         let snap = self.sessions.as_ref();
         let now = snap.and_then(|snap| snap.active_session_id.clone());
         if now.as_deref() == before {
             return;
         }
+        self.chat_cover = None;
+        self.cover_target = None;
+        self.reset_cover_retry();
         match now {
             // Each chat has a page of its own there: only what waits follows.
             Some(chat) if self.zen_shown() => {
@@ -41,7 +44,14 @@ impl RootView {
                     self.zen_front(&chat);
                 }
             }
-            Some(chat) => held::follow(CHAT_VIEW_ID, &chat),
+            Some(chat) => {
+                held::follow(CHAT_VIEW_ID, &chat);
+                self.chat_cover = Some((Instant::now(), None));
+                self.cover_target = Some(chat);
+                self.cover_expect_fresh = false;
+                self.schedule_loader_tick(cx);
+                self.watch_chat_cover(cx);
+            }
             None => held::leave(),
         }
         self.ask_for_chat();
@@ -88,15 +98,15 @@ impl RootView {
 
     /// What is typed waits for the chat until the page answers for it.
     pub(crate) fn ask_for_chat(&self) {
-        if self.session_select.idle() {
+        if self.session_select.idle() && !matches!(self.chat_cover, Some((_, None))) {
             held::ask();
         }
     }
 
     /// It does not come. The page may be on its way to it still.
-    pub(super) fn chat_before_again(&mut self) {
+    pub(super) fn chat_before_again(&mut self, cx: &mut Context<Self>) {
         self.chat_stays_away();
-        self.keys_follow(None);
+        self.keys_follow(None, cx);
     }
 
     /// It does not come, or it is shown elsewhere.

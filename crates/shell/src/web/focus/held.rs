@@ -85,6 +85,21 @@ fn choose(view: &str, chat: &str, clicks: bool) {
     }
 }
 
+/// The window accepted the current document. Only the caret remains.
+pub(crate) fn shown(chat: &str) {
+    let mut state = state();
+    let Some(held) = state
+        .held
+        .as_mut()
+        .filter(|h| h.chat == chat && h.view == crate::host::webview_documents::CHAT_VIEW_ID)
+    else {
+        return;
+    };
+    held.there = true;
+    drop(state);
+    ask();
+}
+
 /// Every earlier choice has passed the Bridge: it may be asked about this one.
 pub(crate) fn ask() {
     let asked = state().to_ask();
