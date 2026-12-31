@@ -43,13 +43,14 @@ async function dispatch(file: string, content: string | object[], n: number) {
   }
 }
 
-it.each(['late', 'late with service', 'absent', 'different', 'opaque', 'before cut', 'during stop'])(
+const flushed = ['before dispatch', 'before cut', 'before cut with service', 'during stop']
+it.each(['late', 'late with service', 'absent', 'different', 'opaque', ...flushed])(
   'never reuses the previous interrupted question when the next row is %s',
   async (mode) => {
     const { file } = start()
     fs.writeFileSync(file, prior())
     const issue = async (n: number, body: string) => {
-      const service = n === 2 && mode === 'late with service'
+      const service = n === 2 && mode.endsWith('with service')
       const row = question('q' + n, n === 1 ? 'a' : service ? 'service-t1' : 't1', body)
       const write = () =>
         fs.appendFileSync(
@@ -69,9 +70,10 @@ it.each(['late', 'late with service', 'absent', 'different', 'opaque', 'before c
               { type: 'text', text: body },
             ]
           : body
+      if (n === 2 && mode === 'before dispatch') write()
       const cut = await dispatch(file, content, n)
       if (service) fs.appendFileSync(file, line(placeholder('t1')))
-      if (n === 1 || mode === 'before cut') write()
+      if (n === 1 || mode.startsWith('before cut')) write()
       const stop = cut()
       if (n === 2 && mode === 'during stop') write()
       stop()
@@ -85,7 +87,13 @@ it.each(['late', 'late with service', 'absent', 'different', 'opaque', 'before c
     await issue(1, 'Continue')
     expect(shown()).toEqual(['p', 'q1', 'msg_1@q1'])
     await issue(2, mode === 'different' ? 'Explain' : 'Continue')
-    expect(shown()).toEqual(['p', 'q1', 'msg_1@q1', ...(mode === 'absent' || mode === 'opaque' ? [] : ['q2'])])
+    const expected = ['p', 'q1', 'msg_1@q1']
+    if (mode !== 'absent' && mode !== 'opaque') expected.push('q2')
+    if (flushed.includes(mode)) expected.push('msg_2@q2')
+    expect(shown()).toEqual(expected)
+    await repairJsonlTail(file)
+    expect(shown()).toEqual(expected)
+    expect(shown()).toEqual(expected)
     expect(read(file + '.bridge-notices.jsonl').filter((r) => r.parentUuid === 'q1')).toHaveLength(1)
   },
 )
