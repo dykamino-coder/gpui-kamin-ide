@@ -39,6 +39,13 @@ pub(super) fn tell(what: Tell) {
 }
 
 pub(super) fn run(over: mpsc::Receiver<()>) {
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    // SAFETY: lower only this thread's priority while the main window starts.
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
     let class = class();
     // SAFETY: this thread makes the window, runs its messages and ends it.
     unsafe {
