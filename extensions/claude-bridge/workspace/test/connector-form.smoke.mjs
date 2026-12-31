@@ -87,6 +87,7 @@ test("a connector's form waits in the chat that called it, with one mark in the 
   assert.match(JSON.stringify(await behind), /B7/)
   await form('first').waitFor({ state: 'hidden' })
 
+  await page.waitForFunction(() => document.querySelectorAll('.ws-session-row [aria-label="Waiting for you"]').length === 1)
   // The second chat still waits, and says so until its form is answered.
   await inList.waitFor()
   await onTab.waitFor()

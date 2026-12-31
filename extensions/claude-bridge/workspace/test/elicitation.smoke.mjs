@@ -211,13 +211,18 @@ test('a question of another chat is announced, and its notice goes once that cha
     message: 'Which harbour?', toolName: 'Fixture', requestedSchema })
   const notice = page.locator('.browser-notice').filter({ hasText: 'Which harbour?' })
   await notice.waitFor()
-  // The row of that chat says it too, until the chat is in front.
+  // The notice clears on return. The row still waits for an answer.
   const mark = page.locator('.ws-session-row').getByRole('img', { name: 'Waiting for you' })
   await mark.waitFor()
   assert.equal(await mark.count(), 1)
   await page.evaluate(id => window.kaminBridge.switchTab(id), first.id)
   await page.locator('.widget-message').filter({ hasText: 'Which harbour?' }).waitFor()
   await notice.waitFor({ state: 'hidden' })
+  await mark.waitFor()
+  await fill(page)
+  const answer = await fixture.wait(frame => frame.type === 'elicitation:response' && frame.requestId === 'behind')
+  assert.deepEqual(answer.content, expected)
+  fixture.send(first.conversationId, { type: 'elicitation:resolved', sessionId: first.conversationId, requestId: 'behind' })
   await mark.waitFor({ state: 'hidden' })
 })
 

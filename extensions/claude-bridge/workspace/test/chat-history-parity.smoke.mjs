@@ -46,7 +46,7 @@ test('chat keeps the conversation through a bookkeeping-heavy tail and repeated 
 
   const check = async label => {
     try {
-      await page.getByText('PARITY_ANSWER', { exact: false }).waitFor()
+      await page.locator('.chat-panel').getByText('PARITY_ANSWER', { exact: false }).waitFor()
     } catch (error) {
       t.diagnostic(JSON.stringify(await page.evaluate(async id => ({
         stores: Object.entries(window.__jsonlEntries ?? {}).map(([key, rows]) => ({ key, count: rows.length,
