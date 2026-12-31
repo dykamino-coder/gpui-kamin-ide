@@ -163,16 +163,12 @@ pub(crate) fn took(view: &str, document: u64, part: u64, has: bool) {
         return;
     };
     let mut state = state();
-    if !has {
-        let last = state
-            .held
-            .as_ref()
-            .is_some_and(|held| held.given == Some(part));
-        state.lost(part);
-        if last {
-            state.leave();
-        }
-    } else if let Some(number) = state.took(view, page, part) {
+    let more = if has {
+        state.took(view, page, part)
+    } else {
+        state.refused(part)
+    };
+    if let Some(number) = more {
         advance(&mut state, number, page);
     }
     drop(state);

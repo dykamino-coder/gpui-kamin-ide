@@ -23,9 +23,13 @@ impl Line {
     }
 
     /// The text for the page. An Enter at its end stays: it divides what is still
-    /// to come from it. `more`: something went there before.
+    /// to come from it. `more`: something went there before; an Enter that is all
+    /// there is divides that from what the page gets by itself.
     pub(super) fn part(&mut self, more: bool) -> String {
         let end = self.text.trim_end_matches('\n').len();
+        if more && end == 0 {
+            return std::mem::take(&mut self.text);
+        }
         let rest = self.text.split_off(end);
         let text = std::mem::replace(&mut self.text, rest);
         if more {

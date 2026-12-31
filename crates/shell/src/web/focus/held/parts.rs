@@ -43,6 +43,28 @@ impl State {
         Some(held.number)
     }
 
+    /// The page says that it cannot take this part: what waits goes into the draft.
+    /// Only an Enter is no text to keep. Without it the rest still gets there: the
+    /// choice it was of, if that is still the last one.
+    pub(super) fn refused(&mut self, part: u64) -> Option<u64> {
+        let given = self.owed.given.iter().find(|it| it.number == part)?;
+        let enter = given.text.trim_matches('\n').is_empty();
+        let held = self.held.as_mut();
+        let Some(held) = held.filter(|held| held.given == Some(part)) else {
+            self.lost(part);
+            return None;
+        };
+        if enter {
+            held.given = None;
+            let number = held.number;
+            self.owed.lost(part);
+            return Some(number);
+        }
+        self.lost(part);
+        self.leave();
+        None
+    }
+
     /// The page is gone and has never said so, or it says that it cannot take it.
     pub(super) fn lost(&mut self, part: u64) {
         let Some(part) = self.owed.lost(part) else {
@@ -95,8 +117,44 @@ mod tests {
         assert_eq!(state.owed.given[0].text, "\ntwo");
         let part = state.owed.given[0].number;
         assert_eq!(state.took(PAGE, NOW, part), Some(choice));
-        assert_eq!(state.next(choice, NOW), Some(7), "an Enter is not left");
+        assert_eq!(state.next(choice, NOW), None);
+        assert_eq!(state.owed.given[0].text, "\n", "an Enter gets there too");
+        let part = state.owed.given[0].number;
+        assert_eq!(state.took(PAGE, NOW, part), Some(choice));
+        assert_eq!(state.next(choice, NOW), Some(8));
         assert!(state.held.is_none() && state.owed.settled());
+    }
+
+    #[test]
+    fn a_console_that_takes_no_enter_still_gets_the_whole_next_word() {
+        let (mut state, choice, part) = given();
+        type_in(&mut state, "\r");
+        assert_eq!(state.took(PAGE, NOW, part), Some(choice));
+        assert_eq!(state.next(choice, NOW), None);
+        type_in(&mut state, "two");
+        let enter = state.owed.given[0].number;
+        assert_eq!(state.refused(enter), Some(choice));
+        assert_eq!(state.next(choice, NOW), None);
+        assert_eq!(state.owed.given[0].text, "two");
+        assert!(drafts(&state).is_empty());
+    }
+
+    #[test]
+    fn text_that_is_refused_goes_into_the_draft() {
+        let (mut state, _, part) = given();
+        type_in(&mut state, "\rtwo");
+        assert_eq!(state.refused(part), None);
+        assert_eq!(drafts(&state), ["one\ntwo"]);
+        assert!(state.held.is_none());
+    }
+
+    #[test]
+    fn an_enter_before_any_text_divides_nothing() {
+        let mut state = State::new();
+        let choice = state.begin(PAGE, "a", true).unwrap();
+        type_in(&mut state, "\r");
+        assert_eq!(state.next(choice, NOW), Some(0));
+        assert!(state.owed.settled());
     }
 
     #[test]
