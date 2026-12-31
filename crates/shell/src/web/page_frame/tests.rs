@@ -63,3 +63,40 @@ fn focus_loss_cancels_the_hint_but_keeps_the_frame() {
     assert!(!pending.arrive("other", at + QUIET));
     assert!(!pending.take().1);
 }
+
+#[test]
+fn arrivals_inside_a_batch_leave_a_turn_for_input_before_the_next_copy() {
+    let (signal, bell) = smol::channel::bounded(1);
+    let (tick, timer) = smol::channel::bounded(1);
+    let mut pending = Pending::default();
+    let at = Instant::now();
+    pending.typed("chat", at);
+    let mut pump = pin!(async {
+        // The first batch is copying when CEF delivers both new frames.
+        assert!(pending.arrive("chat", at));
+        signal.try_send(()).unwrap();
+        assert!(!pending.arrive("other", at));
+        rest(async { timer.recv().await.unwrap() }, &bell).await;
+        pending.take()
+    });
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(pump.as_mut().poll(&mut cx).is_pending());
+    assert!(bell.is_empty());
+    tick.try_send(()).unwrap();
+    let Poll::Ready((mut views, first)) = pump.as_mut().poll(&mut cx) else {
+        panic!("the regular pause ended");
+    };
+    views.sort();
+    assert_eq!(views, ["chat", "other"]);
+    assert!(first, "skip the background slot after yielding");
+}
+
+#[test]
+fn a_frame_during_sleep_still_interrupts_the_pause() {
+    let (signal, bell) = smol::channel::bounded(1);
+    let mut pause = pin!(rest(std::future::pending(), &bell));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(pause.as_mut().poll(&mut cx).is_pending());
+    signal.try_send(()).unwrap();
+    assert!(pause.as_mut().poll(&mut cx).is_ready());
+}

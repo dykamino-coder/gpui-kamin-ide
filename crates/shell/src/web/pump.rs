@@ -79,8 +79,7 @@ pub fn start_pump(cx: &mut gpui::App) {
             // Без видеокарты половина кадра дисплея — цена, которую машина не
             // тянет: кадр окна растеризует процессор, и заказы копятся быстрее,
             // чем WARP их отрабатывает (`gpu_mode.rs`).
-            // Only the first new frame after typing starts may cut this pause short.
-            super::page_frame::pause(bg.timer(super::gpu_mode::repaint_interval())).await;
+            super::page_frame::after_batch(bg.timer(super::gpu_mode::repaint_interval())).await;
         }
     })
     .detach();

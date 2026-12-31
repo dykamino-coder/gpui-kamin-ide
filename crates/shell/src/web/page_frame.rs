@@ -19,7 +19,10 @@
 use super::shared_texture::FrameKey;
 use smol::channel::{Receiver, Sender};
 use std::collections::{HashMap, HashSet};
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::{LazyLock, Mutex};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 /// What a web view painted last: the frame it sampled and the physical size
@@ -115,6 +118,31 @@ pub(super) async fn pause(timer: impl Future<Output = ()>) {
         let _ = FIRST.1.recv().await;
     })
     .await;
+}
+
+pub(super) async fn after_batch(timer: impl Future<Output = ()>) {
+    rest(timer, &FIRST.1).await;
+}
+
+// A frame already waiting when the batch ends must not start another batch
+// in the same turn. Check on the first poll of recv itself: a separate
+// try_recv would leave a race before the pump actually goes to sleep.
+async fn rest(timer: impl Future<Output = ()>, bell: &Receiver<()>) {
+    let mut timer = pin!(timer);
+    let mut next = pin!(bell.recv());
+    let mut sleeping = false;
+    let buffered = poll_fn(|cx| {
+        if next.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(!sleeping);
+        }
+        sleeping = true;
+        timer.as_mut().poll(cx).map(|_| false)
+    })
+    .await;
+    if buffered {
+        // Only the bell was consumed. Ready still skips the next slot wait.
+        timer.await;
+    }
 }
 
 pub(super) fn typed(id: &str) {
