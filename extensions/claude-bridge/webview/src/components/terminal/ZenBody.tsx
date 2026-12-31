@@ -1,6 +1,6 @@
 //! Заголовок остаётся снаружи. Лента и поле сохраняют дерево, размеры и прокрутку.
 import type { ComponentChildren } from 'preact'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { tabs } from '../../signals/tabs'
 import { onePage, pendingAttachments } from '../../signals/ui'
 import { ConsoleHistory } from './ConsoleHistory'
@@ -8,10 +8,14 @@ import { useKeysOfLine } from './console-keys'
 import { useConsoleSession } from './console-session'
 import { noteConsolesMissed } from '../../signals/terminal-cold'
 import { useBridge } from '../../hooks/useBridge'
-import { choseField } from '../../lib/chat-focus'
+import { choseField, writerChanged } from '../../lib/chat-focus'
 import { askHost } from '../../lib/page-shown'
 import { TerminalContainer } from './TerminalContainer'
 import styles from './ZenBody.module.css'
+
+/** What is typed waits unseen for a console that starts. After this it goes into
+ * the field, where the person finds it. */
+const CONSOLE_PATIENCE = 30_000
 
 type Body = { tabId: string; feed: ComponentChildren; children: ComponentChildren }
 
@@ -54,9 +58,23 @@ function CanvasBody({ tabId, feed, children }: Body) {
   useLayoutEffect(() => {
     if (showConsole) keep(choseField(tabId) || !!body.current?.querySelector<HTMLTextAreaElement>('#prompt-input')?.value)
   }, [showConsole, tabId])
+  const comes = showConsole && !reason && !log && !(live && ready)
+  const [late, giveUp] = useState(false)
+  useEffect(() => {
+    if (!comes) return
+    const timer = setTimeout(() => giveUp(true), CONSOLE_PATIENCE)
+    return () => {
+      clearTimeout(timer)
+      giveUp(false)
+    }
+  }, [comes, tabId])
+  const none = !!reason || log || late
+  useEffect(() => {
+    if (showConsole && !comes || none) writerChanged()
+  }, [showConsole, comes, none])
   useKeysOfLine(showConsole && live, showConsole && live && ready, log)
   return (
-    <div ref={body} class={styles.body}>
+    <div ref={body} class={styles.body} data-no-console={none ? '' : undefined}>
       <div class={styles.feed} style={full ? 'position:static' : undefined}>
         <div class={styles.feed} inert={showConsole} style={showConsole ? 'visibility:hidden' : undefined}>{feed}</div>
         {showConsole && (live

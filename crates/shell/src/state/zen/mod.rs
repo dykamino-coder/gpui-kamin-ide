@@ -15,9 +15,10 @@ mod rename;
 mod reveal;
 mod stay;
 mod wheel;
+mod writes;
 
 use crate::events::ZenEvent;
-use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
+use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::held;
@@ -55,6 +56,8 @@ pub(crate) struct Zen {
     reveal: Option<String>,
     /// The chat that gets the keyboard.
     typing: Option<String>,
+    /// This Enter has brought a chat on the screen, and is still down.
+    shown_by_enter: bool,
     /// Its page, and since when that is loaded.
     drawn: Option<(String, Instant)>,
     /// Only views still opening or fading into place.
@@ -119,20 +122,32 @@ impl RootView {
                 self.set_zen(on, cx);
             }
             ZenEvent::Console(console) => {
-                if self.zen_shown() && self.zen.console != console {
-                    self.zen.console = console;
-                    if let Some(chat) = self.active_session() {
-                        crate::web::page_head::switched_writer(&chat_view_of(chat), console);
+                if !self.zen_shown() {
+                    return;
+                }
+                let new = self.zen.console != console;
+                self.zen.console = console;
+                if let Some(chat) = self.active_session().cloned() {
+                    let view = chat_view_of(&chat);
+                    if new {
+                        crate::web::page_head::mode(&view, console);
+                        crate::web::page_head::switched_writer(&view, console);
+                    }
+                    if self.zen_hides_line(&chat).is_none() {
+                        // The line of the new view is still to come. What is
+                        // typed meanwhile waits for it.
+                        held::follow(&view, &chat);
                     }
                     // The press on the switch took the keyboard from the chat
                     // the person writes in. A page that asks itself has it.
                     if held::nobody() {
-                        self.pending_keyboard_view =
-                            self.active_session().map(|id| chat_view_of(id));
+                        self.pending_keyboard_view = Some(view);
                     }
-                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
-                    cx.notify();
                 }
+                if new {
+                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
+                }
+                cx.notify();
             }
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {
@@ -151,6 +166,12 @@ impl RootView {
                 }
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
+            ZenEvent::Writes(press) => self.zen_written(press, cx),
+            ZenEvent::WritesIn(view) => {
+                if let Some(chat) = chat_of(&view).filter(|_| self.zen_free()) {
+                    self.zen_shows_line(chat, cx);
+                }
+            }
             ZenEvent::Stands(view, document) => {
                 if self.zen.all.contains(&view)
                     && let Some(page) = held::page(&view).filter(|page| page.1 == document)

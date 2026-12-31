@@ -19,6 +19,11 @@ pub(super) fn focus_handle_of(id: &str) -> Option<gpui::FocusHandle> {
     FOCUS_HANDLES.lock().ok()?.get(id).cloned()
 }
 
+/// The page itself, not a button of the window, hears the keys.
+pub(crate) fn has_window_focus(id: &str, window: &gpui::Window) -> bool {
+    focus_handle_of(id).is_some_and(|handle| handle.is_focused(window))
+}
+
 /// Whether the page is there and has the keyboard now.
 pub fn focus_mounted_view(id: &str, window: &mut gpui::Window, cx: &mut gpui::App) -> bool {
     let there = super::visibility::is_visible(id) && super::browsers::exists(id);

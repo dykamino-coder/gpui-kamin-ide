@@ -140,6 +140,9 @@ fn a_click_on_the_chat_before_is_dropped_whole() {
     assert!(!state.drops_click(PAGE, false));
     state.begin(PAGE, "b", false);
     assert!(!state.drops_click(PAGE, false), "nobody chose another chat");
+    let page = own("c");
+    begin(&mut state, &page, "c");
+    assert!(!state.drops_click(&page, false), "it shows no other chat");
 }
 /// A chat of the Zen mode has a page of its own.
 fn own(chat: &str) -> String {
@@ -227,4 +230,34 @@ fn a_page_that_does_not_exist_yet_gets_what_the_window_was_given() {
     assert_eq!(state.keep(TO_COME, 'y'), None);
     assert_eq!(comes(&mut state), "xy");
     assert!(!state.waits());
+}
+
+/// The page got the letters and is off the screen before it has the keyboard.
+#[test]
+fn text_after_the_letters_a_page_has_takes_a_turn_of_its_own() {
+    let mut state = State::new();
+    begin(&mut state, &own("a"), "a");
+    assert_eq!(state.keep(TO_COME, 'x'), None);
+    assert_eq!(state.call(), Some(0), "it is handled: only shown again");
+    assert_eq!(comes(&mut state), "x");
+    assert!(state.hears() && !state.waits());
+    let turn = state.call().unwrap();
+    assert_eq!(state.call(), None, "one turn for all that follows");
+    assert_eq!(state.keep(TO_COME, 'y'), None);
+    begin(&mut state, &own("a"), "a");
+    assert!(state.decided(turn).is_empty());
+    assert_eq!(comes(&mut state), "y");
+}
+
+/// A page that is ready has its own paste.
+#[test]
+fn a_shortcut_is_kept_only_while_a_chat_is_waited_for() {
+    let mut state = State::new();
+    assert!(!state.keeps(PAGE));
+    let press = state.expect();
+    assert!(state.keeps(PAGE) && !state.keeps("files"));
+    state.decided(press);
+    assert!(!state.keeps(PAGE));
+    begin(&mut state, PAGE, "a");
+    assert!(state.keeps(PAGE));
 }

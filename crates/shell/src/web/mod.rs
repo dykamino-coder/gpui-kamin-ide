@@ -106,6 +106,7 @@ pub(crate) use availability::recovery;
 pub use availability::{Unavailable, unavailable};
 pub use commands::{execute_script, go_back, go_forward, navigate, open_devtools, reload};
 pub use diag::{ctx_took, draw_took, drawn, rows_built};
+pub(crate) use element::has_window_focus;
 pub use element::{ensure_focus_handles, focus_mounted_view, web_view};
 pub(crate) use process::{exit, shutdown};
 pub use process::{exit_if_child_process, init};

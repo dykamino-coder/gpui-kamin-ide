@@ -72,7 +72,7 @@ const fn range(from: u32, to: u32) -> cef::Range {
 }
 
 /// `CefRange::InvalidRange()`: the text goes where the page's caret is.
-const AT_CARET: cef::Range = range(u32::MAX, u32::MAX);
+pub(super) const AT_CARET: cef::Range = range(u32::MAX, u32::MAX);
 
 /// Show `text` as being composed; empty text cancels the composition.
 pub(crate) fn compose(id: &str, text: &str, caret: Option<usize>) {
@@ -203,6 +203,7 @@ impl InputHandler for PageText {
         if self.id.is_empty() {
             return super::held::root_text(text);
         }
+        super::held::page_text(&self.id);
         commit(&self.id, text);
     }
 
@@ -215,6 +216,7 @@ impl InputHandler for PageText {
         _: &mut App,
     ) {
         if !self.id.is_empty() {
+            super::held::page_text(&self.id);
             compose(&self.id, text, selected.map(|range| range.end));
         }
     }

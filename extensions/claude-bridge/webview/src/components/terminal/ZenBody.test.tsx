@@ -124,6 +124,24 @@ it.each(['claude', 'codex', 'antigravity'])('opens %s without a turn and keeps t
   expect(field.closest('[inert]')).toBeNull()
 })
 
+it('says when no console comes: at once with a reason, else after its patience', () => {
+  const none = () => root.querySelector('[data-no-console]') !== null
+  start(true, { manuallyDisconnected: true, status: 'disconnected' })
+  expect(none()).toBe(true)
+  act(() => render(null, root))
+  vi.useFakeTimers()
+  try {
+    start(true)
+    flip(true)
+    act(() => { vi.advanceTimersByTime(29_000) })
+    expect(none()).toBe(false)
+    act(() => { vi.advanceTimersByTime(2_000) })
+    expect(none()).toBe(true)
+    act(() => root.querySelector('code')!.click())
+    expect(none()).toBe(false)
+  } finally { vi.useRealTimers() }
+})
+
 it('starts a server-side idle chat once on reveal, never while hidden or after a manual disconnect', () => {
   start(true)
   setTabHibernation('ours', 'asleep')
