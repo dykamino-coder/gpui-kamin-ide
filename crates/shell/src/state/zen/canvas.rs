@@ -65,7 +65,7 @@ impl RootView {
                 let mut stand = self.zen.stand.iter();
                 stand.any(|(chat, place)| chat == id && (written || place.seen(top, h)))
             };
-            self.zen.typing = active.filter(seen);
+            self.zen.typing = active.clone().filter(seen);
             match &self.zen.typing {
                 Some(id) => crate::web::held::begin(&chat_view_of(id), id),
                 None => crate::web::held::leave(),
@@ -93,12 +93,16 @@ impl RootView {
             }
             let off = self.zen.slides.off(&id, now);
             (at.x, at.y) = (at.x + off.0, at.y + off.1);
+            let within = |margin: f32| at.y + at.h > top - margin && at.y < top + h + margin;
             // Запас за краем нужен картинке чата, но не дорогой живой консоли.
-            crate::web::page_head::console(
-                &view,
-                self.zen.console && at.y + at.h > top && at.y < top + h,
-            );
-            if at.y + at.h < top - NEAR || at.y > top + h + NEAR {
+            // The active chat still hears the keys there: its line has to stay.
+            let margin = if active.as_ref() == Some(&id) {
+                NEAR
+            } else {
+                0.0
+            };
+            crate::web::page_head::console(&view, self.zen.console && within(margin));
+            if !within(NEAR) {
                 continue;
             }
             shown.push((view.clone(), session, at));

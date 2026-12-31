@@ -245,3 +245,16 @@ fn text_after_the_letters_a_page_has_takes_a_turn_of_its_own() {
     assert!(state.decided(turn).is_empty());
     assert_eq!(comes(&mut state), "y");
 }
+
+/// A page that is ready has its own paste.
+#[test]
+fn a_shortcut_is_kept_only_while_a_chat_is_waited_for() {
+    let mut state = State::new();
+    assert!(!state.keeps(PAGE));
+    let press = state.expect();
+    assert!(state.keeps(PAGE) && !state.keeps("files"));
+    state.decided(press);
+    assert!(!state.keeps(PAGE));
+    begin(&mut state, PAGE, "a");
+    assert!(state.keeps(PAGE));
+}

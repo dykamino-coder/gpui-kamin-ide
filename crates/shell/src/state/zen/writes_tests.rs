@@ -341,3 +341,22 @@ fn the_window_hears_text_once_the_page_with_the_keyboard_is_off_the_screen(
     assert_eq!(held::waiting(), "b");
     held::recipient(number, None);
 }
+
+/// The page of the pressed chat is there and has the keyboard, but the press is
+/// not handled, or the page has not said yet that it takes keys.
+#[gpui::test]
+fn a_paste_into_a_page_that_is_not_ready_waits_among_the_letters(cx: &mut TestAppContext) {
+    canvas(Some("a"), cx, |root, rx, window, cx| {
+        let page = chat_view_of("b");
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("y".into()));
+        choose(root, "b", window, cx);
+        held::type_in(&page, "x");
+        assert!(paste_waits(&page, cx), "the press is not handled");
+        held::type_in(&page, "z");
+        drain(root, rx, cx);
+        assert_eq!(held::waiting(), "xyz");
+        assert!(paste_waits(&page, cx), "the page has not answered");
+        held::type_in(&page, "!");
+        assert_eq!(held::waiting(), "xyzy!");
+    });
+}

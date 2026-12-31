@@ -6,9 +6,9 @@
 //! this chat (`errands.rs`). A click is not kept: it was meant for what stood
 //! there, and that is gone.
 //!
-//! Only text waits. Backspace takes back what waits; an Enter, a paste or any
-//! other key is never carried out later, not even in this very chat: an older
-//! draft may stand in its field. The person does it again, seeing the text.
+//! Only text waits, a pasted one as well. Backspace takes back what waits; an
+//! Enter or any other key is never carried out later, not even in this very chat:
+//! an older draft may stand in its field. The person does it again, seeing the text.
 //!
 //! If another chat is chosen first, or the page does not live to say that it has
 //! the text, it goes into the draft of the chat it was typed for.
@@ -37,10 +37,11 @@ pub(crate) use in_tests::{drafts, type_in, waiting};
 use key::Key;
 pub(in crate::web) use key::Said;
 pub(crate) use owed::Page;
-use rules::{State, TO_COME};
+use rules::State;
+pub(crate) use rules::TO_COME;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 pub(crate) use window::{
-    call, expect_first, first, meant_for, paste, pressed_since, put_away, root_key, unsaved,
+    call, expect_first, first, keeps, meant_for, paste, pressed_since, put_away, root_key, unsaved,
     written,
 };
 pub(in crate::web) use window::{calls, drops_click, page_text, root_text};

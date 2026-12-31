@@ -41,6 +41,18 @@ fn pastes(stroke: &Keystroke) -> bool {
         }
 }
 
+/// The page `view` does not take keys yet, and a shortcut leaves nothing behind:
+/// the clipboard is read here and goes the way of the letters. A page that is
+/// ready pastes by itself.
+fn paste_waits(view: &str, cx: &Context<RootView>) -> bool {
+    let text = || cx.read_from_clipboard().and_then(|item| item.text());
+    let Some(text) = held::keeps(view).then(text).flatten() else {
+        return false;
+    };
+    held::paste(view, &text);
+    true
+}
+
 impl Place {
     /// Whether the person sees what he writes in this chat.
     fn shows_line(&self, at: f32, height: f32, (low, high): (f32, f32)) -> bool {
@@ -84,13 +96,16 @@ impl RootView {
         let zen = self.zen_free();
         if root.contains_focused(window, cx) && !root.is_focused(window) {
             // Something on the screen has the keyboard: a page, a button.
-            let page = crate::web::modal::keyboard_view()
-                .filter(|view| zen && crate::web::has_window_focus(view, window));
-            let chat = page.as_deref().and_then(chat_of);
+            let Some(view) = crate::web::modal::keyboard_view()
+                .filter(|view| crate::web::has_window_focus(view, window))
+            else {
+                return false;
+            };
+            let chat = chat_of(&view).filter(|_| zen);
             // Nobody sends what he does not see: this Enter only shows it.
             let showed = chat.is_some_and(|chat| self.zen_shows_line(chat, cx));
             self.zen.shown_by_enter = sends && showed;
-            return self.zen.shown_by_enter;
+            return self.zen.shown_by_enter || paste && paste_waits(&view, cx);
         }
         if !zen && !held::hears() {
             return false;
@@ -101,7 +116,7 @@ impl RootView {
         // The page that had the keyboard is off the screen and hears nothing.
         give_back_keys(window, cx);
         if !zen {
-            return false;
+            return paste && paste_waits(held::TO_COME, cx);
         }
         if sends {
             let hidden = |chat: &String| self.zen_hides_line(chat).is_some();
@@ -113,8 +128,8 @@ impl RootView {
             return shows;
         }
         self.zen_calls();
-        if paste && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            held::paste(&text);
+        if paste {
+            paste_waits(held::TO_COME, cx);
         }
         paste
     }

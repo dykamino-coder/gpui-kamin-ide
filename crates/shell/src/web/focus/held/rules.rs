@@ -5,7 +5,7 @@ use super::owed::Owed;
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of};
 
 /// The page a key is for while the page of the chosen chat does not exist yet.
-pub(super) const TO_COME: &str = "";
+pub(crate) const TO_COME: &str = "";
 
 fn is_chat(view: &str) -> bool {
     view == CHAT_VIEW_ID || view == TO_COME || chat_of(view).is_some()
@@ -227,6 +227,10 @@ impl State {
         }
         let handed = self.handed.as_ref().filter(|_| is_chat(view));
         handed.map_or_else(|| view.to_owned(), String::clone)
+    }
+
+    pub(super) fn keeps(&self, view: &str) -> bool {
+        is_chat(view) && self.waits()
     }
 
     /// The key comes back when it can go to its page now.

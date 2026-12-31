@@ -60,8 +60,14 @@ pub(in crate::web) fn page_text(view: &str) {
 }
 
 /// The clipboard as it is now goes the way of the letters.
-pub(crate) fn paste(text: &str) {
-    super::send(TO_COME, super::Key::Paste(text.replace("\r\n", "\n")));
+pub(crate) fn paste(view: &str, text: &str) {
+    super::send(view, super::Key::Paste(text.replace("\r\n", "\n")));
+}
+
+/// A key for the page `view` would be written down and not pressed.
+pub(crate) fn keeps(view: &str) -> bool {
+    let state = state();
+    state.keeps(view) || state.chat_on(view).is_some() && super::page(view).is_none()
 }
 
 /// Whether text without a key may call (`own_text`).
