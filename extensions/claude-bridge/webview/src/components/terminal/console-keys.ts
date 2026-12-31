@@ -14,7 +14,9 @@ function marked(): boolean {
   return !!marks && !marks.isCollapsed && !marks.anchorNode?.parentElement?.closest('[inert]')
 }
 
-const letter = (e: KeyboardEvent) => e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey
+// What was typed before the page had the keyboard comes as text without a key.
+const letter = (e: KeyboardEvent) =>
+  (e.key.length === 1 || e.key === 'Unidentified') && !e.ctrlKey && !e.altKey && !e.metaKey
 
 /** `drawn`: the console of the engine is on the page. `full`: its line is the
  * only one, the field is away. `log`: it only shows, one writes in the field.

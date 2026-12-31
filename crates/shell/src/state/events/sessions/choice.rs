@@ -1,7 +1,7 @@
 //! A chat was chosen in the usual view, which has one page for all of them. The
 //! tab, the head and the sidebar show it at once; the chat before stays on the
 //! screen until the page has the new one, and gets nothing of what is typed.
-use crate::host::webview_documents::CHAT_VIEW_ID;
+use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
 use crate::root::RootView;
 use crate::web::held;
 use gpui::{Context, Window};
@@ -57,13 +57,19 @@ impl RootView {
         }
     }
 
-    pub(super) fn keys_wait_for_active(&mut self) {
+    /// The chats are known: what was typed since the start is for the open one.
+    pub(super) fn first_chat_takes_keys(&mut self) {
         let snap = self.sessions.as_ref();
         if let Some(chat) = snap.and_then(|snap| snap.active_session_id.as_ref()) {
-            self.keys_wait_for(chat);
-            self.ask_for_chat();
-            self.session_select.opening = true;
+            if self.zen_shown() {
+                held::begin(&chat_view_of(chat), chat);
+            } else {
+                self.keys_wait_for(chat);
+                self.ask_for_chat();
+                self.session_select.opening = true;
+            }
         }
+        held::first();
     }
 
     /// The program has started and nobody has pressed anything: the person types

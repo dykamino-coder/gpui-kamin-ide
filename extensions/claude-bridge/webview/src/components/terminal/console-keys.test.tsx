@@ -188,6 +188,18 @@ it.each(['dialog', 'menu'])('waits until a %s is closed, wherever its keyboard i
   expect(document.activeElement).toBe(console_())
 })
 
+it('takes text that comes without a key, as the letters typed before the page was there do', () => {
+  start()
+  hand(false)
+  flip(true)
+  firstFrame()
+  keyboard = true
+  window.dispatchEvent(new Event('focus'))
+  expect(document.activeElement).toBe(document.body)
+  press(document.body, 'Unidentified')
+  expect(document.activeElement).toBe(console_())
+})
+
 it('keeps a name that is being changed, and comes after it', () => {
   start()
   const name = document.createElement('input')

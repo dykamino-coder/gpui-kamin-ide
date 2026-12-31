@@ -42,6 +42,19 @@ fn what_is_typed_belongs_to_the_chat_that_is_active_then(cx: &mut TestAppContext
     });
 }
 
+/// Letters typed before the program knows its chats.
+#[gpui::test]
+fn the_first_letters_are_for_the_chat_that_is_open(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        held::expect_first();
+        held::type_in("", "early");
+        active(root, "a", cx);
+        assert_eq!(held::waiting(), "early");
+        held::leave();
+        assert_eq!(held::drafts(), ["a: early"]);
+    });
+}
+
 #[gpui::test]
 fn a_snapshot_that_names_the_same_chat_leaves_its_keys_alone(cx: &mut TestAppContext) {
     with_root(cx, |root, cx| {

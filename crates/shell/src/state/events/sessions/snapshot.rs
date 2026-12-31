@@ -52,8 +52,8 @@ impl RootView {
                 let starts = self.sessions.is_none();
                 if self.sessions.as_ref() != Some(&snap) {
                     let before = self.sessions.replace(snap);
-                    if starts && !self.zen_shown() {
-                        self.keys_wait_for_active();
+                    if starts {
+                        self.first_chat_takes_keys();
                     } else if let Some(before) = before {
                         self.keys_follow(before.active_session_id.as_deref());
                     }

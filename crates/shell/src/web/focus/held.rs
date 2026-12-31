@@ -29,6 +29,9 @@ pub(crate) use owed::Page;
 use rules::{State, TO_COME};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+/// Nothing can be chosen before the start: it is the first `expect`.
+const FIRST: u64 = 1;
+
 fn state() -> MutexGuard<'static, State<Key>> {
     #[cfg(not(test))]
     static STATE: Mutex<State<Key>> = Mutex::new(State::new());
@@ -135,6 +138,15 @@ pub(crate) fn stored() -> bool {
 /// A press that may choose a chat. `decided` has to follow it.
 pub(crate) fn expect() -> u64 {
     state().expect()
+}
+
+/// The start: the chats are not known yet. `first` has to follow.
+pub(crate) fn expect_first() {
+    expect();
+}
+
+pub(crate) fn first() {
+    decided(FIRST);
 }
 
 pub(crate) fn waits() -> bool {

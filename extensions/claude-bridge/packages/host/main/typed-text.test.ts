@@ -9,7 +9,7 @@ vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
 }))
 import { registerDraftsIPC } from './ipc/drafts'
-import { TypedText } from './typed-text'
+import { TypedText, written } from './typed-text'
 
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'typed-text-')); ipc.handlers.clear() })
@@ -62,4 +62,18 @@ it('says no when the draft cannot be written, and takes the text the next time',
   expect(draft('tab-1')).toBe('kept')
   expect(notice).not.toHaveBeenCalled()
   expect(await new TypedText(() => undefined).keep('tab-1', 'typed:1:2', 'x')).toBe(false)
+})
+it('keeps what a console could not send as one text, without its Enter', async () => {
+  const { typed } = start('tab-1')
+  for (const key of ['\x1b[I', 'l', 'x', '\x7f', 's', ' ', 'я', '\r', '\x1b[?1;2c', '\x03']) typed.notSent('tab-1', key, () => true)
+  await vi.waitFor(() => expect(draft('tab-1')).toBe('ls я'))
+  typed.notSent('tab-1', '\x1b[O', () => true)
+  typed.notSent('tab-1', '\r', () => true)
+  await new Promise(resolve => setTimeout(resolve, 400))
+  expect(draft('tab-1')).toBe('ls я')
+})
+
+it('reads a paste, and nothing of a sequence', () => {
+  expect(written('', '\x1b[200~one\r\ntwo\x1b[201~')).toBe('one\ntwo')
+  expect(written('ab', '\x1b[A\x1bOB\x1b]0;title\x07\x1b')).toBe('ab')
 })

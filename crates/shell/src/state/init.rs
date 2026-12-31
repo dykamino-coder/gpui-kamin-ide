@@ -9,6 +9,7 @@ use kamin_metrics as m;
 impl RootView {
     pub fn new(tx: smol::channel::Sender<ShellEvent>, cx: &mut Context<Self>) -> Self {
         let mut state = Self::initial_state(tx.clone(), cx);
+        crate::web::held::expect_first();
         state.refresh_backdrop(crate::backdrop::Request::Startup);
         Self::start_list_deadline(cx);
         state.ed.owners.journal = super::editor_journal::Journal::start(tx.clone(), cx);
