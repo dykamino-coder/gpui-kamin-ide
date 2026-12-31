@@ -134,6 +134,7 @@ fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContex
         assert_eq!(root.session_select.uncopied, "private words");
         let toast = root.toasts.last().unwrap();
         assert!(toast.sticky && toast.message.contains("private words"));
+        assert!(toast.message.starts_with("No chat was open for this text."));
         assert_eq!(toast.actions, ["Copy text"]);
         assert!(
             root.output

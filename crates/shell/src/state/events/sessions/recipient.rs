@@ -48,7 +48,7 @@ impl RootView {
             sticky: true,
             severity: "warning".into(),
             title: Some("Your text was not sent".into()),
-            message: format!("Copy it before closing this window.\n\"{preview}\""),
+            message: format!("No chat was open for this text.\nCopy it before closing this window.\n\"{preview}\""),
             actions: vec!["Copy text".into()],
             ..Default::default()
         });
