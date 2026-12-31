@@ -51,6 +51,10 @@ impl RootView {
         self.zen.size = (w, h);
         self.zen_keeps(order.iter().map(|id| chat_view_of(id)).collect());
         self.zen.stand = order.into_iter().zip(laid.chats).collect();
+        if comes && crate::web::held::written() {
+            // He has typed already, before the canvas stood there.
+            self.zen.reveal = active.clone();
+        }
         self.zen_reveal(h, laid.height);
         self.zen.scroll_within(laid.height - h);
         let top = self.zen.scrolled();
@@ -102,6 +106,8 @@ impl RootView {
         if self.zen.seen != seen {
             self.zen.scroll_pages(seen);
             self.sync_web_visibility();
+            // Whose the text is changes with the page that has left the screen.
+            window.request_animation_frame();
         }
         if let Some(view) = self.zen.advance_arrivals(now) {
             self.pending_keyboard_view = Some(view);

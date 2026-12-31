@@ -43,8 +43,8 @@ pub(super) struct State {
     pub(super) handed: Option<String>,
     /// Presses that may choose a chat: made, and turned out to be something.
     /// What was typed since the last of them, by press and page.
-    presses: (u64, u64),
-    early: Vec<(u64, String, Line)>,
+    pub(super) presses: (u64, u64),
+    pub(super) early: Vec<(u64, String, Line)>,
     /// A button went down while the keys were held; its release is not for the
     /// page either.
     pressed: bool,

@@ -39,8 +39,10 @@ pub(in crate::web) use key::Said;
 pub(crate) use owed::Page;
 use rules::{State, TO_COME};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+pub(crate) use window::{
+    chosen_since, expect_first, first, paste, put_away, root_key, unsaved, written,
+};
 pub(in crate::web) use window::{drops_click, root_text};
-pub(crate) use window::{expect_first, first, put_away, root_key, unsaved};
 
 fn state() -> MutexGuard<'static, State> {
     #[cfg(not(test))]
