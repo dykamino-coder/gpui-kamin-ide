@@ -8,6 +8,7 @@ import { warnLog } from '../logging'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { branchedOff, startedByClear, transcriptFolder } from './transcript-ancestry'
 import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { replaceFileAsync } from '../utils/replace-file'
 
 const CAP = 500
 const MAX_FILE_BYTES = 1024 * 1024
@@ -84,14 +85,8 @@ export function createCompactLinkStore(file: string) {
       while (dirty) {
         dirty = false
         const snapshot = JSON.stringify(Object.fromEntries(links))
-        const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`
-        try {
-          await fs.mkdir(path.dirname(file), { recursive: true })
-          await fs.writeFile(tmp, snapshot)
-          await fs.rename(tmp, file)
-        } finally {
-          await fs.unlink(tmp).catch(() => {})
-        }
+        await fs.mkdir(path.dirname(file), { recursive: true })
+        await replaceFileAsync(file, snapshot)
       }
     })()
       .catch((error) => {

@@ -21,7 +21,7 @@ import path from 'node:path'
 import { getDataDir } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
 import { rewriteJsonLines } from './conversation-traces'
-import { replaceFile } from '../utils/replace-file'
+import { replaceFile, replaceFileAsync } from '../utils/replace-file'
 
 const parts = ['metadata', 'links', 'history'] as const
 type Part = (typeof parts)[number]
@@ -129,13 +129,7 @@ async function rewriteJsonFile(file: string, change: (data: unknown) => boolean)
   const data = decodeSetting(text)
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid shared cache')
   if (!change(data)) return
-  const temporary = `${file}.${String(process.pid)}.deleting`
-  try {
-    await fsp.writeFile(temporary, JSON.stringify(data, null, 2), { mode: 0o600 })
-    await fsp.rename(temporary, file)
-  } finally {
-    await fsp.rm(temporary, { force: true })
-  }
+  await replaceFileAsync(file, JSON.stringify(data, null, 2))
 }
 
 function queueFile(): string {

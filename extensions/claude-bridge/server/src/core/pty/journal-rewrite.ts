@@ -70,32 +70,37 @@ export async function mapJournal<Row extends object>(
   until?: number,
 ): Promise<void> {
   const temp = `${to}.tmp`
-  const target = await fsp.open(temp, 'w', 0o600)
   try {
-    let piece: string[] = []
-    let length = 0
-    const flush = async () => {
-      await target.writeFile(piece.join(''))
-      piece = []
-      length = 0
-    }
+    const target = await fsp.open(temp, 'w', 0o600)
     try {
-      let copied = 0
-      for await (const { text, row, start, end } of journalRows<Row>(from, until)) {
-        copied = end
-        const changed = change(row, start)
-        const line = `${changed === row ? text : JSON.stringify(changed)}\n`
-        piece.push(line)
-        length += line.length
-        if (length >= PIECE_BYTES) await flush()
+      let piece: string[] = []
+      let length = 0
+      const flush = async () => {
+        await target.writeFile(piece.join(''))
+        piece = []
+        length = 0
       }
-      if (until !== undefined && copied !== until) throw new Error('The source journal changed during the fork')
-    } catch (error) {
-      if (until !== undefined || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      try {
+        let copied = 0
+        for await (const { text, row, start, end } of journalRows<Row>(from, until)) {
+          copied = end
+          const changed = change(row, start)
+          const line = `${changed === row ? text : JSON.stringify(changed)}\n`
+          piece.push(line)
+          length += line.length
+          if (length >= PIECE_BYTES) await flush()
+        }
+        if (until !== undefined && copied !== until) throw new Error('The source journal changed during the fork')
+      } catch (error) {
+        if (until !== undefined || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      await flush()
+    } finally {
+      await target.close()
     }
-    await flush()
-  } finally {
-    await target.close()
+    await fsp.rename(temp, to)
+  } catch (error) {
+    await fsp.rm(temp, { force: true })
+    throw error
   }
-  await fsp.rename(temp, to)
 }
