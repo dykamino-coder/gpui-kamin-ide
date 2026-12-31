@@ -9,6 +9,7 @@ import { beginStart } from './start-report'
 import { teardownServer } from './connection-lifecycle'
 import { connectStdio } from './transports/stdio'
 import type { McpServerState, TransportContext } from './transports/context'
+import { moveFolder } from '../../move-folder'
 
 export async function incompleteInstall(state: McpServerState): Promise<string | undefined> {
   const c = state.config
@@ -56,7 +57,7 @@ export async function connectPluginStdio(ctx: TransportContext, id: string, sign
     // No retry loop: keep the old tree intact, let the same launcher perform
     // its normal first-run install once, then propagate any second failure.
     const backup = modules + '.incomplete-' + randomUUID()
-    await fs.rename(modules, backup)
+    await moveFolder(modules, backup)
     ctx.appendLog(id, 'warn', '[stdio] incomplete dependencies preserved as ' + path.basename(backup))
     if (signal.aborted || ctx.servers.get(id) !== state) throw error
     teardownServer(state)

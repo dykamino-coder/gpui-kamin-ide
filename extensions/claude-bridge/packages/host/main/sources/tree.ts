@@ -5,6 +5,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { bridgeHome } from '../bridge-home'
 import type { Context, CopyReport } from './found'
+import { moveFolder } from '../../move-folder'
 
 /** link: where in the same tree it leads. */
 interface TreeFile { full: string; relative: string; size: number; link?: { to: string; folder: boolean } }
@@ -85,7 +86,7 @@ export async function clearIncoming(warn: (note: string) => void): Promise<void>
     const to = path.join(bridgeHome().root, await fs.promises.readFile(path.join(folder, name), 'utf8'))
     if (!fs.existsSync(taken) || fs.existsSync(to)) continue
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
-    await fs.promises.rename(taken, to)
+    await moveFolder(taken, to)
   }
   // Restoring an interrupted swap above is mandatory. Removing leftovers is not.
   await fs.promises.rm(folder, { recursive: true, force: true }).catch(() =>
@@ -146,13 +147,13 @@ export async function copyTree(from: string, to: string, { change, report, check
     const had = fs.existsSync(to)
     if (had) {
       await fs.promises.writeFile(part + PLACE, path.relative(bridgeHome().root, to))
-      await fs.promises.rename(to, replaced)
+      await moveFolder(to, replaced)
     }
     try {
-      await fs.promises.rename(part, to)
+      await moveFolder(part, to)
       if (publish) {
         try { await publish() } catch (error) {
-          await fs.promises.rename(to, part).catch(rollback => {
+          await moveFolder(to, part).catch(rollback => {
             report.kept.add('The new folder was copied, but its registration failed.')
             throw rollback
           })
@@ -161,7 +162,7 @@ export async function copyTree(from: string, to: string, { change, report, check
       }
     } catch (error) {
       if (had && !fs.existsSync(to)) {
-        try { await fs.promises.rename(replaced, to) } catch (rollback) {
+        try { await moveFolder(replaced, to) } catch (rollback) {
           recovering = true // Keep the staged tree as evidence that publication did not complete.
           report.kept.add('The previous copy is in the recovery folder. KBridge could not put it back.')
           throw rollback

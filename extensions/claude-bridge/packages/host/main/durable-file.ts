@@ -2,7 +2,7 @@
 // error, never an empty state that the next write would save over it.
 import fs from 'fs'
 import path from 'path'
-import { retryHeld } from '../move-folder'
+import { retryHeld } from '@kamin/bridge-client/node'
 
 export class UnreadableStateError extends Error {
   /** `damaged`: it was read, and what is in it is no state. */

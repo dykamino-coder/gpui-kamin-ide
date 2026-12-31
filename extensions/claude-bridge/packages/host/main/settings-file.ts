@@ -4,7 +4,7 @@
 // of it; a save moves it aside first, and without that nothing is saved. One
 // that says what protects the user is not replaced at all.
 import { enqueueState, jsonChunks, replaceFile, syncParent } from '../state-writer'
-import { retryHeld } from '../move-folder'
+import { retryHeld } from '@kamin/bridge-client/node'
 import fs from 'fs'
 import path from 'path'
 import { keepUnreadable, parseState, readJsonFile, readStateText, UnreadableStateError } from './durable-file'

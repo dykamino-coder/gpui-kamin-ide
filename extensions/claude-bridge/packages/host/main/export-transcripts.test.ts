@@ -4,6 +4,7 @@ import os from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { exportTranscripts } from './export-transcripts'
 import { WIRE, WIRE_HEADER } from '@kamin/bridge-client/protocol'
+import { heldOnce } from '../held-file.test-support'
 
 let dir: string
 const base = 'https://fixture.invalid/api/dashboard/transcripts'
@@ -54,6 +55,16 @@ it.each(['early EOF', 'HTTP error', 'extra bytes', 'truncated', 'network'])('kee
   expect(await fs.readFile(file('a'), 'utf8')).toBe('previous')
   expect(await fs.readFile(file('b'), 'utf8')).toBe('ok')
   expect((await fs.readdir(dir)).sort()).toEqual(['a.jsonl', 'b.jsonl'])
+})
+
+it('replaces a copy that a scanner holds for a moment', async () => {
+  await fs.writeFile(file('a'), 'previous')
+  vi.stubGlobal('fetch', async (url: string) =>
+    url === base ? Response.json({ transcripts: [{ conversationId: 'a', size: 4 }] }) : new Response('abcd'))
+  const held = heldOnce('rename')
+  expect(await run()).toMatchObject({ success: true, count: 1 })
+  expect(held()).toBe(1)
+  expect(await fs.readFile(file('a'), 'utf8')).toBe('abcd')
 })
 
 it('rejects ambiguous names and malformed entries without opening paths', async () => {
