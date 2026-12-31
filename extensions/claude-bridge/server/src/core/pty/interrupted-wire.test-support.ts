@@ -28,7 +28,7 @@ vi.mock('../proxy/mitm-sse-delivery', () => ({
 
 export { wire }
 
-export function upload(s: PtySession, body: string) {
+export function upload(s: PtySession, body: string, mainModel?: string) {
   const { handlers } = new LiveAnswerFrames(s.id, () => s, DEFAULT_STREAMING_SETTINGS)
   const req = Object.assign(Readable.from([Buffer.from(body.slice(0, 20)), Buffer.from(body.slice(20))]), {
     headers: {},
@@ -39,7 +39,7 @@ export function upload(s: PtySession, body: string) {
   return handleRequest(
     req as unknown as IncomingMessage,
     res as unknown as ServerResponse,
-    { ptySessionId: s.id, ...handlers },
+    { ptySessionId: s.id, mainModel, ...handlers },
     new Set(),
   )
 }

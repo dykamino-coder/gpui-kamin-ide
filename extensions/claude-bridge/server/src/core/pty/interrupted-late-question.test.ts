@@ -29,6 +29,10 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
       const s = sessionAt(dirname(file), file)
       s.engine = 'claude'
       s.streamProtocol = 1
+      const sentFrames: string[] = []
+      s.ws!.send = (raw: string) => {
+        sentFrames.push(raw)
+      }
       const uuid = 'question-' + n
       const content = 'Write sentence ' + n
       const sent = Date.now()
@@ -41,7 +45,11 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
         timestamp: new Date(sent - 150).toISOString(),
       }
       const message = { role: 'user', content: n === 2 ? content : [note, text(content), note] }
-      await upload(s, JSON.stringify({ stream: true, messages: [message, { role: 'system', content: [note] }] }))
+      await upload(
+        s,
+        JSON.stringify({ stream: true, messages: [message, { role: 'system', content: [note] }] }),
+        'haiku',
+      )
       const reader = wire.readers.shift()!
       await wait(n === 1 ? 73 : 69)
       const request =
@@ -60,10 +68,19 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
       publishSubmission(s, { id: 'sent-' + n, uuid, state: 'read', text: content, createdAt: sent })
       const send = (type: string, event: object) =>
         reader.write(Buffer.from('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...event }) + '\n\n'))
-      send('message_start', { message: { id: 'msg_' + n, role: 'assistant', model: 'haiku', content: [] } })
+      send('message_start', {
+        message: {
+          id: 'msg_' + n,
+          role: 'assistant',
+          model: 'haiku',
+          content: [],
+          usage: { input_tokens: 2, cache_read_input_tokens: 60000 },
+        },
+      })
       send('content_block_start', { index: 0, content_block: text('') })
       for (const word of ['part ', String(n)])
         send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: word } })
+      expect(sentFrames.some((raw) => raw.includes('part '))).toBe(true)
       const stop = interruptedTurn(s, cuts === 1 ? 'app_closed' : 'chat_closed', true)!
       reader.abort('cancel', true)
       fs.appendFileSync(file, line({ type: 'cost-state' }) + line({ type: 'last-prompt' }))
