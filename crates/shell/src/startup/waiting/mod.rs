@@ -1,13 +1,12 @@
 //! The program is started while the one before is still closing. A person who
 //! sees nothing presses the icon again and again, so a wait that is longer than
-//! a moment has a window. Before ownership it uses the default appearance and
-//! needs no profile reads. It goes when the program has painted its own window.
+//! a moment has a window. It can read the last placement before taking ownership.
+//! It goes when the program has painted its own window.
 //!
 //! It is a plain window of its own thread. The program itself cannot open one
 //! yet: the web runtime has to start before it, and that waits for the profile.
 
 mod picture;
-mod place;
 #[cfg(windows)]
 mod stand;
 #[cfg(windows)]
@@ -15,7 +14,6 @@ mod window;
 #[cfg(windows)]
 mod words;
 
-pub(crate) use place::device;
 #[cfg(windows)]
 pub(crate) use window::focus_main;
 
@@ -123,8 +121,7 @@ pub(crate) fn settled() {
     }
 }
 
-/// A waiting window has default bounds until we own the profile. Raising
-/// it over the new window would leave parts of the empty surface exposed.
+/// Keep the empty surface out of the compositor until the first picture.
 #[cfg(windows)]
 pub(crate) fn opens() -> Option<gpui_windows::FirstFrame> {
     if !window::shown() {

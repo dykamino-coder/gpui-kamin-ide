@@ -18,15 +18,19 @@ struct Screen {
 /// Где открыть окно: как закрыли, а если тот монитор отключён — по центру
 /// основного в прежнем размере.
 pub(crate) fn restore(cx: &App) -> (WindowBounds, Option<DisplayId>) {
-    let default = size(px(m::WINDOW_DEFAULT_WIDTH), px(m::WINDOW_DEFAULT_HEIGHT));
-    let Some(saved) = crate::layout_store::load_raw_key(KEY) else {
-        return (
-            WindowBounds::Windowed(Bounds::centered(None, default, cx)),
-            None,
-        );
-    };
-    let screens: Vec<Screen> = cx
-        .displays()
+    choose(
+        &crate::layout_store::load_raw_key(KEY).unwrap_or_default(),
+        &cx.displays(),
+        cx.primary_display().map(|display| display.visible_bounds()),
+    )
+}
+
+pub(crate) fn choose(
+    saved: &Value,
+    displays: &[std::rc::Rc<dyn gpui::PlatformDisplay>],
+    work: Option<Bounds<Pixels>>,
+) -> (WindowBounds, Option<DisplayId>) {
+    let screens: Vec<Screen> = displays
         .iter()
         .map(|display| Screen {
             id: display.id(),
@@ -34,12 +38,18 @@ pub(crate) fn restore(cx: &App) -> (WindowBounds, Option<DisplayId>) {
             bounds: display.bounds(),
         })
         .collect();
-    let bounds = parse(&saved);
-    let screen = bounds.and_then(|bounds| screen_for(&saved, bounds, &screens));
-    let bounds = match (bounds, screen) {
-        (Some(bounds), Some(_)) => bounds,
-        (Some(bounds), None) => Bounds::centered(None, bounds.size, cx),
-        (None, _) => Bounds::centered(None, default, cx),
+    let bounds = parse(saved);
+    let screen = bounds.and_then(|bounds| screen_for(saved, bounds, &screens));
+    let bounds = if let (Some(bounds), Some(_)) = (bounds, screen) {
+        bounds
+    } else {
+        let size = bounds
+            .map(|b| b.size)
+            .unwrap_or_else(|| size(px(m::WINDOW_DEFAULT_WIDTH), px(m::WINDOW_DEFAULT_HEIGHT)));
+        match work {
+            Some(work) => Bounds::centered_at(work.center(), size.min(&work.size)),
+            None => Bounds::new(point(px(0.), px(0.)), size),
+        }
     };
     let maximized = saved.get("maximized").and_then(Value::as_bool) == Some(true);
     let bounds = if maximized {
@@ -94,7 +104,6 @@ pub(crate) fn remember(window: &Window, cx: &App) {
         "h": f32::from(bounds.size.height),
         "maximized": maximized,
         "display": display,
-        "device": crate::startup::waiting::device(window),
     });
     let changed = LAST.with_borrow_mut(|last| last.replace(place.clone()).as_ref() != Some(&place));
     if changed && parse(&place).is_some() {
@@ -148,6 +157,29 @@ mod tests {
             screen_for(&saved, bounds, &screens),
             Some(DisplayId::new(2))
         );
+    }
+
+    #[test]
+    fn a_lost_display_keeps_the_restore_size_and_maximized_state() {
+        let work = Bounds::new(point(px(0.), px(20.)), size(px(1600.), px(940.)));
+        let saved = json!({
+            "x": -2100, "y": 50, "w": 1000, "h": 700, "maximized": true,
+            "device": [100, 100, 900, 600]
+        });
+        let (bounds, screen) = choose(&saved, &[], Some(work));
+        assert_eq!(screen, None);
+        assert!(matches!(bounds, WindowBounds::Maximized(_)));
+        let bounds = bounds.get_bounds();
+        assert_eq!(bounds.size, size(px(1000.), px(700.)));
+        assert_eq!(bounds.center(), work.center());
+    }
+
+    #[test]
+    fn no_position_uses_the_available_work_area() {
+        let work = Bounds::new(point(px(40.), px(0.)), size(px(1100.), px(760.)));
+        let (bounds, _) = choose(&Value::Null, &[], Some(work));
+        assert!(matches!(bounds, WindowBounds::Windowed(_)));
+        assert_eq!(bounds.get_bounds(), work);
     }
 
     #[test]
