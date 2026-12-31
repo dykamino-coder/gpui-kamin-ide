@@ -60,8 +60,8 @@ export interface Sidecar extends MirrorCursor {
   v: 3
   /** Local mirror size (bytes) at sidecar write — `pos` is the SERVER offset,
    *  so it can't validate the local file. A mirror shorter than this means we
-   *  died mid-write and lost a tail the cursor claims to hold (audit #70 C9).
-   *  Absent on legacy sidecars → skip the check. */
+   *  died mid-write and lost a tail the cursor claims to hold. Absent on legacy
+   *  sidecars → skip the check. */
   size?: number
 }
 

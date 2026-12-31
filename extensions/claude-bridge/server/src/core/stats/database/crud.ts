@@ -119,10 +119,8 @@ export async function clearTelemetryForUser(userName: string): Promise<{ events:
  *  the CLI telemetry older versions stored. Nothing else. */
 export const HISTORY_TABLES = ['requests', 'otel_metrics', 'otel_events'] as const
 
-/** Clear the whole request history in one transaction. Only tables the
- *  current schema has are touched (it dropped the legacy `counters`, whose
- *  DELETE used to fail after `requests` was already gone), and any failure
- *  rolls back every table: no partial clear. */
+/** Clear the whole request history in one transaction: any failure rolls back
+ *  every table. Only tables the current schema has are touched. */
 export async function clearAll(): Promise<void> {
   const d = await getDb()
   await withStatsWrite(

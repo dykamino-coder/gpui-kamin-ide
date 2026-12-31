@@ -26,8 +26,8 @@ export interface EngineNetworkFacts {
   readonly proxyEnv: readonly string[]
   /** Loopback is added to NO_PROXY whenever any proxy variable is set. */
   readonly loopbackNoProxy: boolean
-  /** Bridge's intercepting streaming proxy can stand in front of the CLI. */
-  /** true: a per-session Bridge proxy (Claude); 'shared': the one Bridge engine
+  /** Whether Bridge's intercepting streaming proxy can stand in front of the CLI.
+   *  true: a per-session Bridge proxy (Claude); 'shared': the one Bridge engine
    *  proxy when it runs; false: the engine reaches the upstream proxy itself. */
   readonly interception: boolean | 'shared'
 }

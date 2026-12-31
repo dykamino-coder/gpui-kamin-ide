@@ -109,9 +109,7 @@ const MCP_PREFIX = 'mcp__'
 
 /** `mcp__<server>__<tool>` → `<tool>`. Split on the `__` SEPARATOR, not on the
  *  first underscore, so a server named `my_server` doesn't eat half the tool
- *  name. Shared by both tool-group renderers — it used to be copy-pasted into
- *  each, with the offset written as `MCP_PREFIX.length` in one and a bare `5`
- *  in the other. */
+ *  name. */
 export function prettyToolName(name: string): string {
   const idx = name.indexOf('__', MCP_PREFIX.length)
   return name.startsWith(MCP_PREFIX) && idx > MCP_PREFIX.length ? name.slice(idx + 2) : name

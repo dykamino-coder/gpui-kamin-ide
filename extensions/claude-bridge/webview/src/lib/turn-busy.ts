@@ -1,8 +1,7 @@
 // One answer to "is a turn running in this tab" for every control that shows or
-// stops it: the Stop button, the prompt's placeholder and the Escape key. They
-// used to read the same signals with different defaults, so after a page reload
-// mid-turn (no readiness reported yet) the bar showed Stop while Escape treated
-// the tab as idle and did nothing.
+// stops it: the Stop button, the prompt's placeholder and the Escape key. After
+// a page reload mid-turn no readiness is reported yet, and controls with
+// defaults of their own would disagree.
 import { tabPromptReady } from '../signals/connection'
 import { tabWorking } from '../signals/ui'
 import { tabs } from '../signals/tabs'

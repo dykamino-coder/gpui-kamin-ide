@@ -91,15 +91,10 @@ export function buildToolResultMap(entries: ChatRow[]): ToolResultMap {
 }
 
 /** The tool-result map spans the FULL history and holds the text of every tool
- *  result — on a session full of file reads and greps that is the single largest
- *  structure the chat keeps. It used to be built inside each segment model, so a
- *  session with several compact segments kept up to MAX_ENTRIES copies of the
- *  SAME data, and every structure bump rebuilt it from scratch. A heap sampler
- *  run on a real session showed it as the top named allocation site, tens of MB
- *  per window, with the shared renderer climbing past 4GB and the panels dying
- *  with OUT_OF_MEMORY in a loop.
- *
- *  One map per tab, rebuilt only when that tab's structure actually changes. */
+ *  result: on a session full of file reads and greps the single largest
+ *  structure the chat keeps. One map per tab, not per compact segment, which
+ *  would hold as many copies of the same text; it is rebuilt only when that
+ *  tab's structure actually changes. */
 export interface ToolResultsEntry {
   structureVersion: number
   map: ToolResultMap | undefined

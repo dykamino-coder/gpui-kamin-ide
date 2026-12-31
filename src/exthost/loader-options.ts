@@ -1,6 +1,4 @@
-// Construction contract for ExtensionLoader (extracted from loader.ts, which had
-// outgrown the 250-line ceiling carrying this alongside the loading logic).
-// Types only — no runtime.
+// Construction contract for ExtensionLoader. Types only — no runtime.
 import type { QuickPickItemDto, QuickPickOptionsDto, OpenDialogOptionsDto, SaveDialogOptionsDto } from "../api/types.js"
 import type { Diagnostics } from "./api/diagnostics.js"
 import type { FileDecorations } from "./api/file-decorations.js"

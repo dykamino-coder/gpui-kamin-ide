@@ -1,6 +1,4 @@
-// Boot contract for the ext-host (extracted from index.ts, which had outgrown
-// the 250-line ceiling carrying both the interface and the whole boot body).
-// Types only — no runtime. index.ts re-exports ExtHost, so importers are unchanged.
+// Boot contract for the ext-host. Types only — no runtime.
 import type { Disposable, ExtensionDescriptor, QuickPickItemDto, QuickPickOptionsDto, OpenDialogOptionsDto, SaveDialogOptionsDto, RegistrySnapshot, TreeNodeDto, TreeViewMetaDto, FileDecorationDto } from "../api/types.js"
 import type { DiagnosticDto } from "./api/diagnostics.js"
 import type { CodeActionDto, CodeLensDto, ColorDto, ColorInformationDto, ColorPresentationDto, CompletionResultDto, DocumentHighlightDto, DocumentLinkDto, DocumentSymbolDto, FoldingRangeDto, HoverDto, InlayHintDto, LocationDto, SemanticTokensDto, SignatureHelpDto, TextEditDto, WorkspaceEditDto, WorkspaceSymbolDto } from "./api/language-features.js"
@@ -54,7 +52,6 @@ export interface StartOptions {
   workspaceHost: WorkspaceHost
   /** Extension persistence backing globalState/workspaceState/secrets (B9). */
   storage: StorageHost
-  /** environmentVariableCollection sink — applied to integrated-terminal spawns (#11). */
   /** Disk persistence of open webview panels (WebviewPanelSerializer restore). */
   webviewStore: WebviewStore
   /** Projects + Sessions store backing `require('kaminide')` (Phase 3). */

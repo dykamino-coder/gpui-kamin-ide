@@ -46,7 +46,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
 
   // Notifications go to KaminIDE's SHARED notification UI (not a Bridge-owned
   // toast overlay) — the extension shows them via vscode.window.show*Message.
-  // The webview's own duration rides along (BR-23: it used to be dropped here).
+  // The webview's own duration rides along.
   ipcMain.on("show-notification", (_e: unknown, severity: string, message: string, durationMs?: unknown) => {
     const m = String(message ?? "")
     if (!m) return

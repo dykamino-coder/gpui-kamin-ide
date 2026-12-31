@@ -3,17 +3,16 @@ import { isTranscriptRecord } from '../../shared/jsonl-record'
 // Live tail of one transcript: one open descriptor, one read per pass.
 //
 // The CLI appends records; the watcher learns about it from fs.watch, a hook
-// poke or the safety poll. Each wake-up used to cost stat + open + read +
-// close + stat, five thread-pool round trips per chat per write, which under a
-// burst of 200 streaming chats was a quarter of the server's main thread. A
-// descriptor held for the life of the tail turns the pass into one positional
-// read. The file's metadata is consulted only when that read comes back empty:
-// that is the only moment a truncation or an in-place rewrite is observable
-// at our offset. A replaced path (atomic rename) is reported by fs.watch as a
-// `rename` event, on which the owner calls `close()`; the next pass reopens and
-// compares the identity. Windows refuses to replace a file someone holds open
-// (the CLI's atomic rename would fail), so there the descriptor lives for one
-// pass only.
+// poke or the safety poll. Opening and checking the file on each wake-up is
+// five thread-pool round trips per chat per write: with 200 streaming chats a
+// quarter of the server's main thread. A descriptor held for the life of the
+// tail turns the pass into one positional read. The file's metadata is
+// consulted only when that read comes back empty: that is the only moment a
+// truncation or an in-place rewrite is observable at our offset. A replaced
+// path (atomic rename) is reported by fs.watch as a `rename` event, on which
+// the owner calls `close()`; the next pass reopens and compares the identity.
+// Windows refuses to replace a file someone holds open (the CLI's atomic rename
+// would fail), so there the descriptor lives for one pass only.
 //
 // Records are tagged with their exact byte span (`_pos`/`_posEnd`), the same
 // tags a page or a top-up carries, so a client mirror advances on live records

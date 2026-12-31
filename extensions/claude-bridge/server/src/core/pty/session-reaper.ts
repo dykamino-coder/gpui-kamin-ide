@@ -22,12 +22,11 @@ import { errorText } from '@kamin/bridge-contracts/error-text'
 export const STARTUP_TIMEOUT_MS = 60_000 // kill if stuck starting for 60s
 export const DEFAULT_IDLE_TIMEOUT_MIN = 30 // 30 min default idle timeout
 export const DEFAULT_MAX_LIFETIME_MIN = 1440 // 24h max lifetime
-// Sub-agent idle window. Used to be 2 min, which silently killed sub-
-// agents in the middle of long Bash/Grep tool calls — `lastActivityAt`
-// only updates on MCP send/receive, so a single `npm install` inside a
-// sub-agent looked like dead-air to the reaper. The inflight-MCP guard
-// in `decideReap()` is the primary defence, this window is the upper
-// bound when no MCP call is pending (waiting on the model itself).
+// Sub-agent idle window. `lastActivityAt` only updates on MCP send/receive, so
+// a single long Bash or Grep call inside a sub-agent looks like dead air: 2 min
+// killed such agents. The inflight-MCP guard in `decideReap()` is the primary
+// defence, this window is the upper bound when no MCP call is pending (waiting
+// on the model itself).
 export const SUB_AGENT_IDLE_TIMEOUT_MS = 10 * 60_000 // 10 min
 
 // ---------------------------------------------------------------------------

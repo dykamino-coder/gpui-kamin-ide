@@ -52,8 +52,8 @@ export class JsonlBatcher {
   constructor(private window: WindowPort, private tabId: string) {}
 
   /** The rows from here on replace the ones the views show. `wipe` tells the
-   *  views so together with the first of them, not one batch earlier: the chat
-   *  used to go empty in between. Without a row it goes out alone. */
+   *  views so together with the first of them, not one batch earlier: in
+   *  between the chat would be empty. Without a row it goes out alone. */
   replaceMain(wipe: () => void): void {
     this.clear()
     if (this.muted) { wipe(); return }
@@ -149,18 +149,12 @@ export class JsonlBatcher {
 
   /** Send `entries` in bounded, YIELDING chunks, then run `after`.
    *
-   *  WHY this exists: `replayJsonlToRenderer` used to `webContents.send` the
-   *  ENTIRE cached transcript in ONE ipc, bypassing MAX_ENTRIES_PER_IPC — the
-   *  only jsonl-entries send that did. Measured on a real session: a 46MB frame,
-   *  191ms just to JSON.parse in the renderer; at the 20k cache cap ≈169MB and
-   *  ≈985ms of serialization in ONE uninterruptible task. Prod freeze logs show
-   *  its signature exactly: `lastCh=kamin:webview:post`, `counts=[]` (the
-   *  renderer processed NOTHING — one long task, not a flood) and heap spiking
-   *  to ~105MB against a 27MB baseline.
+   *  A whole cached transcript in one frame blocks the renderer in one task: 46
+   *  MB took 191 ms just to parse, the 20k-row cap is about 169 MB and 985 ms.
    *
-   *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
-   *  caller's trailing sends would overtake the still-draining chunks — so they
-   *  must ride `after`, not the next line of the caller. */
+   *  Because the snapshot yields, whatever the caller sends next would overtake
+   *  the chunks still draining: it must ride `after`, not the next line of the
+   *  caller. */
   drainMainThen(entries: readonly unknown[], after: () => void): void {
     // A previous replay's continuation must not be lost — flush settles it.
     this.flushMain()
@@ -216,8 +210,7 @@ export class JsonlBatcher {
     this.dropWipe()
     this.mainBatch = new EntryQueue()
     if (this.mainTimer) { clearTimeout(this.mainTimer); this.mainTimer = null }
-    // Also kill an in-flight drain: it used to survive `clear()` and only
-    // settled by accident, because each step re-read the (now empty) batch.
+    // Ends a drain in flight too: its next step would read the emptied batch.
     if (this.drainTimer) { clearTimeout(this.drainTimer); this.drainTimer = null }
     // A cleared batch has nothing left to announce — drop the continuation
     // instead of firing it over entries that no longer exist.

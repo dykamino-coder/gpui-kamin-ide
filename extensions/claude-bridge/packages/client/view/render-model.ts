@@ -1,26 +1,21 @@
-// Per-tab cache of the WHOLE chat render model — the heavy merge/group/chain +
-// tool-result map PLUS the visibility pass (interrupt/skip flags,
-// chain-membership filter). WHY a cache keyed on a STRUCTURE version:
+// Per-tab cache of the WHOLE chat render model: the heavy merge/group/chain and
+// tool-result map, and the visibility pass (interrupt/skip flags,
+// chain-membership filter).
 //
-// A live session fires ~30 streaming text deltas/sec. Each used to reassign the
-// entries signal with a fresh array ref, and this whole pipeline re-ran over the
-// ENTIRE active compact segment every time — on a 13k-entry session that O(segment)
-// recompute per frame stalled the shared renderer thread for minutes while the
-// underlying JSONL kept advancing (the huge-session "chat froze mid-answer" bug).
-//
-// Key insight: a streaming TEXT delta changes NOTHING structural — same entries,
-// same order, same message.ids, same tool results, same chain. Only a streaming
-// stub's text grows. So the entire model is INVARIANT across a text delta; only
-// the live stub OBJECTS need re-pointing (the per-rAF flush clones them). We key
-// the cache on a per-tab `structureVersion` (the store bumps it only on a
-// real shape change — add/remove/reorder/merge). While it's unchanged, a stream
-// flush reuses the cached model and patches only the indexed live rows.
-// A structural change (a few times/sec at most — batch append) recomputes fully.
+// A live session gets about 30 text deltas a second. A delta changes nothing
+// structural: same entries, order, message ids, tool results and chain; only a
+// streaming stub's text grows. Recomputing an active segment of 13k entries for
+// each delta would stall the shared renderer thread for minutes. So the cache
+// is keyed on a per-tab `structureVersion`, which the store bumps only on a
+// real change of shape (add/remove/reorder/merge). While it is unchanged, a
+// stream flush reuses the cached model and patches only the indexed live rows
+// (the per-rAF flush clones the stub objects). A structural change comes a few
+// times a second at most and recomputes fully.
 //
 // Correctness rests on: (1) committed entries are immutable (only stubs mutate,
-// in place, text-only); (2) every structural mutation bumps the version
-// (the store's part); (3) the stub patch is provably identical to a full
-// recompute when structure is unchanged.
+// in place, text-only); (2) every structural mutation bumps the version (the
+// store's part); (3) the stub patch is provably identical to a full recompute
+// when structure is unchanged.
 
 import { showInterrupted } from './interrupted-preview.js'
 import type { ChatRow } from './chat-row.js'
@@ -46,7 +41,6 @@ export interface RenderModel {
   /** Merged list after the visibility + interrupt/skip pass — what the viewer
    *  windows (renderCap) and mounts. */
   visibleMerged: ChatRow[]
-  /** Number of drawable system/status rows in `visibleMerged` hidden by the toggle. */
   /** Timing survives invisible CLI interruption markers, without prompt badges. */
   workPauses?: WorkPauses
   /** vnode-cache invalidation key: tool-result revision + interrupt/skip counts. */

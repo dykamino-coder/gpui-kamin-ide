@@ -37,7 +37,7 @@ export class Connections {
   constructor(private readonly host: ConnectionsHost) {}
 
   /** A second caller gets the connect already under way: of two first calls to
-   *  a stopped connector, the later one used to find none and lose its call. */
+   *  a stopped connector, the later one must not find none and lose its call. */
   connect(id: string): Promise<void> {
     if (this.disposed) return Promise.resolve()
     const { servers } = this.host

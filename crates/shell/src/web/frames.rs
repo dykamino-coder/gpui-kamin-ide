@@ -27,8 +27,6 @@ pub(crate) fn resource_counts() -> [Option<usize>; 3] {
 static FRAMES: LazyLock<Mutex<HashMap<String, Frame>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Кадры, вытесненные новыми. Их текстуры живут в атласе gpui, а выбросить их
-/// можно только с потока отрисовки — поэтому копим здесь и чистим на кадре.
 /// Забыть кадр одного вью (закрытие браузера): картинка уходит в вытесненные,
 /// её текстуру атлас отдаст на следующем кадре.
 pub(crate) fn forget_view(id: &str) {
@@ -41,6 +39,8 @@ pub(crate) fn forget_view(id: &str) {
     }
 }
 
+/// Кадры, вытесненные новыми. Их текстуры живут в атласе gpui, а выбросить их
+/// можно только с потока отрисовки — поэтому копим здесь и чистим на кадре.
 static RETIRED: LazyLock<Mutex<Vec<Arc<RenderImage>>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// Отложить выброс текстуры до ближайшего кадра.

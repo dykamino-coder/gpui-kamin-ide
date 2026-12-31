@@ -190,9 +190,9 @@ export async function compactDatabase(): Promise<CompactResult> {
 // far below the 1.7 GB the churn bug produced.
 const COMPACT_THRESHOLD_MB = Number(process.env.OCB_DB_COMPACT_MB || 512)
 // Above this size an active server is warned about, but NOT compacted: the COPY
-// of a multi-GB file holds the exclusive window for minutes, and doing that
-// under live sessions stalled every writer (and used to race them). The file is
-// compacted at the next idle tick instead. Default 2 GB.
+// of a multi-GB file holds the exclusive window for minutes and would stall
+// every writer of the live sessions. The file is compacted at the next idle
+// tick instead. Default 2 GB.
 const COMPACT_HARD_MB = Number(process.env.OCB_DB_COMPACT_HARD_MB || 2048)
 const MAINT_INTERVAL_MS = Number(process.env.OCB_DB_MAINT_INTERVAL_MS || 60 * 60_000) // hourly
 let maintTimer: ReturnType<typeof setInterval> | null = null

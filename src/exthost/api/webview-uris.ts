@@ -1,6 +1,6 @@
-// Resource plumbing for webviews (extracted from webview.ts): the custom-protocol
-// origin they're served from, and how a local file becomes a URL the iframe may
-// load. Pure — no registry state.
+// Resource plumbing for webviews: the custom-protocol origin they're served
+// from, and how a local file becomes a URL the iframe may load. Pure — no
+// registry state.
 import type { URI } from "vscode-uri"
 import { Uri } from "./shared.js"
 

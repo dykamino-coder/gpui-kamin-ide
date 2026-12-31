@@ -1,9 +1,9 @@
 // A page's requests go to the host one at a time, each behind the one before,
 // and every reply it gets is acknowledged on that same line. Reads the first
-// screen does not need (the editor's selection, plugin approvals,
-// the machine id, skills, …) used to fill that line ahead of the chat's own
-// history: they are asked once the chat shows its first rows instead.
-// A page that never draws rows (no tab, a failure) lets them go after a while.
+// screen does not need (the editor's selection, plugin approvals, the machine
+// id, skills, …) would hold up the chat's own history there: they are asked
+// once the chat shows its first rows. A page that never draws rows (no tab, a
+// failure) lets them go after a while.
 
 type Ask = (...args: unknown[]) => Promise<unknown>
 

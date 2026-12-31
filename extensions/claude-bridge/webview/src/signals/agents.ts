@@ -43,10 +43,9 @@ export const tabAgentHistory = signal<Map<string, AgentInfo[]>>(new Map())
 
 export const subagentTileState = signal<AgentTranscripts>(new Map())
 
-/** Release a closed tab's per-tab agent state so the memory of a closed session
- *  is freed (onTabClosed used to drop only `tabs`, leaking the agent tree + the
- *  live-flag entry forever → cumulative growth toward the shared WebView2 OOM).
- *  Transcript slots carry the owning tab and are released with it. */
+/** Release a closed tab's per-tab agent state: the agent tree and the live-flag
+ *  entry would otherwise stay forever. Transcript slots carry the owning tab
+ *  and are released with it. */
 export function clearAgentTabState(tabId: string): void {
   if (tabAgentTrees.value.has(tabId)) {
     cancelAgentTimers(tabAgentTrees.value.get(tabId))
