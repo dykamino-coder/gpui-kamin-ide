@@ -52,5 +52,7 @@ pub fn lookup_any(id: &str) -> Option<(String, String)> {
     if let Some(b) = lookup(id) {
         return Some((b.label.to_string(), b.icon.to_string()));
     }
-    dyn_tool(id).map(|t| (t.label, t.icon))
+    dyn_tool(id)
+        .map(|t| (t.label, t.icon))
+        .or_else(|| crate::activity::dyn_tools::of_last_run(id))
 }

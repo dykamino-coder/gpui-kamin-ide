@@ -3,6 +3,11 @@ import { ipcMain, type IpcMainEvent } from '@kaminide/host-compat'
 import type { TabManager } from '../tab-manager'
 
 export function registerConsoleIpc(tabs: () => TabManager | null): void {
+  ipcMain.on('pty-visible', (event: IpcMainEvent, tabId: unknown, visible: unknown) => {
+    if (event.view && typeof tabId === 'string' && typeof visible === 'boolean')
+      tabs()?.getConnection(tabId)?.console.show(event.view, visible)
+  })
+
   // A view's console has drawn the tab's output up to a mark (null: it no
   // longer draws it). The server holds the CLI for the slowest view.
   ipcMain.on('pty-drawn', (event: IpcMainEvent, tabId: unknown, mark: unknown) => {

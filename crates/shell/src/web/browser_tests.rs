@@ -91,7 +91,7 @@ fn host_audit_external_main_load_and_frame_are_sufficient_without_injected_trans
         .unwrap();
     // A loading renderer is enough here: the real callback supplies the proof.
     navigating(id, token, "https://example.org/");
-    proof(id, token, false, true);
+    painted(id, token, false);
     let mut frame: cef::Frame = (&mut *raw as *mut cef::sys::_cef_frame_t).wrap_result();
     let load = super::super::browser_load::ViewLoad::new(id.into(), token);
     load.on_load_end(None, Some(&mut frame), 200);

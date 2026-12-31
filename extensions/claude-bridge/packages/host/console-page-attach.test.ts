@@ -26,7 +26,10 @@ afterEach(() => { for (const chat of chats.splice(0)) chat.disconnect({ endSessi
 /** A chat whose server keeps its console, and the host its pages attach to. */
 function setup(protocol: object = { consoleReplay: 1 }) {
   const { host: bridge, attach } = pageHostOf({ tabs: {
-    acts: { forgetTerminalView: (view: unknown) => chat.terminalDrawn(view, null) },
+    acts: { forgetTerminalView: (view: unknown, hidden: boolean) => {
+      if (hidden) chat.console.show(view, false)
+      chat.terminalDrawn(view, null)
+    } },
     getConnection: (id: string) => id === 'tab' ? chat : undefined,
     tabListSnapshot: () => ({ tabs: [{ id: 'tab' }], revision: 1 }),
   } })
@@ -41,6 +44,8 @@ function setup(protocol: object = { consoleReplay: 1 }) {
   let ring = '', count = 0
   const requests: string[] = []
   const server = {
+    visibility: [] as Array<[string, boolean]>,
+    restart: () => internal.dispatchMessage({ type: 'session:restarted', sessionId: 'next' }),
     /** The answer waits here until the test lets it go. */
     answers: [] as Array<() => void>,
     print(data: string) {
@@ -52,7 +57,8 @@ function setup(protocol: object = { consoleReplay: 1 }) {
   const socket = {
     readyState: 1, bufferedAmount: 0, removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn(),
     send: (raw: string) => {
-      const { type } = JSON.parse(raw)
+      const { type, sessionId, visible } = JSON.parse(raw)
+      if (type === 'session:console-visible') server.visibility.push([sessionId, visible])
       if (type !== 'session:console-request') return
       requests.push(type)
       const data = ring
@@ -77,7 +83,7 @@ function setup(protocol: object = { consoleReplay: 1 }) {
     const send = (channel: string, ...args: unknown[]) => { void say({ kind: 'send', channel, args }) }
     return { shown, view, send, mount: () => send('pty-attach', 'tab') }
   }
-  return { bridge, chat, server, page }
+  return { bridge, chat, server, page, attach }
 }
 
 it('a page created after the chat attached gets the console as it stands', async () => {
@@ -195,4 +201,49 @@ it('a server without the console request is asked for nothing', () => {
   const { server, page } = setup({})
   page().mount()
   expect(server.requests).toEqual([])
+})
+it('only the first and last viewer count, including across a process change and a page lost without cleanup', () => {
+  const { bridge, server, page } = setup({ consoleVisibility: 1 })
+  const first = page(), other = page()
+  first.send('pty-visible', 'tab', true)
+  other.send('pty-visible', 'tab', true)
+  first.send('pty-visible', 'tab', false)
+  expect(server.visibility).toEqual([['live', true]])
+  server.restart()
+  bridge.setWebviewVisible(other.view as never, false)
+  other.send('pty-visible', 'tab', true)
+  expect(server.visibility).toEqual([['live', true], ['next', true], ['next', false]])
+})
+
+it('does not send visibility to a server without the capability', () => {
+  const { server, page } = setup()
+  const first = page()
+  first.send('pty-visible', 'tab', true)
+  first.send('pty-visible', 'tab', false)
+  expect(server.visibility).toEqual([])
+})
+
+it('a browser disconnect ends only its own look, even with a console cached in a different tab', async () => {
+  const { attach, server } = setup({ consoleVisibility: 1 })
+  const a = attach('chat', { shell: true }), b = attach('chat', { shell: true })
+  const visible = { kind: 'send', channel: 'pty-visible', args: ['tab', true] }
+  await a.say(visible)
+  await b.say(visible)
+  await a.say({ kind: 'send', channel: 'pty-drawn', args: ['tab', null] })
+  b.dispose()
+  expect(server.visibility).toEqual([['live', true]])
+  a.dispose()
+  expect(server.visibility).toEqual([['live', true], ['live', false]])
+})
+
+it('a Zen page can release its former console after rebinding but cannot claim it again', async () => {
+  const { attach, server } = setup({ consoleVisibility: 1 })
+  let id = 'tab'
+  const zen = attach('chat', { one: { chat: () => id } })
+  const report = (seen: boolean) => zen.say({ kind: 'send', channel: 'pty-visible', args: ['tab', seen] })
+  await report(true)
+  id = 'other'
+  await report(false)
+  await report(true)
+  expect(server.visibility).toEqual([['live', true], ['live', false]])
 })

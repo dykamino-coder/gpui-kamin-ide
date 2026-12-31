@@ -98,14 +98,21 @@ pub(crate) fn ui_icon(name: &str, side: f32) -> gpui::Svg {
         .size(gpui::px(side))
 }
 
+/// The shield on a dark and on a light ground.
+const MARKS: [&str; 2] = ["icons/shield-dark.svg", "icons/shield-light.svg"];
+
+/// Read ahead of the first frame, which would have an empty corner without it.
+pub(crate) fn prepare_mark(cx: &mut gpui::App) {
+    for path in MARKS {
+        let _ = cx.fetch_asset::<gpui::ImgResourceLoader>(&gpui::Resource::Embedded(path.into()));
+    }
+}
+
 /// The shield of the program, `side` high: white on dark, blue on light.
 pub(crate) fn mark(side: f32) -> gpui::Img {
-    let path = if kamin_theme::current_is_light() {
-        "icons/shield-light.svg"
-    } else {
-        "icons/shield-dark.svg"
-    };
-    gpui::img(path).h(px(side)).w(px(side * 80.0 / 92.0))
+    gpui::img(MARKS[usize::from(kamin_theme::current_is_light())])
+        .h(px(side))
+        .w(px(side * 80.0 / 92.0))
 }
 
 #[cfg(test)]

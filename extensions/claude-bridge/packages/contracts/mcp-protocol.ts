@@ -16,6 +16,30 @@ import type {
 // Client → server frames: client-frames.ts.
 export type { ClientMessage } from './client-frames'
 
+interface SessionDetails {
+  /** The session wire both sides speak (the client's WIRE.session or lower); absent: 1. */
+  wire?: number
+  sessionEndProtocol?: 1
+  /** Answers session:console-request. */
+  consoleReplay?: 1
+  /** Understands session:console-visible for this process. */
+  consoleVisibility?: 1
+  /** Newest submission format the server reads. */
+  submissionWire?: number
+  /** Elicitation relay version the server speaks (CLIENT_ELICITATION_FEATURE). */
+  clientElicitation?: number
+  /** Largest input the server takes in one frame. */
+  inputBytes?: number
+  codexCollaboration?: TabInfo['codexCollaboration']
+  mcpTaskOwner?: string
+  resumeNotFound?: boolean
+  sessionId: string
+  effort?: string | null
+  model?: string | null
+  settingsDir?: string
+  engine?: AgentEngine
+}
+
 // Server → VSIX bridge host
 export type ServerMessage =
   | {
@@ -73,48 +97,16 @@ export type ServerMessage =
       sessionId: string
       codexCollaboration: NonNullable<TabInfo['codexCollaboration']>
     }
-  | {
+  | (SessionDetails & {
       type: 'session:created'
-      /** The session wire both sides speak (the client's WIRE.session or lower); absent: 1. */
-      wire?: number
-      sessionEndProtocol?: 1; consoleReplay?: 1 // the server answers session:console-request
-      /** Newest submission format the server reads. */
-      submissionWire?: number
-      /** Elicitation relay version the server speaks (CLIENT_ELICITATION_FEATURE). */
-      clientElicitation?: number
-      /** Largest input the server takes in one frame. */
-      inputBytes?: number
-      codexCollaboration?: TabInfo['codexCollaboration']
-      mcpTaskOwner?: string
-      resumeNotFound?: boolean
-      sessionId: string
-      effort?: string | null
-      model?: string | null
-      settingsDir?: string
-      engine?: AgentEngine
       /** The requested engine is signed out; this chat runs the other one. */
       engineNotice?: string
       reattached?: boolean
       /** History now; CLI starts after `session:config-ready`, announced by `session:started`. */
       cliPending?: boolean
-    }
+    })
   /** The CLI of a `cliPending` session runs (same session, same transcript). */
-  | {
-      type: 'session:started'
-      wire?: number
-      sessionEndProtocol?: 1; consoleReplay?: 1
-      submissionWire?: number
-      clientElicitation?: number
-      inputBytes?: number
-      codexCollaboration?: TabInfo['codexCollaboration']
-      mcpTaskOwner?: string
-      resumeNotFound?: boolean
-      sessionId: string
-      effort?: string | null
-      model?: string | null
-      settingsDir?: string
-      engine?: AgentEngine
-    }
+  | (SessionDetails & { type: 'session:started' })
   | ({ type: 'agent:preferences' } & AgentPreferencesPayload)
   | ({ type: 'codex:models' } & CodexModelsPayload)
   | ({ type: 'engine:models' } & EngineModelsPayload)

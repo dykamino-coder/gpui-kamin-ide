@@ -1,49 +1,57 @@
-//! The place of the waiting window among the monitors there are now.
+//! The notice borrows the last position without seeding the layout cache.
+//! The preceding process may still be finishing its last write.
 
-use super::place;
-use windows::Win32::Foundation::{POINT, RECT};
-use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::UI::HiDpi::GetDpiForSystem;
+use serde_json::Value;
+use std::sync::mpsc;
+use std::time::Duration;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Where the program was left; its monitor may be gone.
-pub(super) unsafe fn stand(saved: Option<&serde_json::Value>) -> (i32, i32, i32, i32, bool) {
-    let saved = saved.and_then(place::saved);
-    unsafe {
-        if let Some(([x, y, w, h], maximized)) = saved {
-            let middle = POINT {
-                x: x + w / 2,
-                y: y + h / 2,
-            };
-            let screen = MonitorFromPoint(middle, MONITOR_DEFAULTTONULL);
-            if !screen.is_invalid() {
-                if maximized && let Some(work) = work_of(screen) {
-                    let (w, h) = (work.right - work.left, work.bottom - work.top);
-                    return (work.left, work.top, w, h, true);
-                }
-                return (x, y, w, h, maximized);
-            }
-        }
-        let main = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let work = work_of(main).unwrap_or(RECT {
-            right: 1280,
-            bottom: 800,
-            ..Default::default()
+pub(super) fn layout() -> Value {
+    if crate::shutdown::owner().is_some() {
+        return crate::layout_store::on_disk();
+    }
+    // A blocked disk must not keep the notice from appearing.
+    let (send, read) = mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("waiting-place".into())
+        .spawn(move || {
+            let _ = send.send(crate::layout_store::on_disk());
         });
-        let scale = GetDpiForSystem() as f32 / 96.0;
-        let size = |units: f32, most: i32| ((units * scale) as i32).min(most);
-        let w = size(kamin_metrics::WINDOW_DEFAULT_WIDTH, work.right - work.left);
-        let h = size(kamin_metrics::WINDOW_DEFAULT_HEIGHT, work.bottom - work.top);
-        let x = work.left + (work.right - work.left - w) / 2;
-        (x, work.top + (work.bottom - work.top - h) / 2, w, h, false)
+    read.recv_timeout(Duration::from_millis(80))
+        .unwrap_or_default()
+}
+
+pub(super) fn show(hwnd: HWND, layout: &Value) {
+    let place = gpui_windows::FirstFrame::placement(
+        hwnd,
+        crate::startup::instrumentation().scale_factor,
+        |screens, work| crate::window_place::choose(&layout["windowBounds"], screens, work),
+    );
+    // SAFETY: the calling thread owns this newly created window.
+    unsafe {
+        if let Ok(place) = place
+            && SetWindowPlacement(hwnd, &place).is_ok()
+        {
+            return;
+        }
+        let _ = ShowWindow(hwnd, SW_SHOW);
     }
 }
 
-unsafe fn work_of(screen: HMONITOR) -> Option<RECT> {
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    unsafe { GetMonitorInfoW(screen, &mut info) }
-        .as_bool()
-        .then_some(info.rcWork)
+/// Like the main window, draw through the caption but keep Windows' resize
+/// margins. When maximized, all four margins lie beyond the work area.
+pub(super) unsafe fn client(hwnd: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: WM_NCCALCSIZE with nonzero wParam supplies NCCALCSIZE_PARAMS.
+    unsafe {
+        let params = l.0 as *mut NCCALCSIZE_PARAMS;
+        let before = (*params).rgrc[0];
+        let result = DefWindowProcW(hwnd, WM_NCCALCSIZE, w, l);
+        let rect = &mut (*params).rgrc[0];
+        rect.top = before.top;
+        if IsZoomed(hwnd).as_bool() {
+            rect.top += rect.left - before.left;
+        }
+        result
+    }
 }

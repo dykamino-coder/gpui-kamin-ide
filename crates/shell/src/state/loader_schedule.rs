@@ -1,4 +1,4 @@
-//! Ограниченная retry-политика провайдера; прогресс не требует display frames.
+//! Provider backoff and first-frame wait without display-rate polling.
 
 use super::loader_cover::CoverFrame;
 use crate::web::PanelLoad;
@@ -43,6 +43,14 @@ impl PanelCover {
         }
     }
 
+    /// After the reason appears, callbacks and the recovery deadlines own
+    /// the wait. Only an untracked view still needs the shell timeout.
+    pub(super) fn needs_tick(&self, frame: CoverFrame, now: Instant) -> bool {
+        matches!(frame, CoverFrame::Quiet | CoverFrame::Shown)
+            && (self.untracked_since.is_some()
+                || self.waited(now).as_secs() < crate::ui::webview_skeleton::EXPLAIN_AFTER_S)
+    }
+
     pub(super) fn waits_since(&self) -> Option<Instant> {
         self.waits_since
     }
@@ -52,18 +60,40 @@ impl PanelCover {
             .map_or(Duration::ZERO, |since| now.duration_since(since))
     }
 }
+pub(super) const RARE: Duration = Duration::from_secs(60);
 pub(super) const TICK: Duration = Duration::from_millis(250);
 
+pub(super) fn interval(tries: u32) -> Duration {
+    if tries >= 45 {
+        RARE
+    } else {
+        Duration::from_millis((350.0_f32 * 1.5_f32.powi(tries as i32)).min(3000.0) as u64)
+    }
+}
+
 pub(super) fn should_retry(tries: u32, elapsed: Option<Duration>) -> bool {
-    tries < 45 && elapsed.is_none_or(|elapsed| {
-        elapsed
-            >= Duration::from_millis((350.0_f32 * 1.5_f32.powi(tries as i32)).min(3000.0) as u64)
-    })
+    elapsed.map_or(tries < 45, |age| age >= interval(tries))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn waiting_becomes_stationary_and_wakes_only_for_a_due_retry() {
+        let mut panel = PanelCover::default();
+        let start = Instant::now();
+        let frame = panel.frame(PanelLoad::Loading, start);
+        assert!(panel.needs_tick(frame, start));
+        let now = start + Duration::from_secs(5);
+        let frame = panel.frame(PanelLoad::Loading, now);
+        assert!(!panel.needs_tick(frame, now));
+        let frame = panel.frame(PanelLoad::Untracked, now);
+        assert!(panel.needs_tick(frame, now));
+        let frame = panel.frame(PanelLoad::Failed, now);
+        assert!(!panel.needs_tick(frame, now));
+        assert_eq!(interval(45), RARE);
+        assert_eq!(interval(46), RARE);
+    }
     #[test]
     fn stationary_loader_retries_to_exhaustion_with_only_bounded_ticks() {
         let mut tries = 0;
@@ -81,7 +111,8 @@ mod tests {
                 "retry budget must terminate without animated frames"
             );
         }
-        assert!(!should_retry(tries, Some(Duration::from_secs(600))));
+        assert!(!should_retry(tries, Some(RARE - TICK)));
+        assert!(should_retry(tries, Some(RARE)));
         assert!(
             should_retry(0, None),
             "Retry resets the budget and sends immediately"

@@ -1,11 +1,4 @@
-//! Скелет загрузки вебвью-панели и терминальная ошибка загрузки.
-//!
-//! Визуал скелета = ЕДИНЫЙ брендовый лоадер (`chat_switch_skeleton::
-//! waiting_sign`): раньше здесь жил собственный шиммер-скелет строк — светлее
-//! фоном, с прямыми углами и без отступов, «какая-то своя особенная загрузка»
-//! рядом с брендовой шторкой чата. Теперь загрузка везде выглядит одинаково;
-//! от старого остались только подпись ожидания (после трёх секунд — какой
-//! ретрай идёт) и карточка ошибки с Retry.
+//! One waiting sign for the panel, followed by a reason or a retry.
 
 use crate::events::TermEvent;
 use crate::ui::activate::Activate;
@@ -22,7 +15,7 @@ use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
 /// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
-const EXPLAIN_AFTER_S: u64 = 3;
+pub(crate) const EXPLAIN_AFTER_S: u64 = 3;
 
 fn card(p: &'static Palette) -> gpui::Div {
     super::webview_body::panel_overlay().child(crate::backdrop::panel_ground(p))
@@ -36,34 +29,44 @@ pub fn skeleton(view: &str, waited: Duration, attempts: u32, p: &'static Palette
         return card.into_any_element();
     }
     let seconds = waited.as_secs();
-    let note = (attempts > 0 && seconds >= EXPLAIN_AFTER_S).then(|| {
-        let again = if attempts > 1 {
-            format!(" · attempt {attempts}")
-        } else {
-            String::new()
-        };
-        format!("Waiting for the extension host to open this panel · {seconds}s{again}")
+    let note = (seconds >= EXPLAIN_AFTER_S).then_some(if attempts == 0 {
+        "Waiting for the page to display"
+    } else {
+        "Waiting for the extension host to open this panel"
     });
-    card.child(crate::ui::chat_switch_skeleton::waiting_sign(view, p))
-        .when_some(note, |card, note| {
-            card.child(
-                div()
-                    .absolute()
-                    .bottom(px(m::SPACE_3))
-                    .w_full()
-                    .text_center()
-                    .text_size(px(m::FS_XS))
-                    .text_color(rgba(p.text_disabled))
-                    .child(note),
-            )
-        })
-        .into_any_element()
+    card.child(super::chat_switch_skeleton::page_sign(
+        view,
+        note.is_none(),
+        p,
+    ))
+    .when_some(note, |card, note| {
+        card.child(
+            div()
+                .absolute()
+                .bottom(px(m::SPACE_3))
+                .w_full()
+                .text_center()
+                .text_size(px(m::FS_XS))
+                .text_color(rgba(p.text_disabled))
+                .child(note),
+        )
+    })
+    .into_any_element()
 }
-/// Терминальное состояние: бюджет resolve исчерпан.
+pub(crate) fn page_error(id: &str, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
+    error_card(
+        "This page didn't start",
+        "KaminADE will try again. Retry reloads this page now.",
+        ShellEvent::Term(TermEvent::RetryView(id.to_string())),
+        tx,
+        p,
+    )
+}
+
 pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     error_card(
         "This panel didn't load",
-        "The extension host may still be starting up.",
+        "Waiting for the extension host. Retry asks for the panel now.",
         ShellEvent::Term(TermEvent::RetryView(view_id.to_string())),
         tx,
         p,

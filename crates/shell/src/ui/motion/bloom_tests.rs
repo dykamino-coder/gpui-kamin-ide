@@ -116,3 +116,17 @@ fn its_shadow_lies_around_what_is_seen() {
     assert!(frame.size.height < covers.size.height);
     assert!(covers.left() <= ink.left() && covers.bottom() >= ink.bottom());
 }
+
+#[test]
+fn opening_is_visible_on_the_first_paint_and_layout_cannot_step_it_twice() {
+    let mut state = opening(0.0);
+    assert!(state.begin());
+    let first = state.x.at;
+    assert!(first > 0.0 && first < 1.0);
+    assert!(!state.begin());
+    assert_eq!(state.x.at, first);
+    let mut immediate = opening(1.0);
+    immediate.open = true;
+    assert!(!immediate.begin());
+    assert_eq!(immediate.x.at, 1.0);
+}

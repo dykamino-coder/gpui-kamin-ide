@@ -15,6 +15,8 @@ import type {
 import type { AgentEngine } from './engine-description.js'
 import type { TransferFrame } from './client-frames-transfer.js'
 
+import type { ConsoleFrame } from './console-frames.js'
+export type { SessionDrawnFrame, SessionConsoleRequestFrame } from './console-frames.js'
 export type { SessionCreateMessage }
 
 /** What the client reports for each post hook it ran, so no engine runs it again (contracts hook-decision.ts re-exports it). */
@@ -43,17 +45,6 @@ export interface SessionResizeFrame {
   type: 'session:resize'
   cols: number
   rows: number
-}
-
-/** The client's console drew the output up to `total` (the server's running count of this connection). */
-export interface SessionDrawnFrame {
-  type: 'session:drawn'
-  total: number
-}
-
-/** A page draws this console and lacks what it printed before (answered by a `session:output` with `screen`). */
-export interface SessionConsoleRequestFrame {
-  type: 'session:console-request'
 }
 
 /** Client explicitly ends the session (Disconnect button / tab close). Unlike a
@@ -192,8 +183,7 @@ export type ClientMessage =
   | SessionInputFrame
   | SessionInterruptFrame
   | SessionResizeFrame
-  | SessionDrawnFrame
-  | SessionConsoleRequestFrame
+  | ConsoleFrame
   | SessionConfigReadyFrame
   | SessionChangeEffortFrame
   | SessionChangeModelFrame

@@ -169,7 +169,8 @@ export function registerHibernationHandle(handle: HibernationHandle) {
       handle.pluginWait?.(session.id, blocked)
     }
     if (!pending && config.idleMs <= 0) return
-    const due = config.idleMs > 0 && now - session.lastActivityAt.getTime() >= idleMs
+    if (!pending && session.consoleVisible) return
+    const due = !session.consoleVisible && config.idleMs > 0 && now - session.lastActivityAt.getTime() >= idleMs
     if (!blocker) sleep({ handle, session }, !due ? 'plugin-change' : pressure ? 'capacity' : 'idle')
     else if (blocker === 'recent') return session.lastActivityAt.getTime() + idleMs
     else if (blocker === 'scheduled-wakeup') return session.scheduledWakeupAt! + SCHEDULED_WAKEUP_MARGIN_MS
@@ -196,7 +197,8 @@ function candidates(now: number, minIdleMs: number): Candidate[] {
   for (const handle of handles) {
     const id = handle.awakeSessionId()
     const session = id ? sessions.get(id) : undefined
-    if (session && !hibernationBlocker(session, now, minIdleMs)) out.push({ handle, session })
+    if (session && !session.consoleVisible && !hibernationBlocker(session, now, minIdleMs))
+      out.push({ handle, session })
   }
   return out.sort((a, b) => a.session.lastActivityAt.getTime() - b.session.lastActivityAt.getTime())
 }
@@ -231,13 +233,6 @@ export function makeRoomForOneMore(now = Date.now(), config = hibernationConfig(
     if (!runsNoCli(candidate.session) && sleep(candidate, 'capacity') && --excess <= 0) return
   }
 }
-
-// A CLI start costs about a second of CPU. Twenty chats woken at once would
-// all take several seconds; a bounded pool lets the first ones through fast.
-// A wake for a message someone already sent goes before a warm-up (the user
-// is typing in a sleeping chat), and warm-ups never take the last slot, so a
-// burst of them cannot hold up a waiting message. A queued warm-up whose
-// message arrives is promoted in place (`ticket.urgent = true`).
 
 export { promoteWake, wakePoolState, type WakeTicket } from './session-wake-pool'
 import { acquireWakeSlot as acquireSlot, type WakeTicket } from './session-wake-pool'

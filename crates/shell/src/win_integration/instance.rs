@@ -14,7 +14,11 @@ enum Listener {
     Closing,
 }
 
-static MINE: Mutex<Listener> = Mutex::new(Listener::Starting);
+/// A program has one. A test has its own: any other one that closes a window
+/// would close this too.
+struct Mine(Mutex<Listener>);
+
+static MINE: Mine = Mine::new();
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Running {
@@ -27,25 +31,43 @@ fn path() -> PathBuf {
     crate::host_link::data_dirs().1.join("running.json")
 }
 
+impl Mine {
+    const fn new() -> Self {
+        Self(Mutex::new(Listener::Starting))
+    }
+
+    fn publish(&self, port: u16, path: &Path) {
+        let pid = std::process::id();
+        let key = {
+            let mut mine = self.0.lock().unwrap();
+            match &*mine {
+                Listener::Closing => return,
+                Listener::Listening(key) => key.clone(),
+                Listener::Starting => {
+                    let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+                    let key = format!("{pid}-{}", now.as_nanos());
+                    *mine = Listener::Listening(key.clone());
+                    key
+                }
+            }
+        };
+        if let Err(error) = write(path, &Running { pid, port, key }) {
+            eprintln!("[launch] a second start cannot find this window: {error}");
+        }
+    }
+
+    fn withdraw(&self) {
+        *self.0.lock().unwrap() = Listener::Closing;
+    }
+
+    fn takes(&self, key: Option<&str>) -> bool {
+        matches!(&*self.0.lock().unwrap(), Listener::Listening(ours) if Some(ours.as_str()) == key)
+    }
+}
+
 /// This program listens on `port`. A later call only moves it to another port.
 pub(crate) fn publish(port: u16) {
-    let pid = std::process::id();
-    let key = {
-        let mut mine = MINE.lock().unwrap();
-        match &*mine {
-            Listener::Closing => return,
-            Listener::Listening(key) => key.clone(),
-            Listener::Starting => {
-                let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
-                let key = format!("{pid}-{}", now.as_nanos());
-                *mine = Listener::Listening(key.clone());
-                key
-            }
-        }
-    };
-    if let Err(error) = write(&path(), &Running { pid, port, key }) {
-        eprintln!("[launch] a second start cannot find this window: {error}");
-    }
+    MINE.publish(port, &path());
 }
 
 fn write(path: &Path, it: &Running) -> std::io::Result<()> {
@@ -58,12 +80,12 @@ fn write(path: &Path, it: &Running) -> std::io::Result<()> {
 
 /// The window closes: a launch belongs to the next program.
 pub(crate) fn withdraw() {
-    *MINE.lock().unwrap() = Listener::Closing;
+    MINE.withdraw();
 }
 
 /// Whether a launch was meant for this program, and it still takes one.
 pub(crate) fn takes(key: Option<&str>) -> bool {
-    matches!(&*MINE.lock().unwrap(), Listener::Listening(ours) if Some(ours.as_str()) == key)
+    MINE.takes(key)
 }
 
 /// What the last program with this profile wrote. It may have ended since.
@@ -101,13 +123,17 @@ mod tests {
 
     #[test]
     fn a_closing_program_takes_no_launch() {
-        publish(1);
-        let key = last().unwrap().key;
-        assert!(takes(Some(&key)));
-        assert!(!takes(Some("another")) && !takes(None));
-        withdraw();
-        publish(2);
-        assert!(!takes(Some(&key)) && !takes(None));
-        assert!(matches!(*MINE.lock().unwrap(), Listener::Closing));
+        let path = crate::test_temp::dir("closing").join("running.json");
+        let mine = Mine::new();
+        mine.publish(1, &path);
+        let first = read(&path).unwrap();
+        let key = first.key.as_str();
+        assert!(mine.takes(Some(key)));
+        assert!(!mine.takes(Some("another")) && !mine.takes(None));
+        mine.withdraw();
+        mine.publish(2, &path);
+        assert!(!mine.takes(Some(key)) && !mine.takes(None));
+        assert!(matches!(*mine.0.lock().unwrap(), Listener::Closing));
+        assert_eq!(read(&path), Some(first), "a late listener writes nothing");
     }
 }

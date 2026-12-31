@@ -122,7 +122,10 @@ export class TabActs {
   }
 
   /** `view` draws no console any more (gone, hidden or refusing delivery). */
-  forgetTerminalView(view: unknown): void {
-    for (const { connection } of this.open.byId.values()) connection.terminalDrawn(view, null)
+  forgetTerminalView(view: unknown, hidden = false): void {
+    for (const { connection } of this.open.byId.values()) {
+      if (hidden) connection.console.show(view, false)
+      connection.terminalDrawn(view, null)
+    }
   }
 }
