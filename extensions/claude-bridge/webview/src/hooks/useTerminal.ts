@@ -9,6 +9,7 @@ import '@kamin/bridge-ui/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { consoleClipboard } from '../lib/clipboard'
+import { rememberWriter } from '../lib/chat-focus'
 import { askHost } from '../lib/page-shown'
 import { useBridge } from './useBridge'
 import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
@@ -124,6 +125,14 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     const leaveFont = followConsoleFont(terminal, document.fonts, () => {
       // A hidden console is fitted when it is shown.
       if (container.clientWidth > 0 && container.clientHeight > 0) fitAddon.fit()
+    })
+
+    // xterm consumes printable keys itself, sometimes without a DOM input.
+    // Its automatic replies also produce onData and must not count as typing.
+    terminal.onKey?.(({ key }) => {
+      if (key && !/[\x00-\x1f\x7f]/.test(key) && container.hasAttribute('data-chat-console')) {
+        rememberWriter(tabId, false)
+      }
     })
 
     // Forward terminal input to server. The terminal also answers the CLI by itself.

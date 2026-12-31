@@ -78,6 +78,7 @@ impl RootView {
         let Some(name) = known.filter(|s| s.id == id).map(|s| s.name.clone()).next() else {
             return;
         };
+        self.resume_session_after_close();
         self.present_modal(Modal {
             title: "Rename session".into(),
             prompt: Some(name),
@@ -88,9 +89,7 @@ impl RootView {
 
     /// The field closes by a key: the keyboard goes back to where it was.
     pub(crate) fn leave_rename(&mut self, id: &str) {
-        if self.zen_shown() {
-            self.zen_renamed();
-        } else {
+        if self.session_select.keys.from_row || !self.resume_session_after_close() {
             self.modal_focus_return = Some(format!("srow:{id}"));
         }
     }
