@@ -1,22 +1,23 @@
-// The interruption is complete without these words. Never choose a parent,
-// change Retry, touch the journal or withhold a stream on their account.
 import fs from 'node:fs'
 import { isUtf8 } from 'node:buffer'
 import { hash } from 'node:crypto'
 import { isInterruptUserEntry, isPromptRow, type ChatRow } from '@kamin/bridge-client/chat-view'
-import { readRange } from '../conversation/log-lines'
+import { warnLog } from '../logging'
+import { offChain } from '../conversation/log-read'
+import { readRange, withLog } from '../conversation/log-lines'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
 const LIMIT = 16 * 1024 * 1024
 type Proof = { key: string; size: number; digest: string }
-export type Origin = {
+const TAIL = 256 * 1024
+type Question = Proof & {
   file: string
   question: string
   stamp: string
-  prompt: string
   matches(message: unknown): boolean
 }
+export type Origin = Question | { reason: string }
 type Preview = NonNullable<ChatRow['interruptedPreview']>
 type Saved = JsonlEntry & { proof?: Proof; interruptedPreview?: Preview }
 
@@ -42,94 +43,127 @@ function userText(message: unknown): string | undefined {
   if (words.length === 1) return words[0].text
 }
 
-/** Only read the end on the streaming path. A failed first look is final. */
-export function questionAtDispatch(session: PtySession): Origin | undefined {
+// Freeze the part we read at dispatch. On shutdown the CLI will often have
+// appended attachments, accounting and mode changes to this same question.
+function currentQuestion(file: string, fd: number): Origin {
+  const stat = fs.fstatSync(fd, { bigint: true })
+  const size = Number(stat.size)
+  if (!size || size > LIMIT) return { reason: 'journal-size' }
+  const from = Math.max(0, size - TAIL)
+  const tail = readRange(fd, from, size)
+  if (tail.length !== size - from || tail.at(-1) !== 10) return { reason: 'unfinished-journal' }
+  let end = tail.length
+  while (end > 1) {
+    const start = tail.lastIndexOf(10, end - 2) + 1
+    if (!start && from) break
+    const line = tail.toString('utf8', start, end)
+    end = start
+    if (!line.trim()) continue
+    const row: ChatRow = JSON.parse(line)
+    if (row.type === 'assistant') return { reason: 'assistant-present' }
+    if (!isPromptRow(row)) continue
+    const text = userText(row.message)
+    if (row.type !== 'user' || !row.uuid || isInterruptUserEntry(row) || row.isSidechain || !text)
+      return { reason: 'unsupported-question' }
+    if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return { reason: 'journal-changing' }
+    return {
+      file,
+      question: row.uuid,
+      key: identity(stat),
+      stamp: stamp(stat),
+      size,
+      digest: hash('sha256', tail),
+      matches: (message) => userText(message) === text,
+    }
+  }
+  return { reason: 'no-question-in-tail' }
+}
+
+export function questionAtDispatch(session: PtySession): Origin {
   try {
     const file = session.jsonlWatcher?.getFilePath()
-    if (!file) return
-    const fd = fs.openSync(file, 'r')
-    try {
-      const before = fs.fstatSync(fd, { bigint: true })
-      const size = Number(before.size)
-      if (!size || size > LIMIT) return
-      const from = Math.max(0, size - 256 * 1024)
-      const tail = readRange(fd, from, size)
-      if (tail.length !== size - from || tail.at(-1) !== 10) return
-      const start = tail.lastIndexOf(10, -2) + 1
-      if (!start && from) return
-      const row: ChatRow = JSON.parse(tail.toString('utf8', start))
-      if (row.type !== 'user' || !row.uuid || !isPromptRow(row) || isInterruptUserEntry(row) || row.isSidechain) return
-      const text = userText(row.message)
-      if (!text || stamp(before) !== stamp(fs.fstatSync(fd, { bigint: true }))) return
-      return {
-        file,
-        question: row.uuid,
-        stamp: stamp(before),
-        prompt: hash('sha256', tail.subarray(start)),
-        matches: (message) => userText(message) === text,
-      }
-    } finally {
-      fs.closeSync(fd)
-    }
+    if (!file) return { reason: 'no-journal' }
+    return withLog(file, (fd) => currentQuestion(file, fd))
   } catch {
-    return
+    return { reason: 'journal-unreadable' }
   }
 }
 
-/** At disconnect the prompt must still be the notice's own parent. On
- * reopening allow later turns after the identical prefix, but never reuse
- * an answer id from anywhere in the file, even on an older branch. */
-function verify(file: string, preview: Preview, expected: Origin | Proof): Proof | undefined {
+export function bindRequest(origin: Origin, message: unknown): Origin {
+  return 'reason' in origin || origin.matches(message) ? origin : { reason: 'request-mismatch' }
+}
+
+type Held = Question & Preview & { streamParent?: string | null }
+
+// The first new human prompt ends this turn. At shutdown it would mean
+// a stale stream; on replay it just bounds the search for an official reply.
+function checkTurn(bytes: Buffer, preview: Preview, held?: Held): string | undefined {
+  const chain = new Set<string>()
+  let nextTurn = false
+  for (const line of bytes.toString('utf8').split('\n')) {
+    if (!line.trim()) continue
+    const row: ChatRow = JSON.parse(line)
+    if (!row?.type) return 'invalid-row'
+    if (row.message?.id === preview.id) return 'answer-id-present'
+    if (row.uuid === preview.question) {
+      if (chain.size || !isPromptRow(row)) return 'invalid-question'
+      chain.add(row.uuid)
+      continue
+    }
+    // An old retry of an identical question would also match the request.
+    if (held && row.type === 'user' && held.matches(row.message)) return 'ambiguous-question'
+    if (!chain.size || nextTurn) continue
+    if (isPromptRow(row)) {
+      if (held) return 'new-question'
+      nextTurn = true
+    } else if (row.type === 'assistant') return 'assistant-present'
+    else if (held && row.uuid && !offChain(row)) {
+      if (!row.parentUuid || !chain.has(row.parentUuid) || chain.has(row.uuid)) return 'unrelated-row'
+      chain.add(row.uuid)
+    }
+  }
+  if (!chain.size) return 'missing-question'
+  if (held?.streamParent && !chain.has(held.streamParent)) return 'unrelated-stream'
+}
+
+// At shutdown prove that the read tail is intact and seal the whole prefix.
+// Later turns can follow that prefix, but an official answer id wins anywhere.
+function verify(file: string, preview: Preview, expected: Held | Proof): Proof | string {
   try {
-    const fd = fs.openSync(file, 'r')
-    try {
+    return withLog(file, (fd) => {
       const stat = fs.fstatSync(fd, { bigint: true })
       const key = identity(stat)
       const end = Number(stat.size)
-      const size = 'stamp' in expected ? end : expected.size
-      if (!size || size > end || end > LIMIT || !preview.id) return
-      if ('stamp' in expected ? stamp(stat) !== expected.stamp : key !== expected.key) return
+      const held = 'matches' in expected ? expected : undefined
+      const { size } = expected
+      if (!size || size > end || end > LIMIT || !preview.id) return 'journal-or-preview-size'
+      if (key !== expected.key || (held && end === size && stamp(stat) !== held.stamp)) return 'journal-changed'
       const bytes = readRange(fd, 0, end)
-      if (bytes.length !== end || bytes.at(-1) !== 10 || !isUtf8(bytes)) return
-      const digest = hash('sha256', bytes.subarray(0, size))
-      if ('stamp' in expected) {
-        if (hash('sha256', bytes.subarray(bytes.lastIndexOf(10, -2) + 1)) !== expected.prompt) return
-      } else if (digest !== expected.digest) return
-      let seen = false
-      let nextTurn = false
-      for (const line of bytes.toString('utf8').split('\n')) {
-        if (!line.trim()) continue
-        const row: ChatRow = JSON.parse(line)
-        if (!row?.type || row.message?.id === preview.id) return
-        // An old retry of an identical question would also match the request.
-        if (
-          'matches' in expected &&
-          row.type === 'user' &&
-          row.uuid !== preview.question &&
-          expected.matches(row.message)
-        )
-          return
-        if (row.uuid === preview.question) {
-          if (seen || !isPromptRow(row)) return
-          seen = true
-        } else if (seen && isPromptRow(row)) nextTurn = true
-        else if (seen && !nextTurn && row.type === 'assistant') return
-      }
-      if (seen && stamp(stat) === stamp(fs.fstatSync(fd, { bigint: true }))) return { key, size, digest }
-    } finally {
-      fs.closeSync(fd)
-    }
+      if (bytes.length !== end || bytes.at(-1) !== 10 || !isUtf8(bytes)) return 'unfinished-journal'
+      const start = held ? Math.max(0, size - TAIL) : 0
+      if (hash('sha256', bytes.subarray(start, size)) !== expected.digest) return 'journal-rewritten'
+      const refusal = checkTurn(bytes, preview, held)
+      if (refusal) return refusal
+      if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return 'journal-changing'
+      return held ? { key, size: end, digest: hash('sha256', bytes) } : expected
+    })
   } catch {
-    return
+    return 'journal-unreadable'
   }
 }
 
-export function saveWords(file: string, parent: string | null, held?: Origin & Preview) {
-  if (!held || held.file !== file || held.question !== parent) return
+export function declineWords(sessionId: string, reason: string): undefined {
+  warnLog('Interrupted reply preview was not saved', { sessionId, reason })
+}
+
+export function saveWords(file: string, sessionId: string, held?: Held) {
+  if (!held) return
+  if (held.file !== file) return declineWords(sessionId, 'journal-switched')
   const { question, text, id, engine } = held
   const interruptedPreview = { question, text, id, engine }
   const proof = verify(file, interruptedPreview, held)
-  if (proof) return { proof, interruptedPreview }
+  if (typeof proof === 'string') return declineWords(sessionId, proof)
+  return { proof, interruptedPreview }
 }
 
 export function displayedNotice(file: string, saved: Saved): JsonlEntry {
@@ -138,7 +172,7 @@ export function displayedNotice(file: string, saved: Saved): JsonlEntry {
     proof &&
     interruptedPreview &&
     saved.parentUuid === interruptedPreview.question &&
-    verify(file, interruptedPreview, proof)
+    typeof verify(file, interruptedPreview, proof) !== 'string'
   )
     return { ...base, interruptedPreview } as Saved
   return base

@@ -39,15 +39,14 @@ export async function handleRequest(
   const host = (req.headers.host || ANTHROPIC_HOST).split(':')[0]!
   const agent = requestingAgent(req)
   const bind = isMessagesPost(req) && !isTokenCount(req) && !agent ? opts.onMessagesRequest?.() : undefined
-  let answer: Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> | undefined
-  const body = await readRequestBody(
-    req,
-    opts.ptySessionId,
-    bind &&
-      ((last) => {
-        answer = bind(last)
-      }),
-  )
+  let answer = typeof bind === 'function' ? undefined : bind
+  const inspect =
+    typeof bind === 'function'
+      ? (last: unknown) => {
+          answer = bind(last)
+        }
+      : undefined
+  const body = await readRequestBody(req, opts.ptySessionId, inspect)
   const pool = await acquirePool(opts.upstreamProxyUrl)
   // The CLI hung up while a connection was being chosen: nothing to send.
   if (res.destroyed) return

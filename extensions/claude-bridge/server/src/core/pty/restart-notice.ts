@@ -14,7 +14,7 @@ import type { PtySession } from '../types/pty'
 import { lastUuidIn } from '../conversation/log-read'
 import { warnLog } from '../logging'
 import { readHistoryPage } from './jsonl-page'
-import { displayedNotice, saveWords } from './interrupted-preview'
+import { declineWords, displayedNotice, saveWords } from './interrupted-preview'
 import { interruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
@@ -88,7 +88,11 @@ export function interruptedTurn(
   const held = interruptedWords(session)
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
-    if (!transcript) return
+    if (!transcript) {
+      if (held) declineWords(session.id, 'no-journal')
+      return
+    }
+    const extra = saveWords(transcript, session.id, held)
     const entry = {
       type: 'system',
       subtype: TURN_INTERRUPTED,
@@ -97,16 +101,20 @@ export function interruptedTurn(
       content: CAUSES[cause],
       ...(retry ? { retry } : {}),
       uuid: randomUUID(),
-      parentUuid: lastUuidIn(transcript),
+      // A verified preview belongs on the question's page, even when
+      // attachments are the last records with ids. Keep ordinary notices as before.
+      parentUuid: extra?.interruptedPreview.question ?? lastUuidIn(transcript),
+      ...(extra && { interruptedPreview: extra.interruptedPreview }),
       timestamp: new Date().toISOString(),
       sessionId: session.id,
     } as unknown as JsonlEntry
-    const extra = saveWords(transcript, entry.parentUuid ?? null, held)
-    if (extra) Object.assign(entry, { interruptedPreview: extra.interruptedPreview })
     try {
       appendRecord(transcript + SUFFIX, extra ? { ...entry, proof: extra.proof } : entry)
     } catch (error) {
-      warnLog('The interrupted-turn notice was not saved', { sessionId: session.id, error: String(error) })
+      warnLog('The interrupted-turn notice was not saved', {
+        sessionId: session.id,
+        code: (error as NodeJS.ErrnoException)?.code,
+      })
     }
     sendToClient(session.ws, { type: 'jsonl:entries', entries: [entry] })
   }

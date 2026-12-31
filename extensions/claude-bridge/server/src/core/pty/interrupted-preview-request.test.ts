@@ -42,6 +42,10 @@ for (const protocol of [0, 1]) {
     'tool',
     'too big',
     'blocks',
+    'system tail',
+    'assistant then system',
+    'tool then system',
+    'different user then system',
     'identical',
   ])('binds a delayed first frame to its own request, protocol ' + protocol + ' (%s)', async (mode) => {
     const { file, s } = start()
@@ -60,7 +64,18 @@ for (const protocol of [0, 1]) {
             : content
       const body = JSON.stringify({
         system: mode === 'too big' ? 'x'.repeat(1024 * 1024) : '',
-        messages: [{ role: 'user', content: value }],
+        messages: [
+          { role: 'user', content: value },
+          ...(mode === 'assistant then system' ? [{ role: 'assistant', content: 'another reply' }] : []),
+          ...(mode === 'tool then system' ? [{ role: 'user', content: [{ type: 'tool_result', content }] }] : []),
+          ...(mode === 'different user then system' ? [{ role: 'user', content: 'another question' }] : []),
+          ...(mode.includes('system')
+            ? [
+                { role: 'system', content: 'mode' },
+                { role: 'system', content: 'usage' },
+              ]
+            : []),
+        ],
       })
       const req = Object.assign(Readable.from([Buffer.from(body.slice(0, 20)), Buffer.from(body.slice(20))]), {
         headers: {},
@@ -104,7 +119,7 @@ for (const protocol of [0, 1]) {
     send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
     send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'reply to ONE' } })
     expect(reader.events).toBe(3)
-    const eligible = mode === 'same' || mode === 'blocks'
+    const eligible = mode === 'same' || mode === 'blocks' || mode === 'system tail'
     if (eligible) expect(interruptedWords(s)?.text).toBe('reply to ONE')
     const before = fs.readFileSync(file)
     interruptedTurn(s, 'app_closed', true)!()

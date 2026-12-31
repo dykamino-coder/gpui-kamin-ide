@@ -2,7 +2,7 @@ import { STREAM_STUB_TTL_MS, appendStreamingText, type StreamingTextDelta } from
 import type { PtySession } from '../types/pty'
 import { onSocketWritable } from '../utils/socket-writes'
 import { trySendToClient, WS_SEND_MAX_BUFFER } from './session-io'
-import type { Origin } from './interrupted-preview'
+import { declineWords, type Origin } from './interrupted-preview'
 
 interface LiveEntry {
   type?: string
@@ -64,8 +64,9 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   if (!reuse) forgetStream(session, id)
   const cursor: Cursor = reuse ? pending! : { entry, last: 0 }
   // Two calls sharing an id cannot prove which one owns its text.
-  cursor.origin =
-    entry.type === 'assistant' && !entry.isSidechain && (!pending || pending.origin === origin) ? origin : undefined
+  const conflict = pending && pending.origin !== origin
+  cursor.origin = entry.type === 'assistant' && !entry.isSidechain ? origin : undefined
+  if (conflict) cursor.origin = { reason: 'conflicting-streams' }
   // A replacement may be shorter. The prior size belongs to the old entry.
   if (reuse) cursor.required = undefined
   if (!defer && !reuse) snapshot(session, cursor)
@@ -121,19 +122,25 @@ export function previewStream(
 
 export function interruptedWords(session: PtySession) {
   const streams = live.get(session)
-  if (streams?.size !== 1) return
+  if (!streams?.size) return
+  if (streams.size !== 1) {
+    if ([...streams.values()].some((stream) => stream.origin)) return declineWords(session.id, 'multiple-streams')
+    return
+  }
   const { entry, origin } = streams.values().next().value!
-  if (!origin || entry.isSidechain || (entry.parentUuid && entry.parentUuid !== origin.question)) return
+  if (!origin || entry.isSidechain) return
   const parts: string[] = []
   let length = 0
   for (const value of entry.message.content) {
     const block = value as { type?: string; text?: unknown }
     if (block?.type === 'text' && typeof block.text === 'string') {
       length += block.text.length
-      if (length > 128 * 1024) return
+      if (length > 128 * 1024) return declineWords(session.id, 'preview-too-long')
       parts.push(block.text)
     }
   }
   const text = parts.join('')
-  if (text.trim()) return { ...origin, id: entry.message.id, text, engine: session.engine }
+  if (!text.trim()) return
+  if ('reason' in origin) return declineWords(session.id, origin.reason)
+  return { ...origin, streamParent: entry.parentUuid, id: entry.message.id, text, engine: session.engine }
 }
