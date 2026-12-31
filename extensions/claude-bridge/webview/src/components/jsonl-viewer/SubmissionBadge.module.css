@@ -55,7 +55,7 @@
   right: 0;
   flex-wrap: nowrap;
   max-width: 60%;
-  animation: passing var(--motion-fast) ease-out 400ms backwards;
+  animation: passing var(--motion-fast) ease-out var(--quiet) backwards;
 }
 .passing .actions { min-width: 0; overflow: hidden; }
 @keyframes passing { from { opacity: 0; } }
