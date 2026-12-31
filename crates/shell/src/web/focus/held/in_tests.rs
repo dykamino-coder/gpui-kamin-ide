@@ -9,9 +9,13 @@ pub(crate) fn type_in(view: &str, text: &str) {
 }
 
 pub(crate) fn waiting() -> String {
-    let state = state();
-    let held = state.held.as_ref();
-    held.map_or(String::new(), |held| super::line::Line::of(&held.keys))
+    let mut state = state();
+    let Some(held) = state.held.as_mut() else {
+        return String::new();
+    };
+    let text = held.line.take();
+    held.line.put(&text);
+    text
 }
 
 pub(crate) fn drafts() -> Vec<String> {

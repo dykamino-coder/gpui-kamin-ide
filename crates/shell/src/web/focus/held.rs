@@ -1,18 +1,20 @@
-//! The keys of a chat that is chosen and not on the screen yet.
+//! What is typed for a chat that is chosen and not on the screen yet.
 //!
 //! The usual view has one page for all chats. Until it shows the chosen one,
-//! what is typed would go into the chat before. So the keys stay here in their
-//! order and are pressed as soon as the page says that its caret stands in a
-//! line of this chat (`errands.rs`). A click is not kept: it was meant for what
-//! stood there, and that is gone.
+//! what is typed would go into the chat before. So it is written down here, and
+//! the page gets the text as soon as it says that its caret stands in a line of
+//! this chat (`errands.rs`). A click is not kept: it was meant for what stood
+//! there, and that is gone.
 //!
-//! They are pressed for this one choice only. If another chat is chosen first,
-//! or the page does not live to say that it has them, their text goes into the
-//! draft of the chat they were typed for. No Enter, no paste and no other key is
-//! ever carried out later: the person does it again, seeing the text.
+//! Only text waits. Backspace takes back what waits; an Enter, a paste or any
+//! other key is never carried out later, not even in this very chat: an older
+//! draft may stand in its field. The person does it again, seeing the text.
+//!
+//! If another chat is chosen first, or the page does not live to say that it has
+//! the text, it goes into the draft of the chat it was typed for.
 //!
 //! The choice itself travels as an event, and a key may come before it is
-//! handled. From the press on (`expect`) the keys wait for what it turns out to be.
+//! handled. From the press on (`expect`) the text waits for what it turns out to be.
 //!
 //! A page that does not exist yet cannot have the keyboard. The window has it then,
 //! and gives the keys here (`root_key`).
@@ -24,6 +26,7 @@ mod key;
 mod line;
 mod owed;
 mod rules;
+mod window;
 
 pub(crate) use super::nobody;
 #[cfg(test)]
@@ -33,19 +36,20 @@ pub(in crate::web) use key::Said;
 pub(crate) use owed::Page;
 use rules::{State, TO_COME};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+pub(in crate::web) use window::root_text;
+pub(crate) use window::{root_key, unsaved};
 
 /// Nothing can be chosen before the start: it is the first `expect`.
 const FIRST: u64 = 1;
 
-fn state() -> MutexGuard<'static, State<Key>> {
+fn state() -> MutexGuard<'static, State> {
     #[cfg(not(test))]
-    static STATE: Mutex<State<Key>> = Mutex::new(State::new());
+    static STATE: Mutex<State> = Mutex::new(State::new());
     // Every test is a program of its own: a chat one of them opens is not awaited
     // by the windows of the others.
     #[cfg(test)]
     thread_local! {
-        static STATE: &'static Mutex<State<Key>> = Box::leak(Box::new(Mutex::new(State::new())));
+        static STATE: &'static Mutex<State> = Box::leak(Box::new(Mutex::new(State::new())));
     }
     #[cfg(test)]
     let state = STATE.with(|state| *state);
@@ -60,8 +64,13 @@ pub(crate) fn page(view: &str) -> Option<Page> {
     Some((browser, document))
 }
 
-fn press(view: &str, key: Key) {
-    crate::web::input::on_browser(view, move |host| key.press(host));
+/// Typed for the page `view`, which has its chat all the time. As in `released`,
+/// more than one line goes into the draft.
+fn give(state: &mut State, view: &str, text: String) {
+    match state.chat_on(view) {
+        Some(chat) if text.contains('\n') || page(view).is_none() => state.owed.write(chat, text),
+        _ => crate::web::input::on_browser(view, move |host| crate::web::typed::put(host, &text)),
+    }
 }
 
 /// The chat `chat` was chosen for the page `view`.
@@ -124,35 +133,26 @@ pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
     if state.owed.confirmed(view, page, number) {
         return;
     }
-    let ready = |held: &mut rules::Held<Key>| held.there && held.view == view;
+    // A word that is being composed comes whole.
+    let ready = |held: &mut rules::Held| held.there && held.view == view && !held.line.composes();
     if !state.waiting(number).is_some_and(ready) {
         return;
     }
     if line {
-        let keys = state
-            .released(number, page)
-            .map_or(Vec::new(), |it| it.keys);
+        let text = state.released(number, page).unwrap_or_default();
         crate::web::startup_log(format!(
             "[keys] {} let into a chat after its page said so",
-            keys.len()
+            text.chars().count()
         ));
-        // Under the lock: a key pressed now comes after these.
+        // Under the lock: a key pressed now comes after it.
         crate::web::input::on_page(view, page.0, move |host| {
-            keys.into_iter().for_each(|key| key.press(host));
+            crate::web::typed::put(host, &text)
         });
     } else {
         state.leave();
     }
     drop(state);
     errands::settle();
-}
-
-/// The program closes: every text that waits goes where the person finds it.
-pub(crate) async fn put_away(deadline: Instant, pause: &impl AsyncFn(Duration)) {
-    leave();
-    while !state().owed.settled() && Instant::now() < deadline {
-        pause(Duration::from_millis(20)).await;
-    }
 }
 
 /// A press that may choose a chat. `decided` has to follow it.
@@ -175,9 +175,11 @@ pub(crate) fn waits() -> bool {
 
 pub(crate) fn decided(number: u64) {
     let mut state = state();
-    for (view, key) in state.decided(number) {
-        press(&view, key);
+    for (view, text) in state.decided(number) {
+        give(&mut state, &view, text);
     }
+    drop(state);
+    errands::settle();
 }
 
 /// The person writes in the page `view`, which stands there with its chat.
@@ -206,7 +208,7 @@ fn send(view: &str, key: Key) {
     }
     let mut state = state();
     if let Some(key) = state.keep(view, key) {
-        press(view, key);
+        crate::web::input::on_browser(view, move |host| key.press(host));
     }
 }
 
@@ -221,25 +223,13 @@ pub(in crate::web) fn text(
     said: Said,
     put: impl FnOnce(&cef::BrowserHost) + Send + 'static,
 ) {
+    let before = state().composes();
     send(view, Key::Text(said, Box::new(put)));
-}
-
-/// A key the window got: true, when it is for the chat that is still to come.
-pub(crate) fn root_key(stroke: &gpui::Keystroke) -> bool {
-    let ours = state().hears();
-    if ours {
-        crate::web::keyboard::key(TO_COME, stroke, false);
-        crate::web::keyboard::key(TO_COME, stroke, true);
-    }
-    ours
-}
-
-/// The same for text that comes without a key.
-pub(in crate::web) fn root_text(text: &str) {
-    if state().hears() {
-        for ch in text.chars() {
-            crate::web::typed::send_without_key(TO_COME, ch);
-        }
+    let state = state();
+    let held = state.held.as_ref().filter(|_| before && !state.composes());
+    if let Some(view) = held.map(|held| held.view.clone()) {
+        drop(state);
+        nudge(&view);
     }
 }
 

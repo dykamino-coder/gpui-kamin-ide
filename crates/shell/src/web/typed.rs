@@ -48,22 +48,44 @@ pub(crate) fn send(id: &str, ch: char, mods: u32) {
 /// lone CHAR, and Backspace or an arrow leaves it in that state. So each such
 /// character comes with the key Windows names for this text.
 pub(crate) fn send_without_key(id: &str, ch: char) {
-    const VK_PACKET: i32 = 0xE7;
     if delivery(ch) == Delivery::Composition {
         return commit_composition(id, ch);
     }
-    super::keyboard::press(id, VK_PACKET, 0, false);
-    send_char(id, ch, 0);
-    super::keyboard::press(id, VK_PACKET, 0, true);
+    for event in packet(ch) {
+        super::held::key(id, event);
+    }
+}
+
+fn packet(ch: char) -> [cef::KeyEvent; 3] {
+    const VK_PACKET: i32 = 0xE7;
+    let key = |up| super::keyboard::event(VK_PACKET, 0, up);
+    [key(false), char_event(ch, 0), key(true)]
+}
+
+/// Text of one line that has waited for this page (`held.rs`).
+pub(super) fn put(host: &cef::BrowserHost, text: &str) {
+    use cef::ImplBrowserHost;
+    let text: Vec<_> = text.chars().collect();
+    for run in text.chunk_by(|a, b| delivery(*a) == delivery(*b)) {
+        match delivery(run[0]) {
+            Delivery::Composition => compose(host, &run.iter().collect::<String>()),
+            Delivery::Char => (run.iter().flat_map(|ch| packet(*ch)))
+                .for_each(|event| host.send_key_event(Some(&event))),
+        }
+    }
 }
 
 /// KEYEVENT_CHAR: `windows_key_code` = код символа, как у WM_CHAR — из него CEF
 /// и возьмёт текст (поле `character` он не читает, см. шапку).
 fn send_char(id: &str, ch: char, mods: u32) {
+    super::held::key(id, char_event(ch, mods));
+}
+
+fn char_event(ch: char, mods: u32) -> cef::KeyEvent {
     use cef::sys::cef_key_event_type_t as T;
     use cef::{KeyEvent, KeyEventType};
     let code = ch as u32 as u16;
-    let event = KeyEvent {
+    KeyEvent {
         size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
         type_: KeyEventType::from(T::KEYEVENT_CHAR),
         modifiers: mods,
@@ -73,8 +95,7 @@ fn send_char(id: &str, ch: char, mods: u32) {
         character: code,
         unmodified_character: code,
         focus_on_editable_field: 0,
-    };
-    super::held::key(id, event);
+    }
 }
 
 /// Вставить символ композицией: поставить и сразу подтвердить. Диапазон
@@ -83,16 +104,21 @@ fn send_char(id: &str, ch: char, mods: u32) {
 fn commit_composition(id: &str, ch: char) {
     let text = ch.to_string();
     super::held::text(id, super::held::Said::Whole(text.clone()), move |host| {
-        use cef::ImplBrowserHost;
-        let s = cef::CefString::from(text.as_str());
-        let none = cef::Range {
-            from: u32::MAX,
-            to: u32::MAX,
-        };
-        let caret = cef::Range { from: 1, to: 1 };
-        host.ime_set_composition(Some(&s), None, Some(&none), Some(&caret));
-        host.ime_commit_text(Some(&s), Some(&none), 0);
+        compose(host, &text);
     });
+}
+
+fn compose(host: &cef::BrowserHost, text: &str) {
+    use cef::ImplBrowserHost;
+    let s = cef::CefString::from(text);
+    let none = cef::Range {
+        from: u32::MAX,
+        to: u32::MAX,
+    };
+    let end = text.encode_utf16().count() as u32;
+    let caret = cef::Range { from: end, to: end };
+    host.ime_set_composition(Some(&s), None, Some(&none), Some(&caret));
+    host.ime_commit_text(Some(&s), Some(&none), 0);
 }
 
 #[cfg(test)]

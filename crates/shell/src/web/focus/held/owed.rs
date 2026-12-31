@@ -60,7 +60,7 @@ impl Owed {
     }
 
     pub(super) fn write(&mut self, chat: String, text: String) {
-        if text.is_empty() {
+        if text.trim().is_empty() {
             return;
         }
         let open = |words: &&mut Words| words.chat == chat && !words.sent;

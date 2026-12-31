@@ -11,6 +11,26 @@ pub(super) fn save_warning() -> Modal {
     }
 }
 
+/// `chats`: the names of those whose typed text is not in a draft yet.
+pub(super) fn typed_warning(chats: &[String]) -> Modal {
+    let Some(first) = chats.first() else {
+        return save_warning();
+    };
+    let of = match (chats.len(), first.as_str()) {
+        (1, "") => "a chat".to_owned(),
+        (1, name) => format!("“{name}”"),
+        (count, _) => format!("{count} chats"),
+    };
+    let body = format!(
+        "What you typed for {of} is not in its draft yet and would be lost. Keep the window open and close it again to retry."
+    );
+    Modal {
+        title: "Your typed text is not saved yet".into(),
+        body: body.into(),
+        ..save_warning()
+    }
+}
+
 pub(super) fn unsaved_warning(paths: &[&str]) -> Option<Modal> {
     let first = crate::file_names::basename_of(paths.first()?);
     let body = match paths.len() {
