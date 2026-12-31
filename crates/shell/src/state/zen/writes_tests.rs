@@ -399,7 +399,7 @@ fn an_enter_waits_only_while_the_canvas_can_move(cx: &mut TestAppContext) {
 #[gpui::test]
 fn letters_after_the_switch_wait_for_the_line_it_shows(cx: &mut TestAppContext) {
     canvas(Some("a"), cx, |root, rx, _, cx| {
-        for console in [true, false, false] {
+        for console in [true, false] {
             let press = held::expect();
             held::type_in("", "x");
             let _ = root
@@ -412,6 +412,10 @@ fn letters_after_the_switch_wait_for_the_line_it_shows(cx: &mut TestAppContext) 
             held::leave();
             assert_eq!(root.zen.console, console);
         }
-        assert_eq!(held::drafts(), ["a: xy\nxy\nxy"]);
+        assert_eq!(held::drafts(), ["a: xy\nxy"]);
+        // Pressed again it asks for no line: the person may write elsewhere.
+        let _ = root.tx.try_send(ShellEvent::Zen(ZenEvent::Console(false)));
+        drain(root, rx, cx);
+        assert!(!held::waits());
     });
 }
