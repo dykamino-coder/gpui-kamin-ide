@@ -39,6 +39,10 @@ impl Line {
         self.text.insert_str(0, part);
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.text.is_empty() && self.marked.is_empty()
+    }
+
     /// A word is being composed: the rest of it is still to come.
     pub(super) fn composes(&self) -> bool {
         !self.marked.is_empty()

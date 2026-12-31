@@ -15,6 +15,7 @@ mod rename;
 mod reveal;
 mod stay;
 mod wheel;
+mod writes;
 
 use crate::events::ZenEvent;
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
@@ -151,6 +152,11 @@ impl RootView {
                 }
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
+            ZenEvent::Writes(press) => {
+                if self.zen_free() {
+                    self.zen_writes(press, cx);
+                }
+            }
             ZenEvent::Stands(view, document) => {
                 if self.zen.all.contains(&view)
                     && let Some(page) = held::page(&view).filter(|page| page.1 == document)

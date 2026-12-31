@@ -18,13 +18,18 @@ pub(crate) fn give_back_keys(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Hears the text that comes without a key while the window has the keyboard.
+/// Hears the text that comes without a key while nothing on the screen has the
+/// keyboard: the window has it, or a page that has left the screen.
 pub(crate) fn own_text(root: &FocusHandle) -> impl IntoElement {
     let root = root.clone();
     canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
-            crate::web::ime::register("", &root, bounds, window, cx);
+            if let Some(at) = window.focused(cx)
+                && (at == root || !root.contains(&at, window))
+            {
+                crate::web::ime::register("", &at, bounds, window, cx);
+            }
         },
     )
     .absolute()

@@ -146,11 +146,13 @@ impl Render for RootView {
             // ↑/↓ в инпут-оверлеях перехватываем в ФАЗЕ CAPTURE: фокус
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.
-            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if this.page_key(&ev.keystroke.key, cx) {
                     return;
                 }
-                if this.picker_key(&ev.keystroke, cx) {
+                if this.picker_key(&ev.keystroke, cx)
+                    || this.before_typing(&ev.keystroke, window, cx)
+                {
                     cx.stop_propagation();
                     cx.notify();
                 }
