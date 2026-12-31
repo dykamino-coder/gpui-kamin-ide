@@ -38,7 +38,7 @@ impl RootView {
         let order = ordered(ids, &self.zen.order);
         let laid = places(order.len(), w - m::RIGHT_RAIL_WIDTH, h, m::gap());
         let active = self.active_session().cloned();
-        let comes = std::mem::take(&mut self.zen.comes);
+        let comes = self.sessions.is_some() && std::mem::take(&mut self.zen.comes);
         let known = |id: &String| self.zen.stand.iter().any(|(chat, _)| chat == id);
         if !comes && let Some(new) = active.clone().filter(|id| !known(id) && order.contains(id)) {
             // The person has just opened it.

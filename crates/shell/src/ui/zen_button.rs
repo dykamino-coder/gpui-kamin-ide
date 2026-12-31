@@ -25,6 +25,7 @@ const DRAWN_IN: f32 = 0.46;
 /// The mode is on: the button is filled. `named`: there is room for the word.
 pub(crate) fn zen_button(
     on: bool,
+    entering: bool,
     named: bool,
     tx: &Sender<ShellEvent>,
     strip: Strip,
@@ -58,10 +59,10 @@ pub(crate) fn zen_button(
     let filled = on.then(|| rgba(p.pill));
     let button = strip_button(ID, tip, named, filled, Some(strip), p, toggle)
         .child(if on {
-            // Drawn stroke by stroke when the mode begins.
+            // On restore the Chat/Console switch is already open.
             let begin = move || Enso {
                 ink,
-                since: (!crate::ui::motion::at_once()).then(Instant::now),
+                since: (entering && !crate::ui::motion::at_once()).then(Instant::now),
             };
             let same = move |enso: &mut Enso| enso.ink = ink;
             crate::ui::ticking::alone("zen-enso", begin, same)
