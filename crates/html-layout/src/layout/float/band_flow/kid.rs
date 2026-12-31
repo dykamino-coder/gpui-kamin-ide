@@ -5,6 +5,7 @@
 
 use crate::layout::float::band_flow::{Build, Edge};
 use crate::layout::float::shapes::FloatShape;
+use crate::paint::coordinator::PaintKey;
 
 /// `shape-outside` of a float as a function of its border-box size, its
 /// margins (top, right, bottom, left) and the containing block width
@@ -64,19 +65,43 @@ pub(crate) struct Nest {
     /// для флоатов (`letter-spacing-206`: `.squash {width: 0}` с дюжиной
     /// плавающих абзацев внутри).
     pub width: Option<Edge>,
-    /// The box is a paint group (a stacking context, a mask or a clip):
-    /// its effects wrap the box together with every descendant, floats
-    /// included, while the descendants still take part in the host's
-    /// exclusions (CSS 2.2 §9.4.1; CSS Color 4 §opacity). The key orders it
-    /// among the positioned layer of its stacking context (Appendix E step 8).
-    pub group: Option<(GroupWrap, u64)>,
 }
 
 /// Applies a paint group's effects (opacity, transform, filter, mask, clip)
-/// to the container holding its border box and all its descendants.
-pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div) -> gpui::AnyElement>;
+/// to the container holding its border box and all its descendants; the
+/// second value is the inline size of the containing block of the kid.
+pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div, f32) -> gpui::AnyElement>;
 
-#[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]
+/// A kid that is painted by the queue of its stacking context: positioned, or
+/// a stacking context itself.
+#[derive(Clone)]
+pub struct Group {
+    /// The effects of an in-flow kid wrap the box together with every
+    /// descendant, the floats of a `Nest` included, while those still take part
+    /// in the host's exclusions (CSS 2.2 §9.4.1; CSS Color 4 §opacity). A float
+    /// is one box with its descendants and carries its effects itself.
+    pub(crate) wrap: Option<GroupWrap>,
+    /// Where it is painted in its stacking context (CSS 2.1 Appendix E).
+    pub(crate) key: PaintKey,
+}
+
+#[test_pub(
+    item,
+    fields(
+        start_open,
+        margin_offset,
+        lead_base,
+        lead,
+        pagination_offset,
+        nest,
+        intrinsic,
+        flow,
+        watched,
+        flow_key,
+        float_floor,
+        cull
+    )
+)]
 pub(crate) struct Kid {
     /// Постоянный слот узла; смена входов и dirty-путь не зависят от кадра.
     pub(crate) intrinsic: crate::dom::IntrinsicSizes,
@@ -101,6 +126,7 @@ pub(crate) struct Kid {
     pub build: Build,
     /// Дети `Kind::Nest`.
     pub(crate) nest: Option<Nest>,
+    pub group: Option<Group>,
     /// Анонимный строчный прогон (CSS 2.1 §9.2.1.1): своей коробки у него
     /// нет, и сдвинуть его целиком — то же, что сдвинуть его строки.
     pub anon: bool,

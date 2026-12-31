@@ -10,7 +10,9 @@ use crate::style::computed::writing_mode::WritingMode;
 use gpui::{Bounds, Pixels};
 use std::{cell::RefCell, rc::Rc};
 mod balance;
+mod own;
 mod source;
+pub(crate) use own::OwnRecords;
 
 #[derive(Default)]
 #[test_pub(item, fields(geometry, plan))]
@@ -20,11 +22,8 @@ pub(crate) struct State {
     pub(crate) plan: RefCell<Plan>,
     pub(crate) sources: RefCell<Vec<u64>>,
     pub(crate) pending: RefCell<Option<Streams>>,
-    /// Source records without a copy of the ancestors, and own root records.
-    pub(crate) records: RefCell<(
-        Vec<(gpui::PaintSegmentId, gpui::PaintRecord)>,
-        crate::hooks::BareRecords,
-    )>,
+    /// Own records of the continued roots.
+    pub(crate) records: Rc<OwnRecords>,
     pub(crate) owners: Vec<(u64, usize, f32)>,
     /// Hit scopes of the slots in this stack's copies, read by the native prepaint.
     pub(crate) slot_scopes: crate::hooks::SlotScopes,

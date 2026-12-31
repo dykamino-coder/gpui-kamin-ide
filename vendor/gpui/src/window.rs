@@ -88,6 +88,7 @@ mod hover_view;
 pub use hover_view::HoverView;
 mod hit_entries;
 mod scroll_deferred;
+mod prepaint_place; pub use prepaint_place::{PlaceBase, PrepaintPlace};
 mod local_deferred;
 mod scroll_masks;
 mod scroll_nodes;
@@ -1568,6 +1569,8 @@ pub struct Window {
     /// last (`with_child_style`): kept here, not in the frame each level of a
     /// deep document paints through.
     corner_clips_outer: Vec<Option<crate::scene::Curve>>,
+    /// KaminIDE patch: the rounded clips open in prepaint (`prepaint_place`).
+    prepaint_clips: Vec<prepaint_place::RoundedClip>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -2578,6 +2581,7 @@ impl Window {
             hit_clip: None,
             corner_clip: None,
             corner_clips_outer: Vec::new(),
+            prepaint_clips: Vec::new(),
             hit_scope: None,
             element_opacity: 1.0,
             corner_ellipse: None,
@@ -5044,6 +5048,7 @@ impl Window {
         let outer = mask.and_then(|_| self.rounded_overflow_hit_clip(style, bounds)).map(|clip| self.hit_clip.replace(clip));
         // KaminIDE patch: and the pixels of the children by the same curve.
         let curved = mask.is_some_and(|mask| self.enter_corner_clip(style, bounds, mask.bounds));
+        let noted = mask.is_some_and(|mask| self.note_prepaint_clip(style, bounds, mask.bounds));
         let result = self.with_restore(depth, |window, depth| {
             window.text_style_stack = std::mem::take(&mut depth.0);
             window.content_mask_stack.truncate(depth.1);
@@ -5053,6 +5058,9 @@ impl Window {
         }
         if curved {
             self.leave_corner_clip();
+        }
+        if noted {
+            self.prepaint_clips.pop();
         }
         result
     }
@@ -5064,12 +5072,17 @@ impl Window {
         let Some(clip) = self.rounded_overflow_corner_clip(style, bounds, rect) else {
             return false;
         };
+        self.set_corner_clip(clip);
+        true
+    }
+
+    /// KaminIDE patch: clip by `clip` too, until `leave_corner_clip`.
+    fn set_corner_clip(&mut self, clip: crate::CornerClip) {
         // Its own node under the boxes' around it, at the paint node open now:
         // a landing or a scroll step finds each box's curve by its node.
         let curve = crate::scene::Curve::intern(clip, self.current_curve(), self.curve_level());
         let outer = self.corner_clip.replace(curve);
         self.corner_clips_outer.push(outer);
-        true
     }
 
     /// KaminIDE patch: restore the clip `enter_corner_clip` replaced.
@@ -5091,6 +5104,16 @@ impl Window {
         if !matches!(self.invalidator.phase(), DrawPhase::Paint) {
             return None;
         }
+        let (rect, _, rx, ry) = self.rounded_overflow_rect(style, bounds, rect)?;
+        self.device_corner_clip(rect, rx, ry)
+    }
+
+    /// KaminIDE patch: the rounded overflow clip of the children of a box in
+    /// window pixels: the rectangle on the mask `rect`, the unsnapped one and
+    /// the radii.
+    #[inline(never)]
+    #[allow(clippy::type_complexity)]
+    fn rounded_overflow_rect(&self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> Option<(Bounds<Pixels>, Bounds<Pixels>, [f32; 4], [f32; 4])> {
         let (edge, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
         // The curve's rectangle is the mask's (snapped, so their straight sides
         // meet) past what the mask alone cuts (a scrollbar's gutter, a clamp).
@@ -5099,13 +5122,7 @@ impl Window {
             point(rect.left() - (mask.left() - edge.left()), rect.top() - (mask.top() - edge.top())),
             point(rect.right() + (edge.right() - mask.right()), rect.bottom() + (edge.bottom() - mask.bottom())),
         );
-        let scale = self.scale_factor();
-        let mut clip = crate::CornerClip { bounds: rect.scale(scale), radii_x: rx.map(|r| r * scale), radii_y: ry.map(|r| r * scale) };
-        let m = self.current_transformation();
-        if m != TransformationMatrix::unit() {
-            clip = crate::scene::affine_transform::corner_mapped(clip, &m);
-        }
-        (!clip.is_none()).then_some(clip)
+        Some((rect, edge, rx, ry))
     }
 
     #[inline(never)]

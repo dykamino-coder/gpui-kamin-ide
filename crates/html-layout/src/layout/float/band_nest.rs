@@ -15,7 +15,7 @@ use crate::layout::float::band_host::{band_edge, band_em, band_margins};
 use crate::layout::float::band_measured::{band_float_m, lead_probes};
 use crate::layout::options::RenderOpts;
 use crate::style::computed::writing_mode::WritingMode;
-use crate::style::computed::{BoxStyle, Computed, Display};
+use crate::style::computed::{BoxStyle, Computed, Display, Position};
 use crate::style::values::value::Len;
 
 /// Прогон-продолжение после `<br>` (`cont`, `band_flow_rest`): его первая
@@ -52,11 +52,16 @@ pub(super) fn band_nest_block(c: &Element, em: f32, wm: WritingMode) -> bool {
         && c.tag != "caption"
         && matches!(c.style.used().reset_box_layout.display, None | Some(Display::Block))
         && (c.style.used().reset_box_layout.clear.is_none() || band_clear_supported(c))
-        && c.style.used().reset_positioned.position.is_none()
-        // A paint group is painted with all its descendants; an absolute
-        // descendant may need it as its containing block (transform,
-        // filter) and would otherwise leave the group with its lift.
-        && !(paint_group(&c.style.used()) && positioned_inside(&c.children))
+        && matches!(
+            c.style.used().reset_positioned.position,
+            None | Some(Position::Relative)
+        )
+        // The box of a group is painted with all its descendants; an absolute
+        // descendant may need it as its containing block (a positioned box, a
+        // transform, a filter) and would otherwise leave the group with its lift.
+        && !((c.style.used().reset_positioned.position.is_some()
+            || paint_group(&c.style.used()))
+            && positioned_inside(&c.children))
         && (matches!(c.style.used().reset_box_layout.width, None | Some(Len::Auto))
             || (band_em(&c.style.used(), em).and_then(|em| band_edge(&c.style.used().reset_box_layout.width, em)).is_some()
                 && !sizes.border_box))
@@ -107,8 +112,6 @@ pub(super) fn band_nest(
         return None;
     }
     let vcx = opts.cx.vcx();
-    // The step-8 key of a paint group comes before its descendants' keys.
-    let group_key = paint_group(&c.style.used()).then(|| opts.cx.next_paint_key());
     let cb = opts.cx.constraints.cb_width();
     let inner_em = band_em(&c.style.used(), em)?;
     let mut merged = box_style(inherited, &c.style, vcx);
@@ -145,9 +148,7 @@ pub(super) fn band_nest(
     )?;
     trim::route_end(&mut seq, &merged);
     let kids = band_kids(&seq, 0, &merged, opts, inner_em, top_edge_open(c), wm);
-    let group = group_key.map(|key| (group_wrap(c, inherited, &opts.cx), key));
     Some(crate::layout::float::band_flow::Nest {
-        group,
         kids,
         inset: band_inset(c, em)?,
         height,
@@ -227,5 +228,5 @@ pub(super) fn band_seq(
 test_pub_mod! { mod group; }
 mod trim;
 use crate::style::cascade::materialize::box_style;
-pub(crate) use group::{group_shell, paint_group};
-use group::{group_wrap, positioned_inside};
+use group::positioned_inside;
+pub(crate) use group::{displaced, enter_group, group_of, paint_group};

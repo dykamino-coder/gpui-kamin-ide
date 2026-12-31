@@ -3,10 +3,12 @@
 use crate::dom::Element;
 use crate::hooks::IntoHooked;
 use crate::layout::options::RenderOpts;
+use crate::layout::order::queue_key;
 use crate::layout::positioned::anchor;
 use crate::paint::box_tree::styled::styled_div_with;
 use crate::paint::effects::grouped::grouped;
 use crate::paint::replaced::image::image;
+use crate::paint::stacking::paint_last;
 use crate::render::blocks::blocks;
 use crate::style::cascade::materialize::box_style;
 use crate::style::computed::BoxStyle;
@@ -24,6 +26,8 @@ pub(crate) fn static_overlay(
     if let Some(child) = anchor::trials::inline::defer(e, inherited, opts) {
         return Some(inline::Piece::Overlay(child, inline::OverlayAt::default()));
     }
+    // Its level in the stacking context; the lines are painted before it.
+    let key = queue_key(e, inherited, opts.cx.paint_order(e));
     let (frame, vcx) = (opts.cx.frame(), opts.cx.vcx());
     let mut merged = box_style(inherited, &e.style, vcx);
     anchor::prepare_inline_abs(&mut merged, e, inherited, &opts.cx);
@@ -99,6 +103,10 @@ pub(crate) fn static_overlay(
         inherited,
         frame,
     );
+    let inner = match key {
+        Some(key) => paint_last(inner, key),
+        None => inner,
+    };
     // Сторона, которой коробка вешается на статическую точку. При
     // `direction: ltr` — левый край (текстовый путь так и кладёт,
     // `lines.rs: prepaint_at(origin)`), при `rtl` — ПРАВЫЙ:

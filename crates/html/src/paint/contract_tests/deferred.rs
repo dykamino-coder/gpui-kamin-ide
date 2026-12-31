@@ -1,6 +1,8 @@
-//! Краска блока, отложенная за его вывод (`coordinator::capture`): строки
-//! блока и его позиционированные задания уходят в очереди кадра стопки и
-//! снимаются записью блока; всё иное, ушедшее за вывод, делает запись неполной.
+//! The paint of a block deferred past its draw (`coordinator::capture`): the
+//! lines of the block and its positioned jobs go to the queues of the stack's
+//! frame and are captured by the record of the block, what the lines defer
+//! themselves by the record of the lines; anything else that left the draw
+//! makes the record incomplete.
 
 use super::{Events, collect, draw, probe};
 use crate::hooks::{IntoHooked, Wrap};
@@ -166,11 +168,21 @@ fn a_job_admitted_after_the_block_painted_is_not_its_job() {
 }
 
 #[test]
-fn lines_that_defer_paint_of_their_own_leave_the_record_incomplete() {
+fn lines_keep_the_jobs_they_defer_themselves() {
     let events = Events::default();
     let deferred = captured(&events, || {
-        let line = div().child(positioned("positioned", &events));
+        let line = div()
+            .child(positioned("positioned", &events))
+            .child(probe("line", &events));
         inline(line.into_any_element())
     });
-    assert!(!deferred.complete());
+    let painted: Vec<_> = events
+        .borrow()
+        .iter()
+        .filter_map(|&(phase, name)| (phase == "paint").then_some(name))
+        .collect();
+    assert_eq!(painted, ["before", "after", "line", "positioned"]);
+    assert!(deferred.complete(), "the job of the line was painted too");
+    // The job belongs to the line, not to the block.
+    assert_eq!((deferred.job_count(), deferred.line_count()), (0, 1));
 }

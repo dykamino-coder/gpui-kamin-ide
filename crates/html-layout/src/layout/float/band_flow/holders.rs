@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub(super) struct Placing<'a> {
     pub(super) paint: &'a Rc<Deferred>,
     pub(super) build: &'a ChildBuild,
-    /// Inline size of the host's containing block.
+    /// Inline size of the host, to mirror a bottom-to-top line axis in.
     pub(super) cb: f32,
     /// Block size of the plan.
     pub(super) height: f32,
@@ -24,11 +24,17 @@ pub(super) struct Placing<'a> {
     pub(super) cull: Option<&'a super::cull::Cull>,
 }
 
-/// Holders for `kids` in paint order: block-level boxes (step 4), floats
-/// (step 5), inline content (step 7), then paint groups (step 8), each at
-/// its physical place relative to `origin`.
+/// Holders for `kids` in paint order: block-level boxes (step 4), floats (step
+/// 5), inline content (step 7), then the paint groups, which their stacking
+/// context paints (steps 3, 8 and 9), each at its physical place relative to
+/// `origin`.
 #[test_pub]
-pub(crate) fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, f32)) -> Vec<AnyElement> {
+pub(crate) fn holders(
+    kids: &[Kid],
+    slots: &[Slot],
+    at: &Placing,
+    origin: (f32, f32),
+) -> Vec<AnyElement> {
     let mut flat: Vec<(&Kid, &Slot)> = Vec::new();
     for which in [Layer::Block, Layer::Float, Layer::Inline, Layer::Group] {
         flatten(kids, slots, which, &mut flat);
@@ -57,40 +63,45 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         drop(s.prepared.take(None));
         return None;
     }
-    let group = kid
-        .nest
-        .as_ref()
-        .and_then(|n| n.group.as_ref().map(|g| (n, g)));
+    let wrap = kid.group.as_ref().and_then(|group| group.wrap.as_ref());
+    // A paint group is painted by the queue of its stacking context (CSS
+    // Color 4 §opacity, CSS Transforms 1 §transform-rendering).
+    let queued = |held| match &kid.group {
+        Some(group) => crate::hooks::paint_last(held, group.key),
+        None => held,
+    };
     let offset = point(px(left - origin.0), px(top - origin.1));
-    if group.is_none()
+    if wrap.is_none()
         && let Some(el) = s.prepared.take(Some(offset))
     {
-        return Some(el);
+        return Some(queued(el));
     }
     let el = s.prepared.take(None).unwrap_or_else(|| {
         crate::work::add!(FloatChildBuilds, 1);
         frame(
             kid.kind,
             s.avail,
-            (kid.build)(at.cb, s.avail, s.shapes.clone(), s.h, None),
+            (kid.build)(s.cb, s.avail, s.shapes.clone(), s.h, None),
             Rc::new(Cell::new(None)),
             at.vert.is_some(),
             at.paint,
             at.build,
         )
     });
-    let el = match group {
-        // A nested block is horizontal (`band_nest_block`): the group's
-        // container is its border box, and its descendants are placed from
-        // that box's corner.
-        Some((nest, (group, _))) => {
-            let container = div()
+    let el = match wrap {
+        // The group's container is the border box of the kid. The
+        // descendants of a nested block are placed from that box's corner.
+        Some(wrap) => {
+            let (w, h) = extent(s, at.vert);
+            let mut container = div()
                 .relative()
-                .w(px(s.i))
-                .h(px(s.b))
-                .child(div().absolute().left(px(0.0)).top(px(0.0)).child(el))
-                .children(holders(&nest.kids, &s.kids, at, (left, top)));
-            group(container)
+                .w(px(w))
+                .h(px(h))
+                .child(div().absolute().left(px(0.0)).top(px(0.0)).child(el));
+            if let Some(nest) = &kid.nest {
+                container = container.children(holders(&nest.kids, &s.kids, at, (left, top)));
+            }
+            wrap(container, s.cb)
         }
         None => el,
     };
@@ -100,21 +111,20 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         .top(offset.y)
         .child(el)
         .into_any_element();
-    // A paint group is painted on the level of positioned boxes, after the
-    // inline foreground of its stacking context (CSS Color 4 §opacity,
-    // CSS Transforms 1 §transform-rendering).
-    Some(match group {
-        Some((_, (_, key))) => crate::hooks::paint_last(held, *key),
-        None => held,
-    })
+    Some(queued(held))
+}
+
+/// Physical size of the kid's border box.
+fn extent(s: &Slot, vert: Option<bool>) -> (f32, f32) {
+    match vert {
+        None => (s.i, s.b),
+        Some(_) => (s.b, s.i),
+    }
 }
 
 /// Host-local rect of a kid's boxes and layout overflow at (`left`, `top`).
 fn reach(s: &Slot, left: f32, top: f32, vert: Option<bool>) -> gpui::Bounds<gpui::Pixels> {
-    let (w, h) = match vert {
-        None => (s.i, s.b),
-        Some(_) => (s.b, s.i),
-    };
+    let (w, h) = extent(s, vert);
     let at = point(px(left), px(top));
     let boxes = gpui::Bounds {
         origin: at,

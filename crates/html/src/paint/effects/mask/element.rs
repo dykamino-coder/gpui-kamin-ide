@@ -1,51 +1,33 @@
-//! Элементы MaskKeep и MaskUse: снимок и применение маски.
+//! Paint outside the clips of the tree.
 
 use crate::hooks::Wrap;
-use gpui::{AnyElement, App, Bounds, Pixels, Window};
+use gpui::{AnyElement, App, Bounds, ContentMask, Pixels, Window, point, px};
 
-/// Маска обрезающего предка для ОТЛОЖЕННОГО слоя (`z-index > 0`).
-///
-/// GPUI рисует отложенные элементы после всего дерева и восстанавливает им
-/// стек id и стилей, но не маску содержимого: `overflow: hidden/clip`
-/// предка их не режет (`overflow-clip-margin-011..022`). Наружная обёртка
-/// стоит в потоке и на `prepaint` запоминает текущую маску, внутренняя —
-/// внутри `deferred` — рисует ребёнка под ней. Фиксированному слою маска
-/// не нужна: его содержащий блок — окно.
-pub type MaskCell = std::rc::Rc<std::cell::RefCell<Option<gpui::ContentMask<Pixels>>>>;
-
-pub struct MaskKeep {
-    pub cell: MaskCell,
+/// A box laid out against the window where it stands in the tree
+/// (`stacking::window_box`): the clips of its ancestors are no clips of its
+/// containing block (CSS 2.1 §11.1.1).
+pub struct Unclipped {
     pub child: AnyElement,
 }
 
-impl Wrap for MaskKeep {
+fn window_mask(window: &Window) -> ContentMask<Pixels> {
+    ContentMask {
+        bounds: Bounds::new(point(px(0.0), px(0.0)), window.viewport_size()),
+    }
+}
+
+impl Wrap for Unclipped {
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
     }
 
     fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        *self.cell.borrow_mut() = Some(window.content_mask());
-        self.child.prepaint(window, cx);
-    }
-}
-
-pub struct MaskUse {
-    pub cell: MaskCell,
-    pub child: AnyElement,
-}
-
-impl Wrap for MaskUse {
-    fn child(&mut self) -> &mut AnyElement {
-        &mut self.child
-    }
-
-    fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let mask = *self.cell.borrow();
-        window.with_content_mask(mask, |window| self.child.prepaint(window, cx));
+        let mask = window_mask(window);
+        window.with_content_mask_exact(mask, |window| self.child.prepaint(window, cx));
     }
 
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let mask = *self.cell.borrow();
-        window.with_content_mask(mask, |window| self.child.paint(window, cx));
+        let mask = window_mask(window);
+        window.with_content_mask_exact(mask, |window| self.child.paint(window, cx));
     }
 }

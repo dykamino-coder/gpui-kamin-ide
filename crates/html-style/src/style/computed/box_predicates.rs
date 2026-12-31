@@ -65,10 +65,6 @@ pub fn backdrop_root(c: &Computed) -> bool {
     c.reset_effects.opacity.is_some_and(|o| o < 1.0)
         || c.reset_effects.filter.is_some_and(|f| f != crate::style::computed::Filter::neutral())
         || c.reset_effects.filter_ref.is_some()
-        || c.reset_mask.mask_image.is_some()
-        || c.reset_mask.clip_ref.is_some()
-        || c.reset_mask.clip_polygon.is_some()
-        || c.reset_mask.clip_shape.is_some()
         || c.reset_effects.blend.is_some_and(|b| b != 0)
         || c.reset_effects.backdrop_blur.is_some()
         || c.reset_effects.backdrop_color.is_some()
@@ -81,10 +77,7 @@ pub fn backdrop_root(c: &Computed) -> bool {
         // paint_property_tree_builder.cc:1887 `ClipPathClip()`): `inset()`,
         // `rect()`, `xywh()` и голая коробка разбором лежат не в
         // `clip_shape`/`clip_polygon` (`backdrop-filter-backdrop-root-clip-path-2`).
-        || c.reset_mask.clip_inset.is_some()
-        || c.reset_mask.clip_edges.is_some()
-        || c.reset_mask.clip_xywh.is_some()
-        || c.reset_mask.clip_bare_box
+        || super::stacking::clipped_or_masked(c)
         || c.reset_effects.will_change_root
 }
 

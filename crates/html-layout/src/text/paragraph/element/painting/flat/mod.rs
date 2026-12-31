@@ -238,7 +238,7 @@ impl Paragraph {
         self.paint_atoms(&bands, window, cx);
         for (i, (_, el, _)) in self.overlays.iter_mut().enumerate() {
             if !self.overlay_hidden.get(i).copied().unwrap_or(false) {
-                el.paint(window, cx);
+                crate::hooks::paint_in_line(el, window, cx);
             }
         }
         if let (Some(global), Some(hitbox)) = (id, hitbox.clone()) {

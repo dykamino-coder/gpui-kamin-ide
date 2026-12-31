@@ -5,10 +5,15 @@
 use super::copies::{layout_frag, prepaint_bands};
 use crate::layout::fragment::{replay::Routes, static_coordinates::Places, types::Frag};
 use crate::layout::multicol::column_stack::ColumnStack;
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Bounds, Pixels, Point, Window, point, px};
+use std::rc::Rc;
 
 pub(super) struct Prepared {
-    pub(super) replay: Option<Routes>,
+    pub(super) replay: Option<Rc<Routes>>,
+    /// The copy, entered: what leaves it for a stacking context around the
+    /// stack paints in it (`below::leave` once it has prepainted).
+    pub(super) copy: Option<Rc<below::Copy>>,
     pub(super) mapping: Option<(usize, Point<Pixels>, Places)>,
     pub(super) width: f32,
 }
@@ -33,6 +38,7 @@ impl ColumnStack {
                 (col_w, step, spill),
                 window.scale_factor(),
             )
+            .map(Rc::new)
         } else {
             None
         };
@@ -51,14 +57,19 @@ impl ColumnStack {
         let x = bounds.origin.x + px(c as f32 * step + rel.0);
         let x = x + px(self.children[f.kid].par.dx);
         let y = bounds.origin.y + px(ry + f.y + rel.1);
-        let kid = &mut self.children[f.kid];
         // Полосы повтора таблицы — своими копиями: шапка встаёт над
         // содержимым продолжения (`f.y − f.head`), подвал — сразу под ним.
         // Копия та же полная таблица, поднятая так, что её полоса
         // совпадает с местом во фрагменте; видимой полосу делает маска.
-        if let Some(r) = kid.repeat.as_mut() {
-            prepaint_bands(r, f, point(x, y), (col_w, full_h), window, cx);
+        if let Some(mut r) = self.children[f.kid].repeat.take() {
+            let at = point(x, y);
+            let band = |band: (f32, f32), window: &Window| {
+                self.band_paint(at, band, (bounds, col_w), window).in_copy()
+            };
+            prepaint_bands(&mut r, f, at, (col_w, full_h), band, window, cx);
+            self.children[f.kid].repeat = Some(r);
         }
+        let kid = &mut self.children[f.kid];
         let decos = kid.clone_deco.as_mut().map(|d| &mut d.decos[..]);
         let deco = decos.and_then(|d| d.iter_mut().nth(f.copy));
         if let Some(deco) = deco.filter(|_| replay.is_some()) {
@@ -80,8 +91,16 @@ impl ColumnStack {
             .as_ref()
             .filter(|_| !clone)
             .map(|places| (f.kid, point(x, y - px(f.from)), places.clone()));
+        let copy = below::enter(window, || match replay.as_ref() {
+            Some(routes) => self.record_in_copy(f.kid, routes.clone()),
+            None => {
+                let slice = self.copy_slice(f, plan, point(x, y), (bounds, col_w), window);
+                self.copy_paint(f, slice).in_copy()
+            }
+        });
         Some(Prepared {
             replay,
+            copy,
             mapping,
             width: f32::from(laid.width),
         })

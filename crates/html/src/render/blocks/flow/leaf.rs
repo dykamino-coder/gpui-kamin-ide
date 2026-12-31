@@ -154,7 +154,7 @@ pub(in crate::render::blocks::flow) fn try_build(
             super::trim::para_flags(Trim::default(), true, true),
         ));
         let para = Scope::new(&e.children, &merged).paragraph(&e.children, &merged, &child);
-        d = d.child(paint_inline_step7(para, &child));
+        d = d.child(paint_inline_step7(para, &e.children, &child));
     }
     Some(Leaf::Built(transformed_node(
         d.into_any_element(),

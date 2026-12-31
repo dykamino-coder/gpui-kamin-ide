@@ -121,6 +121,7 @@ pub fn render_paged_select(
     let paged_opts = {
         let mut o = opts.clone();
         o.frag.paged = Some(paged.clone());
+        o.cx.deferred.tree_order = crate::layout::order::TreeOrder::of(&nodes).into();
         o
     };
     // Слой — коробка размером с page area: `layout_as_root` кладёт корень в

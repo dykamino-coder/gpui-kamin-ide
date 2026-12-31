@@ -150,7 +150,9 @@ pub(crate) fn prepaint(
         });
         window.with_render_context(Some(source.clone()), |window| {
             let _ = window.with_paint_segment_slices(Rc::from([]), |window| {
-                window.with_render_context(Some(traversal), |window| prepaint(window, cx))
+                window.with_render_context(Some(traversal), |window| {
+                    super::below::outside(window, |window| prepaint(window, cx))
+                })
             });
         });
     })?;

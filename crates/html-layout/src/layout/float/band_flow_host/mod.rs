@@ -24,6 +24,7 @@ pub(super) use lift::band_flow_rest_lift;
 pub(in crate::layout::float) use lift::flow_interior_plain;
 mod kids;
 pub(super) use kids::band_kids;
+mod atom_row;
 mod build_kid;
 mod continuation;
 test_pub_mod! { mod float_box; }

@@ -20,12 +20,13 @@ mod clamp;
 mod clearance;
 pub(crate) mod cull;
 mod kid;
+mod layers;
 mod piece;
 mod prepaint;
 use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
-pub(crate) use kid::{GroupWrap, ShapeOf};
 pub use kid::Kind;
+pub(crate) use kid::{Group, ShapeOf};
 #[test_pub]
 pub(crate) use kid::{Kid, Nest};
 use std::{cell::Cell, rc::Rc, sync::Arc};
@@ -46,6 +47,7 @@ mod cache;
 test_pub_mod! { mod prepared; }
 test_pub_mod! { mod probe; }
 mod temporary;
+use layers::{Layer, flatten};
 use probe::{intrinsic, intrinsic_of, probe, probe_of};
 
 /// Вырезы обтекания для строк потокового ребёнка: левые и правые формы от
@@ -73,7 +75,24 @@ pub(crate) use edge::Edge;
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
 #[derive(Clone, Debug, Default)]
-#[test_pub(item, fields(prepared, clamp, geometry, overflow, x, y, avail, shapes, float_margins, h, kids, b, i))]
+#[test_pub(
+    item,
+    fields(
+        prepared,
+        clamp,
+        geometry,
+        overflow,
+        x,
+        y,
+        avail,
+        shapes,
+        float_margins,
+        h,
+        kids,
+        b,
+        i
+    )
+)]
 struct Slot {
     prepared: prepared::Prepared,
     clamp: crate::text::clamp::MeasuredClamp,
@@ -81,6 +100,9 @@ struct Slot {
     overflow: gpui::Bounds<gpui::Pixels>,
     x: f32,
     y: f32,
+    /// Inline size of the content box of its own parent, a nested block or the
+    /// host: percentages of the kid refer to it (CSS 2.1 section 10.1).
+    cb: f32,
     avail: f32,
     shapes: Option<Shapes>,
     /// Resolved block margins of a float, preserved by fragmentation.
@@ -190,53 +212,5 @@ fn plan(kids: &[Kid], cb: f32, contain_floats: bool, p: &mut Probe) -> Plan {
         },
         slots,
         ..Default::default()
-    }
-}
-
-/// Painting layer of a host child (CSS 2.1 Appendix E): in-flow block-level
-/// boxes paint their backgrounds (step 4) below floats (step 5), and inline
-/// content (step 7) above them. An anonymous inline run has no box of its
-/// own, so it is painted entirely in the inline layer. A paint group
-/// (`Nest::group`) is painted atomically with all its descendants on the
-/// level of positioned boxes (step 8; CSS Color 4 §opacity).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Layer {
-    Block,
-    Float,
-    Inline,
-    Group,
-}
-
-fn layer(kid: &Kid) -> Layer {
-    match kid.kind {
-        Kind::Float { .. } => Layer::Float,
-        _ if kid.anon => Layer::Inline,
-        _ if kid.nest.as_ref().is_some_and(|n| n.group.is_some()) => Layer::Group,
-        _ => Layer::Block,
-    }
-}
-
-/// Дети слоя `layer` и их места плоским списком в порядке краски, на любой
-/// глубине (коробка `Kind::Nest` раньше своих детей). The descendants of a
-/// paint group belong to the group's own holder, not to the host's layers
-/// (Blink `BoxFragmentPainter::PaintFloatingChildren` skips self-painting
-/// layers).
-fn flatten<'a>(
-    kids: &'a [Kid],
-    slots: &'a [Slot],
-    which: Layer,
-    out: &mut Vec<(&'a Kid, &'a Slot)>,
-) {
-    for (kid, s) in kids.iter().zip(slots.iter()) {
-        let own = layer(kid);
-        if own == which {
-            out.push((kid, s));
-        }
-        if own == Layer::Group {
-            continue;
-        }
-        if let Some(nest) = kid.nest.as_ref() {
-            flatten(&nest.kids, &s.kids, which, out);
-        }
     }
 }

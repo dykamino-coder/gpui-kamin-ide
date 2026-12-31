@@ -22,7 +22,7 @@ use crate::style::computed::{BoxStyle, Display};
 pub(super) fn hoist_from_scroll(e: &mut Element, inherited: &BoxStyle, opts: &RenderOpts) {
     let vcx = opts.cx.vcx();
     use crate::style::computed::Position;
-    if !opts.cx.position.state.icb_active() || opts.cx.deferred.depth.inside() {
+    if !opts.cx.position.state.icb_active() || opts.cx.deferred.context.nested() {
         return;
     }
     let merged = crate::style::cascade::materialize::box_style(inherited, &e.style, vcx);
@@ -52,10 +52,9 @@ pub(super) fn hoist_from_scroll(e: &mut Element, inherited: &BoxStyle, opts: &Re
             let y_set = edge_set(c.style.used().reset_positioned.inset.top)
                 || edge_set(c.style.used().reset_positioned.inset.bottom);
             c.style.used().reset_positioned.position == Some(Position::Absolute)
-                && c.style.used().reset_positioned.z_index.unwrap_or(0) >= 0
                 && x_set
                 && y_set
-                && !siblings.after(i).stays_positioned()
+                && !siblings.stays_positioned_after(i)
         })
         .collect();
     if !take.iter().any(|t| *t) {

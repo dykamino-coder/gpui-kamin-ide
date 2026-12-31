@@ -150,7 +150,6 @@ pub(super) const SOURCES: &[&str] = &[
     include_str!("../../paint/effects/transformed_element.rs"),
     include_str!("../../paint/effects/transformed_element/painting.rs"),
     include_str!("../../paint/effects/transformed_element/painting/projection.rs"),
-    include_str!("../../paint/effects/underlay.rs"),
     include_str!("../../paint/effects/mask/element.rs"),
     include_str!("../../paint/effects/filter.rs"),
     include_str!("../../../../html-layout/src/interactive/scroll_area.rs"),

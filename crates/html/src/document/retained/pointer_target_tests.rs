@@ -3,6 +3,8 @@
 //! (`text::paragraph::element::pointer_targets`), and the frontmost one is
 //! hovered — not the block of its line, not a box beside it.
 
+mod stacks;
+
 use super::tests::{View, frame, open};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 

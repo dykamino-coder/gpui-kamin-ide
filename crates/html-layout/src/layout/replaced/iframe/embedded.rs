@@ -32,6 +32,7 @@ pub(crate) fn build_embedded(
     let mut sub = opts.clone();
     sub.viewport = viewport;
     sub.cx.position.state = Default::default();
+    sub.cx.deferred.context = Default::default();
     sub.cx.contracts.frame_depth += 1;
     sub.cx.clamp.input = None;
     sub.cx.values.doc = crate::layout::cx::BuildDoc::of(embedded.state.clone());
@@ -47,6 +48,7 @@ pub(crate) fn build_embedded(
         sub.root_style().style_rc(),
         sub.cx.vcx(),
     );
+    sub.cx.deferred.tree_order = crate::layout::order::TreeOrder::of(&nodes).into();
     let mut kids = sub
         .cx
         .contracts
@@ -56,7 +58,12 @@ pub(crate) fn build_embedded(
     if let Some(limit) = embedded.state.values.traversal_limit() {
         kids.insert(0, gpui::div().child(limit.to_string()).into_any_element());
     }
-    kids.into_iter()
-        .map(|k| crate::document::state::Scoped::wrap(&embedded.state, k))
+    // The nested document is a root stacking context of its own: its places
+    // are compared with each other only.
+    let (open, close) = crate::paint::coordinator::PaintCollect::pair();
+    let kids = (kids.into_iter()).map(|k| crate::document::state::Scoped::wrap(&embedded.state, k));
+    std::iter::once(open.into_any_element())
+        .chain(kids)
+        .chain([close.into_any_element()])
         .collect()
 }

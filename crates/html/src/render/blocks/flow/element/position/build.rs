@@ -17,7 +17,6 @@ pub(super) async fn build(
     inherited: &BoxStyle,
     opts: &RenderOpts,
     frame: &crate::interactive::sticky::element::StickyCell,
-    layer_ok: bool,
     root_box: Option<crate::paint::background::RootMeasurement>,
 ) -> AnyElement {
     let built_frame = opts.cx.frame();
@@ -103,14 +102,7 @@ pub(super) async fn build(
         _ => built,
     };
     let built = vertical_hug(built, e, inherited);
-    let built = sticky_wrap(
-        built,
-        e.node_id,
-        &e.style.used(),
-        frame,
-        layer_ok,
-        sticky_link,
-    );
+    let built = sticky_wrap(built, e.node_id, &e.style.used(), frame, sticky_link);
     // Таблица сжимается по содержимому (§17.5.2.2), и выражено это у
     // нас гибким рядом. В контейнере с БЛОЧНОЙ раскладкой гибкого
     // ряда нет, `align_self` мёртв, и таблица растягивалась на всю

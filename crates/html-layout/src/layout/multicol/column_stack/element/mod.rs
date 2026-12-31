@@ -8,6 +8,7 @@ use crate::layout::fragment::types::Frag;
 use crate::layout::multicol::column_stack::ColumnStack;
 use gpui::{App, Bounds, LayoutId, Pixels, Window, point, px};
 mod copies;
+pub(super) mod copy_paint;
 mod native;
 mod paint;
 mod piece;
@@ -80,6 +81,7 @@ impl ColumnStack {
         if self.prepaint_native(bounds, &plan, window, cx).is_err() {
             plan.failure = Some(crate::layout::fragment::token::Error::InvalidGeometry);
             plan.incomplete();
+            self.oof.records.fail();
         }
         self.prepaint_spanners(bounds, col_w, plan, spans, window, cx);
     }
@@ -139,20 +141,14 @@ impl ColumnStack {
     /// Горизонтальная отрисовка колонок по плану prepaint.
     #[inline(never)]
     fn paint_columns(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        if self.oof.plan.borrow().failure.is_some() || self.record_native(window, cx).is_err() {
+        if self.oof.plan.borrow().failure.is_some()
+            || self.oof.records.paint(window, cx).is_err()
+        {
             return;
         }
         let plan = self.plan.borrow().clone();
         let col_w = self.col_w.get();
         let step = col_w + self.gap;
-        // Маска нужна ТОЛЬКО разрезанному ребёнку. У целого она обрезала бы
-        // его собственное переполнение, которого коробка не прячет: отсюда
-        // уходили в красное `overflow-clip-004`, `overflow-unsplittable-*`,
-        // `overflowing-block-003` и родня.
-        let mut parts = vec![0usize; self.children.len()];
-        for f in &plan {
-            parts[f.kid] += 1;
-        }
         let plan_all = plan.fragments.clone();
         // CSS 2.1 Appendix E: блочные потомки потока (шаг 4) раньше
         // позиционированных (шаг 8) — фрагменты позиционированных детей
@@ -168,7 +164,7 @@ impl ColumnStack {
         // skipped subtree (`reuse::far_paint`).
         let no_far = None::<std::rc::Rc<crate::layout::reuse::FarSkipped>>;
         window.with_render_context(no_far, |window| {
-            self.paint_frags(window, cx, bounds, col_w, step, parts, plan_all, plan)
+            self.paint_frags(window, cx, bounds, (col_w, step), plan_all, plan)
         });
         let spans = self.spans_plan.borrow().clone();
         for (kid, _) in spans {

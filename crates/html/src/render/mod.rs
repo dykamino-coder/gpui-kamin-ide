@@ -86,7 +86,7 @@ pub fn render(nodes: &[Node], opts: &RenderOpts) -> Vec<AnyElement> {
     // Шаг 8 приложения E: CSS collector принадлежит текущему paint pass,
     // парные метки сохраняют прежние layout-узлы и границы документа.
     let opts = &*opts.inner(|cx| {
-        cx.deferred.unkeyed = prepared.unkeyed.clone();
+        cx.deferred.tree_order = prepared.order.clone();
         cx.contracts.in_render = true;
     });
     // Строковые задания этого документа: вложенный документ уносит свои в свой
@@ -154,10 +154,12 @@ fn render_block_inner(nodes: &[Node], index: usize, opts: &RenderOpts) -> Option
     );
     // Слой ICB закрывается на блок ленты: дальше своего блока внепоточный
     // элемент всё равно не уедет, а без слоя он остался бы на месте.
+    let order = crate::layout::order::TreeOrder::of(std::slice::from_ref(node));
     let opts = &*opts.inner(|cx| {
         cx.constraints
             .set_avail_w(Some(opts.viewport.0).filter(|w| *w > 0.0));
         cx.position.state = Default::default();
+        cx.deferred.tree_order = order.into();
         if !cx.contracts.in_render {
             cx.deferred.vertical_paint = Default::default();
             cx.deferred.paint = Default::default();

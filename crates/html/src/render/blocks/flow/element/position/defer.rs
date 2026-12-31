@@ -1,6 +1,7 @@
 //! Передача anchor-зависимого OOF хосту до animated и ChildBuild.element.
 
 use crate::dom::Element;
+use crate::layout::cx::scope::{Container, Context};
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::anchor::{key_of, resolve, trials};
 use crate::layout::positioned::containing_block::{
@@ -8,9 +9,10 @@ use crate::layout::positioned::containing_block::{
 };
 use crate::layout::positioned::predicates::edge_set;
 use crate::layout::positioned::viewport_anchor::{anchor_of, anchored};
+use crate::paint::coordinator::PaintKey;
 use crate::style::cascade::materialize::box_style;
 use crate::style::computed::{BoxStyle, Position};
-use gpui::{AnyElement, IntoElement};
+use gpui::AnyElement;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn defer(
@@ -18,19 +20,14 @@ pub(super) fn defer(
     inherited: &BoxStyle,
     opts: &RenderOpts,
     frame: &crate::interactive::sticky::element::StickyCell,
-    layer_ok: bool,
+    outer: Context,
     under_tf: bool,
     ordered: bool,
-    geometry_ok: bool,
-    paint_key: u64,
+    key: Option<PaintKey>,
     root_box: Option<crate::paint::background::RootMeasurement>,
     out: &mut Vec<AnyElement>,
-    rest: crate::layout::positioned::predicates::Later<'_>,
 ) -> bool {
-    if !geometry_ok
-        || opts.paged_build().is_some()
-        || !resolve::needs_host(&e.style.used(), &opts.cx)
-    {
+    if opts.paged_build().is_some() || !resolve::needs_host(&e.style.used(), &opts.cx) {
         return false;
     }
     let positioning = &e.style.used().reset_positioned;
@@ -81,7 +78,7 @@ pub(super) fn defer(
         self_align: crate::layout::positioned::static_position::static_self_align(e, inherited),
         ..Default::default()
     });
-    let identities = opts.cx.retain_oof_identities(e, paint_key);
+    let identities = opts.cx.retain_oof_identities(e);
     let retained = opts.cx.position.state.retain();
     let source = e.clone();
     let inherited = inherited.clone();
@@ -89,87 +86,76 @@ pub(super) fn defer(
     build_opts.cx.position.oof_identities = Some(identities);
     crate::layout::positioned::viewport_anchor::unscroll(&mut build_opts.cx, anchor.is_some());
     let frame = frame.clone();
-    let paint_last = crate::layout::order::paint_last_ok(e, rest, &opts.cx);
-    let source_paint = (!paint_last || rest.stays_positioned())
+    // Laid out in its containing block, painted in its stacking context.
+    let container = match (to_icb, fixed) {
+        (true, _) => Container::Initial,
+        (_, true) => Container::Fixed,
+        _ => Container::Nearest(nearest),
+    };
+    let source_paint = (outer.inside(container))
         .then(crate::layout::positioned::containing_block::DeferredPaint::default);
+    let layer_key = key.filter(|_| source_paint.is_none());
     let base_opts = build_opts.clone();
     let base_source = source.clone();
     let base_inherited = inherited.clone();
-    let mut build = move |style: Option<&BoxStyle>,
-                          positioning,
-                          probe: Option<
-        std::rc::Rc<crate::layout::positioned::anchor::trials::Probe>,
-    >,
-                          bounds,
-                          window: &mut gpui::Window| {
-        build_opts.cx.position.state = positioning;
-        let mut candidate = source.clone();
-        if let Some(style) = style {
-            crate::layout::positioned::anchor::trials::apply_style(
-                candidate.style.used_mut(),
-                style,
-            );
-        }
-        let source = &candidate;
-        let vcx = build_opts.cx.vcx();
-        let mut own = box_style(&inherited, &source.style, vcx);
-        own.self_node = source.node_id;
-        own.anchor_key = key_of(source);
-        own.anchor_seq = build_opts.cx.anchor_seq_for(source);
-        own.resolve_viewport(build_opts.viewport, vcx);
-        let inputs = resolve::current_inputs(
-            &own,
-            &inherited,
-            bounds,
-            window,
-            vcx,
-            build_opts.cx.layout(),
-        );
-        build_opts.cx.position.oof_sizes = Some((own.anchor_key, inputs));
-        build_opts.cx.position.oof_trial = probe.map(|p| (own.anchor_key, p));
-        build_opts.cx.position.oof_computed = style
-            .and_then(|s| s.element_style.clone())
-            .map(|e| (own.anchor_key, e));
-        let child = reblessive::Stack::new()
-            .enter(|stk| {
-                super::build::build(
-                    stk,
-                    source,
-                    &inherited,
-                    &build_opts,
-                    &frame,
-                    layer_ok,
-                    root_box.clone(),
-                )
-            })
-            .finish();
-        let child = anchored(child, anchor.as_ref());
-        let z_index = source.style.used().reset_positioned.z_index;
-        let child = if z_index.is_some_and(|z| z > 0) {
-            crate::paint::stacking::layered(
-                child,
-                &source.style.used(),
+    let mut build =
+        move |style: Option<&BoxStyle>,
+              positioning,
+              probe: Option<std::rc::Rc<crate::layout::positioned::anchor::trials::Probe>>,
+              bounds,
+              window: &mut gpui::Window| {
+            build_opts.cx.position.state = positioning;
+            let mut candidate = source.clone();
+            if let Some(style) = style {
+                crate::layout::positioned::anchor::trials::apply_style(
+                    candidate.style.used_mut(),
+                    style,
+                );
+            }
+            let source = &candidate;
+            let vcx = build_opts.cx.vcx();
+            let mut own = box_style(&inherited, &source.style, vcx);
+            own.self_node = source.node_id;
+            own.anchor_key = key_of(source);
+            own.anchor_seq = build_opts.cx.anchor_seq_for(source);
+            own.resolve_viewport(build_opts.viewport, vcx);
+            let inputs = resolve::current_inputs(
+                &own,
                 &inherited,
-                layer_ok,
-                under_tf,
-                &build_opts.cx,
-            )
-        } else {
-            child
+                bounds,
+                window,
+                vcx,
+                build_opts.cx.layout(),
+            );
+            build_opts.cx.position.oof_sizes = Some((own.anchor_key, inputs));
+            build_opts.cx.position.oof_trial = probe.map(|p| (own.anchor_key, p));
+            build_opts.cx.position.oof_computed = style
+                .and_then(|s| s.element_style.clone())
+                .map(|e| (own.anchor_key, e));
+            let child = reblessive::Stack::new()
+                .enter(|stk| {
+                    super::build::build(
+                        stk,
+                        source,
+                        &inherited,
+                        &build_opts,
+                        &frame,
+                        root_box.clone(),
+                    )
+                })
+                .finish();
+            let child = anchored(child, anchor.as_ref());
+            let z_index = source.style.used().reset_positioned.z_index;
+            let child = if z_index.is_some_and(|z| z > 0) {
+                crate::paint::stacking::window_box(child, &source.style.used(), under_tf)
+            } else {
+                child
+            };
+            match layer_key {
+                Some(key) => crate::paint::stacking::paint_last(child, key),
+                None => child,
+            }
         };
-        let child = if paint_last {
-            crate::paint::coordinator::PaintLast::new(child)
-                .key(paint_key)
-                .into_any_element()
-        } else {
-            child
-        };
-        if z_index.is_some_and(|z| z < 0) && !crate::paint::stacking::nested_context(&inherited) {
-            crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(child))
-        } else {
-            child
-        }
-    };
     let vcx = opts.cx.vcx();
     let mut dependency_style = box_style(&base_inherited, &e.style, vcx);
     dependency_style.self_node = e.node_id;
@@ -241,9 +227,13 @@ pub(super) fn defer(
         out.push(spot_probe(spot, true, None, &opts.cx));
     }
     if let Some(paint) = source_paint {
-        out.push(opts.cx.contracts.build.layer(
+        let source = opts.cx.contracts.build.layer(
             crate::layout::build_contracts::Layer::DeferredPositioned(paint),
-        ));
+        );
+        out.push(match key {
+            Some(key) => crate::paint::stacking::paint_last(source, key),
+            None => source,
+        });
     }
     true
 }

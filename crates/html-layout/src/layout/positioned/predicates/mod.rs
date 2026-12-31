@@ -1,64 +1,20 @@
-//! Предикаты позиционирования для сборки дерева: остаётся ли дальше по разметке позиционированный
-//! сосед, с которым вынос в слой нарушил бы порядок шага 8 CSS 2.1 §9.9 (`positioned_later`,
-//! `stays_positioned`), задан ли край (`edge_set`) и есть ли своя коробка (`has_own_box`).
+//! Positioning predicates of the tree build: does a positioned sibling that stays in place follow
+//! in the markup, whose step 8 order (CSS 2.1 §9.9) a hoist would break (`stays_positioned`), is an
+//! edge set (`edge_set`), has the element a box of its own (`has_own_box`).
 
-use crate::dom::{Children, Element, Node, PositionedQuery};
-use crate::layout::box_kind::block_level_in_flow;
+use crate::dom::{Element, Node, PositionedQuery};
 use crate::style::computed::Position;
 use crate::style::values::value::Len;
 mod own_box;
 mod siblings;
 pub use own_box::has_own_box;
-pub use siblings::{Later, Siblings};
-
-/// Рисуется ли ДАЛЬШЕ по разметке позиционированное содержимое первым
-/// проходом родителя — тогда `PaintLast` перевернул бы порядок шага 8.
-///
-/// Шаг 8 приложения E CSS 2.1 красит позиционированные потомки контекста В
-/// ПОРЯДКЕ РАЗМЕТКИ, а второй проход `Div` поднимает обёрнутого лишь над
-/// братьями: позиционированный ВНУТРИ следующего обычного брата (ячейка
-/// `relative` в таблице после абсолютного красного индикатора,
-/// `position-relative-table-*`) или абсолют на статической позиции в позднем
-/// слое (`font-029`) оказались бы под ним. Брат-блок `relative`/`sticky` с
-/// `z-index: auto | 0` сам уходит во второй проход и порядок сохраняет — его
-/// поддерево рисуется вместе с ним. `fixed` отложен и так.
-///
-/// `PaintLast` без этого гейта ломает все `position-relative-table-*` и
-/// `font-029`.
-///
-/// The answer of one node of the list; Later::positioned_later answers for
-/// all nodes after one.
-fn later_node(e: &Element) -> bool {
-    let style = e.style.used();
-    let pos = style.reset_positioned.position;
-    let late_sibling = matches!(pos, Some(Position::Relative) | Some(Position::Sticky))
-        && style.reset_positioned.z_index.unwrap_or(0) == 0
-        && block_level_in_flow(e);
-    !late_sibling && (is_positioned(pos) || positioned_within(&e.children))
-}
-
-/// Any positioned element in the subtrees of `children`; the answer lives in
-/// the children snapshot, so each list of the tree is walked once.
-fn positioned_within(children: &Children) -> bool {
-    children.positioned_fact(PositionedQuery::Positioned, |nodes| {
-        nodes.iter().any(|n| {
-            let Node::Element(e) = n else { return false };
-            positioned_own(e) || positioned_within(&e.children)
-        })
-    })
-}
+pub use siblings::Siblings;
 
 fn is_positioned(pos: Option<Position>) -> bool {
     matches!(
         pos,
         Some(Position::Relative) | Some(Position::Sticky) | Some(Position::Absolute)
     )
-}
-
-// Out of line: the style copy stays off the frames of the recursive walk.
-#[inline(never)]
-fn positioned_own(e: &Element) -> bool {
-    is_positioned(e.style.used().reset_positioned.position)
 }
 
 /// Есть ли ДАЛЬШЕ по разметке позиционированный элемент, который останется на
@@ -73,7 +29,7 @@ fn positioned_own(e: &Element) -> bool {
 /// Сосед, который сам уйдёт в слой, порядок НЕ ломает: слой копится в порядке
 /// сборки. `fixed` не считается: он и так рисуется отложенно, поверх всего.
 ///
-/// The answer of one node and its subtree; Later::stays_positioned answers
+/// The answer of one node and its subtree; Siblings::stays_positioned_after answers
 /// for all nodes after one.
 fn stays_node(e: &Element, under_cb: bool) -> bool {
     let under_cb = match stays_own(e, under_cb) {
@@ -108,12 +64,11 @@ fn stays_own(e: &Element, under_cb: bool) -> Result<bool, bool> {
     let inset = &style.reset_positioned.inset;
     let hoisted = pos == Some(Position::Absolute)
         && !under_cb
-        && z.unwrap_or(0) >= 0
         && (edge_set(inset.left)
             || edge_set(inset.right)
             || edge_set(inset.top)
             || edge_set(inset.bottom));
-    // A negative `z-index` paints in the bottom layer (CSS 2.1 §9.9,
+    // A negative `z-index` paints under the flow (CSS 2.1 §9.9,
     // step 3) whatever its document position: hoisting an earlier
     // sibling cannot reorder against it (spec-examples
     // `shape-outside-001`: `#failure-container` kept `#test` in

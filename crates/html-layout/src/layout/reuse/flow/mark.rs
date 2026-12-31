@@ -30,7 +30,7 @@ pub struct Mark {
     pub(super) skip_origin: Option<super::super::plain::CounterOrigin>,
     /// The paint key of the child's step-8 wrapper, which the flow puts on
     /// outside its records (`FlowCx::record`).
-    pub(super) paint_last: Option<u64>,
+    pub(super) paint_last: Option<crate::paint::coordinator::PaintKey>,
 }
 
 impl super::FlowCx {
@@ -80,6 +80,7 @@ impl super::FlowCx {
     /// запись повтора может пригодиться (`replay_worth_recording`) или он
     /// может оказаться далёким блоком (`far_worth_recording`).
     pub fn mark(&self, e: &Element, opts: &RenderOpts, out: usize) -> Mark {
+        opts.cx.stand_before(e);
         let mut mark = mark_of(opts, out);
         let restyled = self.restyled(e);
         mark.replay = match self.recolour || restyled {

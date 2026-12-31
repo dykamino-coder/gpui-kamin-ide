@@ -144,6 +144,7 @@ impl InlineFragments {
 /// These are observers: Store owns kept paragraphs, so a paragraph must not
 /// keep Store (or its document's box tree) alive through this back-link.
 #[test_pub(fields(boxes, owner, store))]
+#[derive(Clone)]
 pub struct FragmentTarget {
     pub(crate) boxes: Weak<RefCell<BoxTree>>,
     pub(crate) owner: BoxId,

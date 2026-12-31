@@ -103,6 +103,11 @@ impl Window {
             return None;
         }
         let (edge, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
+        self.rounded_hit_clip(edge, rx, ry)
+    }
+
+    /// The clip for hits of `edge` with the elliptical radii `rx`, `ry`.
+    pub(super) fn rounded_hit_clip(&self, edge: Bounds<Pixels>, rx: [f32; 4], ry: [f32; 4]) -> Option<std::rc::Rc<HitClip>> {
         let r = |i: usize| crate::px(rx[i].min(ry[i]));
         let radii = Corners { top_left: r(0), top_right: r(1), bottom_right: r(2), bottom_left: r(3) };
         self.group_hit_clip(edge, radii, &[], None)

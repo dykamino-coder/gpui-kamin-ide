@@ -101,20 +101,16 @@ fn float_child_clipping_limits_only_the_propagated_overflow(cx: &mut gpui::TestA
 
 #[test]
 fn plan_overflow_uses_physical_slot_placement_in_vertical_modes() {
+    let mut slot = Slot::default();
+    (slot.x, slot.y, slot.i, slot.b) = (10., 20., 30., 15.);
+    slot.overflow = Bounds {
+        origin: point(px(0.), px(0.)),
+        size: size(px(45.), px(130.)),
+    };
     let plan = Plan {
         width: 100.,
         height: 60.,
-        slots: vec![Slot {
-            x: 10.,
-            y: 20.,
-            i: 30.,
-            b: 15.,
-            overflow: Bounds {
-                origin: point(px(0.), px(0.)),
-                size: size(px(45.), px(130.)),
-            },
-            ..Default::default()
-        }],
+        slots: vec![slot],
         ..Default::default()
     };
     assert_eq!(

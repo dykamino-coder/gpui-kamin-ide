@@ -20,6 +20,7 @@ pub(crate) fn decorate_atom(
     original_margin: crate::style::computed::Sides,
     abs_cb: bool,
     line_box: Option<crate::layout::positioned::containing_block::LineBoxSlot>,
+    order: u64,
     frame: FrameCx<'_>,
 ) -> inline::Piece {
     let vcx = frame.values;
@@ -102,22 +103,17 @@ pub(crate) fn decorate_atom(
         }
         None => el,
     };
-    // Отрицательный `z-index` строчного замещаемого: краска уходит
-    // ПОД содержимое до него (CSS 2.1 §9.9 шаг 3) — как у блочного
-    // (background-size-document-root-vrl-*: красный маркер обязан
-    // лечь под зелёный фон iframe).
-    let el = if e
-        .style
-        .used()
-        .reset_positioned
-        .z_index
-        .is_some_and(|z| z < 0)
-        && e.style.used().reset_positioned.position
-            == Some(crate::style::computed::Position::Relative)
-    {
-        crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(el))
-    } else {
-        el
+    // An atom with a stack level is painted in the queue of its stacking
+    // context, over the lines or under the flow (CSS 2.1 Appendix E steps 3, 8
+    // and 9). A box out of the flow is there already (`inline_abs_paint_last`).
+    let out_of_flow = matches!(
+        e.style.used().reset_positioned.position,
+        Some(crate::style::computed::Position::Absolute)
+            | Some(crate::style::computed::Position::Fixed)
+    );
+    let el = match crate::layout::order::queue_key(e, inherited, order) {
+        Some(key) if !out_of_flow => crate::paint::stacking::paint_last(el, key),
+        _ => el,
     };
     // Абсолютная коробка с заданными краями места в строке не
     // занимает — `atom_element` вернул пустышку нулевого размера.
@@ -125,11 +121,8 @@ pub(crate) fn decorate_atom(
     // в ряд, и содержащим блоком абсолюта становится коробка ВСЕГО
     // абзаца, а §10.1 п.4 требует прямоугольник фрагментов строчного
     // предка. `Overlay` абзац с текстового пути не уводит.
-    if matches!(
-        e.style.used().reset_positioned.position,
-        Some(crate::style::computed::Position::Absolute)
-            | Some(crate::style::computed::Position::Fixed)
-    ) && !at_static_position(&e.style.used())
+    if out_of_flow
+        && !at_static_position(&e.style.used())
         && !matches!(
             e.tag.as_str(),
             "svg" | "img" | "canvas" | "video" | "embed" | "object" | "iframe"

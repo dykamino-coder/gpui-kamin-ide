@@ -79,12 +79,26 @@ fn a_restyled_job_reaches_the_frame(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_job_above_the_step8_boxes_keeps_its_block_built(cx: &mut TestAppContext) {
-    // A positive z-index is step 9: a deferred draw of the window, which a
-    // record of the block does not hold (`Window::retained_replayable`).
+fn a_job_above_the_step8_boxes_is_replayed_with_its_block(cx: &mut TestAppContext) {
+    // A positive z-index is step 9 of the same queue: a job of the block like
+    // the ones of step 8, so its record holds it.
     let raised = loose("a", "#f00").replacen("z-index:0", "z-index:3", 1);
     let block = format!("{raised}{}", loose("b", "#0a0"));
     let (count, _, after, fresh) = edit(cx, &block, &page("", &block, "one"));
-    assert_eq!(count, 2, "the block of step-8 boxes and the witness replay");
+    assert_eq!(count, 3, "both blocks and the witness replay");
     assert_eq!(after, fresh, "step 9 lost its place over the replayed jobs");
+}
+
+#[gpui::test]
+fn a_box_below_the_flow_is_replayed_with_its_block(cx: &mut TestAppContext) {
+    // The box paints in the root context, before the block it lies in: the
+    // block keeps its record all the same (CSS 2.1 Appendix E step 3).
+    let lowered = loose("a", "#f00").replacen("z-index:0", "z-index:-1", 1);
+    let block = format!("{lowered}{}", loose("b", "#0a0"));
+    let (count, _, after, fresh) = edit(cx, &block, &page("", &block, "one"));
+    assert_eq!(count, 3, "both blocks and the witness replay");
+    assert_eq!(
+        after, fresh,
+        "the replayed box left its place under the flow"
+    );
 }

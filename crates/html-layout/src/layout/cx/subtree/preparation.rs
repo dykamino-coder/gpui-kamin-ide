@@ -2,11 +2,11 @@
 
 use super::SubtreeFacts;
 use crate::dom::{Element, Node};
-use crate::layout::order::{Unkeyed, unkeyed_positioned};
+use crate::layout::order::TreeOrder;
 use std::rc::Rc;
 
 pub struct Preparation {
-    pub unkeyed: Rc<Unkeyed>,
+    pub order: Rc<TreeOrder>,
     pub clearance_possible: bool,
     /// The preparation walked the whole tree (`new`), not only copied lists.
     #[cfg(feature = "engine-test-support")]
@@ -93,7 +93,7 @@ impl Preparation {
         let mut facts = SubtreeFacts::default();
         let clearance_possible = facts.clearance_possible(nodes);
         Self {
-            unkeyed: base.unkeyed.clone(),
+            order: base.order.clone(),
             clearance_possible,
             #[cfg(feature = "engine-test-support")]
             full: false,
@@ -103,9 +103,7 @@ impl Preparation {
     fn new(nodes: &[Node]) -> Self {
         crate::work::add!(FullTreeWalks, 1);
         let mut facts = SubtreeFacts::default();
-        let mut map = std::collections::HashMap::new();
-        let mut at = 0;
-        let mut last = None;
+        let mut order = TreeOrder::default();
         let mut pending: Vec<(&Element, bool)> = nodes
             .iter()
             .rev()
@@ -121,15 +119,9 @@ impl Preparation {
             if leave {
                 let flags = facts.list_flags(&e.children);
                 e.children.publish_box_summary(flags);
-                // Конец поддерева исключает собственных потомков из проверки
-                // более позднего позиционированного (CSS2 Appendix E, шаг 8).
-                map.insert(e.node_id, at);
             } else {
                 crate::work::add!(TreeNodesVisited, 1);
-                if unkeyed_positioned(e) {
-                    last = Some(at);
-                }
-                at += 1;
+                order.enter(e);
                 pending.push((e, true));
                 for node in e.children.iter().rev() {
                     if let Node::Element(child) = node {
@@ -140,7 +132,7 @@ impl Preparation {
         }
         let clearance_possible = facts.clearance_possible(nodes);
         Self {
-            unkeyed: Rc::new((map, last)),
+            order: Rc::new(order),
             clearance_possible,
             #[cfg(feature = "engine-test-support")]
             full: true,

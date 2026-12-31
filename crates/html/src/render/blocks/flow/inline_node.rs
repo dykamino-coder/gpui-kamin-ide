@@ -1,11 +1,37 @@
 //! Участие узла в inline-прогоне с учётом позиционирования и flex/grid.
 
-use crate::dom::Node;
 use crate::dom::whitespace::blank_text;
+use crate::dom::{Element, Node};
 use crate::layout::box_kind::contains_block;
 use crate::layout::positioned::static_position::{at_static_position, cb_padding_shifts_replaced};
-use crate::style::computed::{Computed, Display};
+use crate::style::computed::{Computed, Display, Position};
 use crate::style::values::value::Len;
+
+/// An out-of-flow box with edges set on both axes: its place depends on its
+/// containing block alone. It is no piece of a line: as one it took the
+/// paragraph for its containing block, and `inset: 0` covered one line instead
+/// of the parent (`overflow-wrap-anywhere-001`). A box with a free axis has its
+/// static position there, in the line; `atom_element` probes it.
+///
+/// Controls and replaced boxes are built by paths of their own that apply the
+/// edges (`position-absolute-semi-replaced-stretch-button`), unless a piece of
+/// a line would measure them from the content edge of the parent instead of its
+/// padding edge (CSS 2.1 section 10.1, `cb_padding_shifts_replaced`).
+pub(crate) fn pinned(e: &Element, inherited: &Computed) -> bool {
+    let used = e.style.used();
+    let edge = |l: Option<Len>| !matches!(l, None | Some(Len::Auto));
+    let inset = &used.reset_positioned.inset;
+    matches!(
+        used.reset_positioned.position,
+        Some(Position::Absolute | Position::Fixed)
+    ) && !at_static_position(&used)
+        && (edge(inset.left) || edge(inset.right))
+        && (edge(inset.top) || edge(inset.bottom))
+        && (!matches!(
+            e.tag.as_str(),
+            "input" | "textarea" | "select" | "button" | "img" | "svg" | "canvas"
+        ) || cb_padding_shifts_replaced(e, inherited))
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn inline_node(
@@ -26,44 +52,7 @@ pub(crate) fn inline_node(
                 || !blank_text(t)
                 || (!pending.is_empty() && t.contains(' '))
         }
-        // Элемент с ЗАДАННЫМИ краями строчным не бывает: края он считает
-        // от позиционированного предка, а не от строки. Куском абзаца он
-        // получал содержащим блоком сам абзац — и `inset: 0` растягивал
-        // его на одну строку вместо всей коробки родителя. На этом стоит
-        // приём эталонов WPT: `::after` с `content: ""` и `inset: 0`
-        // накрывает красное зелёным (`overflow-wrap-anywhere-001`).
-        // Только когда заданы ОБЕ оси: у коробки с одним краем свободная
-        // ось остаётся статической, а статическая позиция строчного — в
-        // строке, не в блочном потоке. Такую коробку ведёт щуп в
-        // `atom_element` (`x_set != y_set`).
-        Node::Element(e)
-            if matches!(
-                e.style.used().reset_positioned.position,
-                Some(crate::style::computed::Position::Absolute)
-                    | Some(crate::style::computed::Position::Fixed)
-            ) && !at_static_position(&e.style.used())
-                && {
-                    let edge = |l: Option<Len>| !matches!(l, None | Some(Len::Auto));
-                    (edge(e.style.used().reset_positioned.inset.left) || edge(e.style.used().reset_positioned.inset.right))
-                        && (edge(e.style.used().reset_positioned.inset.top) || edge(e.style.used().reset_positioned.inset.bottom))
-                }
-                // Поле формы и заменяемый элемент строит СВОЙ путь
-                // (`forms::element`, картинка), и краями он распоряжается
-                // сам. Выведенный из строки, он терял свою коробку —
-                // `<button>` с четырьмя краями переставал растягиваться
-                // (`position-absolute-semi-replaced-stretch-button`).
-                // Исключение снимается ровно там, где оно даёт НЕ ТОТ
-                // прямоугольник: содержащий блок абсолюта — внутренний
-                // край рамки родителя (§10.1 п.4.2), а куском строки
-                // замещаемый считает край от содержимого. Признак —
-                // `cb_padding_shifts_replaced`.
-                && (!matches!(
-                    e.tag.as_str(),
-                    "input" | "textarea" | "select" | "button" | "img" | "svg" | "canvas"
-                ) || cb_padding_shifts_replaced(e, inherited)) =>
-        {
-            false
-        }
+        Node::Element(e) if pinned(e, inherited) => false,
         // Only a free axis needs the paragraph's hypothetical static position.
         // Fully pinned boxes retain their external containing block above.
         Node::Element(e)
@@ -184,8 +173,6 @@ pub(crate) fn inline_node(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dom::Element;
-    use crate::style::computed::Position;
 
     #[test]
     fn band_paragraph_admits_static_position_probes_but_not_floats_or_pinned_boxes() {

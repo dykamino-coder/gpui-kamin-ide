@@ -153,9 +153,6 @@ impl Wrap for Sticky {
     fn paint(&mut self, _bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let id = gpui::ScrollNodeId::of_token(&self.frame);
         let child = &mut self.child;
-        // A box deferred above its scroller's flow (`sticky_wrap`, positive
-        // `z-index`) paints under the scroller's node again, in its clip
-        // (`gpui::Deferred::in_scroll_node`).
         window.with_scroll_node_paint(id, |window| child.paint(window, cx));
     }
 }

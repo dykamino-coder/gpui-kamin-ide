@@ -31,8 +31,7 @@ pub fn defer(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<Any
     let to_icb = (fixed && !under_tf)
         || !(fixed || inherited.cb_ancestor || crate::text::inline::establishes_cb(inherited));
     let nearest = nearest_cb_index(inherited);
-    let hoist = crate::layout::order::hoists_inline_abs(e, &opts.cx)
-        && opts.cx.position.state.can_defer(fixed, nearest, to_icb);
+    let hoist = opts.cx.position.state.can_defer(fixed, nearest, to_icb);
     let inline_cb = !hoist
         && opts
             .cx
@@ -44,8 +43,7 @@ pub fn defer(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<Any
         && (edge_set(e.style.used().reset_positioned.inset.left)
             || edge_set(e.style.used().reset_positioned.inset.right))
         && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom))
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0;
+            || edge_set(e.style.used().reset_positioned.inset.bottom));
     if inline_cb && let Some(offer) = &opts.cx.position.inline_cb {
         offer.note_taken();
     }
@@ -80,8 +78,7 @@ pub fn defer(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<Any
         &opts.cx,
     );
     let mut build_opts = opts.clone();
-    let key = opts.cx.paint_key_for(e);
-    build_opts.cx.position.oof_identities = Some(opts.cx.retain_oof_identities(e, key));
+    build_opts.cx.position.oof_identities = Some(opts.cx.retain_oof_identities(e));
     let retained = opts.cx.position.state.retain();
     let source = e.clone();
     let inherited = inherited.clone();
@@ -131,7 +128,7 @@ pub fn defer(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<Any
                         crate::layout::atom::positioned::trial(&inherited, &candidate, &opts)
                             .unwrap_or_else(|| gpui::div().into_any_element());
                     let child = crate::layout::atom::positioned::inline_abs_paint_last(
-                        &candidate, child, &opts.cx,
+                        &candidate, child, &inherited, &opts.cx,
                     );
                     (child, escaped)
                 },

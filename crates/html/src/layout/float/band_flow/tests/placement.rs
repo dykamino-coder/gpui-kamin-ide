@@ -35,13 +35,13 @@ fn prepared_holder_places_once_relative_to_its_containing_origin(cx: &mut gpui::
                             measured,
                         )
                     });
-                    let slot = Slot {
-                        prepared,
-                        x: 23.25,
-                        y: 31.5,
-                        i: if vert.is_some() { 10. } else { 20. },
-                        b: if vert.is_some() { 20. } else { 10. },
-                        ..Default::default()
+                    let mut slot = Slot::default();
+                    (slot.x, slot.y) = (23.25, 31.5);
+                    slot.prepared = prepared;
+                    (slot.i, slot.b) = if vert.is_some() {
+                        (10., 20.)
+                    } else {
+                        (20., 10.)
                     };
                     let context = block_cx();
                     let at = holders::Placing {

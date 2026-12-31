@@ -30,6 +30,7 @@ pub(crate) fn split(
         element: LatePlace { child, spot }.hooked(),
         layout: None,
         node,
+        masks: [None; 2],
     }));
     let layout = SourcePaint {
         child: child.clone(),
@@ -51,6 +52,8 @@ struct PlacedChild {
     element: AnyElement,
     layout: Option<gpui::RetainedLayout>,
     node: Option<gpui::ScrollHandle>,
+    /// The clips at the source and in the layer of the containing block.
+    masks: [Option<gpui::ContentMask<Pixels>>; 2],
 }
 
 impl Hooks for SourcePaint {
@@ -70,12 +73,15 @@ impl Hooks for SourcePaint {
     }
 
     fn prepaint(&mut self, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        let mask = window.content_mask();
+        let mut child = self.child.borrow_mut();
+        child.masks[usize::from(self.placeholder.is_none())] = Some(mask);
         if self.placeholder.is_some() {
-            let mut child = self.child.borrow_mut();
             let PlacedChild {
                 element,
                 layout,
                 node,
+                ..
             } = &mut *child;
             // The layer's space: the element offset of its scroll node's
             // children, or the window's outside any scroll node.
@@ -103,12 +109,22 @@ impl Hooks for SourcePaint {
         if self.placeholder.is_some() {
             let mut child = self.child.borrow_mut();
             let PlacedChild {
-                element, layout, ..
+                element,
+                layout,
+                masks: [source, layer],
+                ..
             } = &mut *child;
+            // An ancestor between the box and its containing block does not
+            // clip it (CSS 2.1 §11.1.1). A mask that is not the one of the
+            // source is a fragment's, which cuts every box in it.
+            let mask = window.content_mask();
+            let mask = layer.filter(|_| *source == Some(mask)).unwrap_or(mask);
             window.with_retained_layout(
                 layout.as_mut().expect("positioned child layout"),
                 |window| {
-                    crate::hooks::paint_reopen(window, |window| element.paint(window, cx));
+                    window.with_content_mask_exact(mask, |window| {
+                        crate::hooks::paint_reopen(window, |window| element.paint(window, cx));
+                    });
                 },
             );
         }
