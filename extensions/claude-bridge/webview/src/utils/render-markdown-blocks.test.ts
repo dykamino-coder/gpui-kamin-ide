@@ -95,6 +95,29 @@ describe('an answer that is being written', () => {
     }
   })
 
+  it.each([F, '~~~'])('waits for indented fences, even within lists (%s)', fence => {
+    for (const start of ['', '- Nested\n  ']) {
+      const growing = new GrowingMarkdown()
+      const code = start + fence + 'text\n  line\n'
+      const before = growing.render(code)
+      for (const prefix of [' ', '  ', '  ' + fence[0], '  ' + fence.slice(0, 2)]) {
+        expect(growing.render(code + prefix)).toEqual(before)
+      }
+      const closed = code + '  ' + fence
+      expect(growing.render(closed).join('')).toBe(renderMarkdown(closed))
+    }
+  })
+
+  it('keeps a loose list together when the number arrives before the period', () => {
+    const growing = new GrowingMarkdown()
+    const first = '1. First\n\n'
+    expect(growing.render(first + '2').join('')).toBe(renderMarkdown(first))
+    const answer = first + '2. **Second**\n\n3. Third\n' + F + 'js\nlet a = 1\n' + F
+    for (let i = first.length + 1; i < answer.length; i++) growing.render(answer.slice(0, i))
+    expect(growing.render(answer).join('')).toBe(renderMarkdown(answer))
+    expect(growing.render(first + '2026 was a good year.').join('')).toBe(renderMarkdown(first + '2026 was a good year.'))
+  })
+
   it('highlights a block once, when it is whole', () => {
     const growing = new GrowingMarkdown()
     expect(growing.render(`${F}js\nconst a = 1\n`).join('')).not.toContain('hljs-keyword')

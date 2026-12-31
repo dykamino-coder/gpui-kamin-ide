@@ -74,21 +74,28 @@ export class GrowingMarkdown {
     let blocks: Token[]
     try {
       const lexer = new Lexer(markdownParser(workspaceLinks).defaults)
-      blocks = lexer.blockTokens(rest, [])
+      blocks = lexer.blockTokens(visibleTail(rest), [])
     } catch {
       return [...this.done, plain(rest)]
     }
     const open: string[] = []
     // The last block still grows, and the one before it can: a line under a
     // list or a table may belong to it.
+    // A blank line isn't a block of its own. In "1. one\n\n2" the
+    // number can still become the next item of the very same list.
     let last = blocks.length - 1
-    while (last > 0 && blocks[last]!.type === 'space') last--
+    while (last >= 0 && blocks[last]!.type === 'space') last--
+    let previous = last - 1
+    while (previous >= 0 && blocks[previous]!.type === 'space') previous--
     for (const [i, token] of blocks.entries()) {
-      const html =
-        token.type === 'space' ? '' : isOpenFence(token) ? codeHtml(openCode(token), token.lang as string, true) : parsed(token.raw, workspaceLinks)
+      if (i === blocks.length - 1 && blocks[previous]?.type === 'list' && /^ {0,3}\d{1,9}$/.test(token.raw)) break
+      const fence = isOpenFence(token)
+      const html = token.type === 'space' ? '' : fence
+        ? codeHtml(token.text as string, token.lang as string, true)
+        : parsed(token.raw, workspaceLinks)
       // A closed fence followed by a new block cannot be extended by it.
       // Reuse its highlighted HTML even while the very next list grows.
-      if (i < last - 1 || (i < last && token.type === 'code' && !isOpenFence(token))) {
+      if (i < previous || (i < last && token.type === 'code' && !fence)) {
         this.settled += token.raw
         if (html) this.done.push(html)
       } else if (html) open.push(html)
@@ -97,14 +104,15 @@ export class GrowingMarkdown {
   }
 }
 
-/** A possible closing fence is not another line of code. If it turns
- * out to be literal, the next character restores the whole line. */
-function openCode(token: Token & { type: 'code' }): string {
-  const code = token.text as string
-  const marker = token.raw.trimStart()[0]
-  const last = code.slice(code.lastIndexOf('\n') + 1)
-  return /^ {0,3}(`{1,2}|~{1,2})$/.test(last) && last.trimStart()[0] === marker && token.raw.endsWith(last)
-    ? code.slice(0, Math.max(0, code.length - last.length - 1)) : code
+// Wait for the rest of an opening or closing fence before giving it a
+// line. Do this before lexing so fences nested in a list behave the same.
+// A literal prefix is restored with the next character or on completion.
+function visibleTail(text: string): string {
+  const start = text.lastIndexOf('\n') + 1
+  const line = text.slice(start)
+  if (/^[ \t]*(?:`{1,2}|~{1,2})?$/.test(line)) return text.slice(0, start)
+  // The first star of a bold item would start a nested empty list.
+  return /^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+\*$/.test(line) ? text.slice(0, -1) : text
 }
 
 /** A code block whose closing line is not written yet: highlighted once, when it is whole. */
