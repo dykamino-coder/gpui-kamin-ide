@@ -11,9 +11,10 @@ interface LiveEntry {
   message: { id: string; content: unknown[] }
   __streaming: boolean
 }
+type Closing = { parts?: string[]; parentUuid?: string | null }
 type Cursor = {
   origin?: Origin
-  closing?: { entry: LiveEntry }
+  closing?: Closing
   entry: LiveEntry
   last: number
   socket?: PtySession['ws']
@@ -85,8 +86,8 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   // disconnect, but never follow a different request that recycled the id.
   if (pending?.closing && pending.origin === cursor.origin && !conflict) {
     cursor.closing = pending.closing
-    cursor.closing.entry = cursor.entry
-  }
+    rememberWords(cursor.closing, cursor.entry)
+  } else cursor.closing = undefined
   if (!entry.__streaming) return
   // Every active block needs a base for its deltas until the driver ends it.
   entries.set(id, cursor)
@@ -95,6 +96,7 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
 export function streamDelta(session: PtySession, delta: StreamingTextDelta) {
   const cursor = live.get(session)?.get(delta.msgId)
   if (!cursor || !appendStreamingText(cursor.entry, delta)) return
+  if (cursor.closing && delta.kind === 'text') rememberWords(cursor.closing, cursor.entry)
   if (cursor.stop && cursor.blocked === session.ws) return
   const block = cursor.entry.message.content[delta.blockIdx] as Record<string, string>
   const offset = block[delta.kind]!.length - delta.appendText.length
@@ -148,23 +150,30 @@ export function holdInterruptedWords(session: PtySession) {
   const { entry, origin } = cursor
   if (!origin || entry.isSidechain) return session.streamingProxy && declineWords(session.id, 'unbound-stream')
   if ('reason' in origin) return declineWords(session.id, origin.reason)
-  // Deltas extend this very entry until a new snapshot replaces it.
-  const closing = (cursor.closing ??= { entry })
-  return () => words(session, closing.entry, origin)
+  const id = entry.message.id
+  const closing: Closing = (cursor.closing ??= {})
+  rememberWords(closing, entry)
+  return () => {
+    if (!closing.parts) return declineWords(session.id, 'preview-too-long')
+    const text = closing.parts.join('')
+    if (!text.trim()) return declineWords(session.id, 'no-text')
+    return { ...origin, streamParent: closing.parentUuid, id, text, engine: session.engine }
+  }
 }
 
-function words(session: PtySession, entry: LiveEntry, origin: Exclude<Origin, { reason: string }>) {
+// Only while closing, retain the immutable strings of the last complete
+// state that fits. A larger delta or final snapshot cannot erase it.
+function rememberWords(closing: Closing, entry: LiveEntry) {
   const parts: string[] = []
   let length = 0
   for (const value of entry.message.content) {
     const block = value as { type?: string; text?: unknown }
     if (block?.type === 'text' && typeof block.text === 'string') {
       length += block.text.length
-      if (length > 128 * 1024) return declineWords(session.id, 'preview-too-long')
+      if (length > 128 * 1024) return
       parts.push(block.text)
     }
   }
-  const text = parts.join('')
-  if (!text.trim()) return declineWords(session.id, 'no-text')
-  return { ...origin, streamParent: entry.parentUuid, id: entry.message.id, text, engine: session.engine }
+  closing.parts = parts
+  closing.parentUuid = entry.parentUuid
 }

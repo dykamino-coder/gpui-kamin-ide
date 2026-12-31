@@ -48,3 +48,29 @@ for (const protocol of [0, 1]) {
     },
   )
 }
+
+it('keeps the last fitting delta if the draining reply crosses the preview limit', async () => {
+  const { s, file } = start()
+  s.engine = 'claude'
+  s.streamProtocol = 1
+  const frames: string[] = []
+  s.ws!.send = (raw: string) => {
+    frames.push(raw)
+  }
+  await upload(s, JSON.stringify({ messages: [{ role: 'user', content: 'ONE' }] }), 'haiku')
+  const reader = wire.readers.shift()!
+  const send = writeAnswer(reader, 1)
+  const add = (text: string) => send('content_block_delta', { index: 0, delta: { type: 'text_delta', text } })
+  const chunk = 'a'.repeat(8188)
+  for (let i = 0; i < 15; i++) add(chunk)
+  const save = interruptedTurn(s, 'chat_closed', true)!
+  add(chunk)
+  const overflow = 'overflow'.repeat(30)
+  add(overflow)
+  reader.abort('client-closed', true)
+  expect(frames.some((raw) => raw.includes(overflow))).toBe(true)
+  save()
+  const restored = prose(visible(file))
+  expect(restored.length).toBe('whole'.length + 131014)
+  expect(restored).toBe('wholepart 1' + chunk.repeat(16))
+})
