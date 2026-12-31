@@ -192,6 +192,31 @@ fn host_grace_confirmed_exit_needs_no_frame_or_timeout(cx: &mut gpui::TestAppCon
 /// The page of the chosen chat is late, and nobody takes the text.
 #[gpui::test]
 fn typed_text_without_a_draft_keeps_the_window_and_is_named(cx: &mut gpui::TestAppContext) {
+    names_the_chat_of_typed_text(cx);
+}
+
+/// A host that says "not kept" to everything adds a chat without a name.
+#[gpui::test]
+fn the_host_another_test_has_connected_is_not_asked(cx: &mut gpui::TestAppContext) {
+    let (up, connected) = std::sync::mpsc::channel();
+    let (done, over) = std::sync::mpsc::channel::<()>();
+    let other = std::thread::Builder::new()
+        .name("tests::other".into())
+        .spawn(move || {
+            let _serial = crate::host::view_resolution::serial_test();
+            let _host = crate::host::webview_protocol_tests::Receiver::with_reply(u64::MAX, false);
+            assert!(host_link::current_link().is_some());
+            up.send(()).unwrap();
+            let _ = over.recv();
+        })
+        .unwrap();
+    connected.recv().unwrap();
+    names_the_chat_of_typed_text(cx);
+    drop(done);
+    other.join().unwrap();
+}
+
+fn names_the_chat_of_typed_text(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     let (tx, rx) = smol::channel::unbounded();
     let view = cx.new(|cx| RootView::initial_state(tx, cx));

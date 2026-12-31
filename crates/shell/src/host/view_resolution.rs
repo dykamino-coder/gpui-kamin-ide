@@ -131,8 +131,25 @@ impl ViewResolution {
 #[cfg(test)]
 pub(crate) fn serial_test() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
+    SHARES_HOST.set(true);
     LOCK.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+thread_local! {
+    static SHARES_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A test without `serial_test` has no host: the one in the slot was connected by a
+/// test running beside it. The test harness names a test's thread by its path;
+/// the threads a test starts are not named so and see the slot.
+#[cfg(test)]
+pub(crate) fn has_no_host() -> bool {
+    let of_a_test = std::thread::current()
+        .name()
+        .is_some_and(|name| name.contains("::"));
+    of_a_test && !SHARES_HOST.get()
 }
 
 /// Claim under the lock, then release it before RPC: HTML may arrive during RPC.
