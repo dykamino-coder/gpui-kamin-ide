@@ -5,9 +5,8 @@ use crate::backdrop;
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
-use crate::ui::activate::Activate;
 use crate::ui::card::sidebar_rule;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons;
 use crate::ui::icon::ui_icon;
 use gpui::prelude::*;
 use gpui::{AnyElement, canvas, div, px};
@@ -74,67 +73,66 @@ pub(crate) fn sidebar(
 fn command_field(width: f32, tx: &Sender<ShellEvent>, p: &Palette) -> impl IntoElement {
     let bright = rgba(p.text_secondary);
     let tx = tx.clone();
-    div()
-        .id("command-search")
-        .relative()
-        .focus_ring("tb:command-search", m::RADIUS_ITEM, rgba(p.accent_primary))
-        .child(probe_area("command-search"))
-        .flex_shrink_0()
-        .h(px(38.0))
-        .mx(px(14.0))
-        .pl(px(11.0))
-        .pr(px(7.0))
-        .flex()
-        .items_center()
-        .gap(px(9.0))
-        .rounded(px(m::RADIUS_ITEM))
-        .bg(rgba(p.glass.field))
-        .text_size(px(14.5))
-        .text_color(rgba(p.text_muted))
-        .cursor_pointer()
-        .hover(move |s| s.text_color(bright))
-        .tooltip(crate::ui::tooltip::tooltip("Open command palette"))
-        .on_press(move |_, cx| {
-            cx.stop_propagation();
-            let _ = tx.try_send(ShellEvent::TogglePalette);
-        })
-        .child(ui_icon("search", 16.0).text_color(rgba(p.text_muted)))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .truncate()
-                .child(if width < m::PRIMARY_SIDEBAR_WIDTH {
+    let button =
+        div()
+            .id("command-search")
+            .relative()
+            .child(probe_area("command-search"))
+            .flex_shrink_0()
+            .h(px(38.0))
+            .mx(px(14.0))
+            .pl(px(11.0))
+            .pr(px(7.0))
+            .flex()
+            .items_center()
+            .gap(px(9.0))
+            .rounded(px(m::RADIUS_ITEM))
+            .bg(rgba(p.glass.field))
+            .text_size(px(14.5))
+            .text_color(rgba(p.text_muted))
+            .hover(move |s| s.text_color(bright))
+            .tooltip(crate::ui::tooltip::tooltip("Open command palette"))
+            .child(ui_icon("search", 16.0).text_color(rgba(p.text_muted)))
+            .child(div().flex_1().min_w(px(0.)).truncate().child(
+                if width < m::PRIMARY_SIDEBAR_WIDTH {
                     "Commands"
                 } else {
                     "Type a command"
-                }),
-        )
-        .when(
-            width >= m::SIDEBAR_MIN_WIDTH + m::SIDEBAR_ROW_HEIGHT,
-            |row| {
-                row.child(
-                    div()
-                        .flex_shrink_0()
-                        .px(px(6.0))
-                        .rounded(px(6.0))
-                        .bg(rgba(p.raise))
-                        .text_size(px(m::FS_XS))
-                        .line_height(px(18.0))
-                        .child("Ctrl Shift P"),
-                )
-            },
-        )
+                },
+            ))
+            .when(
+                width >= m::SIDEBAR_MIN_WIDTH + m::SIDEBAR_ROW_HEIGHT,
+                |row| {
+                    row.child(
+                        div()
+                            .flex_shrink_0()
+                            .px(px(6.0))
+                            .rounded(px(6.0))
+                            .bg(rgba(p.raise))
+                            .text_size(px(m::FS_XS))
+                            .line_height(px(18.0))
+                            .child("Ctrl Shift P"),
+                    )
+                },
+            );
+    buttons::action(
+        button,
+        "tb:command-search",
+        m::RADIUS_ITEM,
+        p,
+        move |_, _| {
+            let _ = tx.try_send(ShellEvent::TogglePalette);
+        },
+    )
 }
 
 fn style_button(tx: &Sender<ShellEvent>, p: &'static Palette) -> impl IntoElement {
     let (hover, bright) = (rgba(p.raise), rgba(p.text_primary));
     let tx = tx.clone();
-    div()
+    let button = div()
         .id("style")
         .group("style")
         .relative()
-        .focus_ring("side:style", m::RADIUS_ITEM, rgba(p.accent_primary))
         .child(probe_area("style"))
         .flex_shrink_0()
         .debug_selector(|| "side-style".into())
@@ -147,19 +145,18 @@ fn style_button(tx: &Sender<ShellEvent>, p: &'static Palette) -> impl IntoElemen
         .gap(px(10.0))
         .rounded(px(m::RADIUS_ITEM))
         .text_size(px(m::SIDEBAR_FONT_SIZE))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover).text_color(bright))
         .tooltip(crate::ui::tooltip::tooltip("Themes, icons and background"))
-        .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::ToggleStyleWindow);
-        })
         .child(
             ui_icon("palette", 16.0)
                 .text_color(rgba(p.text_muted))
                 .group_hover("style", move |s| s.text_color(bright)),
         )
         .child(div().flex_1().min_w(px(0.)).truncate().child("Style"))
-        .child(swatch(p))
+        .child(swatch(p));
+    buttons::action(button, "side:style", m::RADIUS_ITEM, p, move |_, _| {
+        let _ = tx.try_send(ShellEvent::ToggleStyleWindow);
+    })
 }
 
 /// A small copy of the picture of the window.

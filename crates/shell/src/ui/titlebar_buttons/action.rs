@@ -2,7 +2,7 @@
 
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
-use crate::ui::activate::Activate;
+use crate::ui::ds::buttons;
 use crate::ui::follow::Follow;
 use crate::ui::motion::glide::{Ground, Strip};
 use gpui::prelude::*;
@@ -40,7 +40,6 @@ pub(crate) fn strip_button(
         .items_center()
         .justify_center()
         .rounded(px(m::RADIUS_ITEM))
-        .cursor_pointer()
         .when_some(filled, |b, ground| b.bg(ground));
     let button = match strip {
         Some(strip) => {
@@ -49,9 +48,7 @@ pub(crate) fn strip_button(
         }
         None => button.hover(move |s| s.bg(raise)),
     };
-    button
-        .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_press(act)
+    buttons::bind(button.tooltip(crate::ui::tooltip::tooltip(tip)), act)
 }
 
 /// A button with an icon. The icon brightens with the button.

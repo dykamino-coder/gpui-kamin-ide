@@ -44,13 +44,28 @@ pub(crate) fn custom(
 ) -> AnyElement {
     let id = id.into();
     let body = content(div().id(id.clone()).rounded(px(radius)));
-    focusable(
-        enabled(body).on_press(press),
-        &id,
-        radius,
-        rgba(p.accent_primary),
-    )
-    .into_any_element()
+    action(body, &id, radius, p, press)
+}
+
+/// Bind a shaped button to its existing focus key. The element ID may
+/// belong to a gliding strip, and need not be the keyboard navigation ID.
+pub(crate) fn action(
+    body: Face,
+    key: &str,
+    radius: f32,
+    p: &Palette,
+    press: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    focusable(bind(body, press), key, radius, rgba(p.accent_primary)).into_any_element()
+}
+
+/// For a strip cell that receives its focus ring after its icon and text,
+/// or an inline affordance whose keyboard target is the containing row.
+pub(crate) fn bind(
+    body: Face,
+    press: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> Face {
+    enabled(body).on_press(press)
 }
 
 /// Mouse down commits the action. Give immediate feedback without a timer.

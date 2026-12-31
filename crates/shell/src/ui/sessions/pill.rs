@@ -2,7 +2,7 @@
 
 use crate::colors::rgba;
 use crate::host_link::{self, HoverPillSource, ShellEvent};
-use crate::ui::activate::Activate;
+use crate::ui::ds::buttons;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use crate::ui::popover::glass;
@@ -36,7 +36,6 @@ pub(crate) fn pin_btn(
         .items_center()
         .justify_center()
         .rounded(px(m::RADIUS_XS))
-        .cursor_pointer()
         .text_color(quiet)
         .hover(move |s| s.text_color(bright).opacity(1.0))
         .tooltip(crate::ui::tooltip::tooltip(if pinned {
@@ -44,14 +43,6 @@ pub(crate) fn pin_btn(
         } else {
             "Pin to top bar"
         }))
-        .on_mouse_down(gpui::MouseButton::Left, {
-            let id = s.id.clone();
-            move |_, _, cx| {
-                cx.stop_propagation();
-                let id = id.clone();
-                host_link::send_rpc("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
-            }
-        })
         .child(ui_icon("pin", 13.0).text_color(if pinned { bright } else { quiet }));
     if !pinned {
         // `.action { display: none }` — скрытая кнопка НЕ занимает места
@@ -66,7 +57,13 @@ pub(crate) fn pin_btn(
             .invisible()
             .group_hover(group, |s| s.visible().opacity(0.7).w(px(20.0)).ml(px(0.)));
     }
-    btn.into_any_element()
+    // This pointer shortcut can disappear on mouse leave. The session row
+    // owns keyboard focus and its context menu also offers Pin and Unpin.
+    let id = s.id.clone();
+    buttons::bind(btn, move |_, _| {
+        host_link::send_rpc("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
+    })
+    .into_any_element()
 }
 // All four insets are equal. The inner arc has the same centre as the
 // outer corner. The companion and the row use one height, including ghosts.
@@ -107,12 +104,10 @@ pub(crate) fn pill_btn(
         .items_center()
         .justify_center()
         .rounded(px(INNER))
-        .cursor_pointer()
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_press(move |_, _| act())
         .child(icon);
     let id = format!("pill:{id}");
-    crate::ui::focus_ring::focusable(button, &id, INNER, rgba(p.accent_primary)).into_any_element()
+    buttons::action(button, &id, INNER, p, move |_, _| act())
 }
 /// Визуальная обёртка; составной hitbox задаёт `overlay_pill`.
 pub(crate) fn pill_wrap(id: String, p: &'static Palette) -> gpui::Stateful<gpui::Div> {

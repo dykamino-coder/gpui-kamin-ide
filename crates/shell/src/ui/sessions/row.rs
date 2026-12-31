@@ -102,11 +102,10 @@ pub(crate) fn session_row(
                 let _ = tx.try_send(ShellEvent::ActivateSession(id.clone()));
             }
         })
-        .on_mouse_down(gpui::MouseButton::Right, {
+        .on_pointer_press(gpui::MouseButton::Right, {
             let tx = tx.clone();
             let data = menu_data(s);
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
+            move |e, _, _| {
                 let _ = tx.try_send(ShellEvent::OpenSessionMenu(
                     data.clone(),
                     f32::from(e.position.x),
