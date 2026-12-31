@@ -8,7 +8,7 @@ import { handleRequest } from '../proxy/mitm-request'
 import type { LiveView } from '../proxy/mitm-live-view'
 import { DEFAULT_STREAMING_SETTINGS } from '../proxy/streaming-settings'
 import { LiveAnswerFrames } from './claude-live-stream'
-import { line, prompt, prose, start, visible } from './interrupted-preview.test-support'
+import { line, prompt, prose, read, start, visible } from './interrupted-preview.test-support'
 import { publishSubmission } from './submission-receipts'
 import { repairJsonlTail } from './jsonl-repair'
 import { interruptedTurn } from './restart-notice'
@@ -31,6 +31,9 @@ vi.mock('../proxy/mitm-sse-delivery', () => ({
   },
 }))
 
+const tag = '<system-reminder>context</system-reminder>'
+const wrapped = tag + '\nONE'
+
 for (const protocol of [0, 1]) {
   it.each([
     'same',
@@ -42,6 +45,14 @@ for (const protocol of [0, 1]) {
     'tool',
     'too big',
     'blocks',
+    'merged',
+    'wrapped blocks',
+    'opaque',
+    'literal retry',
+    'literal question',
+    'broken wrapper',
+    'two messages',
+    'embedded',
     'system tail',
     'assistant then system',
     'tool then system',
@@ -53,15 +64,34 @@ for (const protocol of [0, 1]) {
     s.engine = 'claude'
     const { handlers } = new LiveAnswerFrames(s.id, () => s, DEFAULT_STREAMING_SETTINGS)
     const dispatch = (content: string) => {
+      const cases: Record<string, unknown> = {
+        merged: wrapped,
+        'wrapped blocks': [
+          { type: 'text', text: '\n' + tag + '\n' },
+          { type: 'text', text: content + '\r\n' + tag },
+        ],
+        opaque: [
+          { type: 'text', text: 'x'.repeat(108) },
+          { type: 'text', text: content },
+        ],
+        'literal retry': wrapped,
+        'broken wrapper': '<system-reminder>missing end\n' + content,
+        'two messages': [
+          { type: 'text', text: tag + '\nOTHER\n' + tag },
+          { type: 'text', text: content },
+        ],
+        embedded: 'O' + tag + 'NE',
+      }
       const value =
-        mode === 'blocks'
+        cases[mode] ??
+        (mode === 'blocks'
           ? [
               { type: 'text', text: '<system-reminder>context</system-reminder>' },
               { type: 'text', text: content, cache_control: { type: 'ephemeral' } },
             ]
           : mode === 'tool'
             ? [{ type: 'tool_result', content }]
-            : content
+            : content)
       const body = JSON.stringify({
         system: mode === 'too big' ? 'x'.repeat(1024 * 1024) : '',
         messages: [
@@ -93,6 +123,11 @@ for (const protocol of [0, 1]) {
     const publish = (uuid: string, text: string, createdAt: number) =>
       publishSubmission(s, { id: 'sent-' + uuid, text, state: 'read', uuid, createdAt })
     if (mode === 'identical') fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('prior', 'ONE'))
+    if (mode === 'literal retry' || mode === 'literal question') {
+      const rows = read(file)
+      rows[mode === 'literal retry' ? 0 : 2]!.message!.content = wrapped
+      fs.writeFileSync(file, rows.map(line).join(''))
+    }
     const original = fs.readFileSync(file)
     publish('q', 'ONE', 1)
     if (mode === 'no question') fs.writeFileSync(file, '')
@@ -119,7 +154,7 @@ for (const protocol of [0, 1]) {
     send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
     send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'reply to ONE' } })
     expect(reader.events).toBe(3)
-    const eligible = mode === 'same' || mode === 'blocks' || mode === 'system tail'
+    const eligible = ['same', 'blocks', 'system tail', 'merged', 'wrapped blocks'].includes(mode)
     if (eligible) expect(interruptedWords(s)?.text).toBe('reply to ONE')
     const before = fs.readFileSync(file)
     interruptedTurn(s, 'app_closed', true)!()

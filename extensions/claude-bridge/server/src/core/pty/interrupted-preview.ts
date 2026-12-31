@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { isUtf8 } from 'node:buffer'
 import { hash } from 'node:crypto'
 import { isInterruptUserEntry, isPromptRow, type ChatRow } from '@kamin/bridge-client/chat-view'
-import { warnLog } from '../logging'
+import { infoLog, warnLog } from '../logging'
 import { offChain } from '../conversation/log-read'
 import { readRange, withLog } from '../conversation/log-lines'
 import type { PtySession } from '../types/pty'
@@ -15,7 +15,7 @@ type Question = Proof & {
   file: string
   question: string
   stamp: string
-  matches(message: unknown): boolean
+  matches(message: unknown, retry?: boolean): boolean
 }
 export type Origin = Question | { reason: string }
 type Preview = NonNullable<ChatRow['interruptedPreview']>
@@ -29,18 +29,41 @@ function stamp(stat: fs.BigIntStats) {
   return [identity(stat), stat.size, stat.mtimeNs, stat.ctimeNs].join('/')
 }
 
-// The CLI can retry an older request after the journal already advanced.
-// Accept one plain user message, with or without a text block wrapper.
+// The CLI can put a reminder in a separate block or join it to the
+// question with a newline. Only whole, non-nested wrappers at the edges
+// are transparent. Never join two pieces of user text across a reminder.
+function withoutReminders(text: string): string {
+  if (!text.includes('<system-reminder>')) return text
+  const parts = text.split(/(<\/?system-reminder>)/)
+  let prompt: string | undefined
+  for (let i = 0; i < parts.length; i += 4) {
+    if (i + 1 < parts.length && (parts[i + 1] !== '<system-reminder>' || parts[i + 3] !== '</system-reminder>'))
+      return text
+    const outside = parts[i]!
+    if (!outside.trim()) continue
+    if (prompt !== undefined) return text
+    if (i && !/^\r?\n/.test(outside)) return text
+    if (i + 1 < parts.length && !outside.endsWith('\n')) return text
+    prompt = i ? outside.replace(/^\r?\n/, '') : outside
+    if (i + 1 < parts.length) prompt = prompt.replace(/\r?\n$/, '')
+  }
+  return prompt ?? ''
+}
+
 function userText(message: unknown): string | undefined {
   const row = message as { role?: unknown; content?: unknown } | undefined
   if (row?.role !== 'user') return
   const content = row.content
   if (typeof content === 'string') return content
-  if (!Array.isArray(content) || content.some((b) => b?.type !== 'text' || typeof b.text !== 'string')) return
-  const words = content.filter(
-    (b) => !(b.text.startsWith('<system-reminder>') && b.text.trimEnd().endsWith('</system-reminder>')),
-  )
-  if (words.length === 1) return words[0].text
+  if (!Array.isArray(content)) return
+  let text: string | undefined
+  for (const block of content) {
+    if (block?.type !== 'text' || typeof block.text !== 'string') return
+    if (withoutReminders(block.text) === '') continue
+    if (text !== undefined) return
+    text = block.text
+  }
+  return text
 }
 
 // Freeze the part we read at dispatch. On shutdown the CLI will often have
@@ -66,6 +89,7 @@ function currentQuestion(file: string, fd: number): Origin {
     if (row.type !== 'user' || !row.uuid || isInterruptUserEntry(row) || row.isSidechain || !text)
       return { reason: 'unsupported-question' }
     if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return { reason: 'journal-changing' }
+    const comparable = withoutReminders(text)
     return {
       file,
       question: row.uuid,
@@ -73,7 +97,13 @@ function currentQuestion(file: string, fd: number): Origin {
       stamp: stamp(stat),
       size,
       digest: hash('sha256', tail),
-      matches: (message) => userText(message) === text,
+      matches(message, retry = false) {
+        const sent = userText(message)
+        if (!sent) return false
+        // Match the journal literally. For rejection only, also consider
+        // older questions that could be literal copies of a wrapped one.
+        return sent === text || withoutReminders(sent) === (retry ? comparable : text)
+      },
     }
   }
   return { reason: 'no-question-in-tail' }
@@ -111,7 +141,7 @@ function checkTurn(bytes: Buffer, preview: Preview, held?: Held): string | undef
       continue
     }
     // An old retry of an identical question would also match the request.
-    if (held && row.type === 'user' && held.matches(row.message)) return 'ambiguous-question'
+    if (held && row.type === 'user' && held.matches(row.message, true)) return 'ambiguous-question'
     if (!chain.size || nextTurn) continue
     if (isPromptRow(row)) {
       if (held) return 'new-question'
@@ -134,7 +164,7 @@ function verify(file: string, preview: Preview, expected: Held | Proof): Proof |
       const stat = fs.fstatSync(fd, { bigint: true })
       const key = identity(stat)
       const end = Number(stat.size)
-      const held = 'matches' in expected ? expected : undefined
+      const held = 'matches' in expected && typeof expected.matches === 'function' ? expected : undefined
       const { size } = expected
       if (!size || size > end || end > LIMIT || !preview.id) return 'journal-or-preview-size'
       if (key !== expected.key || (held && end === size && stamp(stat) !== held.stamp)) return 'journal-changed'
@@ -168,12 +198,14 @@ export function saveWords(file: string, sessionId: string, held?: Held) {
 
 export function displayedNotice(file: string, saved: Saved): JsonlEntry {
   const { proof, interruptedPreview, ...base } = saved
-  if (
-    proof &&
-    interruptedPreview &&
-    saved.parentUuid === interruptedPreview.question &&
-    typeof verify(file, interruptedPreview, proof) !== 'string'
-  )
-    return { ...base, interruptedPreview } as Saved
+  if (!interruptedPreview) return base
+  const result = !proof
+    ? 'missing-proof'
+    : saved.parentUuid !== interruptedPreview.question
+      ? 'wrong-parent'
+      : verify(file, interruptedPreview, proof)
+  if (typeof result !== 'string') return { ...base, interruptedPreview } as Saved
+  const log = result === 'answer-id-present' || result === 'assistant-present' ? infoLog : warnLog
+  log('Interrupted reply preview was not restored', { sessionId: saved.sessionId, reason: result })
   return base
 }

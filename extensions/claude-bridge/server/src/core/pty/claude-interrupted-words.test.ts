@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { RenderModels, type ChatRow } from '@kamin/bridge-client/chat-view'
 import * as logging from '../logging'
 import { line, prompt, prose, read, reply, start, streamEntry, visible } from './interrupted-preview.test-support'
-import { interruptedTurn, noticesBefore } from './restart-notice'
+import { interruptedTurn, noticesBefore, withBridgeNotices } from './restart-notice'
 import { forgetStream, streamDelta } from './stream-delivery'
 
 const service = (...types: string[]) => types.map((type) => line({ type, sessionId: 'native' })).join('')
@@ -131,5 +131,36 @@ it('accepts a stream parent in the proven chain and declines a foreign one', () 
     streamEntry(s, { ...frame, parentUuid }, 'ONE')
     interruptedTurn(s, 'chat_closed', true)!()
     expect(prose(visible(file))).toBe(parentUuid === 'p1' ? 'wholefirst ' : 'whole')
+  }
+})
+
+it.each(['changed', 'missing', 'wrong parent', 'torn'])('reports a failed replay check without prose (%s)', (mode) => {
+  const { s, file } = start()
+  streamEntry(s, frame, 'ONE')
+  interruptedTurn(s, 'chat_closed', true)!()
+  const original = read(file)
+  const sidecar = file + '.bridge-notices.jsonl'
+  const saved = JSON.parse(fs.readFileSync(sidecar, 'utf8'))
+  if (mode === 'changed') fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('ONE', 'TWO'))
+  if (mode === 'missing') delete saved.proof
+  if (mode === 'wrong parent') saved.parentUuid = 'p'
+  if (mode === 'torn') fs.appendFileSync(file, '{')
+  fs.writeFileSync(sidecar, line(saved))
+  const log = vi.spyOn(logging, 'warnLog').mockImplementation(() => {})
+  try {
+    const rows = withBridgeNotices(file, original)
+    expect(rows.find((row) => row.uuid === saved.uuid)).not.toHaveProperty('interruptedPreview')
+    expect(log).toHaveBeenCalledWith('Interrupted reply preview was not restored', {
+      sessionId: s.id,
+      reason: {
+        changed: 'journal-rewritten',
+        missing: 'missing-proof',
+        'wrong parent': 'wrong-parent',
+        torn: 'unfinished-journal',
+      }[mode],
+    })
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/ONE|TWO|first |native\.jsonl/)
+  } finally {
+    log.mockRestore()
   }
 })
