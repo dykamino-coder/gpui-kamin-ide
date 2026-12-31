@@ -44,7 +44,7 @@ pub(crate) fn tool_gestures(
     // It is told before the end of the press, which shows the tool.
     .on_click(move |e, window, cx| {
         if !matches!(e, gpui::ClickEvent::Keyboard(_))
-            && let Some(press) = crate::state::tool_keys::clicked(&clicked_id, window, cx)
+            && let Some(press) = crate::web::held::tool_clicked(&clicked_id, window, cx)
         {
             let _ = clicked.try_send(ShellEvent::ToolClicked(press));
         }

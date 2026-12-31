@@ -41,8 +41,8 @@ use rules::State;
 pub(crate) use rules::TO_COME;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 pub(crate) use window::{
-    call, expect_first, first, keeps, meant_for, paste, pressed_since, put_away, root_key, unsaved,
-    written,
+    call, expect_first, first, keeps, meant_for, paste, pressed_since, put_away, root_key,
+    tool_clicked, unsaved, written,
 };
 pub(in crate::web) use window::{calls, drops_click, page_text, root_text};
 
