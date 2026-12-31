@@ -186,6 +186,8 @@ it.each(PAIRS)(
     await say(client, 'taken by the first', 'taken')
     await switchTo(client, to)
     await say(client, 'for the second', 'next')
+    // The receipt of a message can come before its row.
+    await vi.waitFor(() => expect(prompts(client)).toBe(3), 20_000)
     await new Promise((resolve) => setTimeout(resolve, 500))
     const { getAllSessions } = await core()
     const [session] = getAllSessions()
