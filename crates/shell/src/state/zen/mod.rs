@@ -200,6 +200,7 @@ impl RootView {
             self.reset_cover_retry();
             self.cover_target = Some(chat);
             self.schedule_loader_tick(cx);
+            self.watch_chat_cover(cx);
         }
         self.ask_for_chat();
         crate::layout_store::save_patch(serde_json::json!({ "zen": on }));

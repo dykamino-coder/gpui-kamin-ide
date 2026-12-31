@@ -93,14 +93,14 @@ impl RootView {
                     self.pending_view_resolve = false;
                 }
                 self.ask_for_chat();
+                if generation == self.session_select.generation {
+                    self.watch_chat_cover(cx);
+                }
             }
             ShellEvent::Chosen(press) => crate::web::held::decided(press),
             // Повтор из ошибки шторки: заново вызвать подтверждение, а не
             // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
             ShellEvent::RetryChatSwitch => self.retry_chat_switch(cx),
-            // Чат нарисовал свой активный таб — шторку можно снимать сразу.
-            // IPC может задержаться за следующим выбором: чужой tab не
-            // подтверждает текущий переход даже при том же владельце webview.
             ShellEvent::ChatBound(proof) => {
                 let Some((began, None)) = self.chat_cover else {
                     return;
