@@ -186,16 +186,17 @@ function verify(
       const start = held ? Math.max(0, size - TAIL) : 0
       // Save requires the original file. Replay can follow an atomic replacement
       // only if a complete sealed prefix, including the question, still matches.
-      if (
-        !matchesPrefix(bytes, expected, start) &&
-        !(saved?.resumed && saved.resumed.size > 0 && matchesPrefix(bytes, saved.resumed))
-      )
-        return 'journal-rewritten'
-      const resumed = held ? new ResumedPrefix(bytes) : undefined
+      const intact = matchesPrefix(bytes, expected, start)
+      const compare = intact ? undefined : saved?.resumed
+      if (!intact && (!compare || !(compare.size > 0))) return 'journal-rewritten'
+      const resumed = held || compare ? new ResumedPrefix(bytes, compare?.size) : undefined
       const turn = checkTurn(bytes, target, resumed)
+      const normalized = resumed?.finish()
+      if (compare && (normalized?.size !== compare.size || normalized.digest !== compare.digest))
+        return 'journal-rewritten'
       if (typeof turn === 'string') return turn
       if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return 'journal-changing'
-      return { ...turn, proof: saved ?? { key, size: end, digest: hash('sha256', bytes), resumed: resumed?.finish() } }
+      return { ...turn, proof: saved ?? { key, size: end, digest: hash('sha256', bytes), resumed: normalized } }
     })
   } catch {
     return 'journal-unreadable'

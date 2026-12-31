@@ -19,18 +19,24 @@ export function placeholder(row: ChatRow) {
   return text?.trim() === 'No response requested.'
 }
 
-// Resume may republish the journal without synthetic non-message ids.
-// Seal the exact alternative bytes too, including only those parent links
-// that point through a removed placeholder. Never edit the journal here.
+// A bounded repair can leave earlier placeholders untouched. Compare the
+// saved and actual prefixes in the same form: skip only these placeholders
+// and follow their parent links. No assumption about the repair window.
+// On replay the sealed length is in normalized bytes, independent of how
+// many original rows the repair kept. Later turns stay outside the digest.
 export class ResumedPrefix {
   private parents = new Map<string, string | null>()
   private digest?: ReturnType<typeof createHash>
   private from = 0
   private size = 0
 
-  constructor(private bytes: Buffer) {}
+  constructor(
+    private bytes: Buffer,
+    private limit = Infinity,
+  ) {}
 
   observe(row: ChatRow, start: number, end: number) {
+    if (this.size + start - this.from >= this.limit) return
     const link = row.parentUuid
     const parent = link ? this.parents.get(link) : undefined
     const id = row.message?.id
@@ -49,8 +55,11 @@ export class ResumedPrefix {
   }
 
   finish(): Prefix | undefined {
-    if (!this.digest) return
-    this.digest.update(this.bytes.subarray(this.from))
-    return { size: this.size + this.bytes.length - this.from, digest: this.digest.digest('hex') }
+    if (!this.digest && this.limit === Infinity) return
+    const end = Math.min(this.bytes.length, this.from + this.limit - this.size)
+    if (end < this.from || this.bytes[end - 1] !== 10) return
+    this.digest ??= createHash('sha256')
+    this.digest.update(this.bytes.subarray(this.from, end))
+    return { size: this.size + end - this.from, digest: this.digest.digest('hex') }
   }
 }
