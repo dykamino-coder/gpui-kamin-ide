@@ -55,3 +55,25 @@ it('counts a failure that arrives for a finished turn', () => {
   expect(late.reduce((sum, count) => sum + count, 0)).toBe(1)
   expect(late.indexOf(1)).toBeLessThan(late.length / 2)
 })
+
+it('projects the same captions for live and saved prose, updating parts without refolding the chat', () => {
+  const models = new RenderModels()
+  const text = (text: string) => ({ type: 'text', text })
+  const reply = (tail: string, live: boolean): ChatRow => ({
+    type: 'assistant', uuid: live ? 'stream-answer' : 'saved',
+    ...(live ? { __streaming: true, __streamingActiveBlock: 1 } : {}),
+    message: { id: 'answer', role: 'assistant', content: [text('First'), text(tail)] },
+  })
+  const view = (answer: ChatRow, version: number, previous?: DisplayRows) => {
+    const entries = [answer]
+    return displayRows(models.get('parts', entries, [], 0, version), entries, undefined, true, {}, previous)
+  }
+  const start = view(reply('S', true), 1)
+  expect(start.rows.map(row => row.__streamingActiveBlock)).toEqual([undefined, 0])
+  const grown = view(reply('Second', true), 1, start)
+  expect(grown).toBe(start)
+  const saved = view(reply('Second', false), 2, grown)
+  const parts = (view: DisplayRows) => view.rows.map(row => [row.uuid, row.message?.content])
+  expect(parts(grown)).toEqual(parts(saved))
+  expect(parts(saved)).toHaveLength(2)
+})

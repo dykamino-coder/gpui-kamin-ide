@@ -15,29 +15,36 @@ export function hasStreamSteps(row: ChatRow): boolean {
  * keys never change the journal or its chain membership. */
 export function separateThinkingRows(entries: ChatRow[]): ChatRow[] {
   let changed = false
-  const out = entries.flatMap((entry) => {
-    const content = entry.message?.content
-    if (entry.type !== 'assistant' || !Array.isArray(content) || content.length < 2) return [entry]
-    if (entry.__streaming !== undefined && !hasStreamSteps(entry)) return [entry]
+  const out = entries.flatMap(entry => {
+    const parts = assistantParts(entry)
+    if (!parts) return entry
     changed = true
-    let rows = splitRows.get(entry)
-    if (!rows) {
-      const sources = entry.__assistantParts?.flatMap(part => contentWithThinkingDuration(part).map(() => part))
-      rows = contentWithThinkingDuration(entry).map((block, index): ChatRow => {
-        const source = sources?.[index] ?? entry
-        const part: ChatRow = {
-          ...entry, uuid: `${entry.message?.id ?? entry.uuid}:part-${index}`,
-          timestamp: source.timestamp, __assistantParts: undefined,
-          __streamingActiveBlock: entry.__streamingActiveBlock === index ? 0 : undefined,
-          message: { ...entry.message!, content: [block] },
-        }
-        return block.type === 'tool_use'
-          ? { type: 'tool_group', uuid: `tool-group-${part.uuid}`, timestamp: part.timestamp, _groupEntries: [part] }
-          : part
-      })
-      splitRows.set(entry, rows)
-    }
-    return rows
+    return parts
   })
   return changed ? out : entries
+}
+
+// Each visible block has its own caption and actions from the start.
+// Waiting for the journal to split prose would insert them above later text.
+export function assistantParts(entry: ChatRow): ChatRow[] | undefined {
+  const content = entry.message?.content
+  if (entry.type !== 'assistant' || !Array.isArray(content) || content.length < 2) return
+  let rows = splitRows.get(entry)
+  if (!rows) {
+    const sources = entry.__assistantParts?.flatMap(part => contentWithThinkingDuration(part).map(() => part))
+    rows = contentWithThinkingDuration(entry).map((block, index): ChatRow => {
+      const source = sources?.[index] ?? entry
+      const part: ChatRow = {
+        ...entry, uuid: `${entry.message?.id ?? entry.uuid}:part-${index}`,
+        timestamp: source.timestamp, __assistantParts: undefined,
+        __streamingActiveBlock: entry.__streamingActiveBlock === index ? 0 : undefined,
+        message: { ...entry.message!, content: [block] },
+      }
+      return block.type === 'tool_use'
+        ? { type: 'tool_group', uuid: `tool-group-${part.uuid}`, timestamp: part.timestamp, _groupEntries: [part] }
+        : part
+    })
+    splitRows.set(entry, rows)
+  }
+  return rows
 }

@@ -174,6 +174,44 @@ test('long assistant prose stays complete and readable across streaming and cano
       const panel = await page.locator('.chat-panel').boundingBox()
       assert(opening.y >= panel.y && opening.y + opening.height <= panel.y + panel.height,
         `opening paragraph ${JSON.stringify(opening)} must be inside chat ${JSON.stringify(panel)}`)
+      await checkGrowingReply(page, emit)
     } finally { await context.close() }
   })
 })
+
+// Measure layout itself. A scroll correction cannot hide a disappearing line.
+async function checkGrowingReply(page, emit) {
+  await page.evaluate(() => window.__scrollChatToBottom())
+  const text = text => ({ type: 'text', text })
+  const first = text('Check geometry')
+  const id = 'geometry'
+  const block = page.locator('.assistant-message').filter({ hasText: 'Check geometry' })
+  const draw = async (content, live = true) => {
+    await emit('streaming-entry', { type: 'assistant', uuid: 'stream-' + id, __streaming: live,
+      __streamingActiveBlock: content.length - 1, message: { id, role: 'assistant', content } })
+    await page.waitForFunction(({ count, live }) => {
+      const row = window.__jsonlEntries?.['scroll-tab']?.find(e => e.message?.id === 'geometry')
+      return row?.__streaming === live && row.message.content.length === count
+    }, { count: content.length, live })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
+  await draw([first])
+  await block.waitFor()
+  const height = () => block.evaluate(el => el.getBoundingClientRect().height)
+  const before = await height()
+  await draw([first, text('')])
+  assert.equal(await height(), before, 'an empty block does not add waiting lines')
+  const fence = '```'
+  const reply = [first, text(['One', '', 'Two', '', fence + 'js', 'let n = 1', fence].join('\n'))]
+  await draw(reply)
+  const code = page.locator('.assistant-message').filter({ hasText: 'let n = 1' }).last()
+  await code.waitFor()
+  const box = () => code.evaluate(el => [el.offsetHeight, el.querySelector('pre').offsetTop])
+  const live = await box()
+  await draw(reply, false)
+  assert.deepEqual(await box(), live, 'paragraphs and code keep their spacing at message_stop')
+  await emit('jsonl-entries', [{ type: 'assistant', uuid: 'saved-' + id, _ord: 10,
+    message: { id, role: 'assistant', content: reply } }])
+  await page.waitForFunction(() => window.__jsonlEntries?.['scroll-tab']?.some(e => e.uuid === 'saved-geometry'))
+  assert.deepEqual(await box(), live, 'the time and copy row already had its place')
+}
