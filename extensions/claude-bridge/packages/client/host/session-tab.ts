@@ -227,7 +227,11 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   // ── History ─────────────────────────────────────────────
 
-  replayFromMirror(maxRecords?: number, to?: (channel: string, ...args: unknown[]) => void): Promise<number> { return this.session.history.replayFromMirror(maxRecords, to) }
+  async replayFromMirror(maxRecords?: number, to?: (channel: string, ...args: unknown[]) => void): Promise<number> {
+    const first = this.session.stored.first()
+    if (first) await first
+    return this.session.history.replayFromMirror(maxRecords, to)
+  }
   get wasShown(): boolean { return this.session.wasShown }
   replayJsonlToRenderer(opts: { opening?: boolean; mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { this.session.history.replayJsonlToRenderer(opts) }
   getChatEntries(maxRecords = 200): SentRecord[] { return this.session.history.getChatEntries(maxRecords) }

@@ -270,6 +270,7 @@ const PROTOCOL = [
   'ExternalResourceTemplateDefinition',
   'HistoryCursor',
   'HistoryRange',
+  'HistoryReadFrame',
   'HistoryRequest',
   'HookResponseFrame',
   'HostDeclarationFrame',

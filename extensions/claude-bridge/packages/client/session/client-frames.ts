@@ -101,6 +101,18 @@ export interface SessionResumeFrame {
   configOnAttach?: true
 }
 
+/** Read a stored conversation without opening it: its newest page, or what follows the client's own copy.
+ *  No session and no engine starts, and no other client loses the chat. Pages before it are asked on the
+ *  same socket (`jsonl:segment-request`). An older server ignores the frame. */
+export interface HistoryReadFrame {
+  type: 'history:read'
+  /** The session wire the client speaks (WIRE.session). */
+  wire?: number
+  token: string
+  conversationId: string
+  history?: HistoryRequest
+}
+
 /** The hook upload of a `configPending` resume finished. Older clients sent
  *  neither field; the server reads a missing one as "not failed". */
 export interface SessionConfigReadyFrame {
@@ -179,6 +191,7 @@ export type ClientMessage =
   | TransferFrame
   | SessionCreateMessage
   | SessionResumeFrame
+  | HistoryReadFrame
   | SessionEndFrame
   | SessionInputFrame
   | SessionInterruptFrame

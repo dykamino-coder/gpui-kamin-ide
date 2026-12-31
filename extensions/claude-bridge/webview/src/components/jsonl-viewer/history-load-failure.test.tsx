@@ -237,3 +237,45 @@ describe('JsonlViewer: an offline chat whose history is on the server', () => {
     expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('JsonlViewer: a disconnected chat the server did not send', () => {
+  const said = { status: 'offline', historyOffline: true, historyPartial: 'unread' }
+  const shown = () => {
+    tabs.value = [{ id: TAB, label: 'Session', status: 'disconnected', manuallyDisconnected: true } as never]
+    activeTabId.value = TAB
+    act(() => render(<JsonlViewer />, root))
+    bridgeMock.requestJsonlReplay.mockClear()
+  }
+
+  it('says under the local copy that messages may be missing, and asks again without connecting', () => {
+    shown()
+    act(() => { appendJsonlEntries(TAB, [{ uuid: 'q', type: 'user', timestamp: '2026-12-31T10:00:00Z', message: { role: 'user', content: 'kept question' }, _ord: 1 }]) })
+    hostSays(said)
+    const note = () => root.querySelector('[role="status"]')
+    expect(root.textContent).toContain('kept question')
+    expect(note()?.textContent).toContain('Messages may be missing')
+    act(() => note()?.querySelector('button')?.click())
+    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridgeMock.reconnectTab).not.toHaveBeenCalled()
+    hostSays({ ...said, historyPartial: 'reading' })
+    expect(note()?.textContent).toContain('Loading the rest of the chat')
+    expect(note()?.querySelector('button')?.disabled).toBe(true)
+    // A replay begins, and its end says what the chat lacks.
+    hostSays({ status: 'watching', replayComplete: false })
+    expect(note()).not.toBeNull()
+    hostSays({ status: 'watching', replayComplete: true })
+    expect(note()).toBeNull()
+  })
+
+  it('without a local copy offers to ask again, and connects nothing', () => {
+    shown()
+    hostSays({ ...said, historyPartial: 'reading' })
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+    hostSays(said)
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('did not send the history')
+    act(() => root.querySelector<HTMLButtonElement>('[role="alert"] button')?.click())
+    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridgeMock.reconnectTab).not.toHaveBeenCalled()
+    expect(bridgeMock.warmSession).not.toHaveBeenCalled()
+  })
+})

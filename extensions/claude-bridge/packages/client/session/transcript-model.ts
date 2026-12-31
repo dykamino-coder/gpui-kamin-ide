@@ -237,4 +237,4 @@ export interface JsonlEntry {
   content?: string
 }
 
-export type { JsonlStatus } from './transcript-status.js'
+export type { HistoryPartial, JsonlStatus } from './transcript-status.js'

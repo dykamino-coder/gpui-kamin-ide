@@ -38,7 +38,7 @@ export function ensureMirror(this: ChatHistoryStore): void {
   const dir = transcriptStorage().cacheDirectory()
   // While held, the live session is NOT the stored conversation: mirroring it
   // under the stored id would corrupt that conversation's local copy.
-  if (!dir || !this.conversationId || this.mirror || this.identityHold) return
+  if (!dir || !this.conversationId || (this.mirror && !this.mirror.ended) || this.identityHold) return
   try {
     const root = transcriptStorage().join(dir, 'transcripts')
     transcriptStorage().makeDirectory(root)
@@ -90,7 +90,9 @@ export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, c
   } catch (error) {
     console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
   }
-  if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return
+  const kept = () => !this.disposed && this.mirror === mirror && this.conversationId === conversation
+  if (!kept()) return
+  if (!records.length && beforePos > 0 && (await this.host.askStored?.(olderPageRequest(beforePos, range)) || !kept())) return
   emitPageEvent(this.window.webContents, 'jsonl:older-page', this.tabId, {
     beforePos,
     records,

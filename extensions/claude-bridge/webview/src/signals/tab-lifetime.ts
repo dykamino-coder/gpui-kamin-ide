@@ -4,7 +4,7 @@ import { lastSendAt, tabPromptReady } from './connection'
 import { forgetFileContext } from './file-viewer'
 import { forgetKept } from './kept-refusals'
 import { removeTabValue } from './tab-value'
-import { clearTabLoad } from './tab-load'
+import { clearTabLoad, setPartialHistory } from './tab-load'
 import { resetOpenTimeline } from './open-timeline'
 import { clearLocalQueue } from './queue'
 import { endEngineSwitch } from './engine-switch'
@@ -17,6 +17,7 @@ import { pendingPlugins, pickedEffortByTab, tabActivity, tabHibernation, tabWait
 export function forgetTabSignals(id: string): void {
   batch(() => {
     clearTabLoad(id)
+    setPartialHistory(id)
     resetOpenTimeline(id)
     clearLocalQueue(id)
     forgetKept(id)
