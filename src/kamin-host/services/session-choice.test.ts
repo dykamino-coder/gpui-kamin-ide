@@ -60,6 +60,8 @@ it("keeps the shell choice on the activation alone, including a retry", () => {
   for (const [id, choice] of [[a.id, 1], [b.id, 2], [a.id, 3], [a.id, 4]] as const) {
     sessions.setActiveSession(id, "active-only", "again", choice)
     expect(onActive).toHaveBeenLastCalledWith(expect.objectContaining({ id, shellChoice: choice }))
+    expect(bc).toHaveBeenLastCalledWith("kamin:sessions:changed", expect.objectContaining({ activeSessionId: id, shellChoice: choice }))
+    expect(sessions.listSessions()).not.toHaveProperty("shellChoice")
     expect(sessions.getActiveSession()).not.toHaveProperty("shellChoice")
   }
   off.dispose()

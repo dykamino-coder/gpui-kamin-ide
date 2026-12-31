@@ -61,7 +61,7 @@ function emit(activeChanged: boolean, choice?: number): void {
 // buses, including an active selection after a delayed initial snapshot.
 function publish(activeChanged: boolean, choice?: number): void {
   const snap = snapshot()
-  broadcast("kamin:sessions:changed", snap)
+  broadcast("kamin:sessions:changed", choice ? { ...snap, shellChoice: choice } : snap)
   for (const fn of changeListeners) fn(snap)
   if (activeChanged) {
     const active = getActiveSession()

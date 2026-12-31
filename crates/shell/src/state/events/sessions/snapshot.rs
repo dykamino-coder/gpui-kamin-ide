@@ -7,8 +7,16 @@ impl RootView {
         if !self.session_select.accepts(&value) {
             return;
         }
+        // A list may carry an explicit receipt, also before the RPC returns.
+        // Matching names alone say nothing about which click was answered.
+        let receipt = value["shellChoice"].as_u64().map(|choice| (choice, serde_json::json!({
+            "activeSessionId":value["activeSessionId"],"activeRevision":value["activeRevision"]
+        })));
         match serde_json::from_value::<SessionsSnapshot>(value) {
             Ok(mut snap) => {
+                if let Some((choice, reply)) = receipt {
+                    self.pick_settled(choice, Ok(reply), cx);
+                }
                 if self.session_select.store.waiting
                     && let Some((generation, id)) = self.session_select.pending()
                 {

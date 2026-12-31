@@ -72,10 +72,13 @@ impl RootView {
         answer: Result<Value, String>,
         cx: &mut Context<Self>,
     ) {
-        if generation != self.session_select.generation || self.session_select.store.waiting {
+        if generation != self.session_select.generation
+            || self.session_select.store.waiting
+            || self.session_select.idle()
+        {
             return;
         }
-        if answer.is_err() && generation == self.session_select.generation {
+        if answer.is_err() {
             crate::host::rpc::toast(
                 &self.tx,
                 "error",

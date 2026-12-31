@@ -1,8 +1,8 @@
 //! Whose the keys are while the host says which chat is the active one.
 
 use crate::host::webview_documents::CHAT_VIEW_ID;
-use crate::root::RootView;
 use crate::host_link::ShellEvent;
+use crate::root::RootView;
 use crate::web::held;
 use gpui::{AppContext as _, Context, TestAppContext};
 use serde_json::json;
@@ -177,8 +177,9 @@ fn the_keys_are_for_b(root: &RootView) {
 fn closing_the_chosen_chat_gives_the_keys_to_the_one_the_host_goes_to(cx: &mut TestAppContext) {
     with_root(cx, |root, cx| {
         chooses_a(root, cx);
-        let answer = Ok(json!({"activeSessionId":"a"}));
-        root.apply_sessions(ShellEvent::SessionSelectSettled(1, answer), cx);
+        let mut snap = serde_json::to_value(root.sessions.as_ref().unwrap()).unwrap();
+        snap["shellChoice"] = json!(1);
+        root.session_snapshot(snap, cx);
         assert!(held::drafts().is_empty(), "the host took the choice");
         snapshot(root, "b", &["b"], cx);
         the_keys_are_for_b(root);
