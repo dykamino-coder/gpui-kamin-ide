@@ -343,3 +343,44 @@ describe('a hook decision on Codex', () => {
     expect(dispatchHook).toHaveBeenCalledOnce()
   })
 })
+
+describe('a plugin removed while its chat is open', () => {
+  const plugin = (id: string, events: string[]) => ({
+    id: `${id}@local`,
+    sourceRoot: id,
+    hooks: Object.fromEntries(events.map((event) => [event, [{ matcher: 'Read', hooks: [{ ...local, command: id }] }]])),
+  })
+  const publish = (...plugins: object[]) => {
+    write(['owner', 'a'], plugins, 'codex-tool-hooks.json')
+    registerCodexToolHooks(sessions[0]!)
+  }
+  const asked = () => vi.mocked(dispatchHook).mock.calls.map((call) => call[2].hook_event_name)
+
+  it('leaves the call under way to the hooks that stay', async () => {
+    const both = ['PreToolUse', 'PostToolUse']
+    publish(plugin('gone', both), plugin('stays', both))
+    let answer!: (r: HookExecutionResult) => void
+    vi.mocked(dispatchHook).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const call = codexToolCall(sessions[0]!, 'Read', {})!
+    const before = call.before(unasked)
+    publish(plugin('stays', both))
+    answer({ ...success, outcome: 'error', exitCode: 1, stderr: 'its files are gone' })
+    expect(await before).toBeUndefined()
+    const result = { content: [] }
+    expect(await call.after(result)).toBe(result)
+    expect(asked()).toEqual(['PreToolUse', 'PreToolUse', 'PostToolUse'])
+    publish()
+    expect(codexToolCall(sessions[0]!, 'Read', {})).toBeUndefined()
+  })
+
+  it('still stops a call its hook had refused, and one that a new hook must check', async () => {
+    publish(plugin('gone', ['PreToolUse']))
+    const during = async (change: () => void, result: HookExecutionResult) => {
+      vi.mocked(dispatchHook).mockImplementationOnce(async () => (change(), result))
+      return codexToolCall(sessions[0]!, 'Read', {})!.before(unasked)
+    }
+    expect(await during(() => publish(), { ...success, exitCode: 2, stderr: 'not this file' })).toContain('not this file')
+    publish(plugin('gone', ['PreToolUse']))
+    expect(await during(() => publish(plugin('new', ['PreToolUse'])), success)).toContain('configuration changed')
+  })
+})

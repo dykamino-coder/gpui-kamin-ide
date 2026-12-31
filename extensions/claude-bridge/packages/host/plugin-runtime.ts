@@ -10,7 +10,7 @@ import { pluginLspManager, setPluginLspProjectResolver } from './main/plugin-lsp
 import { startMonitorsForTab, stopMonitorsForTab } from './main/plugin-monitors'
 import { setMonitorsWindow } from './main/plugins/monitors/page'
 import { removeUnusedCopies } from './main/plugins/unused-copies'
-import { resetSyncTimers, syncUserData } from './main/sync/sync-client'
+import { forceSync } from './main/sync/force-sync'
 import type { TabManager } from './main/tab-manager'
 import type { Tab } from './main/tabs/tab'
 
@@ -49,12 +49,11 @@ export class PluginRuntime {
     void pluginLspManager.stopTab(tabId)
   }
 
-  /** A plugin was installed, changed or removed. */
+  /** A plugin was installed, changed or removed. Its hooks go up with each project
+   *  too, so a chat that is open learns of it only from the upload of its folder. */
   readonly reload = async (): Promise<void> => {
     if (this.disposed) return
-    const { serverUrl, token } = this.config.get() ?? {}
-    resetSyncTimers()
-    if (serverUrl && token) await syncUserData(serverUrl, token)
+    await forceSync({ configStore: this.config, getProjectPaths: () => this.tabs.getDistinctCwds() })
     await this.restart()
   }
 
