@@ -45,6 +45,8 @@ pub(super) struct State {
     /// What was typed since the last of them, by press and page.
     pub(super) presses: (u64, u64),
     pub(super) early: Vec<(u64, String, Line)>,
+    /// Text without a key that nobody hears is for the active chat.
+    pub(super) calls: bool,
     /// A button went down while the keys were held; its release is not for the
     /// page either.
     pressed: bool,
@@ -62,6 +64,7 @@ impl State {
             handed: None,
             presses: (0, 0),
             early: Vec::new(),
+            calls: false,
             pressed: false,
         }
     }
@@ -122,6 +125,19 @@ impl State {
         self.waits() || self.handed.is_some()
     }
 
+    /// A turn for text that no page hears. A choice that is still to be handled
+    /// has one already. A page that only got the letters before does not count:
+    /// it may be off the screen.
+    pub(super) fn call(&mut self) -> Option<u64> {
+        if self.presses.0 > self.presses.1 {
+            return None;
+        }
+        if self.held.is_some() {
+            return Some(self.presses.0);
+        }
+        Some(self.expect())
+    }
+
     /// The press is handled: what was typed since is for the chat it chose. If it
     /// chose none, the text comes back for the page it was meant for.
     pub(super) fn decided(&mut self, press: u64) -> Vec<(String, Line)> {
@@ -136,6 +152,16 @@ impl State {
             }
         }
         free
+    }
+
+    /// Text whose press chose nothing.
+    pub(super) fn give(&mut self, mut line: Line, active: Option<&str>) {
+        match (self.held.as_mut(), active) {
+            (Some(held), _) => held.line.join(line),
+            (None, Some(chat)) => self.owed.write(chat.to_owned(), line.take()),
+            (None, None) if line.says() => self.return_text(&line.take()),
+            (None, None) => {}
+        }
     }
 
     /// The choice the Bridge was not asked about yet.

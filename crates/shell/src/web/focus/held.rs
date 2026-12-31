@@ -40,9 +40,10 @@ pub(crate) use owed::Page;
 use rules::{State, TO_COME};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 pub(crate) use window::{
-    chosen_since, expect_first, first, paste, put_away, root_key, unsaved, written,
+    call, expect_first, first, meant_for, paste, pressed_since, put_away, root_key, unsaved,
+    written,
 };
-pub(in crate::web) use window::{drops_click, root_text};
+pub(in crate::web) use window::{calls, drops_click, page_text, root_text};
 
 fn state() -> MutexGuard<'static, State> {
     #[cfg(not(test))]
@@ -193,7 +194,9 @@ pub(crate) fn waits() -> bool {
     state().waits()
 }
 
-pub(crate) fn decided(number: u64) {
+/// The press `number` is handled. `active`: the chat of what was typed since,
+/// if it chose none. Nothing typed is thrown away.
+pub(crate) fn decided(number: u64, active: Option<&str>) {
     let free = state().decided(number);
     for (view, line) in free {
         // It goes there the same way as to a chosen chat: what follows waits for it.
@@ -201,9 +204,8 @@ pub(crate) fn decided(number: u64) {
         if let Some(chat) = chat {
             follow(&view, &chat);
         }
-        if let Some(held) = state().held.as_mut() {
-            held.line.join(line);
-        }
+        state().give(line, active);
+        errands::settle();
         ask();
     }
 }

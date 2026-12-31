@@ -161,7 +161,7 @@ impl Render for RootView {
                 self.bind_actions(root, cx)
             })
             .when(!self.page_windows.open(), |root| self.bind_mouse(root, cx))
-            .child(crate::web::own_text(&self.focus_handle))
+            .child(crate::web::own_text(&self.focus_handle, self.zen_free()))
             .flex()
             .size_full()
             .font(ui_font())

@@ -1,10 +1,11 @@
 //! What the first letter does when the active chat is off the screen.
 
 use super::*;
-use crate::events::ZenEvent;
 use crate::web::{own_keys, own_text};
 use gpui::prelude::*;
 use gpui::{TestAppContext, VisualTestContext, div};
+
+type Queue = smol::channel::Receiver<ShellEvent>;
 
 fn at(row: u16) -> Place {
     let y = f32::from(row) * 500.0;
@@ -26,10 +27,10 @@ fn snapshot(active: Option<&str>) -> serde_json::Value {
 fn canvas(
     active: Option<&str>,
     cx: &mut TestAppContext,
-    run: impl FnOnce(&mut RootView, &mut Window, &mut Context<RootView>),
+    run: impl FnOnce(&mut RootView, &Queue, &mut Window, &mut Context<RootView>),
 ) {
     cx.update(gpui_component::init);
-    let (tx, _rx) = smol::channel::unbounded();
+    let (tx, rx) = smol::channel::unbounded();
     let root = cx.new(|cx| RootView::initial_state(tx, cx));
     let window = cx.add_empty_window();
     window.update(|window, cx| {
@@ -47,7 +48,7 @@ fn canvas(
             own_keys(&root.focus_handle, cx);
             let gone = cx.focus_handle();
             window.focus(&gone, cx);
-            run(root, window, cx);
+            run(root, &rx, window, cx);
         });
     });
 }
@@ -65,14 +66,42 @@ fn press(root: &mut RootView, stroke: &Keystroke, window: &mut Window, cx: &mut 
     }
 }
 
+fn letter(root: &mut RootView, it: &str, window: &mut Window, cx: &mut Context<RootView>) {
+    press(root, &key(it, Some(it)), window, cx);
+}
+
+fn paste(root: &mut RootView, it: &str, window: &mut Window, cx: &mut Context<RootView>) {
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(it.into()));
+    press(root, &key("ctrl-v", None), window, cx);
+}
+
+/// Text without a key, as `ime.rs` hands it over.
+fn dictate(root: &mut RootView, text: &str) {
+    root.zen_calls();
+    held::type_in("", text);
+}
+
+/// A press on a chat in the strip.
+fn choose(root: &mut RootView, chat: &str, window: &mut Window, cx: &mut Context<RootView>) {
+    let event = ShellEvent::ActivateSession(chat.into());
+    crate::ui::sessions::choose::choose(&root.tx.clone(), chat, event, window, cx);
+}
+
+/// What the window has been told so far is handled, in its order.
+fn drain(root: &mut RootView, rx: &Queue, cx: &mut Context<RootView>) {
+    while let Ok(event) = rx.try_recv() {
+        root.apply(event, cx);
+    }
+}
 #[gpui::test]
 fn the_first_letter_brings_the_active_chat_and_stands_in_it(cx: &mut TestAppContext) {
-    canvas(Some("c"), cx, |root, window, cx| {
+    canvas(Some("c"), cx, |root, rx, window, cx| {
         for letter in ["x", "y"] {
-            press(root, &key(letter, Some(letter)), window, cx);
+            self::letter(root, letter, window, cx);
         }
+        drain(root, rx, cx);
         assert_eq!(held::waiting(), "xy");
-        assert_eq!(held::chosen_since(0), Some(chat_view_of("c")));
+        assert_eq!(held::meant_for(), Some(chat_view_of("c")));
         assert_eq!(root.zen.typing.as_deref(), Some("c"));
         assert!(at(2).shows_line(root.zen.scrolled(), 500.0));
     });
@@ -80,7 +109,7 @@ fn the_first_letter_brings_the_active_chat_and_stands_in_it(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_shortcut_an_arrow_and_enter_leave_the_canvas_alone(cx: &mut TestAppContext) {
-    canvas(Some("c"), cx, |root, window, cx| {
+    canvas(Some("c"), cx, |root, rx, window, cx| {
         for stroke in [
             "ctrl-b",
             "alt-x",
@@ -92,6 +121,7 @@ fn a_shortcut_an_arrow_and_enter_leave_the_canvas_alone(cx: &mut TestAppContext)
         ] {
             press(root, &key(stroke, None), window, cx);
         }
+        drain(root, rx, cx);
         assert_eq!(root.zen.scrolled(), 0.0);
         assert!(root.zen.typing.is_none() && !held::waits());
     });
@@ -99,11 +129,11 @@ fn a_shortcut_an_arrow_and_enter_leave_the_canvas_alone(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_paste_comes_whole_and_follows_what_was_typed(cx: &mut TestAppContext) {
-    canvas(Some("b"), cx, |root, window, cx| {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string("one\r\n\ttwo".into()));
-        press(root, &key("s", Some("s")), window, cx);
-        press(root, &key("ctrl-v", None), window, cx);
-        press(root, &key("e", Some("e")), window, cx);
+    canvas(Some("b"), cx, |root, rx, window, cx| {
+        letter(root, "s", window, cx);
+        paste(root, "one\r\n\ttwo", window, cx);
+        letter(root, "e", window, cx);
+        drain(root, rx, cx);
         assert_eq!(held::waiting(), "sone\n\ttwoe");
         assert!(at(1).shows_line(root.zen.scrolled(), 500.0));
     });
@@ -111,9 +141,10 @@ fn a_paste_comes_whole_and_follows_what_was_typed(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_chat_whose_line_is_on_the_screen_does_not_move(cx: &mut TestAppContext) {
-    canvas(Some("a"), cx, |root, window, cx| {
+    canvas(Some("a"), cx, |root, rx, window, cx| {
         root.zen.scroll_to(400.0);
-        press(root, &key("x", Some("x")), window, cx);
+        letter(root, "x", window, cx);
+        drain(root, rx, cx);
         assert_eq!(root.zen.scrolled(), 400.0);
         assert_eq!(held::waiting(), "x");
     });
@@ -121,9 +152,10 @@ fn a_chat_whose_line_is_on_the_screen_does_not_move(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn without_an_active_chat_the_first_one_on_the_screen_takes_the_text(cx: &mut TestAppContext) {
-    canvas(None, cx, |root, window, cx| {
+    canvas(None, cx, |root, rx, window, cx| {
         root.zen.scroll_to(500.0);
-        press(root, &key("x", Some("x")), window, cx);
+        letter(root, "x", window, cx);
+        drain(root, rx, cx);
         assert_eq!(root.active_session().map(String::as_str), Some("b"));
         assert_eq!(held::waiting(), "x");
         assert_eq!(root.zen.scrolled(), 500.0);
@@ -132,28 +164,114 @@ fn without_an_active_chat_the_first_one_on_the_screen_takes_the_text(cx: &mut Te
 
 #[gpui::test]
 fn text_for_a_chat_that_is_on_its_way_is_not_taken_over(cx: &mut TestAppContext) {
-    canvas(Some("c"), cx, |root, window, cx| {
+    canvas(Some("c"), cx, |root, rx, window, cx| {
         let number = held::await_recipient();
-        press(root, &key("x", Some("x")), window, cx);
+        letter(root, "x", window, cx);
+        drain(root, rx, cx);
         assert_eq!(root.zen.scrolled(), 0.0);
         held::recipient(number, Some("new"));
         assert_eq!(held::drafts(), ["new: x"]);
     });
 }
 
-/// It waits under a number of its own until the window has found the chat.
 #[gpui::test]
 fn text_without_a_key_brings_the_chat_too(cx: &mut TestAppContext) {
-    canvas(Some("c"), cx, |root, _, cx| {
-        let press = held::expect();
-        held::type_in("", "x");
-        root.apply(ShellEvent::Zen(ZenEvent::Writes(press)), cx);
-        root.apply(ShellEvent::Chosen(press), cx);
+    canvas(Some("c"), cx, |root, rx, _, cx| {
+        dictate(root, "x");
+        drain(root, rx, cx);
         assert_eq!(held::waiting(), "x");
         assert!(at(2).shows_line(root.zen.scrolled(), 500.0));
     });
 }
 
+/// A page just past the edge is drawn, and hears the text by itself.
+#[gpui::test]
+fn a_page_past_the_edge_that_hears_text_is_shown(cx: &mut TestAppContext) {
+    canvas(Some("b"), cx, |root, _, _, cx| {
+        let wrote = |chat: &str| ShellEvent::Zen(ZenEvent::WritesIn(chat_view_of(chat)));
+        root.apply(wrote("a"), cx);
+        assert_eq!(root.zen.scrolled(), 0.0);
+        root.apply(wrote("b"), cx);
+        assert!(at(1).shows_line(root.zen.scrolled(), 500.0));
+    });
+}
+
+/// Letters, dictation and a paste go one way: each is for the chat that was
+/// chosen when it came, whenever the window gets to it.
+#[gpui::test]
+fn what_comes_after_a_choice_is_for_the_chosen_chat(cx: &mut TestAppContext) {
+    canvas(Some("a"), cx, |root, rx, window, cx| {
+        letter(root, "a", window, cx);
+        drain(root, rx, cx);
+        choose(root, "c", window, cx);
+        paste(root, "b", window, cx);
+        letter(root, "d", window, cx);
+        drain(root, rx, cx);
+        assert_eq!(held::waiting(), "bd");
+        assert_eq!(held::drafts(), ["a: a"]);
+    });
+}
+
+#[gpui::test]
+fn what_came_before_a_choice_stays_with_the_chat_before(cx: &mut TestAppContext) {
+    canvas(Some("b"), cx, |root, rx, window, cx| {
+        dictate(root, "x");
+        choose(root, "c", window, cx);
+        letter(root, "y", window, cx);
+        drain(root, rx, cx);
+        assert_eq!(held::drafts(), ["b: x"]);
+        assert_eq!(held::waiting(), "y");
+    });
+}
+
+#[gpui::test]
+fn a_letter_and_a_paste_before_a_choice_stay_there_too(cx: &mut TestAppContext) {
+    canvas(Some("b"), cx, |root, rx, window, cx| {
+        letter(root, "x", window, cx);
+        paste(root, "z", window, cx);
+        choose(root, "c", window, cx);
+        drain(root, rx, cx);
+        assert_eq!(held::drafts(), ["b: xz"]);
+    });
+}
+
+/// The press chose no chat, and another one follows before it is handled.
+#[gpui::test]
+fn text_after_a_press_that_chose_nothing_is_for_the_active_chat(cx: &mut TestAppContext) {
+    canvas(Some("b"), cx, |root, rx, window, cx| {
+        let press = held::expect();
+        letter(root, "x", window, cx);
+        let _ = root.tx.try_send(ShellEvent::Chosen(press));
+        choose(root, "c", window, cx);
+        drain(root, rx, cx);
+        assert_eq!(held::drafts(), ["b: x"]);
+    });
+}
+
+#[gpui::test]
+fn an_enter_before_the_canvas_stands_calls_no_chat(cx: &mut TestAppContext) {
+    canvas(Some("c"), cx, |_, _, _, _| {
+        held::begin(&chat_view_of("c"), "c");
+        held::type_in("", "\r\r");
+        assert!(!held::written());
+        held::type_in("", "x");
+        assert!(held::written());
+    });
+}
+
+#[test]
+fn a_card_higher_than_the_window_shows_its_line() {
+    let (x, y, w, h) = (0.0, 8.0, 400.0, 768.0);
+    let tall = Place { x, y, w, h };
+    for from in [0.0, 100.0, 900.0] {
+        let to = tall.to_line(from, 600.0, 8.0);
+        assert!(tall.shows_line(to, 600.0), "from {from} to {to}");
+    }
+    assert_eq!(
+        at(2).to_line(0.0, 500.0, 8.0),
+        at(2).reveal(0.0, 500.0, 8.0)
+    );
+}
 struct Canvas {
     root: gpui::FocusHandle,
     page: gpui::FocusHandle,
@@ -166,7 +284,7 @@ impl Render for Canvas {
             .drawn
             .then(|| div().track_focus(&self.page).size_full());
         let root = div().track_focus(&self.root).size_full();
-        root.child(own_text(&self.root)).children(page)
+        root.child(own_text(&self.root, false)).children(page)
     }
 }
 

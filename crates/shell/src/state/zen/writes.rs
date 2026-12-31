@@ -3,6 +3,7 @@
 //! there, as an editor goes back to its caret.
 
 use super::places::Place;
+use crate::events::ZenEvent;
 use crate::host::webview_documents::{chat_of, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
@@ -38,11 +39,19 @@ impl Place {
         let line = self.y + self.h - LINE;
         line >= at && line <= at + height
     }
+
+    /// The scrolling that shows it: with the whole chat, if that has room.
+    fn to_line(&self, at: f32, height: f32, gap: f32) -> f32 {
+        if self.h + gap * 2.0 > height {
+            return self.y + self.h + gap - height;
+        }
+        self.reveal(at, height, gap)
+    }
 }
 
 impl RootView {
     /// The canvas is there with nothing over it that asks for an answer.
-    pub(super) fn zen_free(&self) -> bool {
+    pub(crate) fn zen_free(&self) -> bool {
         self.zen_shown() && self.modal.is_none() && !self.page_windows.open()
     }
 
@@ -75,44 +84,66 @@ impl RootView {
         if !zen {
             return false;
         }
-        self.zen_writes(0, cx);
+        self.zen_calls();
         if paste && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             held::paste(&text);
         }
         paste
     }
 
-    /// No page has the keyboard, and the person writes: it is for the active chat.
-    pub(super) fn zen_writes(&mut self, press: u64, cx: &mut Context<Self>) {
-        let chosen = held::chosen_since(press);
-        let Some(chat) = self.active_session().cloned() else {
-            // Nobody is active: the first chat the person sees.
-            let (top, height) = (self.zen.scrolled(), self.zen.size.1);
-            let mut stand = self.zen.stand.iter();
-            let seen = stand.find(|(_, place)| place.shows_line(top, height));
-            if let Some((chat, _)) = seen.filter(|_| chosen.is_none()).cloned() {
-                self.apply_sessions(ShellEvent::ActivateSession(chat), cx);
-            }
-            return;
-        };
-        let view = chat_view_of(&chat);
-        if chosen.is_some_and(|chosen| chosen != view) {
-            // Another chat is chosen and on its way.
-            return;
+    /// Text comes that nobody hears. It takes its turn among the events, so the
+    /// chat it is for is the one that is active before any later choice.
+    pub(super) fn zen_calls(&self) {
+        if let Some(press) = held::call() {
+            let _ = (self.tx).try_send(ShellEvent::Zen(ZenEvent::Writes(press)));
         }
-        self.zen_front(&chat);
-        self.zen.reveal = None;
-        self.zen_shows_line(&chat, cx);
-        cx.notify();
     }
 
-    fn zen_shows_line(&self, chat: &str, cx: &mut Context<Self>) {
+    /// The turn of that text.
+    pub(super) fn zen_written(&mut self, press: u64, cx: &mut Context<Self>) {
+        let active = self.active_session().cloned();
+        let chat = active.clone().or_else(|| self.zen_first_seen());
+        // After a later choice the canvas goes there, and this is a draft. A chat
+        // that is still to come has its text already.
+        let other = |chat: &String| held::meant_for().is_some_and(|to| to != chat_view_of(chat));
+        if let Some(chat) = chat.as_ref().filter(|chat| !other(chat))
+            && self.zen_shown()
+            && !held::pressed_since(press)
+        {
+            if active.is_none() {
+                self.apply_sessions(ShellEvent::ActivateSession(chat.clone()), cx);
+            } else {
+                self.zen_front(chat);
+            }
+            self.zen.reveal = None;
+            self.zen_shows_line(chat, cx);
+            cx.notify();
+        }
+        self.chosen(press, chat.as_deref());
+    }
+
+    /// All that was typed since this press has its chat now. `active`: whose it
+    /// is, if the press chose none.
+    pub(crate) fn chosen(&mut self, press: u64, active: Option<&str>) {
+        held::decided(press, active);
+        self.offer_unsent();
+    }
+
+    fn zen_first_seen(&self) -> Option<String> {
+        let (top, height) = (self.zen.scrolled(), self.zen.size.1);
+        let stand = &self.zen.stand;
+        let line = stand.iter().find(|(_, at)| at.shows_line(top, height));
+        let seen = line.or_else(|| stand.iter().find(|(_, at)| at.y + at.h > top));
+        seen.map(|(chat, _)| chat.clone())
+    }
+
+    pub(super) fn zen_shows_line(&self, chat: &str, cx: &mut Context<Self>) {
         let (top, height) = (self.zen.scrolled(), self.zen.size.1);
         let mut stand = self.zen.stand.iter();
         if let Some((_, place)) = stand.find(|(id, _)| id == chat)
             && !place.shows_line(top, height)
         {
-            self.zen.scroll_to(place.reveal(top, height, m::gap()));
+            self.zen.scroll_to(place.to_line(top, height, m::gap()));
             cx.notify();
         }
     }

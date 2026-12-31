@@ -51,18 +51,19 @@ impl RootView {
         self.zen.size = (w, h);
         self.zen_keeps(order.iter().map(|id| chat_view_of(id)).collect());
         self.zen.stand = order.into_iter().zip(laid.chats).collect();
-        if comes && crate::web::held::written() {
-            // He has typed already, before the canvas stood there.
-            self.zen.reveal = active.clone();
-        }
         self.zen_reveal(h, laid.height);
+        // He has typed already, before the canvas stood there.
+        let written = comes && crate::web::held::written();
+        if let Some(chat) = active.as_ref().filter(|_| written) {
+            self.zen_shows_line(chat, cx);
+        }
         self.zen.scroll_within(laid.height - h);
         let top = self.zen.scrolled();
         if comes {
             self.zen.resume_arrivals();
             let seen = |id: &String| {
                 let mut stand = self.zen.stand.iter();
-                stand.any(|(chat, place)| chat == id && place.seen(top, h))
+                stand.any(|(chat, place)| chat == id && (written || place.seen(top, h)))
             };
             self.zen.typing = active.filter(seen);
             match &self.zen.typing {

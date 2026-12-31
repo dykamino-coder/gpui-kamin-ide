@@ -1,8 +1,10 @@
 //! What the window has to do with it: it has the keyboard while a page is still
 //! to come, and it does not close over text that is in no draft yet.
 
+use super::line::Line;
 use super::{TO_COME, decided, expect, leave, state};
 use crate::events::ZenEvent;
+use crate::host::webview_documents::chat_of;
 use crate::host_link::ShellEvent;
 
 /// The start: the chats are not known yet. `first` has to follow.
@@ -11,7 +13,7 @@ pub(crate) fn expect_first() {
 }
 
 pub(crate) fn first() {
-    decided(FIRST);
+    decided(FIRST, None);
 }
 
 pub(in crate::web) fn drops_click(view: &str, up: bool) -> bool {
@@ -33,52 +35,65 @@ pub(crate) fn root_key(stroke: &gpui::Keystroke) -> bool {
 
 /// The same for text that comes without a key.
 pub(in crate::web) fn root_text(text: &str) {
-    let hears = state().hears();
-    // An Enter alone calls nobody to the screen.
-    let calls = !hears && !text.chars().all(char::is_control);
-    let tx = crate::host_link::event_tx().filter(|_| calls);
-    // The window finds out whose it is, a moment later.
-    let press = tx.as_ref().map(|_| expect());
-    if hears || press.is_some() {
+    // An Enter alone calls nobody.
+    let calls = state().calls && !text.chars().all(char::is_control);
+    if let Some(tx) = crate::host_link::event_tx().filter(|_| calls)
+        && let Some(press) = call()
+    {
+        let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Writes(press)));
+    }
+    if state().hears() {
         for ch in text.chars() {
             crate::web::typed::send_without_key(TO_COME, ch);
         }
     }
-    if let Some((tx, press)) = tx.zip(press) {
-        let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Writes(press)));
-        let _ = tx.try_send(ShellEvent::Chosen(press));
+}
+
+/// The page `view` hears it by itself.
+pub(in crate::web) fn page_text(view: &str) {
+    if state().calls
+        && chat_of(view).is_some()
+        && let Some(tx) = crate::host_link::event_tx()
+    {
+        let _ = tx.try_send(ShellEvent::Zen(ZenEvent::WritesIn(view.to_owned())));
     }
 }
 
-/// A paste for the chat that is chosen: the clipboard may hold something else
-/// by the time its page is there.
+/// The clipboard as it is now goes the way of the letters.
 pub(crate) fn paste(text: &str) {
-    let text = text.replace("\r\n", "\n");
-    if let Some(held) = state().held.as_mut() {
-        held.line.keep();
-        held.line.put(&text);
-        return;
-    }
-    root_text(&text);
+    super::send(TO_COME, super::Key::Paste(text.replace("\r\n", "\n")));
 }
 
-/// Something was typed for the chat that is to come.
+/// Whether text without a key may call (`own_text`).
+pub(in crate::web) fn calls(on: bool) {
+    state().calls = on;
+}
+
+/// Text comes and no page has the keyboard. `decided` has to follow with the
+/// number and the chat, in the order of the events.
+pub(crate) fn call() -> Option<u64> {
+    state().call()
+}
+
+/// Something was typed for the chat that is to come. An Enter alone is nothing.
 pub(crate) fn written() -> bool {
     let state = state();
     let held = state.held.as_ref().map(|held| &held.line);
     let mut lines = held.into_iter().chain(state.early.iter().map(|it| &it.2));
-    lines.any(|line| !line.is_empty())
+    lines.any(Line::says)
 }
 
-/// A choice after `press` is still to be handled, or its page to come.
-pub(crate) fn chosen_since(press: u64) -> Option<String> {
+pub(crate) fn pressed_since(press: u64) -> bool {
+    state().presses.0 > press
+}
+
+/// The page of the last choice, once that is handled.
+pub(crate) fn meant_for() -> Option<String> {
     let state = state();
-    if state.presses.0 > state.presses.1.max(press) {
-        return Some(TO_COME.to_owned());
-    }
-    state.held.as_ref().map(|held| held.view.clone())
+    let held = state.held.as_ref().map(|held| &held.view);
+    let view = held.or(state.handed.as_ref());
+    view.filter(|_| state.presses.0 == state.presses.1).cloned()
 }
-
 /// The program closes: whatever waits goes where the person finds it. The chats
 /// whose text is not there yet.
 pub(crate) fn unsaved() -> Vec<String> {

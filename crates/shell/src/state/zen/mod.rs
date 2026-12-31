@@ -18,7 +18,7 @@ mod wheel;
 mod writes;
 
 use crate::events::ZenEvent;
-use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
+use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::held;
@@ -152,9 +152,10 @@ impl RootView {
                 }
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
-            ZenEvent::Writes(press) => {
-                if self.zen_free() {
-                    self.zen_writes(press, cx);
+            ZenEvent::Writes(press) => self.zen_written(press, cx),
+            ZenEvent::WritesIn(view) => {
+                if let Some(chat) = chat_of(&view).filter(|_| self.zen_free()) {
+                    self.zen_shows_line(chat, cx);
                 }
             }
             ZenEvent::Stands(view, document) => {

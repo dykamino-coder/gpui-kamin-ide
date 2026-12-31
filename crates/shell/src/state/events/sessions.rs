@@ -47,7 +47,11 @@ impl RootView {
             ShellEvent::SessionRecipient(number, id) => {
                 self.accept_recipient(number, id.as_deref())
             }
-            ShellEvent::Chosen(press) => crate::web::held::decided(press),
+            ShellEvent::Chosen(press) => {
+                let active = self.sessions.as_ref();
+                let active = active.and_then(|snap| snap.active_session_id.clone());
+                self.chosen(press, active.as_deref());
+            }
             // Повтор из ошибки шторки: заново вызвать подтверждение, а не
             // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
             ShellEvent::RetryChatSwitch => self.retry_chat_switch(cx),

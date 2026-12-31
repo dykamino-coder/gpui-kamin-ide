@@ -180,7 +180,7 @@ fn a_click_takes_the_keyboard_before_the_queue_is_read(cx: &mut TestAppContext) 
                     requests += 1;
                 }
                 ShellEvent::Chosen(press) => {
-                    held::decided(press);
+                    held::decided(press, None);
                     choices += 1;
                 }
                 _ => {}

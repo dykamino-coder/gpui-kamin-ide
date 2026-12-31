@@ -228,3 +228,20 @@ fn a_page_that_does_not_exist_yet_gets_what_the_window_was_given() {
     assert_eq!(comes(&mut state), "xy");
     assert!(!state.waits());
 }
+
+/// The page got the letters and is off the screen before it has the keyboard.
+#[test]
+fn text_after_the_letters_a_page_has_takes_a_turn_of_its_own() {
+    let mut state = State::new();
+    begin(&mut state, &own("a"), "a");
+    assert_eq!(state.keep(TO_COME, 'x'), None);
+    assert_eq!(state.call(), Some(0), "it is handled: only shown again");
+    assert_eq!(comes(&mut state), "x");
+    assert!(state.hears() && !state.waits());
+    let turn = state.call().unwrap();
+    assert_eq!(state.call(), None, "one turn for all that follows");
+    assert_eq!(state.keep(TO_COME, 'y'), None);
+    begin(&mut state, &own("a"), "a");
+    assert!(state.decided(turn).is_empty());
+    assert_eq!(comes(&mut state), "y");
+}
