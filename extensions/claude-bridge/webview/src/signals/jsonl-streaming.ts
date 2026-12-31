@@ -6,13 +6,10 @@ import { heldConversation } from './archived-view'
 import { noteCompactionStream } from './compaction'
 import { setGeneratingImage } from './image-generation'
 import { heldRows, jsonlEntriesByTab, seenRows, showRows } from './jsonl-store'
+import { pauseStream, resumedStream } from './paused-stream'
 import { watchStubs } from './stub-sweep'
 
 const MAX_STOPPED = 100
-
-// Only a local pause can be undone by a delta. A final snapshot has no such marker.
-const pausedBlock = Symbol('paused streaming block')
-type Paused = JsonlEntryData & { [pausedBlock]?: number | undefined }
 
 // Freeze only the interrupted tab. Canonical rows still reconcile normally.
 const stoppedAnswers = new Map<string, Set<string>>()
@@ -22,21 +19,18 @@ const stoppedAnswers = new Map<string, Set<string>>()
 export function pauseStreamingForTab(tabId: string): void {
   const held = heldConversation(tabId)
   const rows = held?.window ?? heldRows(tabId)
-  const pause = (row: JsonlEntryData): Paused => ({
-    ...row, [pausedBlock]: row.__streamingActiveBlock, __streaming: false, __streamingActiveBlock: undefined,
-  })
   if (held) {
     for (const row of rows) {
       const id = row.message?.id
-      if (row.__streaming && id && !held.streams.has(id)) held.stream(id, pause(row))
+      if (row.__streaming && id && !held.streams.has(id)) held.stream(id, pauseStream(row))
     }
-    for (const [id, row] of held.streams) if (row.__streaming) held.stream(id, pause(row))
+    for (const [id, row] of held.streams) if (row.__streaming) held.stream(id, pauseStream(row))
     return
   }
   const from = rows.findIndex(row => row.__streaming)
   if (from < 0) return
   dropGrownStubs(tabId)
-  showRows(tabId, rows.map(row => row.__streaming ? pause(row) : row), from)
+  showRows(tabId, rows.map(pauseStream), from)
 }
 
 export function abortStreamingForTab(tabId: string): void {
@@ -46,6 +40,9 @@ export function abortStreamingForTab(tabId: string): void {
   for (const id of held?.streams.keys() ?? []) stopped.add(id)
   while (stopped.size > MAX_STOPPED) stopped.delete(stopped.values().next().value!)
   if (stopped.size) stoppedAnswers.set(tabId, stopped)
+  // The final snapshot is blocked too. Reveal received Markdown now,
+  // including any delta still waiting for its animation frame.
+  pauseStreamingForTab(tabId)
 }
 
 const isStopped = (tabId: string, msgId: string) => stoppedAnswers.get(tabId)?.has(msgId) === true
@@ -71,13 +68,9 @@ export function showStream(tabId: string, entry: JsonlEntryData): void {
   if (entry.uuid) seenRows(tabId).uuids.add(entry.uuid)
 }
 
-// A reconnect can continue without a fresh snapshot. Validate the block
-// and offset before showing a cursor or replacing the paused row.
-function resume(tabId: string, row: Paused | undefined, delta: StreamingTextDelta): void {
-  if (!row || !(pausedBlock in row)) return
-  const { [pausedBlock]: active, ...rest } = row
-  const entry = { ...rest, __streaming: true, __streamingActiveBlock: active }
-  if (appendStreamingText(entry, delta)) applyStreamingEntry(tabId, entry)
+function resume(tabId: string, row: JsonlEntryData | undefined, delta: StreamingTextDelta): void {
+  const entry = resumedStream(row, delta)
+  if (entry) applyStreamingEntry(tabId, entry)
 }
 
 /** Apply an incremental text/thinking append to an answer on screen (protocol>=1). */

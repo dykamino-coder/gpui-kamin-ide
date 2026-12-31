@@ -215,9 +215,9 @@
 .block-tool-use.streaming .tool-summary {
   color: var(--text-muted);
 }
-.block-text p + p { margin-top: 10px !important; }
+.block-text p + p, .streaming-text > div:has(> p:last-child) + div > p:first-child { margin-top: 10px !important; }
 .block-text > :first-child, .block-text > div:first-child > :first-child { margin-top: 0 !important; }
-.block-text > :last-child { margin-bottom: 0 !important; }
+.block-text > :last-child, .streaming-text > div:last-child > :last-child { margin-bottom: 0 !important; }
 .block-text strong { font-weight: 600; }
 .block-text pre code { background: none; padding: 0; }
 .block-text h1, .block-text h2, .block-text h3,
@@ -303,7 +303,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 .turn-steps-body div:has(> .assistant-message) { margin-left: 0; padding-left: 0; }
 .turn-steps-body .assistant-author-icon,
 .turn-steps-body .assistant-name,
-.turn-steps-body .assistant-message:not(:has(> .block-text)) > .assistant-caption { display: none; }
+.turn-steps-body .assistant-caption:not(:has(~ .block-text)) { display: none; }
 /* An open group lists its calls, so their count by name goes. */
 .tool-burst-expanded .tool-group-chips { display: none; }
 /* A call is a quiet row; open, it is a card with what it did. */

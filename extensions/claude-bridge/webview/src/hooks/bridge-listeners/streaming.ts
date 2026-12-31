@@ -1,3 +1,4 @@
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { clearStreamRetry, noteStreamRetry } from '../../signals/stream-retry'
 import { showMessageText } from '../../signals/message-display'
 import { applyStreamingEntry, applyStreamingDelta } from '../../signals/jsonl'
@@ -32,7 +33,9 @@ export function listenToStreaming({ bridge, role }: ListenerPage): () => void {
   // Rate-limit / overload from the proxy — the CLI retries silently, so the
   // live row shows the wait until the engine resumes.
   const unsubStreamingStatus = streamingOn ? bridge.onStreamingStatus?.((tabId: string, info) => {
-    if (!isClosedTab(tabId)) noteStreamRetry(tabId, info)
+    if (isClosedTab(tabId)) return
+    if ('reconnect' in info && info.reconnect) pauseStreamingForTab(tabId)
+    noteStreamRetry(tabId, info)
   }) : undefined
 
   return () => {

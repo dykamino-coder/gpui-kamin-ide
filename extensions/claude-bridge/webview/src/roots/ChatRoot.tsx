@@ -83,7 +83,6 @@ export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { 
       <DropOverlay active={isDragging} />
       <Tooltip />
       <ConfirmModalHost />
-      <NoTokenGateModal />
       <PluginHookApprovalModal />
       <SourceOfferModal />
     </>
@@ -98,6 +97,7 @@ export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { 
     // ONLY once restore finished and there is genuinely no session.
     return (
       <Fragment>
+        <NoTokenGateModal />
         <div style={COLUMN}>
           {initializing.value ? (
             <RestoringContent />
@@ -114,6 +114,7 @@ export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { 
 
   return (
     <Fragment>
+      <NoTokenGateModal />
       <div data-chat-column="" style={COLUMN}>
         <ChatHeaderStrip />
         <ZenBody tabId={tabId} feed={

@@ -6,6 +6,7 @@ vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.
 // A real save is a 200 ms debounce that reads `window` (none here) and would fire after the test.
 vi.mock('../lib/tabs-persist', async original => ({ ...await original<object>(), scheduleSaveTabsState: vi.fn() }))
 import { useBridgeListeners } from './useBridgeListeners'
+import { getJsonlEntries } from '../signals/jsonl'
 import { tabActivity } from '../signals/ui'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
@@ -70,4 +71,24 @@ it('drops old retry notices on a process change and ignores frames after close',
   emit('onTabClosed', id)
   emit('onStreamingStatus', id, { code: 429 })
   expect(streamRetry.peek().has(id)).toBe(false)
+})
+
+it.each([
+  ['onSessionRestarted', { inPlace: false }],
+  ['onStreamingStatus', { reconnect: { attempt: 1, limit: 3 } }],
+  ['onSessionActivity', { hookDriven: true, isWorking: false }],
+] as const)('reveals the received text on %s even without a final frame', (event, payload) => {
+  const emit = listen()
+  const id = 'paused-' + event
+  emit('onTabCreated', { id, status: 'connected' })
+  emit('onStreamingEntry', id, { type: 'assistant', uuid: 'live', __streaming: true, __streamingActiveBlock: 0,
+    message: { id: 'answer', role: 'assistant', content: [{ type: 'text', text: '[x](url' }] } })
+  const row = () => getJsonlEntries(id)[0]
+  emit('onSessionRestarted', id, { inPlace: true })
+  expect(row()?.__streaming).toBe(true)
+  emit(event, id, payload)
+  expect(row()?.__streaming).toBe(false)
+  emit('onStreamingDelta', id, { msgId: 'answer', blockIdx: 0, appendText: ')', kind: 'text' })
+  expect(row()).toMatchObject({ __streaming: true, message: { content: [{ text: '[x](url)' }] } })
+  emit('onTabClosed', id)
 })

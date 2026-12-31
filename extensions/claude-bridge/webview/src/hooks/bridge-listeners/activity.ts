@@ -1,3 +1,4 @@
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { setGeneratingImage } from '../../signals/image-generation'
 import { forgetCompaction } from '../../signals/compaction'
 import { tabs, activeTabId } from '../../signals/tabs'
@@ -60,7 +61,10 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
       hookDrivenTabs.add(tabId)
       if (d.isWorking === true) cancelStuckIdle(tabId)
       if (d.isWorking === false || d.waiting) clearStreamRetry(tabId)
-      if (d.isWorking === false) setGeneratingImage(tabId, false)
+      if (d.isWorking === false) {
+        setGeneratingImage(tabId, false)
+        if (!d.waiting) pauseStreamingForTab(tabId)
+      }
       if (typeof d.isWorking === 'boolean' || typeof d.rawTitle === 'string') {
         const prev = tabActivity.peek().get(tabId)
         tabActivity.value = new Map(tabActivity.peek()).set(tabId, {

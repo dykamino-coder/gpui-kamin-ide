@@ -4,6 +4,7 @@ import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from
 import { isMainChatUserEntry } from '../../session/transcript-roles.js'
 import type { ChatRow } from '../chat-row.js'
 import { carryWindow, findByMsgIdFromTail } from './answer-index.js'
+import { assistantParts, hasStreamSteps } from '../thinking-rows.js'
 import { answerOf } from './answer-rows.js'
 
 /** A canonical row has no `__streaming` mark: a merge strips it. */
@@ -135,6 +136,7 @@ export function renewStubs(rows: readonly ChatRow[], msgIds: ReadonlySet<string>
     const { content } = e.message
     renewed ??= rows.slice()
     renewed[i] = { ...e, message: { ...e.message, ...(content === undefined ? {} : { content: Array.isArray(content) ? content.slice() : content }) }, __streamStartedAt: now }
+    if (Array.isArray(content) && content.length > 1 && !hasStreamSteps(e)) assistantParts(renewed[i]!, e)
   }
   if (renewed) carryWindow(rows, renewed) // same rows, same positions, same keys
   return renewed

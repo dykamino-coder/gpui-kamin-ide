@@ -36,9 +36,6 @@ export function renderContentBlocks(
   toolResults?: ToolResultMap,
   streamingActiveBlock?: number,
 ): JSX.Element[] {
-  // Streaming turns render blocks live/standalone (cursor + partial); only a
-  // finalized message collapses parallel tool calls into a group.
-  const streaming = streamingActiveBlock !== undefined
   const out: JSX.Element[] = []
   let i = 0
   while (i < content.length) {
@@ -59,12 +56,9 @@ export function renderContentBlocks(
       // so it never gets swallowed.
       let j = i
       while (j < content.length && content[j]?.type === 'tool_use' && !isWidgetBlock(content[j])) j++
-      const run = content.slice(i, j)
-      if (!streaming && run.length >= 2) {
-        out.push(<ToolUseGroup key={`tg-${i}`} blocks={run} toolResults={toolResults} />)
-      } else {
-        for (let k = i; k < j; k++) out.push(renderToolUse(content[k]!, k, toolResults))
-      }
+      if (j > i + 1) {
+        out.push(<ToolUseGroup key={`tg-${i}`} blocks={content.slice(i, j)} toolResults={toolResults} />)
+      } else out.push(renderToolUse(block, i, toolResults))
       i = j
       continue
     }

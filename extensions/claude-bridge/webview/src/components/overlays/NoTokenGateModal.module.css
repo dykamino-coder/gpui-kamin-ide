@@ -50,5 +50,6 @@
 .waiting p { margin: var(--space-1) 0 0; font-size: var(--fs-sm); color: var(--text-secondary); }
 
 /* The plate can be transparent. Keep other chat controls out of view and
-   out of the tab order while setup owns the page. */
-:has(> .page) > :not(.page) { visibility: hidden; }
+   out of the tab order while setup owns the page. The gate comes first
+   so inserting a token deep in the chat never invalidates the whole tree. */
+.page ~ * { visibility: hidden; }

@@ -2,7 +2,8 @@
 // under a new message id, a subagent turn whose rows went to another store).
 import { retireStubs } from '@kamin/bridge-client/chat-view'
 import { transcriptDrops } from './jsonl-diagnostics'
-import { heldRows, replaceRows } from './jsonl-store'
+import { pauseStream } from './paused-stream'
+import { heldRows, replaceRows, showRows } from './jsonl-store'
 
 const SWEEP_MS = 5_000
 let sweeper: ReturnType<typeof setInterval> | null = null
@@ -43,8 +44,13 @@ function sweep(): void {
 function settle(tabId: string, now: number): void {
   // The reason a streamed bubble went is kept for a report of an answer that vanished.
   const { kept, streaming, stalled } = retireStubs(heldRows(tabId), now, (reason, stub) => transcriptDrops.record(tabId, reason, stub))
-  if (!streaming) streamingTabs.delete(tabId)
+  // No exit or disconnect event arrived. Reveal the unfinished tail once,
+  // when the existing sweep retires this tab from its watch list.
+  const finished = !streaming && streamingTabs.delete(tabId)
   if (stalled) stalledTabs.add(tabId)
   else stalledTabs.delete(tabId)
-  if (kept) replaceRows(tabId, kept)
+  const tail = finished && stalled ? kept ?? heldRows(tabId) : undefined
+  const from = tail?.findIndex(row => row.__streaming) ?? -1
+  if (kept) replaceRows(tabId, from < 0 ? kept : kept.map(pauseStream))
+  else if (tail && from >= 0) showRows(tabId, tail.map(pauseStream), from)
 }
