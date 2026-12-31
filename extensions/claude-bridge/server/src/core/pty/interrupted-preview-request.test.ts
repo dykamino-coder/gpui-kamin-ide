@@ -19,6 +19,7 @@ for (const protocol of [0, 1]) {
     'during dispatch',
     'old retry',
     'tool',
+    'long chat',
     'too big',
     'blocks',
     'merged',
@@ -56,6 +57,7 @@ for (const protocol of [0, 1]) {
           { type: 'text', text: content },
         ],
         embedded: 'O' + tag + 'NE',
+        'too big': '<system-reminder>' + 'x'.repeat(1024 * 1024) + '</system-reminder>\n' + content,
       }
       const value =
         cases[mode] ??
@@ -68,8 +70,9 @@ for (const protocol of [0, 1]) {
             ? [{ type: 'tool_result', content }]
             : content)
       const body = JSON.stringify({
-        system: mode === 'too big' ? 'x'.repeat(1024 * 1024) : '',
+        system: '',
         messages: [
+          ...(mode === 'long chat' ? Array(3).fill({ role: 'user', content: 'x'.repeat(1024 * 1024) }) : []),
           { role: 'user', content: value },
           ...(mode === 'assistant then system' ? [{ role: 'assistant', content: 'another reply' }] : []),
           ...(mode === 'tool then system' ? [{ role: 'user', content: [{ type: 'tool_result', content }] }] : []),
@@ -118,7 +121,7 @@ for (const protocol of [0, 1]) {
     send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
     send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'reply to ONE' } })
     expect(reader.events).toBe(3)
-    const eligible = ['same', 'blocks', 'system tail', 'merged', 'wrapped blocks'].includes(mode)
+    const eligible = ['same', 'long chat', 'blocks', 'system tail', 'merged', 'wrapped blocks'].includes(mode)
     if (eligible) expect(holdInterruptedWords(s)?.()?.text).toBe('reply to ONE')
     const before = fs.readFileSync(file)
     interruptedTurn(s, 'app_closed', true)!()
