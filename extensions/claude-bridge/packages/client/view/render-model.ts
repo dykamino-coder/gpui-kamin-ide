@@ -36,7 +36,7 @@ import {
   type CompactSegmentRange,
 } from './visible-rows.js'
 import { isWorkStop, workPauses, type WorkPauses } from './turn-work-pauses.js'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { keepLatest } from '../session/util.js'
 
 export interface RenderModel {
   /** Full merged/grouped active-segment list (pre-visibility). */

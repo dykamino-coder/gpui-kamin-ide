@@ -1,6 +1,7 @@
 // The library and its examples run in any JavaScript runtime: they bundle for
 // the browser platform (no Node built-in imported anywhere) and type-check with
 // neither Node nor DOM types (no runtime global beyond runtime.d.ts).
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -55,6 +56,24 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // and gzip limits are checked separately.
   // Telling that a server has stopped answering, before its link is dropped, adds about 2 kB.
     expect(entry.text.length).toBeLessThan(126_000)
+}, 30_000)
+
+// scripts/pack.mjs leaves every other package external, so an import of one that
+// the archive does not hold would break the library only for those who install it.
+it('takes nothing for its published entries that the packed archive lacks', async () => {
+  const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { exports: Record<string, { default: string }> }
+  const result = await build({
+    entryPoints: Object.values(manifest.exports).map((entry) => path.join(root, `${path.basename(entry.default, '.js')}.ts`)),
+    bundle: true,
+    write: false,
+    outdir: 'out',
+    format: 'esm',
+    platform: 'neutral',
+    logLevel: 'silent',
+    metafile: true,
+  })
+  const inputs = Object.keys(result.metafile!.inputs)
+  expect(inputs.filter((file) => !/(^|\/)packages\/(client|submission-contract|elicitation-contract)\//.test(file))).toEqual([])
 }, 30_000)
 
 it('type-checks with neither Node nor DOM types', () => {

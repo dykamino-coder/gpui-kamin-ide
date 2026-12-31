@@ -2,8 +2,7 @@
 // the final outcome of the latest messages is kept, so waiting for a message
 // that already settled answers at once instead of timing out.
 import { isFinal, type SubmissionUpdate } from '@kamin/bridge-submissions'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
-import { Channel, type Unsubscribe } from './util.js'
+import { Channel, keepLatest, type Unsubscribe } from './util.js'
 import { wait, type Lifetime, type WaitOptions } from './wait.js'
 
 /** How many final outcomes are kept (the newest; one row each). A row is

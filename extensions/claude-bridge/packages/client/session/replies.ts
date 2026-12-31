@@ -9,8 +9,7 @@ import { progressNotes } from './progress-notes.js'
 import { isSubagentRecord } from './transcript-roles.js'
 import { SessionActivity } from './session-activity.js'
 import { appendStreamingText, type StreamingTextDelta } from './streaming-delta.js'
-import { Channel, type Unsubscribe } from './util.js'
-import { addLatest, keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { addLatest, Channel, keepLatest, type Unsubscribe } from './util.js'
 
 export interface AssistantReply {
   messageId: string

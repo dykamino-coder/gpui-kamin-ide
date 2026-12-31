@@ -1,5 +1,5 @@
 import { findTeammate, type AgentInfo, type AgentTree } from './agent-tree.js'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { keepLatest } from '../../session/util.js'
 
 interface Cycle { idleAt: number; acknowledgedAt: number }
 interface FollowUp { recipient?: string; acknowledgedAt?: number; failed?: boolean }

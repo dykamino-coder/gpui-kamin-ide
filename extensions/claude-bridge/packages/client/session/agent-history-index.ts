@@ -1,7 +1,7 @@
 import { agentReceipt, agentNotices, isAgentTerminal } from './agent-receipt.js'
 import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from './transcript-model.js'
 import { lineEngine } from './line-engine.js'
-import { keepLatest, addLatest } from '@kamin/bridge-contracts/keep-latest'
+import { keepLatest, addLatest } from './util.js'
 
 // A bounded lifecycle projection for the Agents panel. No prompt, output,
 // image, thinking or parent transcript is retained by the background scan.

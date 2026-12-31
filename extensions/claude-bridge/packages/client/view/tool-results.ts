@@ -1,7 +1,7 @@
 import type { ChatRow, ChatBlock } from './chat-row.js'
 import { AskedQuestions } from './asked-questions.js'
 import { unfinishedCall } from './unfinished-calls.js'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { keepLatest } from '../session/util.js'
 
 /** tool_use_id → the result that came back for it. */
 export interface ToolResult {

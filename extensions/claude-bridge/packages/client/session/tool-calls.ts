@@ -10,8 +10,7 @@ import type { ClientMessage } from './client-frames.js'
 // session and dropped with an ended one. `mcp:cancel` aborts the handler's signal.
 import type { ServerFrame } from '../transport/frames.js'
 import { McpResultOutbox, type McpOutcome } from './mcp-results.js'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
-import { CLIENT_INSTANCE, describe } from './util.js'
+import { CLIENT_INSTANCE, describe, keepLatest } from './util.js'
 
 /** What a tool handler gets besides the call. */
 export interface ToolCallContext {
