@@ -1,3 +1,4 @@
+import { typedCommands } from './typed-commands'
 import { flushStateWrites } from '../../packages/host/state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -16,6 +17,12 @@ const k = vi.hoisted(() => ({
   sessionsListener: undefined as undefined | ((e: any) => void),
   created: 0,
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
+}))
+vi.mock('vscode', () => ({
+  commands: { registerCommand: (name: string, run: (...args: unknown[]) => unknown) => {
+    k.handlers.set(name, run)
+    return { dispose() {} }
+  } },
 }))
 vi.mock('kaminide', () => {
   const sessions = {
@@ -95,6 +102,7 @@ function start() {
   }
   bridge = new SessionsBridge(h as unknown as BridgeHost, vi.fn())
   bridge.install()
+  typedCommands(h as unknown as BridgeHost, bridge)
   return tm
 }
 const draft = (tab: string) => (k.handlers.get('workspace:draft:get')!({}, tab) as { value: { text: string } }).value.text
@@ -208,4 +216,25 @@ it('ends working and idle sessions once and retains both drafts without switchin
     k.activeListener?.(row)
     expect(draft(tm.getActiveTabId()!)).toBe(i ? 'second draft' : 'first draft')
   }
+})
+
+it('returns late letters once to a closed session without opening a tab', async () => {
+  const tm = start()
+  const row = k.sessions[0]
+  row.open = false
+  k.active = k.sessions[1]
+  k.sessionsListener?.({ added: [], removed: [], changed: [row] })
+  k.activeListener?.(k.active)
+  const keep = k.handlers.get('claude-bridge.keepTyped')!
+  expect(await keep(row.id, 'receipt-1', 'my sentence')).toBe(true)
+  expect(await keep(row.id, 'receipt-1', 'my sentence')).toBe(true)
+  expect(await keep('deleted', 'receipt-2', 'other words')).toBe('missing')
+  await settle()
+  expect(tm.listTabs()).toHaveLength(1)
+  expect(draft(tm.getActiveTabId()!)).toBe('')
+  row.open = true
+  k.active = row
+  k.activeListener?.(row)
+  await settle()
+  expect(draft(tm.getActiveTabId()!)).toBe('my sentence')
 })

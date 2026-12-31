@@ -113,7 +113,12 @@ fn work() {
         while let Some(words) = { state().owed.to_store() } {
             let id = format!("typed:{}:{}", *RUN, words.number);
             let answer = command("claude-bridge.keepTyped", &[&words.chat, &id, &words.text]);
-            let stored = answer == Ok(json!(true));
+            let returned = answer == Ok(json!("missing"))
+                && crate::host_link::event_tx().is_some_and(|tx| {
+                    tx.try_send(crate::events::ShellEvent::SessionTextLeft(words.text))
+                        .is_ok()
+                });
+            let stored = returned || answer == Ok(json!(true));
             // Without an answer the Bridge may have it. It takes a number once.
             state().owed.stored(words.number, stored, answer.is_err());
             if !stored {

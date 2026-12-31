@@ -43,6 +43,7 @@ impl RootView {
             ShellEvent::SessionSelectSettled(generation, answer) => {
                 self.pick_settled(generation, answer, cx)
             }
+            ShellEvent::SessionTextLeft(text) => self.return_unsent(text),
             ShellEvent::SessionRecipient(number, id) => {
                 self.accept_recipient(number, id.as_deref())
             }

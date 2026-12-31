@@ -25,6 +25,10 @@ impl RootView {
         let Some(text) = held::recipient(number, chat) else {
             return;
         };
+        self.return_unsent(text);
+    }
+
+    pub(super) fn return_unsent(&mut self, text: String) {
         // Toast messages are logged. Keep the actual words in the window only.
         let kept = &mut self.session_select.uncopied;
         if !kept.is_empty() {
