@@ -1,6 +1,18 @@
 // One label and feedback target for dashboard settings, sign-in and dialogs.
-import { bindField } from '@kamin/bridge-ui/field'
+import type { JSX } from 'preact'
+import { bindField, selectField, type SelectList } from '@kamin/bridge-ui/field'
 import { field } from './controls'
+
+type SelectProps = JSX.IntrinsicElements['select'] & SelectList
+
+export function Select({ compact, options, ...props }: SelectProps) {
+  const menu = selectField({ compact, options }, ({ value, label, disabled }) => (
+    <option key={value} value={value} disabled={disabled}>
+      {label}
+    </option>
+  ))
+  return <select {...props} {...menu} />
+}
 
 interface Props {
   id: string
@@ -49,13 +61,7 @@ export function FormField(props: Props & Kind) {
         {label}
       </label>
       {props.type === 'select' ? (
-        <select {...control} onChange={edit}>
-          {props.options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
+        <Select {...control} onChange={edit} options={props.options} />
       ) : props.type === 'textarea' ? (
         <textarea {...control} rows={props.rows} placeholder={placeholder} onInput={edit} />
       ) : (

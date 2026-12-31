@@ -1,6 +1,6 @@
 // Inspect native form semantics without submitting anything or loading services.
 import { it, expect, vi } from 'vitest'
-import { FormField } from './FormField'
+import { FormField, Select } from './FormField'
 
 function parts(props: Parameters<typeof FormField>[0]) {
   const row = FormField(props)
@@ -35,8 +35,24 @@ it('preserves native focus, completion and change events', () => {
   expect(area.control.props.rows).toBe(4)
   expect(area.control.props.disabled).toBe(true)
   const menu = parts({ ...common, type: 'select', options: ['A', 'B'] })
-  expect(menu.control.type).toBe('select')
-  expect(menu.control.props.children).toHaveLength(2)
-  menu.control.props.onChange({ currentTarget: { value: 'B' } })
+  expect(menu.control.type).toBe(Select)
+  const native = Select(menu.control.props)
+  expect(native.type).toBe('select')
+  expect(native.props.children).toHaveLength(2)
+  native.props.onChange({ currentTarget: { value: 'B' } })
   expect(common.onEdit).toHaveBeenCalledExactlyOnceWith('B')
+})
+
+it('keeps the sort key distinct from its label in compact menus', () => {
+  const { props } = Select({
+    compact: true,
+    'aria-label': 'Sort users',
+    options: [{ value: 'count', label: 'Session count' }],
+    value: 'count',
+  })
+  expect(props['aria-label']).toBe('Sort users')
+  expect(props.compact).toBeUndefined()
+  expect(props.options).toBeUndefined()
+  expect(props.children[0].props.value).toBe(props.value)
+  expect(props.children[0].props.children).toBe('Session count')
 })

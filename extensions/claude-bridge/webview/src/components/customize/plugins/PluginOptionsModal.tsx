@@ -125,11 +125,9 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       return (
         <Select
           value={String(v ?? '')}
-          onChange={(e) => updateValue(key, (e.target as HTMLSelectElement).value)}
-        >
-          <option value="">—</option>
-          {s.enum.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-        </Select>
+          onChange={e => updateValue(key, e.currentTarget.value)}
+          options={[{ value: '', label: '—' }, ...s.enum]}
+        />
       )
     }
     if (s.type === 'number') {

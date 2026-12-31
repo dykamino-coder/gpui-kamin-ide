@@ -1,7 +1,7 @@
 import { cloneElement, isValidElement, type JSX, type ComponentChildren, type Ref, type VNode } from 'preact'
 import { useId } from 'preact/hooks'
 import styles from '@kamin/bridge-ui/Field.module.css'
-import { bindField, type FieldBinding } from '@kamin/bridge-ui/field'
+import { bindField, selectField, type FieldBinding, type SelectList } from '@kamin/bridge-ui/field'
 export type { FieldBinding }
 
 interface Props {
@@ -66,15 +66,10 @@ export function TextArea(props: JSX.IntrinsicElements['textarea']): JSX.Element 
 }
 
 /** Native menu and keyboard handling, with the same focus and height as text fields. */
-export function Select({ compact, options, children, ...props }: JSX.IntrinsicElements['select'] & {
-  compact?: boolean
-  options?: readonly { value: string; label: string }[]
-}): JSX.Element {
-  return (
-    <select {...props} class={[styles.input, compact && styles.compact, props.class].filter(Boolean).join(' ')}>
-      {options?.map(({ value, label }) => <option key={value} value={value}>{label}</option>) ?? children}
-    </select>
-  )
+export function Select({ compact, options, ...props }: JSX.IntrinsicElements['select'] & SelectList): JSX.Element {
+  const field = selectField({ compact, options }, ({ value, label, disabled }) =>
+    <option key={value} value={value} disabled={disabled}>{label}</option>)
+  return <select {...props} {...field} class={[field.class, props.class].filter(Boolean).join(' ')} />
 }
 
 type ChoiceProps = Omit<ControlProps, 'type' | 'role' | 'ref' | 'indeterminate'> & {

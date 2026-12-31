@@ -86,3 +86,26 @@ it('keeps a partial group distinct from a checked item and preserves its accessi
   expect(show(false, true).indeterminate).toBe(true)
   expect(show(false, false).indeterminate).toBe(false)
 })
+
+it('distinguishes an unanswered question from a clearable setting', () => {
+  const edit = vi.fn()
+  const choose = (prompt: boolean) => act(() => render(
+    <Field label="Mode">
+      <Select value="" onChange={e => edit(e.currentTarget.value)}
+        options={[{ value: '', label: prompt ? 'Select…' : '—', disabled: prompt }, { value: 'yes', label: 'Allow' }, 'Other']} />
+    </Field>, root))
+  choose(true)
+  const menu = root.querySelector('select')!
+  expect(root.querySelector('label')!.control).toBe(menu)
+  expect(menu.options[0].disabled).toBe(true)
+  expect(menu.options[2].text).toBe('Other')
+  menu.value = 'yes'
+  menu.dispatchEvent(new Event('change', { bubbles: true }))
+  expect(edit).toHaveBeenCalledWith('yes')
+  menu.focus()
+  choose(false)
+  expect(document.activeElement).toBe(menu)
+  expect(menu.options[0].disabled).toBe(false)
+  expect(menu.options[0].value).toBe('')
+  expect(menu.options[0].text).toBe('—')
+})
