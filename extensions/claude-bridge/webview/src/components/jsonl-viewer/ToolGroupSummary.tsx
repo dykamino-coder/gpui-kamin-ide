@@ -1,6 +1,7 @@
 import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { JsonlTimestamp } from './JsonlTimestamp'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 // Max tool-name chips before the header wraps to a second line.
 const MAX_CHIPS = 5
@@ -49,7 +50,7 @@ export function ToolGroupSummary({
     >
       <i class="fas fa-layer-group tool-group-icon" aria-hidden="true" />
       <span class="tool-group-title">
-        {totalCalls} tool call{totalCalls === 1 ? '' : 's'}
+        {plural(totalCalls, 'tool call')}
         {showTurns && <span class="tool-group-turns"> · {turns} turns</span>}
         {failed > 0 && <span class="tool-group-failed"> · {failed} failed</span>}
       </span>

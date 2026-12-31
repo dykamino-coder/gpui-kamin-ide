@@ -17,6 +17,7 @@ import {
   type ShellWord,
 } from './user-deny-shell'
 import { assignedCommand, canonicalPowerShellCommand } from './user-deny-powershell'
+import { escapeRegex } from '@kamin/bridge-contracts/escape-regex'
 
 const MAX_DEPTH = 8
 const BASH_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'coproc', 'function'])
@@ -247,10 +248,6 @@ export function shellCommandCandidates(command: string, dialect: ShellDialect, d
       for (const inner of shellCommandCandidates(script.body, script.dialect, depth + 1)) add(inner)
   }
   return [...out]
-}
-
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /** Claude Code Bash rule pattern: `*` is any text; a lone trailing ` *` (or `:*`) also matches the bare command. */

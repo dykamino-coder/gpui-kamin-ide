@@ -64,6 +64,7 @@
     "./engine-observations": "./engine-observations.ts",
     "./extension-item": "./extension-item.ts",
     "./error-text": "./error-text.ts",
+    "./escape-regex": "./escape-regex.ts",
     "./extension-review": "./extension-review.ts",
     "./extension-source": "./extension-source.ts",
     "./engine-pricing": "./engine-pricing.ts",

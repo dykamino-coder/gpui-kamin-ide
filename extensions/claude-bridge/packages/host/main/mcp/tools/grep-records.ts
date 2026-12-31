@@ -4,6 +4,7 @@ import { setImmediate as yieldLoop } from 'node:timers/promises'
 import { STAT_CONCURRENCY } from './fs-shared'
 import { newestPaths, type DenyPath } from './file-order'
 import type { GrepOptions } from './grep-tool'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 // Splitting megabytes of paths creates a second, unbounded array even for a
 // one-file page. Decode only complete records and filter before pagination.
@@ -115,7 +116,7 @@ export function deniedLineFilter(o: GrepOptions, denied: DenyPath): (line: strin
 export function presentMatches(lines: string[], o: Pick<GrepOptions, 'outputMode' | 'cwd' | 'relativePaths'>): string {
   if (lines.length === 0) return ''
   const files = o.outputMode === 'files_with_matches'
-  const header = files ? `Found ${lines.length} file${lines.length === 1 ? '' : 's'}\n` : ''
+  const header = files ? `Found ${plural(lines.length, 'file')}\n` : ''
   const relative = o.cwd && (!files || o.relativePaths)
   return header + (relative ? lines.map(searchPathDisplay(o.cwd)) : lines).join('\n')
 }

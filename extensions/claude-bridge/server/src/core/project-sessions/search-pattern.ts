@@ -1,10 +1,11 @@
 import { isAscii } from 'node:buffer'
 import { ArgError } from './args'
 import { errorText } from '@kamin/bridge-contracts/error-text'
+import { escapeRegex } from '@kamin/bridge-contracts/escape-regex'
 
 export function compileSearch(query: string, isRegex: boolean, caseSensitive: boolean): RegExp {
   const flags = caseSensitive ? 'g' : 'gi'
-  if (!isRegex) return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
+  if (!isRegex) return new RegExp(escapeRegex(query), flags)
   try {
     return new RegExp(query, flags)
   } catch (e) {

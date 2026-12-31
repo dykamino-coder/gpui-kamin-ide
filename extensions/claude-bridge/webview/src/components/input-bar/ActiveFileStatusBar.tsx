@@ -2,10 +2,7 @@ import type { JSX } from 'preact'
 import { activeSelection, attachActiveFile } from '../../signals/file-viewer'
 import { AttachActiveFileSwitch } from './AttachActiveFileSwitch'
 import { describeSelection } from './file-selection'
-
-function basename(p: string): string {
-  return p.replace(/^.*[/\\]/, '')
-}
+import { fileName } from '../../lib/file-name'
 
 /** Tiny status strip rendered above the InputBar showing the active
  *  file + caret/selection range. Visually de-emphasised so it doesn't
@@ -35,7 +32,7 @@ export function ActiveFileStatusBar(): JSX.Element | null {
       `}
     >
       <i class={willAttach ? 'fas fa-paperclip' : 'fas fa-file-lines'} style="font-size:12px;flex-shrink:0" />
-      <span style="overflow:hidden;text-overflow:ellipsis;min-width:0">{basename(sel.path)}</span>
+      <span style="overflow:hidden;text-overflow:ellipsis;min-width:0">{fileName(sel.path)}</span>
       <span class={sel.ranges && chars ? 'file-selection-span' : undefined} style="flex-shrink:0">
         <span style="color:var(--text-disabled)">·</span> {label}
       </span>

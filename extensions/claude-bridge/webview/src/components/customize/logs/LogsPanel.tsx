@@ -10,16 +10,9 @@ import { PanelError } from '../../ui/PanelError'
 import styles from './LogsPanel.module.css'
 
 import { LOG_CAPACITY, type LogEntry } from '@kamin/bridge-contracts/bridge-log'
+import { logClock } from '../../../lib/log-clock'
 
 type LevelFilter = 'all' | 'error' | 'warn' | 'info'
-
-function fmtTime(ts: number): string {
-  const d = new Date(ts)
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  const ss = String(d.getSeconds()).padStart(2, '0')
-  return `${hh}:${mm}:${ss}`
-}
 
 export function LogsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -82,7 +75,7 @@ export function LogsPanel(): JSX.Element {
 
   async function handleCopy(): Promise<void> {
     const text = filtered.map(e => {
-      const head = `[${fmtTime(e.ts)}] [${e.level.toUpperCase()}] [${e.source}] ${e.message}`
+      const head = `[${logClock(e.ts)}] [${e.level.toUpperCase()}] [${e.source}] ${e.message}`
       return e.stack ? `${head}\n${e.stack}` : head
     }).join('\n')
     await copyWithFeedback(text, 'Logs copied')
@@ -146,7 +139,7 @@ function LogRow({ entry, expanded, onToggle }: { entry: LogEntry; expanded: bool
   const hasDetail = Boolean(entry.stack)
   return (
     <div class={`${styles.row} ${expanded ? styles.rowExpanded : ''}`} onClick={hasDetail ? onToggle : undefined}>
-      <span class={styles.time}>{fmtTime(entry.ts)}</span>
+      <span class={styles.time}>{logClock(entry.ts)}</span>
       <span class={styles.level} style={`color:${levelColor}`}>{entry.level}</span>
       <span class={styles.source}>{entry.source}</span>
       <span class={styles.msg}>{entry.message}</span>

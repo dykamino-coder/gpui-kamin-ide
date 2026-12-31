@@ -16,6 +16,7 @@ import { checkSearchRoot, SearchFifo } from './local-search/search-fifo'
 import { excludedSubtrees, requestsDependencies, splitGlobs } from './grep-globs'
 import { userReadDenyFilter } from '../user-deny-rules'
 import { errorText } from '@kamin/bridge-contracts/error-text'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 export { deniedLineFilter, paginationNotice, presentMatches } from './grep-records'
 export { splitGlobs } from './grep-globs'
@@ -151,7 +152,7 @@ type RipgrepRun = Pick<LocalGrepOutput, 'stdout' | 'ranked'> & { stderr: string;
 async function ripgrepResult(res: RipgrepRun, options: GrepOptions, signal?: AbortSignal): Promise<McpResult> {
   if (res.code !== null && res.code > 1 && !res.truncated && !res.timedOut && !res.stdout.trim()) {
     const links = res.code === 2 && await brokenSearchLinks(options.searchPath, res.stderr, signal)
-    if (links) return textResult(`No matches found in readable files.\n[Skipped ${links} broken symbolic link${links === 1 ? '' : 's'}.]`)
+    if (links) return textResult(`No matches found in readable files.\n[Skipped ${plural(links, 'broken symbolic link')}.]`)
     return errorResult(`ripgrep failed (exit ${res.code}): ${res.stderr.trim().slice(0, 2000) || 'no error text'}`)
   }
 

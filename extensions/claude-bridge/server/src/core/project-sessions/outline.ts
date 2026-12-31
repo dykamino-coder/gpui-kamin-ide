@@ -11,6 +11,7 @@ import { assistantText, classify, oneLine, promptText, timestampOf, type Entry, 
 import type { CallerContext } from './scope'
 import { resolveTarget } from './target'
 import type { ToolOutput } from './types'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 const MAX_TOOLS = 200
 const MAX_FILES = 500
@@ -272,7 +273,7 @@ export async function briefSession(ctx: CallerContext, args: Record<string, unkn
     turnParts.unshift(part)
     remaining -= part.length
   }
-  const turnsPart = `## Last ${turnParts.length} turn${turnParts.length === 1 ? '' : 's'}\n\n${turnParts.join('')}`
+  const turnsPart = `## Last ${plural(turnParts.length, 'turn')}\n\n${turnParts.join('')}`
   const r = redact(head + summaryPart + filesPart + turnsPart)
   return {
     blocks: [r.text.slice(0, maxChars)],

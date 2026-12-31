@@ -16,6 +16,7 @@ import { unifiedLogPath } from '../conversation/conversation-ref'
 import type { HookSource, RegisteredHook } from './types'
 import type { HookSummaryItem, SessionNotices } from './hook-notice-types'
 import { errorText } from '@kamin/bridge-contracts/error-text'
+import { plural } from '@kamin/bridge-contracts/number-format'
 export type { HookSummaryItem } from './hook-notice-types'
 
 export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
@@ -162,10 +163,6 @@ export function queueHookExecutionNotice(
 function stableUuid(...parts: string[]): string {
   const h = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 interface Summary {
