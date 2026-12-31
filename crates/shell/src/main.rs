@@ -168,6 +168,8 @@ fn main() {
                 window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
                 ..Default::default()
             };
+            #[cfg(windows)]
+            let reveal = startup::waiting::opens();
             let mut view_slot = None;
             let view_tx = tx.clone();
             cx.open_window(options, |window, cx| {
@@ -200,7 +202,6 @@ fn main() {
                 view.update(cx, |root, cx| {
                     startup::before_the_first_frame(first, &rx, root, cx);
                 });
-                startup::waiting::opened(window);
                 // Фон окна рисует корневой канвас `RootView`: фон `Root`
                 // перекрывал бы его собственный слой (0.7.1: `Root` — `Styled`,
                 // свой стиль ложится поверх фона темы).
@@ -209,6 +210,10 @@ fn main() {
                 })
             })?;
 
+            #[cfg(windows)]
+            if let Some(first) = reveal {
+                startup::waiting::opened(first, cx);
+            }
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
                 while let Ok(event) = rx.recv().await {

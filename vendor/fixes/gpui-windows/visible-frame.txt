@@ -1,0 +1,1 @@
+FirstFrame defers the main window during a restart. The waiting window has no access to the saved placement and cannot cover its surface. DWM cloaking keeps the final placement and first draw, and the frame-latency gate signals retirement without blocking the UI thread.

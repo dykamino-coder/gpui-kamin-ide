@@ -60,7 +60,7 @@ fn words(old: bool) -> (&'static str, &'static str) {
 /// What the program tells the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tell {
-    /// The window of the program is open and paints its first picture.
+    #[cfg(windows)]
     Opened,
     Changed,
     Over,
@@ -105,20 +105,31 @@ pub(crate) fn settled() {
     }
 }
 
-/// The window of the program is open: the waiting one stays over it until its
-/// first picture is there, and cannot call the start off any more.
-pub(crate) fn opened(window: &mut gpui::Window) {
-    let waits = WAITS.lock().unwrap_or_else(PoisonError::into_inner);
-    if waits.is_none() {
-        return;
+/// A waiting window has default bounds until we own the profile. Raising
+/// it over the new window would leave parts of the empty surface exposed.
+#[cfg(windows)]
+pub(crate) fn opens() -> Option<gpui_windows::FirstFrame> {
+    if !window::shown() {
+        return None;
     }
     window::tell(Tell::Opened);
-    // The second one begins when the first one is on the screen.
-    window.on_next_frame(|window, _| {
-        window.on_next_frame(|_, _| over());
-        window.refresh();
-    });
-    window.refresh();
+    Some(gpui_windows::FirstFrame::defer())
+}
+
+#[cfg(windows)]
+pub(crate) fn opened(first: gpui_windows::FirstFrame, cx: &gpui::AsyncApp) {
+    cx.spawn(async move |cx| {
+        // A lost device must not leave the window invisible.
+        let started = std::time::Instant::now();
+        while !first.ready() && started.elapsed() < Duration::from_secs(4) {
+            cx.background_executor()
+                .timer(Duration::from_millis(8))
+                .await;
+        }
+        drop(first);
+        over();
+    })
+    .detach();
 }
 
 pub(crate) fn over() {

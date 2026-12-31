@@ -163,8 +163,6 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
             TOLD_OPENED => {
-                let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-                let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, keep);
                 SetTimer(Some(hwnd), 1, LATE, None);
             }
             TOLD_OVER | WM_TIMER => {
