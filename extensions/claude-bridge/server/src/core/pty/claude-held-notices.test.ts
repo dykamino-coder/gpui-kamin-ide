@@ -77,6 +77,40 @@ async function joined(...entries: JsonlEntry[]) {
   }
 }
 
+const compact = (n: number) =>
+  ({
+    type: 'system',
+    subtype: 'compact_boundary',
+    uuid: id(n),
+    timestamp: at(n),
+    compactMetadata: { contextExport: 'unavailable' },
+  }) as JsonlEntry
+
+it('never reads a repair cursor for an isolated opaque boundary', async () => {
+  const chat = await joined(said(1, 'user', 'Q'), said(2, 'assistant', 'A'))
+  fs.appendFileSync(chat.file, '{"type":"assistant"')
+  const torn = fs.readFileSync(chat.file)
+  await chat.sync(compact(3))
+  expect(fs.readFileSync(chat.file)).toEqual(torn)
+  expect(fs.existsSync(chat.file + '.bridge-sync.json')).toBe(false)
+  expect(chat.held()).toEqual([id(3)])
+})
+
+it('keeps just the latest opaque state outside seeds and later transfers until accepted', async () => {
+  const chat = await joined(compact(1), said(2, 'user', 'Q'), said(3, 'assistant', 'A'))
+  expect(chat.held()).toEqual([id(1)])
+  const more = [compact(4), compact(5), said(6, 'user', 'Q2'), said(7, 'assistant', 'A2')]
+  await chat.sync(...more)
+  await chat.sync(...more)
+  expect(chat.rows().map((r) => r.uuid)).toEqual([2, 3, 6, 7].map(id))
+  expect(chat.held()).toEqual([id(5)])
+  const note = peekModelSwitchNote(chat.launched(), 'next')!
+  expect(note.text).toContain(at(5))
+  await chat.sync(compact(8))
+  note.accepted()
+  expect(chat.held()).toEqual([id(8)])
+})
+
 it('ends the transcript with the answer and holds the notice after it', async () => {
   const chat = await joined(said(1, 'user', 'Q'), said(2, 'assistant', 'A'), switched(3, 'claude'))
   expect(chat.rows().map((e) => e.uuid)).toEqual([id(1), id(2)])
