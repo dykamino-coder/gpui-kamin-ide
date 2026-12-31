@@ -4,6 +4,18 @@ use crate::web::availability::unavailable_in_test;
 use crate::web::{Outcome, Unavailable};
 use gpui::{AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, Window};
 
+#[test]
+fn a_chat_wait_never_obscures_the_panel_wait_or_its_retry() {
+    use super::{CoverFrame::*, can_cover_chat};
+    use crate::host::webview_documents::CHAT_VIEW_ID as CHAT;
+    for panel in [Quiet, Shown, Failed] {
+        assert!(!can_cover_chat(CHAT, true, panel));
+    }
+    assert!(!can_cover_chat(CHAT, false, Hidden));
+    assert!(!can_cover_chat("tools", true, Hidden));
+    assert!(can_cover_chat(CHAT, true, Hidden));
+}
+
 struct Panel(Entity<RootView>);
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

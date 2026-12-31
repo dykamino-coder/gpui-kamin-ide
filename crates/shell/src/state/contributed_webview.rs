@@ -96,13 +96,15 @@ impl RootView {
                 kamin_metrics::WAIT_QUIET
             },
         );
-        let covers_chat = d.id == crate::host::webview_documents::CHAT_VIEW_ID;
+        let covers_chat = can_cover_chat(&d.id, alive, panel);
         let cover_hint = cover_failure_hint(self.cover_expect_fresh, self.cover_retries);
         #[cfg(debug_assertions)]
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
         let pending = load.is_some_and(|(_, _, exhausted)| !exhausted)
             || matches!(panel, CoverFrame::Quiet | CoverFrame::Shown)
-            || matches!(self.chat_cover, Some((_, None))) && chat_cover != CoverFrame::Failed;
+            || covers_chat
+                && matches!(self.chat_cover, Some((_, None)))
+                && chat_cover != CoverFrame::Failed;
         if visible && pending {
             self.schedule_loader_tick(cx);
         }
@@ -166,6 +168,12 @@ impl RootView {
             )
             .into_any_element()
     }
+}
+
+// Until the page has a frame its own wait or Retry must stand alone.
+// Asking for a tab again cannot repair a panel that failed to load.
+fn can_cover_chat(view: &str, alive: bool, panel: CoverFrame) -> bool {
+    view == crate::host::webview_documents::CHAT_VIEW_ID && alive && panel == CoverFrame::Hidden
 }
 
 /// Причина на карточке: переключение не принято (хост/расширение не ответили)
