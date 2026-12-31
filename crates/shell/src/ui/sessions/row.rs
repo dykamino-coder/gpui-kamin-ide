@@ -1,5 +1,6 @@
 //! A chat in the list of the sidebar.
 
+use super::press::Body;
 use crate::colors::rgba;
 use crate::host_link::{HoverPillSource, ShellEvent};
 use crate::ui::activate::Activate;
@@ -73,12 +74,11 @@ pub(crate) fn session_row(
             .into_any_element();
     }
 
-    let id = s.id.clone();
     // The release opens the chat: a press that is moved away does nothing. A
     // double click renames it.
     let row = CHATS
         .cell_with(row, s.id.clone(), ground, {
-            let (tx, id) = (tx.clone(), id.clone());
+            let (tx, id) = (tx.clone(), s.id.clone());
             move |hovered| {
                 let _ = tx.try_send(ShellEvent::HoverPill {
                     id: id.clone(),
@@ -87,21 +87,7 @@ pub(crate) fn session_row(
                 });
             }
         })
-        .map(|row| selectable(row, s, tx))
-        .on_mouse_up(gpui::MouseButton::Left, {
-            let tx = tx.clone();
-            move |ev: &gpui::MouseUpEvent, window, cx| {
-                if window.default_prevented() {
-                    return;
-                }
-                if ev.click_count >= 2 {
-                    let _ = tx.try_send(ShellEvent::BeginRename(id.clone()));
-                    return;
-                }
-                let chosen = ShellEvent::ActivateSession(id.clone());
-                choose(&tx, &id, chosen, window, cx);
-            }
-        })
+        .map(|row| selectable(row, s, tx, Body::Row))
         .child(sign)
         .child(
             crate::ui::inline_name::slot(m::SIDEBAR_FONT_SIZE)
@@ -159,15 +145,16 @@ pub(crate) fn selectable(
     row: gpui::Stateful<gpui::Div>,
     chat: &Session,
     tx: &Sender<ShellEvent>,
+    body: Body,
 ) -> gpui::Stateful<gpui::Div> {
-    let (open, id) = (tx.clone(), chat.id.clone());
-    context(row, chat, tx, false)
+    let (open, id) = (tx.clone(), std::rc::Rc::<str>::from(chat.id.as_str()));
+    body.bind(context(row, chat, tx, false), id.clone(), tx)
         .cursor_pointer()
         .on_keyboard_activate(move |window, cx| {
             choose(
                 &open,
                 &id,
-                ShellEvent::ActivateSession(id.clone()),
+                ShellEvent::ActivateSession(id.to_string()),
                 window,
                 cx,
             );

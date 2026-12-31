@@ -178,8 +178,6 @@ impl RootView {
                 });
             }
             ShellEvent::ChipDragOver(id) => {
-                // occlude() чипов глотает move и для root-порога — курсор над
-                // ЧУЖИМ чипом при зажатой ЛКМ сам по себе доказывает драг
                 if let Some(cd) = self.chip_drag.as_mut()
                     && id != cd.src
                 {
@@ -187,6 +185,7 @@ impl RootView {
                     cd.over = Some(id);
                 }
             }
+            ShellEvent::GestureEnded => drop(self.release_press()),
             ShellEvent::PressReleased => {
                 if let Some(id) = self.release_press() {
                     self.apply_sessions(ShellEvent::ActivateSession(id), cx);

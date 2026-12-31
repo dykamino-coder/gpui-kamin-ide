@@ -34,6 +34,7 @@ impl crate::root::RootView {
             | ShellEvent::CancelRename
             | ShellEvent::ChipPress { .. }
             | ShellEvent::ChipDragOver { .. }
+            | ShellEvent::GestureEnded
             | ShellEvent::PressReleased
             | ShellEvent::ChatBound(_)
             | ShellEvent::Chosen(_)
