@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import { useState } from 'preact/hooks'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { submissions } from '../../signals/submissions'
 import { lostLink } from '../../signals/lost-link'
@@ -8,7 +9,8 @@ import { useBridge } from '../../hooks/useBridge'
 import { resendUndelivered } from '../../lib/undelivered'
 import { returnToDraft } from '../../lib/draft-owner'
 import { showToast } from '../../signals/toasts'
-import { QUIET_MS } from '../../lib/wait-clock'
+import { QUIET_MS, useLongWait } from '../../lib/wait-clock'
+import { tabWorking } from '../../signals/ui'
 import { Button } from '../ui/Button'
 import styles from './SubmissionBadge.module.css'
 import { queueLabels } from './queue-labels'
@@ -22,6 +24,10 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
         ?.find((i) => i.id === entry.submissionId || (entry.uuid !== undefined && i.uuid === entry.uuid))
     : undefined
   const queued = item?.state === 'queued' || item?.state === 'native'
+  // Behind a running turn, or seen again after a while, it is known to wait.
+  const [waits] = useState(() => !!tabId && !!tabWorking.peek().get(tabId)
+    || !!item?.timestamp && Date.now() - Date.parse(item.timestamp) >= QUIET_MS)
+  const stays = useLongWait(queued) || waits
   if (!item || !tabId) return null
   const read = item.state === 'read'
   const uncertain = item.state === 'uncertain'
@@ -38,7 +44,8 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   if (hidden) return null
   // On its way it needs nothing from the person and is gone in a moment: it stands
   // below the bubble without a place of its own, so that the answer does not move.
-  const passing = (item.state === 'sending' || item.state === 'fallback') && !cutIn && !item.dialogEpoch && item.localResponse === undefined
+  // A free agent takes a queued message at once: that is on its way too.
+  const passing = (item.state === 'sending' || item.state === 'fallback' || (queued && !stays && !item.warning)) && !cutIn && !item.dialogEpoch && item.localResponse === undefined
   const words = queueLabels()
   const held = !!lostLink.value && !item.committed && (queued || item.state === 'sending' || item.state === 'fallback') && item.localResponse === undefined
   const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
