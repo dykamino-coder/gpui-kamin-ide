@@ -10,6 +10,7 @@ pub mod model;
 pub use model::{ActivityModel, PanelState};
 pub mod registry;
 
+pub(crate) use registry::lookup;
 pub use registry::{dyn_tool, intern, is_singleton, lookup_any, static_id};
 pub mod dyn_tools;
 
