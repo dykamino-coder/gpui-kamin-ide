@@ -67,6 +67,10 @@ it('distinguishes an omitted history range from compaction and a retry from an a
   expect(feedKind({ ...notice, message: { ...notice.message, model: 'answer' } })).toBe('assistant')
 })
 
+it('keeps the count of tokens the CLI tells the model after each call out of the feed', () => {
+  // It came between a finished call and the answer below it, and pushed that down.
+  expect(hiddenContext({ type: 'attachment', attachment: { type: 'total_tokens_reminder', text: '<total_tokens>14982544 tokens left</total_tokens>' } })).toBe(true)
+})
 it('keeps an actionable app notice and hides the empty envelope', () => {
   const attachment = { type: 'claude_app_notice' }
   expect(hiddenContext({ type: 'attachment', attachment })).toBe(true)

@@ -6,7 +6,9 @@ const context = new Set((
   'deferred_tools_delta agent_listing_delta mcp_instructions_delta skill_listing deferred_tools_record silent_turn_reminder ' +
   'task_reminder todo todo_reminder hook_additional_context message_pdf_reads widget_context_hint ' +
   'file_unchanged linked_plugin_tools_note plugin_note tool_offer_record ' +
-  'memory_listing memory_context mcp_instructions tool_listing_delta nested_memory relevant_memories'
+  'memory_listing memory_context mcp_instructions tool_listing_delta nested_memory relevant_memories ' +
+  // Told to the model after every call; the person reads the context gauge.
+  'total_tokens_reminder'
 ).split(' '))
 
 export function contextOnly(type: string | undefined, text: string, attachment?: Record<string, unknown>) {
