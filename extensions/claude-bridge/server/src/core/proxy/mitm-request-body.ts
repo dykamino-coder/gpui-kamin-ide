@@ -19,6 +19,14 @@ export interface MitmRequestBody {
 }
 
 type Inspect = (lastMessage: unknown) => void
+// Only a trailing system suffix is transparent. A tool result, an assistant
+// response or an unrecognised message must never point back to an older user.
+function requestTail(messages: unknown[]) {
+  let end = messages.length
+  while (end && (messages[end - 1] as { role?: unknown } | null)?.role === 'system') end--
+  return messages[end - 1]
+}
+
 const PREVIEW_LIMIT = 1024 * 1024
 
 // Only for a pending preview. Forward chunks immediately, release them on
@@ -30,7 +38,7 @@ function inspectUpload(scan: CompactionRequestScanner, inspect: Inspect) {
     if (!chunks.length) return
     const messages = parsed(Buffer.concat(chunks))?.messages
     chunks = []
-    if (Array.isArray(messages)) inspect(messages.at(-1))
+    if (Array.isArray(messages)) inspect(requestTail(messages))
   })
   return (chunk: Buffer) => {
     bytes += chunk.length
@@ -74,7 +82,7 @@ async function bufferedBody(req: http.IncomingMessage, sessionId: string, inspec
   marks.push(body)
   if (request) {
     const messages = Array.isArray(request.messages) ? request.messages : []
-    if (body.length <= PREVIEW_LIMIT) inspect?.(messages.at(-1))
+    if (body.length <= PREVIEW_LIMIT) inspect?.(requestTail(messages))
     const first = messages[0] as { role?: unknown; content?: unknown } | undefined
     const head = typeof first?.content === 'string' ? first.content : first ? JSON.stringify(first.content) : ''
     warnLog('[mitm][reqdiag]', {

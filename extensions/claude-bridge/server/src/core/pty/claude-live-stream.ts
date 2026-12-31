@@ -15,7 +15,7 @@ import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
 import { noteToolContext } from './claude-call-context'
 import { streamDelta, streamEntry } from './stream-delivery'
-import { questionAtDispatch, type Origin } from './interrupted-preview'
+import { bindRequest, questionAtDispatch, type Origin } from './interrupted-preview'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
 
@@ -59,12 +59,13 @@ export class LiveAnswerFrames {
     },
     onMessagesRequest: () => {
       const origin = questionAtDispatch(this.session())
-      return origin && ((last) => this.answer(origin.matches(last) ? origin : undefined))
+      if ('reason' in origin) return this.answer(origin)
+      return (last) => this.answer(bindRequest(origin, last))
     },
-    ...this.answer(),
+    ...this.answer({ reason: 'request-not-inspected' }),
   }
 
-  private answer(origin?: Origin): Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> {
+  private answer(origin: Origin): Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> {
     return {
       // A delta must not overtake the snapshot that opened its block.
       onSnapshot: (entry) => {
@@ -84,14 +85,14 @@ export class LiveAnswerFrames {
     sendToClient(this.session().ws, frame)
   }
 
-  private copy(entry: SynthAssistantEntry, origin?: Origin): void {
+  private copy(entry: SynthAssistantEntry, origin: Origin): void {
     this.log(entry)
     const { id } = entry.message
     const waiting = this.waiting.get(id)
     if (!entry.__streaming) {
       if (waiting) clearTimeout(waiting.timer)
       this.waiting.delete(id)
-      return streamEntry(this.session(), entry)
+      return streamEntry(this.session(), entry, false, origin)
     }
     if (waiting) {
       streamEntry(this.session(), entry, true, origin)

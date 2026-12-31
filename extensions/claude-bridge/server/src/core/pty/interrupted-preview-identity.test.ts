@@ -68,17 +68,15 @@ it.each([
   const expected =
     mode.startsWith('late') || mode.endsWith('full')
       ? 'replacement'
-      : mode === 'two notices'
-        ? 'second version'
-        : mode === 'plain'
-          ? 'reply to ONE'
-          : ''
+      : mode === 'two notices' || mode === 'plain'
+        ? 'reply to ONE'
+        : ''
   expect(prose(rows)).toBe('whole' + expected)
   if (mode === 'append') {
     expect(rows.map((r) => r.subtype ?? r.uuid)).toEqual(['p', 'a', 'q', 'r', 'turn_interrupted'])
     expect(rows[4]?.retry).toBeUndefined()
   }
-  if (mode.startsWith('two')) expect(rows.filter((r) => r.subtype === 'turn_interrupted')).toHaveLength(2)
+  if (mode.startsWith('two')) expect(rows.filter((r) => r.subtype === 'turn_interrupted')).toHaveLength(1)
 })
 
 it.each([
@@ -114,15 +112,14 @@ it.each([
   if (mode === 'interrupted user') fs.appendFileSync(file, line(prompt('r', 'q', '[Request interrupted by user]')))
   await repairJsonlTail(file)
   const expected: Record<string, string> = {
-    'same id twice': 'SECOND',
+    'same id twice': 'reply to ONE',
     'other id tool': 'NEW',
     'retry with user': 'reply to ONEOFFICIAL',
     'interrupted user': 'reply to ONE',
   }
   const rows = visible(file)
   expect(prose(rows)).toBe('whole' + (expected[mode] ?? 'OFFICIAL'))
-  if (mode.startsWith('different'))
-    expect(rows.filter((r) => r.subtype === 'turn_interrupted')).toHaveLength(mode.endsWith('two') ? 2 : 3)
+  if (mode.startsWith('different')) expect(rows.filter((r) => r.subtype === 'turn_interrupted')).toHaveLength(1)
 })
 
 it('never assigns a stream that began before any question was known', () => {

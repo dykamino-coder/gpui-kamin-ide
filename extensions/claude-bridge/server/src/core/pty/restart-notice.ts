@@ -11,11 +11,14 @@ import { appendRecord } from '../conversation/journal-record'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
-import { lastUuidIn } from '../conversation/log-read'
+import { isPromptRow, type ChatRow } from '@kamin/bridge-client/chat-view'
+import { readIfPresent } from '../utils/file-state'
+import { lastUuidIn, visitLinesBackwards } from '../conversation/log-read'
 import { warnLog } from '../logging'
+import { lifecycleLog } from '../logging/lifecycle'
 import { readHistoryPage } from './jsonl-page'
-import { displayedNotice, saveWords } from './interrupted-preview'
-import { interruptedWords } from './stream-delivery'
+import { declineWords, displayedNotice, saveWords } from './interrupted-preview'
+import { hasNativeStream, holdInterruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
 import { latestTurnMessage } from './submission-receipts'
@@ -29,11 +32,12 @@ const CAUSES = {
   computer_away: 'Your computer was not connected for over a minute, so this turn was interrupted.',
 }
 
-function noticesOf(transcript: string): JsonlEntry[] {
+function noticesOf(transcript: string, strict = false): JsonlEntry[] {
   let raw: string
   try {
-    raw = fs.readFileSync(transcript + SUFFIX, 'utf8')
-  } catch {
+    raw = readIfPresent(() => fs.readFileSync(transcript + SUFFIX, 'utf8')) ?? ''
+  } catch (error) {
+    if (strict) throw error
     return []
   }
   const out: JsonlEntry[] = []
@@ -42,10 +46,34 @@ function noticesOf(transcript: string): JsonlEntry[] {
       const entry = line.trim() ? (JSON.parse(line) as JsonlEntry) : null
       if (entry?.type === 'system' && typeof entry.uuid === 'string') out.push(entry)
     } catch {
-      /* a torn line */
+      // A torn append has no usable parent. Keep all complete notices.
     }
   }
   return out
+}
+
+// A second request can be in flight before its question reaches disk.
+// Even an empty notice on the previous turn would hide its saved answer.
+// A notice may follow the prompt itself or a later attachment in that turn.
+function priorInterruptions(file: string) {
+  const closed = new Set(
+    noticesOf(file, true).flatMap((row) =>
+      row.subtype === TURN_INTERRUPTED && row.parentUuid ? [row.parentUuid] : [],
+    ),
+  )
+  if (!closed.size) return closed
+  let found = false
+  visitLinesBackwards(
+    file,
+    (line) => {
+      if (!line.trim()) return false
+      const row: ChatRow = JSON.parse(line)
+      if (row.uuid && closed.has(row.uuid)) found = true
+      return found || (!row.isSidechain && isPromptRow(row))
+    },
+    true,
+  )
+  return found ? undefined : closed
 }
 
 /** The chat's rows with its service notices after the record each follows;
@@ -85,10 +113,25 @@ export function interruptedTurn(
 ): (() => void) | undefined {
   if (!works) return undefined
   const retry = latestTurnMessage(session)
-  const held = interruptedWords(session)
+  const collect = holdInterruptedWords(session)
+  const nativeStream = hasNativeStream(session)
   return () => {
+    const held = collect?.()
     const transcript = session.jsonlWatcher?.getFilePath()
-    if (!transcript) return
+    if (!transcript) {
+      if (held) declineWords(session.id, 'no-journal')
+      return
+    }
+    let closed: Set<string> | undefined
+    if (nativeStream) {
+      try {
+        closed = priorInterruptions(transcript)
+        if (!closed) return declineWords(session.id, 'question-closed')
+      } catch {
+        return declineWords(session.id, 'notices-unreadable')
+      }
+    }
+    const extra = saveWords(transcript, session.id, held && { ...held, closed })
     const entry = {
       type: 'system',
       subtype: TURN_INTERRUPTED,
@@ -97,16 +140,22 @@ export function interruptedTurn(
       content: CAUSES[cause],
       ...(retry ? { retry } : {}),
       uuid: randomUUID(),
-      parentUuid: lastUuidIn(transcript),
+      // A verified preview belongs on the question's page, even when
+      // attachments are the last records with ids. Keep ordinary notices as before.
+      parentUuid: extra?.interruptedPreview.question ?? lastUuidIn(transcript),
+      ...(extra && { interruptedPreview: extra.interruptedPreview }),
       timestamp: new Date().toISOString(),
       sessionId: session.id,
     } as unknown as JsonlEntry
-    const extra = saveWords(transcript, entry.parentUuid ?? null, held)
-    if (extra) Object.assign(entry, { interruptedPreview: extra.interruptedPreview })
     try {
       appendRecord(transcript + SUFFIX, extra ? { ...entry, proof: extra.proof } : entry)
+      if (extra) lifecycleLog('interrupted_preview_saved', { sessionId: session.id })
     } catch (error) {
-      warnLog('The interrupted-turn notice was not saved', { sessionId: session.id, error: String(error) })
+      if (extra) declineWords(session.id, 'notice-write-failed')
+      warnLog('The interrupted-turn notice was not saved', {
+        sessionId: session.id,
+        code: (error as NodeJS.ErrnoException)?.code,
+      })
     }
     sendToClient(session.ws, { type: 'jsonl:entries', entries: [entry] })
   }

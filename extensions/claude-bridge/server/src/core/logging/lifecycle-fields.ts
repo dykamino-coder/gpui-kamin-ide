@@ -6,7 +6,7 @@ import { conversationRefs } from '@kamin/bridge-contracts/bridge-log'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import os from 'node:os'
 import { CONTINUATION_FALLBACKS } from '../conversation/continuation'
-import { EVENTS, type LifecycleEvent } from './lifecycle-events'
+import { EVENTS, PREVIEW_REASONS, type LifecycleEvent } from './lifecycle-events'
 
 const secret = randomBytes(32)
 
@@ -59,6 +59,7 @@ const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto', 'd
 /** Fields that hold one of a few fixed words. */
 const WORDS = {
   reason: [
+    ...PREVIEW_REASONS,
     ...DESTROY_REASONS,
     ...SLEEP_REASONS,
     'session-end',
