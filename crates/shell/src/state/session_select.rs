@@ -7,6 +7,7 @@
 
 #[derive(Debug, Default)]
 pub(crate) struct SessionSelection {
+    pub(super) keys: super::session_keys::SessionKeys,
     pub(super) store: super::session_store::Store,
     generation: u64,
     /// The last one the host has answered.
@@ -17,6 +18,9 @@ pub(crate) struct SessionSelection {
     host_active: Option<String>,
     /// The program has just started: the keyboard is for the open chat.
     pub(super) opening: bool,
+    /// The page that was not there when it was to have the keyboard, and what
+    /// had it then.
+    pub(super) asked: Option<(String, Option<gpui::FocusHandle>)>,
 }
 
 impl SessionSelection {

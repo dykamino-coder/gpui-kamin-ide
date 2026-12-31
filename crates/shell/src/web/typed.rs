@@ -82,7 +82,7 @@ fn send_char(id: &str, ch: char, mods: u32) {
 /// byref-параметры и с NULL молча выходит.
 fn commit_composition(id: &str, ch: char) {
     let text = ch.to_string();
-    super::held::text(id, move |host| {
+    super::held::text(id, super::held::Said::Whole(text.clone()), move |host| {
         use cef::ImplBrowserHost;
         let s = cef::CefString::from(text.as_str());
         let none = cef::Range {

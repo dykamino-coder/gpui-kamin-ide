@@ -25,7 +25,7 @@ use arrivals::Arrival;
 use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Instant;
 use wheel::Turn;
 
@@ -59,8 +59,9 @@ pub(crate) struct Zen {
     drawn: Option<(String, Instant)>,
     /// Only views still opening or fading into place.
     late: HashMap<String, Arrival>,
-    /// The pages whose chats are there.
-    there: HashSet<String>,
+    /// The pages whose chats are there. Only this very page: one that was
+    /// started again has to say it anew.
+    there: HashMap<String, held::Page>,
     left: Option<Instant>,
     turn: Turn,
     /// The size the canvas was laid out for.
@@ -115,6 +116,15 @@ impl RootView {
             ZenEvent::Console(console) => {
                 if self.zen_shown() && self.zen.console != console {
                     self.zen.console = console;
+                    if let Some(chat) = self.active_session() {
+                        crate::web::page_head::switched_writer(&chat_view_of(chat), console);
+                    }
+                    // The press on the switch took the keyboard from the chat
+                    // the person writes in. A page that asks itself has it.
+                    if held::nobody() {
+                        self.pending_keyboard_view =
+                            self.active_session().map(|id| chat_view_of(id));
+                    }
                     crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
                     cx.notify();
                 }
@@ -127,19 +137,19 @@ impl RootView {
                 // its page has the keyboard since the press.
                 self.zen.reveal = None;
                 let view = chat_view_of(&id);
-                if self.zen.there.contains(&view) {
+                if self.zen.stands(&view) {
                     self.zen.typing = None;
-                    held::arrived(&view, &id);
-                    held::leave();
+                    held::here(&view);
                 } else {
                     held::begin(&view, &id);
                     self.zen.typing = Some(id);
                 }
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
-            ZenEvent::Stands(view) => {
-                if self.zen.all.contains(&view) {
-                    self.zen.there.insert(view);
+            ZenEvent::Stands(view, document) => {
+                let page = held::page(&view).filter(|page| page.1 == document);
+                if let Some(page) = page.filter(|_| self.zen.all.contains(&view)) {
+                    self.zen.there.insert(view, page);
                 }
             }
             ZenEvent::Alone(id) => {

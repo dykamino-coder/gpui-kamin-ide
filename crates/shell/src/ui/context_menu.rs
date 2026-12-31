@@ -77,7 +77,7 @@ pub fn session_menu(menu: &SessionMenu, closes: Unpinned, tx: &Sender<ShellEvent
     rows.push(list.item("mi-rename", "Rename").icon("square-pen").press({
         let (tx, id) = (tx.clone(), s.id.clone());
         move |_, _| {
-            let _ = tx.try_send(ShellEvent::CloseSessionMenu);
+            // BeginRename also closes this menu. Return only when editing ends.
             let _ = tx.try_send(ShellEvent::BeginRename(id.clone()));
         }
     }));

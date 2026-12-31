@@ -70,7 +70,7 @@ function child(generation: number, token = cfg.token) {
   vi.stubEnv('KAMIN_EXTHOST_GENERATION', String(generation))
   const send = vi.fn()
   const tm = new TabManager({ isDestroyed: () => false, webContents: { send } } as any)
-  const host = { getTabManager: () => tm, waitingChats: () => [], setReplayedTabResolver: vi.fn(), getConfigStore: () => ({ onDidChange: () => () => {}, get: () => ({ ...cfg, token }) }),
+  const host = { getTabManager: () => tm, waitingChats: () => [], setReplayedTabResolver: vi.fn(), getConfigStore: () => ({ onDidChange: () => () => {}, get: () => ({ ...cfg, token }), getDefaultEngine: () => 'claude' }),
     catchUpSink: () => (channel: string, ...args: unknown[]) => send(channel, ...args),
     byChat: (views: unknown[]) => [[undefined, views]], runResync: (_views: unknown[], produce: (to: (channel: string, ...args: unknown[]) => void) => void) => produce((channel, ...args) => send(channel, ...args)),
     openQuestions: () => [{ kind: 'event', channel: 'ask-user-question', args: ['waiting-tab', { requestId: 'q' }] }] }
@@ -103,6 +103,19 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 describe('native chat reconnect after a cold app restart', () => {
+  it.each([false, true])('publishes the native binding after allocating the tab (resume=%s)', async resumed => {
+    if (!resumed) fixture.sessions[0].metadata = {}
+    const { tm, send } = child(1)
+    await Promise.resolve()
+    const id = tm.getActiveTabId()
+    expect(id).toBeTruthy()
+    expect(id).not.toBe('native-a')
+    const binding = { id, nativeSessionId: 'native-a' }
+    expect(tm.listTabs()[0]).toMatchObject(binding)
+    const last = send.mock.calls.filter(([channel]) => channel === 'tab:list-changed').at(-1)
+    expect(last?.[1]?.[0]).toMatchObject(binding)
+  })
+
   it.each(['claude', 'codex', 'antigravity'])('%s resumes the selected chat and wakes a background chat only when selected', (engine) => {
     fixture.sessions[0].metadata.bridge.engine = engine
     const background = {

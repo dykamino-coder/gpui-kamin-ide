@@ -15,6 +15,8 @@ impl RootView {
         self.advance_modals();
         if let Some(id) = self.renaming_session.clone() {
             if self.rename_input.is_none() {
+                self.session_select.keys.from_row = window.focus_visible()
+                    && crate::ui::focus_ring::is_focused(&format!("srow:{id}"), window);
                 let seed = self
                     .sessions
                     .as_ref()

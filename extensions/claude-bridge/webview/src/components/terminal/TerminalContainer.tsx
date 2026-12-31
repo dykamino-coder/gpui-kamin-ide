@@ -96,6 +96,7 @@ export function TerminalContainer({ tabId, active, fill = false, zen = false, on
     >
       <div
         ref={containerRef}
+        data-chat-console={active && hasOutput && !logOnly && !move ? (zen ? 'zen' : '') : undefined}
         class={styles.xtermContainer}
         style={fill || zen ? 'inset:8px 14px 10px 14px' : undefined}
       />

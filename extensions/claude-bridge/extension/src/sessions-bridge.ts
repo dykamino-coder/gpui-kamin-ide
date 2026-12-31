@@ -77,6 +77,7 @@ export class SessionsBridge {
   }
 
   install(): void {
+    this.subs.push(this.pairs.tell(this.host.getTabManager()))
     this.followTabs()
     this.followSessions()
     this.onIpc('chat:resume', (event) => {
@@ -95,7 +96,7 @@ export class SessionsBridge {
       this.warm.schedule()
     }) })
     // A draft belongs to the chat (its session), which outlives the tab ids.
-    this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()))
+    this.drafts()?.useChats(sessionDraftChats(this.pairs, this.host.getTabManager()))
     const respawned = this.storageDir ? this.recover(this.storageDir) : false
     // The active-session event may not fire for the session already active at boot.
     // A restored Bridge selection can differ from the native session sidebar.
@@ -172,14 +173,8 @@ export class SessionsBridge {
   private recover(storageDir: string): boolean {
     const tm = this.host.getTabManager()
     const { sessions, tabs } = this.pairs
-    const recovery = new NativeRespawnState(
-      storageDir,
-      tm,
-      () => this.host.getConfigStore().get(),
-      sessions,
-      tabs,
-      () => kaminide.sessions.active,
-    )
+    const recovery = new NativeRespawnState(storageDir, tm, () => this.host.getConfigStore().get(),
+      sessions, tabs, () => kaminide.sessions.active)
     this.recovery = recovery
     // A frame replayed after a restart names a tab of the previous run: it
     // goes to the tab that shows the same KaminIDE session now.
@@ -190,6 +185,7 @@ export class SessionsBridge {
       return tabs.get(native) ?? null
     })
     const respawned = recovery.restore(kaminide.sessions.all, kaminide.sessions.active)
+    if (respawned) this.pairs.changed()
     this.subs.push({ dispose: tm.onDidChangeTabs(() => recovery.save()) })
     return respawned
   }
@@ -287,6 +283,7 @@ export class SessionsBridge {
     rememberChatKey(kaminId, this.host.getTabManager().getTab(tabId))
     this.rememberChoice(tabId)
   }
+
 
   /** Keep the chat's model and effort on its session when they change. */
   private rememberChoice(tabId: string): void {

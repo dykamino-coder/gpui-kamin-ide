@@ -82,7 +82,8 @@ impl Zen {
     fn queue_visible(&mut self, now: Instant, phase: impl Fn(&str) -> PanelLoad) {
         self.late.retain(|id, slot| {
             self.seen.contains(id)
-                || (slot.busy(now, self.there.contains(id)) && phase(id) != PanelLoad::Untracked)
+                || (slot.busy(now, self.there.contains_key(id))
+                    && phase(id) != PanelLoad::Untracked)
         });
         for view in &self.seen {
             let load = phase(view);
@@ -91,7 +92,7 @@ impl Zen {
             if load == PanelLoad::Untracked {
                 self.there.remove(view);
             }
-            if !self.there.contains(view) && !self.late.contains_key(view) {
+            if !self.there.contains_key(view) && !self.late.contains_key(view) {
                 let running = load != PanelLoad::Untracked;
                 self.late
                     .insert(view.clone(), Arrival::new(running.then_some(now)));
@@ -108,7 +109,7 @@ impl Zen {
         let opening = self
             .late
             .iter()
-            .filter(|(id, slot)| slot.busy(now, self.there.contains(*id)))
+            .filter(|(id, slot)| slot.busy(now, self.there.contains_key(*id)))
             .count();
         let mut free = PARALLEL.saturating_sub(opening);
         if free == 0 {
@@ -119,7 +120,7 @@ impl Zen {
             && let Some(slot) = self.late.get_mut(&view)
         {
             slot.began.get_or_insert(now);
-            if slot.busy(now, self.there.contains(&view)) {
+            if slot.busy(now, self.there.contains_key(&view)) {
                 return;
             }
         }
@@ -145,9 +146,9 @@ impl Zen {
             return 0.0;
         };
         let phase = crate::web::panel_load(view);
-        let there = self.there.contains(view) || phase == PanelLoad::Failed;
+        let there = self.there.contains_key(view) || phase == PanelLoad::Failed;
         let remaining = wait.veil(now, there, phase == PanelLoad::Ready && has_html(view));
-        if remaining == 0.0 && self.there.contains(view) {
+        if remaining == 0.0 && self.there.contains_key(view) {
             self.late.remove(view);
         }
         remaining

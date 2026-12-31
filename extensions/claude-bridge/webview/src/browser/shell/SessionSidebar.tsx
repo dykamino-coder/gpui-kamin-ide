@@ -12,6 +12,7 @@ import { shellState, updateShell } from './state'
 import { sessionNames } from './session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
+import { keepChatWriter, returnTarget } from '../../lib/chat-focus'
 
 function SessionAge({ createdAt }: { createdAt: string }) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60000))
@@ -42,7 +43,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const closeDeleteDialog = () => {
     setPendingDelete(null)
-    returnFocusRef.current?.focus()
+    returnTarget(returnFocusRef.current)?.focus({ preventScroll: true })
     returnFocusRef.current = null
   }
   useEscapeLayer(!!pendingDelete, escapePriority.dialog, closeDeleteDialog, () => dialogRef.current)
@@ -90,8 +91,8 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
               <SessionAge createdAt={session.lastActivity} />
             </Button>
             <Button size="bare" class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
-              title="Delete saved conversation" onClick={(e) => {
-                returnFocusRef.current = e.currentTarget
+              title="Delete saved conversation" onMouseDown={keepChatWriter} onClick={(e) => {
+                returnFocusRef.current = returnTarget(document.activeElement) ?? e.currentTarget
                 setPendingDelete(session)
               }}>
               <i class="fas fa-trash" />

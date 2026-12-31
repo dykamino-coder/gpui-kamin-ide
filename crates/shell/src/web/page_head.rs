@@ -16,6 +16,8 @@ struct Head {
     /// What the tab says after the name when another tab has the same name.
     folder: Option<String>,
     console: bool,
+    // Only a press changes this. Scrolling a console away and back does not.
+    writer_switch: i32,
 }
 
 static HEADS: LazyLock<Mutex<HashMap<String, Head>>> = LazyLock::new(Mutex::default);
@@ -51,6 +53,13 @@ pub(crate) fn console(view: &str, on: bool) {
     change(view, |head| head.console = on);
 }
 
+pub(crate) fn switched_writer(view: &str, console: bool) {
+    change(view, |head| {
+        let next = head.writer_switch.abs() + 1;
+        head.writer_switch = if console { next } else { -next };
+    });
+}
+
 fn change(view: &str, to: impl FnOnce(&mut Head)) {
     let mut heads = HEADS.lock().unwrap();
     let head = heads.entry(view.to_string()).or_default();
@@ -69,6 +78,7 @@ pub(crate) fn repeat(view: &str) {
     if let Some(head) = head {
         tell(view, &head);
     }
+    super::held::nudge(view);
 }
 
 /// What a document of `view` starts with.
@@ -83,6 +93,10 @@ pub(super) fn block(view: &str) -> String {
         format!("{waited}<script>window.__kaminZenConsole=true;</script>")
     } else {
         waited
+    };
+    let waited = match head.as_ref().map(|h| h.writer_switch) {
+        Some(n) if n != 0 => format!("{waited}<script>window.__kaminWriterSwitch={n};</script>"),
+        _ => waited,
     };
     let rules = head.map(|head| {
         let of = |(name, value)| format!("{name}:{value};");
@@ -130,6 +144,8 @@ fn tell(view: &str, head: &Head) {
     }
     // Стартовое значение и повтор после загрузки закрывают гонку с созданием CEF.
     let on = head.console;
+    let switch = head.writer_switch;
+    set.push_str(&format!("window.__kaminWriterSwitch={switch};"));
     set.push_str(&format!("if(!!window.__kaminZenConsole!=={on}){{window.__kaminZenConsole={on};window.dispatchEvent(new Event('kamin-zen-console'));}}"));
     super::execute_script(
         view,
@@ -160,6 +176,17 @@ mod tests {
         assert!(head.starts_with("<script>window.__kaminWaited=2"), "{head}");
         waits("wait-test", None);
         assert_eq!(block("wait-test"), "");
+    }
+
+    #[test]
+    fn a_press_survives_page_replacement_and_scrolling() {
+        switched_writer("pressed", true);
+        console("pressed", true);
+        console("pressed", false);
+        assert!(block("pressed").contains("__kaminWriterSwitch=1"));
+        switched_writer("pressed", false);
+        assert!(block("pressed").contains("__kaminWriterSwitch=-2"));
+        assert!(!block("beside").contains("__kaminWriterSwitch"));
     }
 
     #[test]

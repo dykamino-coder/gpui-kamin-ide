@@ -67,6 +67,7 @@ mod release;
 pub(crate) mod rename_transition;
 mod reveal_slot;
 pub(crate) mod right_aside;
+mod session_keys;
 pub(crate) mod session_select;
 pub(crate) mod session_stash;
 mod session_store;

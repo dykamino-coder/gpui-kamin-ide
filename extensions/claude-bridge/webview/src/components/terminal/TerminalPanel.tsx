@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { useEffect } from 'preact/hooks'
+import { listenForChatReturn } from '../../lib/chat-focus'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { hostConsoles, warmTerminalTabs } from '../../signals/terminal-cold'
 import { TerminalContainer } from './TerminalContainer'
@@ -25,6 +26,7 @@ export function TerminalPanel({ visible, fill }: TerminalPanelProps): JSX.Elemen
   // tabs' output waits as text until their console is shown (terminal-cold).
   const warm = new Set(warmTerminalTabs(currentTabId, allTabs.map(tab => tab.id)))
   useEffect(() => hostConsoles(), [])
+  useEffect(listenForChatReturn, [])
 
   return (
     <div class={[styles.panel, visible && styles.visible].filter(Boolean).join(' ')}>

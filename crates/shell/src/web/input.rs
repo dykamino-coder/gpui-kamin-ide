@@ -67,6 +67,11 @@ pub(crate) fn on_browser(id: &str, f: impl FnOnce(&cef::BrowserHost) + Send + 's
     let Some(token) = super::browsers::token(id) else {
         return;
     };
+    on_page(id, token, f);
+}
+
+/// The same for this one browser, not for one that has taken its place.
+pub(super) fn on_page(id: &str, token: u64, f: impl FnOnce(&cef::BrowserHost) + Send + 'static) {
     let id = id.to_string();
     run_on_cef(move || with_host(&id, token, f));
 }

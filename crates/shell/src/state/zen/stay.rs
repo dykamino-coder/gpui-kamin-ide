@@ -6,7 +6,7 @@ use super::arrivals::PATIENCE;
 use super::places::Place;
 use crate::host::webview_documents::{chat_of, chat_view_of, has_html};
 use crate::root::RootView;
-use crate::web::PanelLoad;
+use crate::web::{PanelLoad, held};
 use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, div, px};
 use kamin_theme::Palette;
@@ -15,15 +15,23 @@ use std::time::{Duration, Instant};
 /// The pages wait this long for the next visit. They draw nothing meanwhile.
 const KEEP: Duration = Duration::from_secs(30 * 60);
 
+/// A page that failed takes nothing: the keys wait until it was tried again.
 fn ready(view: &str) -> bool {
-    has_html(view)
-        && matches!(
-            crate::web::panel_load(view),
-            PanelLoad::Ready | PanelLoad::Failed
-        )
+    has_html(view) && crate::web::panel_load(view) == PanelLoad::Ready
 }
 
 impl Zen {
+    /// A page that was started again has to say anew that its chat is there.
+    pub(super) fn forget_dead_pages(&mut self) {
+        let same = |view: &String, page: &mut _| held::page(view).as_ref() == Some(page);
+        self.there.retain(same);
+    }
+
+    pub(super) fn stands(&self, view: &str) -> bool {
+        let page = self.there.get(view);
+        page.is_some() && page == held::page(view).as_ref()
+    }
+
     /// Keep the nearest visited pages on either side. After a jump the
     /// last screen can be farther away than one visited earlier.
     pub(super) fn scroll_pages(&mut self, next: Vec<String>) {
@@ -85,7 +93,7 @@ impl Zen {
             self.drawn = Some((view.clone(), Instant::now()));
         }
         let late = |(_, at): &(String, Instant)| at.elapsed() > PATIENCE;
-        if !self.there.contains(&view) && !self.drawn.as_ref().is_some_and(late) {
+        if !self.there.contains_key(&view) && !self.drawn.as_ref().is_some_and(late) {
             return None;
         }
         self.typing = None;
@@ -198,3 +206,7 @@ pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyEleme
 #[cfg(test)]
 #[path = "stay_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod keys;
