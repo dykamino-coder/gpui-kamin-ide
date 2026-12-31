@@ -24,6 +24,7 @@ import { RefusalRestores } from './refusal-restores.js'
 import type { ServerFrame } from './server-frame-types.js'
 import { SessionHelpSnapshots } from './session-help-snapshots.js'
 import { SessionIdleTracker } from './session-idle-tracker.js'
+import { StoredHistory } from './stored-history.js'
 import type { SessionTabPorts, TabCommandsView, TabSocket, TabTodos, TabView } from './session-tab-ports.js'
 import { TabActivity } from './tab-activity.js'
 import type { ExtendedConnectionState, TabConnection } from './tab-connection.js'
@@ -50,6 +51,8 @@ export class TabSession<S extends TabSocket = TabSocket> {
   readonly start: TabStart<S>
   readonly tools: TabTools
   readonly history: ChatHistoryStore
+  /** The history of the chat while the person keeps it disconnected. */
+  readonly stored: StoredHistory<S>
   readonly engine: TabEngine
   readonly permissions: TabPermissions
   readonly commands: TabCommandsView
@@ -101,6 +104,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.permissions = tabPermissions(this, permission, selection, conversationId !== undefined)
     this.engine = tabEngine(this)
     this.history = tabHistory(this)
+    this.stored = new StoredHistory(this)
     this.commands = ports.commands(tabId, tabEventPublisher(views, tabId), () => this.tools.reporter.changed())
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry))
     this.idle = new SessionIdleTracker((rawTitle, status) => {

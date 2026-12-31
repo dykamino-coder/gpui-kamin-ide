@@ -25,7 +25,7 @@ import { LiveStreamCache } from './live-stream-cache.js'
 import { mergeSegmentIndex, noSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
 import { SubagentCache } from './subagent-cache.js'
 import type { SentRecord } from '../session/sent-record.js'
-import type { JsonlStatus } from '../session/transcript-model.js'
+import type { HistoryPartial, JsonlStatus } from '../session/transcript-model.js'
 import { TabPermissions } from '../session/tab-permissions.js'
 import type { TabPort } from '../session/tab-ports.js'
 import { TranscriptDownload, type DownloadResult } from './transcript-download.js'
@@ -46,6 +46,10 @@ export interface HistoryHost {
   todos(): HistoryTodos
   sendRaw(msg: ClientMessage): void
   replayHandoff(): void
+  /** Asks the server for a page of a chat without a session; false: it cannot be asked. */
+  askStored?(request: ClientMessage): Promise<boolean>
+  /** What is held here may lack rows of the server. */
+  partial?(): HistoryPartial | undefined
 }
 export class ChatHistoryStore {
   constructor(readonly host: HistoryHost) { this.batcher = new JsonlBatcher(this.window, this.tabId) }
@@ -168,7 +172,9 @@ export class ChatHistoryStore {
   }
 
   loadSegment(fromTs: string, toTs: string): void {
-    this.host.sendRaw(segmentRequest(fromTs, toTs))
+    const request = segmentRequest(fromTs, toTs)
+    if (this.ws || !this.host.askStored) this.host.sendRaw(request)
+    else void this.host.askStored(request)
   }
 
   selectSubagent(agentId: string | null): void {

@@ -28,7 +28,10 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
     disposed: () => tab.disposed,
     sessionId: () => connection.state.sessionId,
     authenticated: () => connection.authenticated,
-    connecting: () => tab.setState({ status: 'connecting', transportFailure: connection.state.transportFailure }),
+    connecting: () => {
+      tab.stored.close()
+      tab.setState({ status: 'connecting', transportFailure: connection.state.transportFailure })
+    },
     // Its close, or the retry itself, follows: the views see a chat that reconnects.
     socketError: (error) => tab.setState({ ...socketError(error), status: 'connecting' }),
     opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),

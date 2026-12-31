@@ -1,4 +1,4 @@
-import type { EarlierPrompts } from '@kamin/bridge-client/transcript'
+import type { EarlierPrompts, JsonlStatus } from '@kamin/bridge-client/transcript'
 // Why a tab's history could not be loaded, keyed by tab id.
 //
 // Switching to a tab ends in one of three visible states: loading, content, or
@@ -55,6 +55,21 @@ export function clearTabLoad(tabId: string): void {
   tabLoadFailures.value = next
 }
 
+type HistoryPartial = NonNullable<JsonlStatus['historyPartial']>
+
+/** Chats that show the copy on this computer while the server may hold more. */
+export const partialHistories = signal<ReadonlyMap<string, HistoryPartial>>(new Map())
+
+export function setPartialHistory(tabId: string, partial?: HistoryPartial | undefined): void {
+  if (partialHistories.peek().get(tabId) === partial) return
+  const next = new Map(partialHistories.peek())
+  if (partial) next.set(tabId, partial)
+  else next.delete(tabId)
+  partialHistories.value = next
+}
+
+/** A disconnected chat is read without connecting it; that did not work. */
+export const UNREAD_HISTORY_REASON = 'The Bridge server did not send the history of this chat.'
 export const UNKNOWN_TAB_REASON = 'KaminADE no longer holds this chat, so its history cannot be loaded.'
 export const STALLED_REASON = 'The history of this chat did not load.'
 /** Not a failure: the history is on the Bridge server and this chat is

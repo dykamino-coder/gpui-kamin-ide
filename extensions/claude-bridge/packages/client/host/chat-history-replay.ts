@@ -33,6 +33,12 @@ function unreadHistory(store: ChatHistoryStore, streams: number): JsonlStatus | 
   return status === 'disconnected' ? { status: 'offline', historyOffline: true } : undefined
 }
 
+/** For a status that ends a replay: what is shown may not be the whole chat. */
+function partialNote(store: ChatHistoryStore): Pick<JsonlStatus, 'historyPartial'> {
+  const partial = store.host.partial?.()
+  return partial ? { historyPartial: partial } : {}
+}
+
 export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewSnapshot {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
   const streams = this.streams.snapshot()
@@ -49,7 +55,7 @@ export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewS
       entries: slot.entries.slice(-count),
     })),
     boundaries: this.lastSegmentIndex,
-    status: { ...(this.cachedJsonlStatus ?? unsaid), historyId: this.historyId },
+    status: { ...(this.cachedJsonlStatus ?? unsaid), historyId: this.historyId, ...partialNote(this) },
   }
 }
 
@@ -69,7 +75,8 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { opening?: 
 
   if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
     const known = unreadHistory(this, this.streams.snapshot().length)
-    if (known && !(known.historyOffline && opts.mirrorPainted)) send('jsonl-status', this.tabId, known)
+    const note = partialNote(this)
+    if (known && (!known.historyOffline || !opts.mirrorPainted || note.historyPartial)) send('jsonl-status', this.tabId, { ...known, ...note })
     // A first turn can stream before any history. Keep Agents intact by
     // replaying only live frames, without a synthetic completion.
     if (this.state.status === 'authenticated') replayStreams()
@@ -118,7 +125,7 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { opening?: 
     // after all historical entries have been processed.
     if (this.cachedJsonlStatus) {
       send('jsonl-status', this.tabId, {
-        ...this.cachedJsonlStatus, historyId: this.historyId,
+        ...this.cachedJsonlStatus, historyId: this.historyId, ...partialNote(this),
         ...(indexed && { earlierPrompts: indexed.prompts }),
         ...(!indexed && toReplay !== held && { noUsageBefore: toReplay[0]!._pos }),
       })
@@ -132,6 +139,7 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { opening?: 
       send('jsonl-status', this.tabId, {
         status: 'watching',
         replayComplete: true,
+        ...partialNote(this),
       })
     }
     // Live frames follow the history so canonical rows win on matching ids.

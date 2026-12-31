@@ -1,10 +1,14 @@
 import type { EarlierPrompts } from './input-prompts.js'
 
+/** A disconnected chat shows the copy on this computer, and the server may hold more: it did not answer, or is asked again. */
+export type HistoryPartial = 'unread' | 'reading'
+
 /** The transcript watcher's progress and history cursor. */
 export interface JsonlStatus {
   status: 'searching' | 'watching' | 'error' | 'offline'
   /** Offline on purpose (a restored chat connects when the user acts): the history comes then. */
   historyOffline?: boolean
+  historyPartial?: HistoryPartial | undefined
   filePath?: string | undefined
   error?: string | undefined
   /** True when watcher switched to a new JSONL file (compaction/new conversation).

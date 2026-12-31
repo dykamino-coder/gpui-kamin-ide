@@ -20,6 +20,7 @@ export function disposeTab<S extends TabSocket>(tab: TabSession<S>, opts: Pick<D
   core.desk.returnHeld(CLOSED_WARNING)
   if (core.handoffWait) core.handoff.end([], false)
   tab.commands.dispose()
+  tab.stored.close()
   tab.disconnect(opts)
   core.handoffWait = undefined
   tab.history.clearJsonlCache()
@@ -87,6 +88,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
   if (opts.endSession) link.attempt = 0
   if (retryingSync) tab.enterState({ status: 'disconnected' })
   else tab.setState({ status: 'disconnected' })
+  if (opts.endSession) tab.stored.sessionEnded()
 }
 
 /** `session:error` is a fatal lifecycle/protocol failure. Close our socket as

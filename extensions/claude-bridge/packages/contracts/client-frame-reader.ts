@@ -49,6 +49,7 @@ const CLIENT_FRAME_FIELDS: { readonly [T in ClientMessage['type']]: Fields } = {
     startAsleep: 'boolean',
     taskOwner: 'string',
   },
+  'history:read': { token: 'string', conversationId: 'string', history: 'object' },
   'session:end': { handoff: 'boolean', leaving: 'boolean' },
   'session:input': { data: 'string' },
   'session:interrupt': {},

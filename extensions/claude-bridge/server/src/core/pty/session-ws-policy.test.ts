@@ -11,6 +11,7 @@ const expected = {
   'commands:stop': 'pass',
   'elicitation:response': 'ignore',
   'engine:models': 'pass',
+  'history:read': 'pass',
   'hook:response': 'pass',
   'jsonl:download-request': 'pass',
   'jsonl:segment-request': 'pass',
