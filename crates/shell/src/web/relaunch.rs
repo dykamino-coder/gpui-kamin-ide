@@ -25,6 +25,7 @@ pub(crate) fn relaunch_count() -> u32 {
 /// Преемник: дождаться выхода процесса, который нас запустил.
 pub fn wait_for_predecessor() {
     if let Some(pid) = flag_value(&args(), AFTER_FLAG) {
+        crate::startup::waiting::begin();
         super::profile_probe::wait_for_exit(pid, PREDECESSOR_WAIT);
     }
 }

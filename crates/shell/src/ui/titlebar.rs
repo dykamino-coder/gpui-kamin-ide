@@ -40,10 +40,15 @@ impl Room {
     pub(crate) fn full(self) -> bool {
         self.0 >= MIN_STRIP + 7.0 * m::ICON_BUTTON_TITLEBAR
     }
+
+    pub(super) fn zen_labels(self) -> bool {
+        self.0 >= MIN_STRIP + 13.0 * m::ICON_BUTTON_TITLEBAR
+    }
 }
 
 pub struct TitlebarState {
     pub(crate) room: Room,
+    pub(crate) named_tools: bool,
     /// The choice of the person.
     pub sidebar_visible: bool,
     /// Something stands at the left now: the sidebar or the menu of Customize.
@@ -52,6 +57,8 @@ pub struct TitlebarState {
     pub style_open: bool,
     /// The chats stand where the panels are otherwise.
     pub zen: bool,
+    pub zen_console: bool,
+    pub switch_width: f32,
     pub tx: smol::channel::Sender<crate::host_link::ShellEvent>,
 }
 
@@ -109,7 +116,20 @@ pub fn titlebar(
         .child(probe_area("titlebar"))
         .child(crate::ui::tabs::chip_style::TABS.ground())
         .child(crate::ui::titlebar_content::left_cluster(p, &state))
-        .child(crate::ui::titlebar_content::tabs_slot(p, &state, tabs))
+        // Keep the fractional width of the folding switch out of the layout
+        // of the caption buttons, including at fractional display scales.
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .items_center()
+                .child(crate::ui::titlebar_content::tabs_slot(p, &state, tabs))
+                .when(state.switch_width > 0.0, |row| {
+                    row.child(crate::ui::zen_button::switch(&state, p))
+                }),
+        )
         .child(crate::ui::tabs::chip_style::TABS.layer())
         .child(crate::ui::titlebar_right::right_cluster(p, &state, window))
 }

@@ -3,7 +3,7 @@
 use crate::web::{input, process};
 use cef::{ImplBrowser, ImplBrowserHost};
 
-pub(super) fn accept(number: i32, register: impl FnOnce() -> Option<bool>) -> Option<bool> {
+pub(super) fn accept(number: i32, register: impl FnOnce() -> bool) -> bool {
     let live = process::exit::opened(number);
     finish(live, register, move || {
         // A retry may already own the view. Address only the original CEF
@@ -21,17 +21,17 @@ pub(super) fn accept(number: i32, register: impl FnOnce() -> Option<bool>) -> Op
 
 fn finish(
     live: bool,
-    register: impl FnOnce() -> Option<bool>,
+    register: impl FnOnce() -> bool,
     retire: impl FnOnce() + Send + 'static,
-) -> Option<bool> {
-    if live && let Some(pending_resize) = register() {
-        return Some(pending_resize);
+) -> bool {
+    if live && register() {
+        return true;
     }
     // Alloy still calls NotifyBrowserCreated on the platform delegate after
     // OnAfterCreated returns. Closing a windowless browser inline can destroy
     // that delegate on this very stack. Post even when already on TID_UI.
     input::run_on_cef(retire);
-    None
+    false
 }
 
 #[cfg(test)]
@@ -52,19 +52,16 @@ mod tests {
         let new = views.request("chat", "owner", None, false, now).unwrap();
         let result = finish(
             true,
-            || views.created("chat", old, 11, now).ok(),
+            || views.created("chat", old, 11, now).is_ok(),
             || panic!("reentrant close"),
         );
-        assert_eq!(result, None);
+        assert!(!result);
         assert_eq!(posted.count(), 1);
-        assert_eq!(
-            finish(
-                true,
-                || views.created("chat", new, 22, now).ok(),
-                || unreachable!()
-            ),
-            Some(false)
-        );
+        assert!(finish(
+            true,
+            || views.created("chat", new, 22, now).is_ok(),
+            || unreachable!()
+        ));
         assert_eq!(posted.count(), 1);
         assert_eq!(views.entries["chat"].browser, Some(22));
     }
@@ -72,10 +69,11 @@ mod tests {
     #[test]
     fn creation_during_exit_is_retired_without_registration() {
         let posted = input::test_dispatch::capture();
-        assert_eq!(
-            finish(false, || unreachable!(), || panic!("reentrant close")),
-            None
-        );
+        assert!(!finish(
+            false,
+            || unreachable!(),
+            || panic!("reentrant close")
+        ));
         assert_eq!(posted.count(), 1);
     }
 }

@@ -6,6 +6,7 @@ import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/tran
 import type { Leaving } from '@kamin/bridge-client/host'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { AttachedViews, type ViewOptions, type WebviewRole } from './attached-views'
+import { consoleTail } from './console-tail'
 import { catchUp } from './catch-up'
 import { clearDisplayedTab } from './displayed-tab'
 import { recordBridgeOutbound } from './incident-diagnostics'
@@ -55,7 +56,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     this.event = { sender: webContents }
     this.sink = { webContents, isDestroyed: () => this.disposed }
     this.transport = new ViewTransport(this.views, !!options.partedPosts)
-    this.feed = new ViewFeed(this.views, this.transport, view => this.tabManager.acts.forgetTerminalView(view))
+    this.feed = new ViewFeed(this.views, this.transport, (view, hidden) => this.tabManager.acts.forgetTerminalView(view, hidden))
     this.invokes = new PageInvokes({
       send: (view, frame) => this.transport.send(view, frame), event: this.event, record: options.recordInvoke,
       instead: (view, msg) => refusedToChat(this.views.get(view), msg.channel),
@@ -207,13 +208,20 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   }
 
   private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void | Promise<void> {
-    // A hidden page, or one refusing delivery, is sent no console output; a
-    // late report from its terminal must not make a CLI wait for it again.
-    if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.takesOutput(source)) return
-    if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
+    if (!this.views.acceptsTerminal(source, msg.channel, args)) return
+    if (msg.channel === 'pty-visible' && !this.feed.consoles.accepts(source, args[1])) return
+    if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.consoles.takesOutput(source)) return
+    if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) {
+      if (this.views.get(source)?.console && this.feed.consoles.takesOutput(source))
+        consoleTail(this.tabManager, args[0], frame => {
+          if (this.feed.consoles.takesOutput(source)) void this.sendTo(source, frame)
+        })
+      return
+    }
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
     const hasChat = (tabId: string) => !!this.tabManager.getConnection(tabId)
-    const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source), ...args) }
+    const opening = msg.channel === 'jsonl:request-replay' && args[1] === 'open' && typeof args[0] === 'string'
+    const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source, opening), ...args) }
     if (this.submissions) {
       const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)
       if (typeof result !== 'boolean') return result.then(ok => { if (ok && !this.disposed) emit() })
@@ -232,16 +240,17 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   /** What a handler of a page's send gets: `view` names the sender (console
    *  flow), `to` answers that page alone, behind what it was sent before, and
    *  `replay` gives it one chat's transcript through the catch-up. */
-  private viewEvent(view: vscode.Webview) {
+  private viewEvent(view: vscode.Webview, cold = false) {
+    const opening = cold && this.views.get(view)?.role === 'chat'
     return { ...this.event, view, to: this.catchUpSink([view]),
       replay: (tabId: string, mirrorPainted: boolean) =>
-        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted } }) }
+        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted, opening } }) }
   }
 
   private answer(view: vscode.Webview, channel: string | undefined, result: unknown): { result: unknown; after?: () => void } {
     if (channel !== 'view:start') return { result }
     this.feed.restarted(view)
-    const event = this.viewEvent(view)
+    const event = this.viewEvent(view, true)
     return startReply({
       page: this.views.get(view),
       hasChat: tabId => !!this.tabManager.getConnection(tabId),

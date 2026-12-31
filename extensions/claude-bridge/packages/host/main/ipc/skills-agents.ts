@@ -8,7 +8,7 @@ import { extensionsTouched } from '../extensions/changes'
 import { resetSyncTimers } from '../sync/sync-client'
 import type { TabManager } from '../tab-manager'
 import { readCatalogText } from './catalog-read'
-import { createSkillFile, deleteSkillFile, type SkillRoots } from './skill-files'
+import { createSkillFile, skillTrashTarget, type SkillRoots } from './skill-files'
 
 export interface SkillsAgentsContext {
   getTabManager: () => TabManager | null
@@ -39,7 +39,7 @@ function skillRoots(cwd: string | null): SkillRoots {
 /** Settings views share a 30-second scan and its concurrent requests. */
 function cachedSkills(cwd: string | null): Promise<SkillItem[]> {
   if (skillsCache && skillsCache.cwd === cwd && Date.now() < skillsCache.expires) return skillsCache.request
-  const request = scanSkills(cwd, skillRoots(cwd)).then(
+  const request = scanSkills(cwd, skillRoots(cwd), 'settings').then(
     (rows) => {
       if (skillsCache?.request === request) skillsCache.expires = Date.now() + 30_000
       return rows
@@ -83,8 +83,9 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     return created
   })
 
-  ipcMain.handle('skills:delete', (_event: IpcMainInvokeEvent, skillPath: string) => {
-    deleteSkillFile(skillRoots(ctx.getUserCwd()), skillPath)
+  ipcMain.handle('skills:delete', async (_event: IpcMainInvokeEvent, skillPath: string) => {
+    const target = skillTrashTarget(skillRoots(ctx.getUserCwd()), skillPath)
+    await shell.trashItem(target.path, target.recursive)
     skillsChanged()
   })
 

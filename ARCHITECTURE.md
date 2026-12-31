@@ -1,4 +1,4 @@
-# Как устроен gpui-kamin-ide
+# Как устроен KaminADE
 
 Страница для того, кто открыл репозиторий впервые. Дальше — только детали в
 `//!`-заголовках самих файлов; каждый файл начинается с описания.
@@ -7,7 +7,7 @@
 описан в `CONTRIBUTING.md`. Общие правила ИИ-агентов хранятся в `CLAUDE.md`;
 `AGENTS.md` направляет к ним Codex и не дублирует их.
 
-## Крейты
+## Основные крейты приложения
 
 | крейт | зачем |
 |---|---|
@@ -21,7 +21,25 @@
 | `alloc` | политика арен mimalloc для `shell` и `engine-bench` |
 | `folder-watch` | изменения в папке любого размера на Windows, для `shell` и `kamin-search` |
 
-Всё, кроме `shell`, — маленькое и без зависимостей от интерфейса.
+## Окно и страницы KBridge
+
+Оболочка GPUI управляет расположением панелей, фокусом и видимостью страниц CEF.
+В обычном режиме у консоли своя панель. В Zen у каждого чата своя страница.
+Расположение страниц и переключатель Chat / Console принадлежат
+`crates/shell/src/state/zen/`. Внутри страницы `webview/src/components/terminal/ZenBody.tsx`
+переключает содержимое под заголовком. Выбор Zen хранится отдельно от обычной раскладки.
+
+В `extensions/claude-bridge/` общие правила чата и отправки находятся в
+[`packages/client`](extensions/claude-bridge/packages/client/README.md).
+Расширение и браузерная рабочая область используют
+[`packages/host`](extensions/claude-bridge/packages/host/README.md) в Node.
+В браузере этот код выполняется на стороне сервиса `workspace`.
+Страница связывается с ним через `packages/browser-client`.
+
+Общие элементы страниц и панели управления сервером описаны в
+[`packages/ui`](extensions/claude-bridge/packages/ui/README.md).
+Значения размеров и длительности переходов для `design.css` берутся из
+`kamin-metrics`. Соответствие проверяет `scripts/ci/design-tokens.test.mjs`.
 
 ## Три слоя внутри `shell`
 
@@ -83,8 +101,7 @@ python scripts/check_event_routing.py
 | `icon_theme/` | иконочные темы расширений (иначе — Catppuccin) |
 
 `crates/html` (`kamin-html`) — отдельная реализация HTML/CSS для examples и
-WPT runner; устройство — в следующем разделе. На runtime audit baseline
-`d54de40` production `shell` зависит от CEF, а не от этого crate. Поэтому WPT
+WPT runner; устройство — в следующем разделе. Страницы работающего приложения рисует CEF. Поэтому WPT
 changes и Bridge runtime acceptance ведутся отдельно; текущая граница и
 условия supersession описаны в
 [RUNTIME_BACKLOG.md](extensions/claude-bridge/RUNTIME_BACKLOG.md#engine-boundary).
@@ -377,10 +394,12 @@ SVG и процедурные картинки. Для `style` оркестра�
   Новый прямой импорт файла другого пакета запрещён: общий код переносится в
   общий модуль. Общие модули — локальные пакеты
   `extensions/claude-bridge/packages/<имя>` с собственным `package.json` и
-  явными `exports`, без диска и процессов. DOM и браузерная сеть есть только в
-  `packages/ui` и `packages/browser-client` (из его исходников собирается
-  опубликованный `@kaminide/bridge-browser-client`). Приложения импортируют
-  его по имени, не глубоким путём; имя отображают `paths` в tsconfig и alias
+  явными `exports`. Код, которому нужны файлы и процессы, остаётся на стороне
+  Node в `packages/host`. Контракты и логика клиента должны работать также
+  в браузере. Для DOM служит `packages/ui`, для связи браузера с хостом —
+  `packages/browser-client` (из него собирается `@kaminide/bridge-browser-client`).
+  Приложения импортируют пакет по имени через его публичные точки входа.
+  Его имя отображают `paths` в tsconfig и alias
   сборщиков и Vitest каждого приложения, поэтому оно разрешается из файла
   любого приложения без чужих `node_modules`. Такой импорт парой не считается. Общий модуль не
   импортирует файлы приложений: проверка печатает `FORBIDDEN` и падает, в
@@ -440,9 +459,11 @@ cargo test
 Правила запуска GUI и сборок на общем хосте —
 [CLAUDE.md](CLAUDE.md#общий-хост-сборки-и-gui).
 
-Отладочный канал слушает TCP 9333:
+Для проверки своего экземпляра передайте его порт через `KAMIN_PROBE_PORT`
+и, если задан, его токен через `KAMIN_PROBE_TOKEN`. Снимки храните в личном
+каталоге вне репозитория. Для команды `screenshot` укажите полный путь к файлу
+в поле `path`.
 
 ```bash
 node scripts/probe.mjs '{"cmd":"metric","id":"status-bar"}'
-node scripts/probe.mjs '{"cmd":"screenshot","path":"C:/tmp/frame.png"}'
 ```

@@ -164,7 +164,8 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
       // /auth/session may finish after load. The form starts hidden even for a
       // signed-out page, and restart can invalidate a previous browser cookie.
       const login = page.locator('#workspace-token')
-      const sessions = page.getByRole('tablist', { name: 'Open sessions', exact: true })
+      // An empty tablist has no height. Its adjacent button always has one.
+      const sessions = page.getByRole('button', { name: 'New session', exact: true })
       await login.or(sessions).filter({ visible: true }).first().waitFor()
       if (await login.isVisible()) {
         await login.fill('synthetic-preview-token')

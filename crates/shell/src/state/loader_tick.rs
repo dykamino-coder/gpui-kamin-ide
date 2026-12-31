@@ -20,6 +20,43 @@ impl RootView {
         session && crate::slot_toggle::slot_shown(&self.layout_on_screen(), slot)
     }
 
+    /// The browser and editor do not have a contributed view provider, but
+    /// use the same first-frame wait and renderer recovery as a chat.
+    pub(super) fn page_overlay(
+        &mut self,
+        id: &str,
+        has_html: bool,
+        p: &'static kamin_theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use super::loader_cover::CoverFrame;
+        use crate::ui::webview_skeleton as sign;
+        use crate::web::PanelLoad;
+        if crate::web::unavailable().is_some() {
+            return None;
+        }
+        let owner = crate::host::webview_owner::key(id);
+        let now = std::time::Instant::now();
+        let cover = self.webview_cover.entry(owner).or_default();
+        let phase = if has_html {
+            crate::web::panel_load(id)
+        } else {
+            PanelLoad::Loading
+        };
+        let frame = cover.frame(phase, now);
+        let waited = cover.waited(now);
+        match frame {
+            CoverFrame::Hidden => None,
+            CoverFrame::Failed => Some(sign::page_error(id, &self.tx, p)),
+            CoverFrame::Quiet | CoverFrame::Shown => {
+                if cover.needs_tick(frame, now) {
+                    self.schedule_loader_tick(cx);
+                }
+                Some(sign::skeleton(id, waited, u32::from(!has_html), p))
+            }
+        }
+    }
+
     pub(super) fn schedule_loader_tick(&mut self, cx: &mut Context<Self>) {
         if self.loader_tick.is_some() {
             return;

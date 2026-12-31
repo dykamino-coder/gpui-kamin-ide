@@ -6,6 +6,7 @@ import { serverFetch } from '../../../lib/server-fetch'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { showToast } from '../../../signals/toasts'
 import { PanelError } from '../../ui/PanelError'
+import { QuietNote } from '../../common/QuietNote'
 import { Switch } from '../../ui/Switch'
 import { SettingsSection } from './SettingsSection'
 import { serverHttpUrl, type TokenIdentity } from './useTokenIdentity'
@@ -24,9 +25,9 @@ export function StreamingSettings({ serverUrl, identity }: { serverUrl: string; 
     <SettingsSection title="Live Response Streaming">
       {identity.state === 'failed' && <PanelError message={identity.failed!} onRetry={identity.retry} kept />}
       {(identity.state === 'none' || identity.state === 'checking') && (
-        <div role="status" style="font-size:var(--fs-xs);color:var(--text-muted);padding:6px 0">
+        <QuietNote key={identity.state} style="font-size:var(--fs-xs);color:var(--text-muted);padding:6px 0">
           {identity.state === 'checking' ? 'Checking the token…' : 'Streaming preferences are per-user. Connect with a valid token to configure.'}
-        </div>
+        </QuietNote>
       )}
       {identity.state === 'known' && <StreamingSwitches key={identity.id} serverUrl={serverUrl} tokenId={identity.id!} />}
     </SettingsSection>
@@ -106,7 +107,7 @@ function StreamingSwitches({ serverUrl, tokenId }: { serverUrl: string; tokenId:
           />
         </div>
       )}
-      <div style="margin-top:10px;padding:8px 10px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);font-size:var(--fs-xs);color:var(--text-muted);line-height:1.5">
+      <div style="margin-top:10px;padding:8px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);font-size:var(--fs-xs);color:var(--text-muted);line-height:1.5">
         <i class="fas fa-shield" style="margin-right:6px;color:var(--accent-primary)" />
         {browserHost ? 'Streaming runs in the workspace container and continues when this browser page closes. Changes apply to new sessions.' : <>The proxy listens on <code style="color:var(--text-secondary)">127.0.0.1</code>. CA cert is stored at <code style="color:var(--text-secondary)">~/.claude/open-claude-bridge/proxy-ca.pem</code> and trusted only by Bridge-spawned CLI processes (via <code>NODE_EXTRA_CA_CERTS</code>) — your system trust store is not modified. Settings apply to new sessions on next start.</>}
       </div>

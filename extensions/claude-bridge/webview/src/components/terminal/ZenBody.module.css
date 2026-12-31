@@ -1,0 +1,16 @@
+/* Поле не меняет свою ширину и не теряет черновик при смене вида. */
+.body, .feed, .console {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.console {
+  position: absolute;
+  inset: 0;
+  background: var(--term-bg);
+  isolation: isolate;
+  z-index: 1;
+}

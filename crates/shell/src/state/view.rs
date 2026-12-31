@@ -66,25 +66,15 @@ impl Render for RootView {
             // ── Правая колонка: [card+rail] / handle(pr 48) / [card+rail]
             let right_column_el: AnyElement = self.right_column(window, cx, p);
 
-            // Панельные элементы (сиблинги в body-flex) — вынесены, т.к. body
-            // условно показывает либо колонки, либо welcome на всю область.
-            let crate::state::columns::wraps::Wraps {
-                main_wrap,
-                file_wrap,
-                right_wrap,
-            } = self.column_wraps(
+            let columns = self.column_wraps(
                 cx,
-                main_column,
-                file_column,
-                right_column_el,
-                file_w,
-                right_w,
+                [main_column, file_column, right_column_el],
+                [sidebar_w, file_w, right_w],
+                no_sessions,
             );
             self.body_row(
                 p,
-                main_wrap,
-                file_wrap,
-                right_wrap,
+                columns,
                 log_filter_focused,
                 design_input_focused,
                 no_sessions,
@@ -93,7 +83,7 @@ impl Render for RootView {
         // The chats have the whole width under the strip.
         let left = (!zen).then(|| self.left_side(window, cx, p, sidebar_w));
         let sidebar_handle = (!zen).then(|| self.sidebar_handle(cx)).flatten();
-        let top = self.top_strip(p, window, viewport_w);
+        let top = self.top_strip(p, window, viewport_w, cx);
         let status = crate::ui::status_bar::status_bar(
             self.status_counts,
             self.update_available.as_ref().map(|u| u.version.clone()),
@@ -156,13 +146,19 @@ impl Render for RootView {
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if this.page_key(&ev.keystroke.key, cx) {
+                    return;
+                }
                 if this.picker_key(&ev.keystroke, cx) {
                     cx.stop_propagation();
                     cx.notify();
                 }
             }))
-            .map(|root| self.bind_actions(root, cx))
-            .map(|root| self.bind_mouse(root, cx))
+            .when(!self.page_windows.open(), |root| {
+                self.bind_actions(root, cx)
+            })
+            .when(!self.page_windows.open(), |root| self.bind_mouse(root, cx))
+            .child(crate::web::own_text(&self.focus_handle))
             .flex()
             .size_full()
             .font(ui_font())

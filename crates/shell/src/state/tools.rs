@@ -179,17 +179,18 @@ impl RootView {
             other => {
                 // Тул без нативного тела — ActivityPlaceholder оригинала
                 // (ToolIcon 36 + «Nothing to show here yet.», без пикера)
-                let Some((label, icon)) = crate::activity::lookup_any(other) else {
+                let Some(tool) = crate::activity::lookup(other) else {
                     // Its extension has not registered yet: the registry drops
                     // unknown tools as soon as it arrives.
                     self.schedule_loader_tick(cx);
-                    return Some(crate::ui::webview_skeleton::skeleton(0, 0, p));
+                    return Some(crate::ui::webview_skeleton::skeleton(
+                        other,
+                        crate::host_link::t0().elapsed(),
+                        0,
+                        p,
+                    ));
                 };
-                let (label, icon) = (
-                    crate::activity::intern(&label),
-                    crate::activity::intern(&icon),
-                );
-                crate::ui::panel_placeholder::activity_placeholder(icon, label, p)
+                crate::ui::panel_placeholder::activity_placeholder(tool.icon, tool.label, p)
             }
         };
         Some(el)

@@ -42,7 +42,11 @@ pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoEle
         .accept_drag(id.clone())
         .relative()
         .size_full()
-        .key_context("webview")
+        .key_context(if id == crate::host::webview_documents::CHAT_VIEW_ID {
+            "webview Chat"
+        } else {
+            "webview"
+        })
         .when_some(fh, |el, fh| el.track_focus(&fh))
         .cursor(super::cursors::style(&id))
         .child(frame)
@@ -70,7 +74,11 @@ pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoEle
                     return;
                 }
                 let ks = &ev.keystroke;
-                if ks.modifiers.control && ks.modifiers.shift && ks.key == "p" {
+                if ks.modifiers.control
+                    && ks.modifiers.shift
+                    && ks.key == "p"
+                    && !crate::host::webview_page::is_modal(id)
+                {
                     return;
                 }
                 if crate::dead_key::left_to_system(ev) {

@@ -33,6 +33,8 @@ pub enum ShellEvent {
     WsDisconnected,
     /// Любое host-событие: (channel, payload) — маршрутизация в сторы на UI-стороне.
     HostEvent(String, Value),
+    PageEscape(String, bool),
+    PageDismiss(String, bool),
     /// Ответ kamin:sessions:list / kamin:sessions:changed.
     Sessions(Value),
     SessionListFailed(String),
@@ -149,8 +151,8 @@ pub enum ShellEvent {
     ToggleProjectCollapse(String),
     /// Активировать сессию (оптимистично: подсветка сразу, RPC в фоне).
     ActivateSession(String),
-    /// Чат отчитался `chat:bound` — реально показывает свой активный таб.
-    /// Быстрый локальный сигнал снятия шторки после входящего сообщения страницы.
+    Chosen(u64), // this press has done all it does (`web/focus/held.rs`)
+    /// Страница показывает этот чат: шторку можно снять, не дожидаясь снапшота.
     ChatBound(String),
     /// Хост ответил на выбор сессии этого поколения: его активная сессия
     /// после запроса либо отказ (или хоста нет).

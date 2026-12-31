@@ -1,5 +1,6 @@
 // Native IDE names are persisted in the same transcript records as /rename.
 import fs from 'node:fs'
+import { appendRecord, appendRecordTo } from '../conversation/journal-record'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
@@ -19,7 +20,7 @@ import { findSavedTranscript } from '../stats/saved-transcript'
 /** Null when the chat was deleted meanwhile. */
 async function openToAppend(file: string): Promise<fsp.FileHandle | null> {
   try {
-    return await fsp.open(file, fs.constants.O_APPEND | fs.constants.O_WRONLY)
+    return await fsp.open(file, fs.constants.O_APPEND | fs.constants.O_RDWR)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
@@ -64,7 +65,7 @@ export function createConversationTitleRoutes(): Hono {
         : transcriptPathOf(session.settingsDir, session.cliConversationId || id)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       if (session.conversation) UnifiedLog.of(file).append([record as unknown as JsonlEntry])
-      else fs.appendFileSync(file, JSON.stringify(record) + '\n')
+      else appendRecord(file, record)
       publishSessionTitle(session, title, 'custom')
       return c.json({ ok: true as const })
     }
@@ -75,7 +76,7 @@ export function createConversationTitleRoutes(): Hono {
     const file = saved && (await openToAppend(saved.file))
     if (file) {
       try {
-        await file.write(JSON.stringify(record) + '\n')
+        appendRecordTo(file.fd, record)
       } finally {
         await file.close()
       }

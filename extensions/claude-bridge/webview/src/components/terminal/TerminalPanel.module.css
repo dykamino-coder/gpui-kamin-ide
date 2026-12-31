@@ -43,3 +43,19 @@
   pointer-events: none;
   z-index: 2;
 }
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.prompt {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 14px 10px;
+  background: var(--term-bg);
+}
+.prompt textarea { flex: 1; min-width: 0; resize: vertical; max-height: 35vh; }

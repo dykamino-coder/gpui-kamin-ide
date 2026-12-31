@@ -40,7 +40,7 @@
 
 .desc {
   font-size: var(--fs-xs);
-  color: var(--text-disabled);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

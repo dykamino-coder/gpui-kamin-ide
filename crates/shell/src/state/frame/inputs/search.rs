@@ -1,98 +1,161 @@
 //! Debounced quick open, find and symbol inputs share the UI clock.
 use super::*;
+use crate::state::model_search::SearchOverlays;
+
+#[derive(Clone, Copy)]
+enum Search {
+    Files,
+    Contents,
+    Symbols,
+}
+
 impl RootView {
     pub(super) fn search_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Quick Open: инпут + подписка (Change → findFile-запрос)
         if self.sov.quickopen_open && self.sov.quickopen_input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Type a file name…"));
-            input.update(cx, |field, cx| field.focus(window, cx));
-            self.sov.quickopen_sub = Some(cx.subscribe(
-                &input,
-                |this, entity, event: &InputEvent, cx| {
-                    if !matches!(event, InputEvent::Change) {
-                        return;
-                    }
-                    let q = entity.read(cx).value().to_string();
-                    let g = this.sov.ask_files();
-                    this.sov.reveal.request();
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(QO_DEBOUNCE_MS))
-                            .await;
-                        let _ = this.update(cx, |this, _| {
-                            if this.sov.quickopen_open && this.sov.qo_gen == g {
-                                host_link::request_find_file(this.tx.clone(), q, g);
-                            }
-                        });
-                    })
-                    .detach();
-                    cx.notify();
-                },
-            ));
+            let (input, sub) = Search::Files.attach(window, cx);
             self.sov.quickopen_input = Some(input);
+            self.sov.quickopen_sub = Some(sub);
         }
-        // Find in Files: инпут + подписка (Change → findInFiles при len>=2)
         if self.sov.fif_open && self.sov.fif_input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in files…"));
-            input.update(cx, |field, cx| field.focus(window, cx));
-            self.sov.fif_sub = Some(cx.subscribe(
-                &input,
-                |this, entity, event: &InputEvent, cx| {
-                    if !matches!(event, InputEvent::Change) {
-                        return;
-                    }
-                    let q = entity.read(cx).value().to_string();
-                    this.sov.begin_find(&q);
-                    this.sov.reveal.request();
-                    let g = this.sov.fif_gen;
-                    if this.sov.fif_busy {
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor()
-                                .timer(std::time::Duration::from_millis(FIF_DEBOUNCE_MS))
-                                .await;
-                            let _ = this.update(cx, |this, _| {
-                                if this.sov.accepts_find(g) {
-                                    host_link::request_find_in_files(this.tx.clone(), q, g);
-                                }
-                            });
-                        })
-                        .detach();
-                    }
-                    cx.notify();
-                },
-            ));
+            let (input, sub) = Search::Contents.attach(window, cx);
             self.sov.fif_input = Some(input);
+            self.sov.fif_sub = Some(sub);
         }
-        // Go to Symbol: инпут + подписка (Change → workspaceSymbol при len>=1)
         if self.sov.ws_open && self.sov.ws_input.is_none() {
-            let input =
-                cx.new(|cx| InputState::new(window, cx).placeholder("Go to symbol in workspace…"));
-            input.update(cx, |field, cx| field.focus(window, cx));
-            self.sov.ws_sub = Some(cx.subscribe(&input, |this, entity, _: &InputEvent, cx| {
-                let q = entity.read(cx).value().to_string();
-                this.sov.ws_query_len = q.chars().count();
-                this.sov.ws_gen = this.sov.ws_gen.wrapping_add(1);
-                this.sov.ws_active = 0;
-                this.sov.reveal.request();
-                let g = this.sov.ws_gen;
-                if this.sov.ws_query_len >= 1 {
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(WS_DEBOUNCE_MS))
-                            .await;
-                        let _ = this.update(cx, |this, _| {
-                            if this.sov.ws_gen == g {
-                                host_link::request_workspace_symbols(this.tx.clone(), q, g);
-                            }
-                        });
-                    })
-                    .detach();
-                } else {
-                    this.sov.ws_results.clear();
-                }
-                cx.notify();
-            }));
+            let (input, sub) = Search::Symbols.attach(window, cx);
             self.sov.ws_input = Some(input);
+            self.sov.ws_sub = Some(sub);
         }
+    }
+}
+
+impl Search {
+    fn attach(
+        self,
+        window: &mut Window,
+        cx: &mut Context<RootView>,
+    ) -> (gpui::Entity<InputState>, gpui::Subscription) {
+        let prompt = match self {
+            Self::Files => "Type a file name…",
+            Self::Contents => "Search in files…",
+            Self::Symbols => "Go to symbol in workspace…",
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(prompt));
+        input.update(cx, |field, cx| field.focus(window, cx));
+        let sub = cx.subscribe(&input, move |root, entity, event: &InputEvent, cx| {
+            // The symbol picker refreshes on every input event.
+            if !matches!(self, Self::Symbols) && !matches!(event, InputEvent::Change) {
+                return;
+            }
+            let query = entity.read(cx).value().to_string();
+            if let Some((generation, delay)) = self.begin(&mut root.sov, &query) {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(delay))
+                        .await;
+                    let _ = this.update(cx, |root, _| self.send(root, query, generation));
+                })
+                .detach();
+            }
+            root.sov.reveal.request();
+            cx.notify();
+        });
+        (input, sub)
+    }
+
+    /// Invalidate old results even for a query too short to send.
+    fn begin(self, s: &mut SearchOverlays, query: &str) -> Option<(u64, u64)> {
+        match self {
+            Self::Files => Some((s.ask_files(), QO_DEBOUNCE_MS)),
+            Self::Contents => {
+                s.begin_find(query);
+                s.fif_busy.then_some((s.fif_gen, FIF_DEBOUNCE_MS))
+            }
+            Self::Symbols => {
+                s.ws_query_len = query.chars().count();
+                s.ws_gen = s.ws_gen.wrapping_add(1);
+                s.ws_active = 0;
+                if s.ws_query_len == 0 {
+                    s.ws_results.clear();
+                    return None;
+                }
+                Some((s.ws_gen, WS_DEBOUNCE_MS))
+            }
+        }
+    }
+
+    fn send(self, root: &RootView, query: String, generation: u64) {
+        let s = &root.sov;
+        match self {
+            Self::Files if s.quickopen_open && s.qo_gen == generation => {
+                host_link::request_find_file(root.tx.clone(), query, generation);
+            }
+            Self::Contents if s.accepts_find(generation) => {
+                host_link::request_find_in_files(root.tx.clone(), query, generation);
+            }
+            Self::Symbols if s.ws_gen == generation => {
+                host_link::request_workspace_symbols(root.tx.clone(), query, generation);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_picker_keeps_its_own_threshold_clock_and_generation() {
+        let mut state = SearchOverlays::default();
+        assert_eq!(
+            Search::Files.begin(&mut state, ""),
+            Some((1, QO_DEBOUNCE_MS))
+        );
+        assert_eq!(
+            Search::Symbols.begin(&mut state, "日"),
+            Some((1, WS_DEBOUNCE_MS))
+        );
+        assert_eq!(Search::Contents.begin(&mut state, "日"), None);
+        assert_eq!(
+            Search::Contents.begin(&mut state, "日本"),
+            Some((2, FIF_DEBOUNCE_MS))
+        );
+        assert_eq!(Search::Symbols.begin(&mut state, ""), None);
+        assert_eq!((state.qo_gen, state.ws_gen, state.fif_gen), (1, 2, 2));
+    }
+
+    #[gpui::test]
+    fn reopening_symbol_search_retires_the_timer_and_late_reply(cx: &mut gpui::TestAppContext) {
+        use crate::ui::workspace_symbols::SymbolHit;
+
+        cx.update(gpui_component::init);
+        let (tx, _rx) = smol::channel::unbounded();
+        let root = cx.new(|cx| RootView::initial_state(tx, cx));
+        root.update(cx, |r, cx| {
+            r.apply(ShellEvent::ToggleWorkspaceSymbols, cx);
+            let (old, _) = Search::Symbols.begin(&mut r.sov, "日本").unwrap();
+            r.apply(ShellEvent::CloseWorkspaceSymbols, cx);
+            r.apply(ShellEvent::ToggleWorkspaceSymbols, cx);
+            assert!(r.sov.ws_open);
+            assert_eq!(r.sov.ws_query_len, 0);
+            assert_ne!(r.sov.ws_gen, old);
+
+            let hit = SymbolHit {
+                name: "日本".into(),
+                kind: 11,
+                container: None,
+                uri: "a.txt".into(),
+                line: None,
+            };
+            r.apply(
+                ShellEvent::WorkspaceSymbolsResults(old, vec![hit.clone()]),
+                cx,
+            );
+            assert!(r.sov.ws_results.is_empty());
+            let (new, _) = Search::Symbols.begin(&mut r.sov, "日本").unwrap();
+            r.apply(ShellEvent::WorkspaceSymbolsResults(new, vec![hit]), cx);
+            assert_eq!(r.sov.ws_results.len(), 1);
+        });
     }
 }

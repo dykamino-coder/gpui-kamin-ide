@@ -24,9 +24,9 @@ export interface HistoryApi {
   // ─── JSONL Replay (after renderer reload) ────────────
   /** `tabId` replays just that session (a background tab refilling after memory
    *  eviction); omitted replays every open tab (renderer lost everything). */
-  requestJsonlReplay(tabId?: string): void
-  /** Report which tab the chat is actually SHOWING (the switch-sync gap signal). */
-  reportBoundTab?(tabId: string): void
+  requestJsonlReplay(tabId?: string, purpose?: 'open'): void
+  /** Report which tab the chat is actually SHOWING (the switch-sync gap signal), and after which switch of the host. */
+  reportBoundTab?(tabId: string, seq?: number, generation?: number): void
   /** Read backwards from an exclusive byte offset. Each view supplies its own
    *  archive range, omitted for live history. Offline reads use the live mirror. */
   loadOlderPage(tabId: string, beforePos: number, count: number, range?: HistoryRange): void

@@ -10,6 +10,7 @@
 
 pub mod actions;
 pub mod anchor;
+pub(crate) mod choose;
 pub mod header;
 pub(crate) mod layout;
 pub(crate) mod mark;

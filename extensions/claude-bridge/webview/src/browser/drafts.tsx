@@ -1,6 +1,6 @@
 // The native and browser pages bind the same SDK to their host transport.
 import { Button } from '../components/ui/Button'
-import { signal } from '@preact/signals'
+import { computed, signal } from '@preact/signals'
 import { invShown, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
@@ -16,7 +16,8 @@ import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-cont
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId, tabs } from '../signals/tabs'
 import { errorText } from '../lib/own-errors'
-import { choiceWarning, draftChoices, retainChoices } from './draft-choices'
+import { keepEarlyIn } from '../lib/early-draft'
+import { choiceWarning, draftChoices, earlyWords, leaveEarlyWords, openEarlyWords, retainChoices } from './draft-choices'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
@@ -105,9 +106,27 @@ function retainDrafts(keep: ReadonlySet<string>): void {
   if (retained.size !== current.size) notices.value = retained
 }
 
+// The native page can outlive its host too. Invalidate any unanswered
+// read or save before comparing the live editor with the replacement.
+function hostReplaced(): void {
+  client.disconnected()
+  client.refresh()
+}
+
 export function connectDrafts(): void {
-  // The program asks for this right before it ends or replaces the page.
-  Object.assign(window, { __kaminLeaving: () => { client.leaving() } })
+  if (!vscodeApi.onHostMessage) window.addEventListener('kamin-host-replaced', hostReplaced)
+  keepEarlyIn(earlyWords)
+  // A page leaving must not take a late first read away from its successor.
+  window.addEventListener('pagehide', function end(event) {
+    client.leaving()
+    client.disconnected()
+    if (!event.persisted) {
+      leaveEarlyWords()
+      window.removeEventListener('pagehide', end)
+    }
+  })
+  // The program can still cancel a handoff. Keep its pending read live until pagehide.
+  Object.assign(window, { __kaminLeaving: () => client.leaving() })
   client = connectWorkspaceDrafts({
     invoke: ask,
     on: sub,
@@ -124,6 +143,7 @@ export function connectDrafts(): void {
     retained: retainDrafts,
   }).client
   installInputDraftPort({ watch: (id, apply) => {
+    openEarlyWords(id)
     const unwatch = client.watch(id, apply)
     migrateLegacy(id)
     return unwatch
@@ -132,7 +152,7 @@ export function connectDrafts(): void {
     followBack(id, value)
     client.save(id, value)
   },
-    edit: (id, change) => { void client.edit(id, change) },
+    edit: (id, change) => client.edit(id, change),
     restore: (id, value) => client.restore(id, value),
     ready(id) { void revision.value; return client.ready(id) } })
 }
@@ -185,10 +205,16 @@ function choose(id: string, act: () => void): void {
   if (client.status(id) !== before) dismissNotice(id)
 }
 
-/** One notice per tab: why a message came back stands beside the state of the
- *  draft, never instead of it. `problemsOnly`: the KaminIDE panel shows only what needs the person: a
- *  conflict or a failed save. */
-export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
+/** Keep the acknowledgement on the workspace itself, without announcing each keystroke. */
+export const draftProgress = computed(() => {
+  void revision.value
+  const id = activeTabId.value
+  const status = id && client.status(id)
+  return status === 'saved' || status === 'saving' || status === 'loading' ? status : undefined
+})
+
+/** One notice per tab. A return reason stays visible alongside a conflict or failed save. */
+export function DraftNotice() {
   void revision.value
   const id = activeTabId.value
   if (!id) return null
@@ -200,9 +226,9 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
     <Button size="compact" onClick={() => dismissNotice(id)}>Dismiss</Button></div>
-  if (problemsOnly && !problem) return null
+  if (!problem) return null
   const why = unanswered.get(id)?.replace(/\.$/, '')
-  const text = { loading: 'Loading draft…', saved: 'Draft saved', saving: 'Saving draft…',
+  const text = {
     conflict: 'Draft changed in another page. Your local text is still here.',
     unsaved: `Draft could not be saved${why ? `: ${why}` : ''}. It will be tried again. Keep this page open.` }[status]
   return <div role={reason ? 'alert' : 'status'} data-workspace-draft={status} class="ws-draft-status">

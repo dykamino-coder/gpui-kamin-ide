@@ -1,9 +1,10 @@
 //! What stays when the person goes in and out of the mode: the pages of the
-//! chats. The first visit opens them all at once.
+//! chats. Each chat opens when its own page is ready.
 
 use super::Zen;
+use super::arrivals::PATIENCE;
 use super::places::Place;
-use crate::host::webview_documents::{chat_view_of, has_html};
+use crate::host::webview_documents::{chat_of, chat_view_of, has_html};
 use crate::root::RootView;
 use crate::web::PanelLoad;
 use gpui::prelude::*;
@@ -13,20 +14,6 @@ use std::time::{Duration, Instant};
 
 /// The pages wait this long for the next visit. They draw nothing meanwhile.
 const KEEP: Duration = Duration::from_secs(30 * 60);
-/// The first visit shows the chats together, but no later than this.
-const TOGETHER: Duration = Duration::from_secs(8);
-/// A chat may have to wait for its server: with its page there it is shown so.
-const PATIENCE: Duration = Duration::from_millis(1500);
-const FADE: Duration = Duration::from_millis(140);
-/// The first visit: the chats come together and not one after another.
-#[derive(Clone, Copy, Default)]
-pub(super) enum Arrival {
-    #[default]
-    Over,
-    Began(Instant),
-    /// Everything on the screen is there since.
-    There(Instant),
-}
 
 fn ready(view: &str) -> bool {
     has_html(view)
@@ -37,53 +24,78 @@ fn ready(view: &str) -> bool {
 }
 
 impl Zen {
-    pub(super) fn covered(&mut self, comes: bool) -> f32 {
-        let there = |view: &String| {
-            self.there.contains(view) || crate::web::panel_load(view) == PanelLoad::Failed
-        };
-        if comes {
-            let missing = self.seen.iter().filter(|view| !there(view));
-            self.late = missing.cloned().collect();
+    /// Keep the nearest visited pages on either side. After a jump the
+    /// last screen can be farther away than one visited earlier.
+    pub(super) fn scroll_pages(&mut self, next: Vec<String>) {
+        let mut left = self
+            .seen
+            .iter()
+            .chain(&self.warm)
+            .filter(|id| !next.contains(id) && !self.waits_to_start(id))
+            .cloned()
+            .collect::<Vec<_>>();
+        let spare = self.budget.behind(next.len());
+        if left.len() > spare {
+            let position = |view: &String| {
+                let chat = chat_of(view)?;
+                self.stand.iter().position(|(id, _)| id == chat)
+            };
+            let screen: Vec<_> = next.iter().filter_map(position).collect();
+            left.sort_by_cached_key(|view| {
+                position(view)
+                    .and_then(|i| screen.iter().map(|j| i.abs_diff(*j)).min())
+                    .unwrap_or(usize::MAX)
+            });
+            left.truncate(spare);
         }
-        let all = self.late.iter().all(there);
-        self.loaded = if self.late.iter().all(|view| ready(view)) {
-            self.loaded.or_else(|| Some(Instant::now()))
-        } else {
-            None
-        };
-        let waits = !all && self.loaded.is_none_or(|at| at.elapsed() < PATIENCE);
-        match self.arrival {
-            Arrival::Over => 0.0,
-            Arrival::Began(at) if waits && at.elapsed() < TOGETHER => 1.0,
-            // On a later visit nothing was missing: there is nothing to cover.
-            Arrival::Began(_) if all && comes => {
-                self.arrival = Arrival::Over;
-                0.0
-            }
-            Arrival::Began(at) => {
-                let (chats, ms) = (self.late.len(), at.elapsed().as_millis());
-                eprintln!("[zen] opened chats={chats} all={all} ms={ms}");
-                self.arrival = Arrival::There(Instant::now());
-                1.0
-            }
-            Arrival::There(at) if at.elapsed() < FADE => {
-                1.0 - at.elapsed().as_secs_f32() / FADE.as_secs_f32()
-            }
-            Arrival::There(_) => {
-                self.arrival = Arrival::Over;
-                0.0
-            }
-        }
+        self.warm = left;
+        self.seen = next;
     }
 
-    /// The chat that gets the keyboard, once its page can take it.
+    fn retained(&self, shown: bool, active: Option<&str>) -> Vec<String> {
+        if shown {
+            let mut pages = self.warm.clone();
+            if let Some(chat) = self.typing.as_deref() {
+                pages.push(chat_view_of(chat));
+            }
+            return pages;
+        }
+        if self.left.is_some_and(|at| at.elapsed() >= KEEP) {
+            return Vec::new();
+        }
+        let first = active.map(chat_view_of).filter(|id| self.seen.contains(id));
+        first
+            .iter()
+            .chain(self.seen.iter().filter(|id| Some(*id) != first.as_ref()))
+            .chain(&self.warm)
+            .filter(|id| self.all.contains(id) && !self.waits_to_start(id))
+            .take(self.budget.workspace())
+            .cloned()
+            .collect()
+    }
+
+    /// The chat that gets the keyboard, once its page can take it: a page is
+    /// loaded before its chat and the part for writing stand on it.
     pub(super) fn takes_keys(&mut self) -> Option<String> {
         let view = chat_view_of(self.typing.as_ref()?);
         if !self.seen.contains(&view) || !ready(&view) {
             return None;
         }
+        if self.drawn.as_ref().is_none_or(|(of, _)| *of != view) {
+            self.drawn = Some((view.clone(), Instant::now()));
+        }
+        let late = |(_, at): &(String, Instant)| at.elapsed() > PATIENCE;
+        if !self.there.contains(&view) && !self.drawn.as_ref().is_some_and(late) {
+            return None;
+        }
         self.typing = None;
+        self.drawn = None;
         Some(view)
+    }
+
+    /// The page is loaded and its chat is not there yet.
+    pub(super) fn keys_wait(&self) -> bool {
+        self.typing.is_some() && self.drawn.is_some()
     }
 }
 
@@ -96,16 +108,29 @@ impl Place {
 }
 
 impl RootView {
-    /// The pages to draw and the pages to keep. A page goes with its chat, and
-    /// all of them when the mode was not used for long.
+    pub(super) fn zen_grace(&mut self, on: bool, cx: &mut gpui::Context<Self>) {
+        self.zen.left = (!on).then(Instant::now);
+        self.zen.expiry = (!on).then(|| {
+            let timer = cx.background_executor().timer(KEEP);
+            cx.spawn(async move |view, cx| {
+                timer.await;
+                let _ = view.update(cx, |view, _| view.sync_web_visibility());
+            })
+        });
+    }
+
+    /// Closing a chat forgets the view. Crossing the cache limit only lets
+    /// Chromium suspend it after a final state handoff.
     pub(crate) fn zen_pages(&mut self, shown: bool) -> (Vec<String>, Vec<String>) {
         if !shown && !self.zen.all.is_empty() {
-            let late = self.zen.left.is_some_and(|at| at.elapsed() > KEEP);
+            for view in &self.zen.all {
+                crate::web::page_head::console(view, false);
+            }
             let open: Vec<String> = self
                 .sessions
                 .iter()
                 .flat_map(|snap| &snap.sessions)
-                .filter(|session| session.open && !late)
+                .filter(|session| session.open)
                 .map(|session| chat_view_of(&session.id))
                 .filter(|view| self.zen.all.contains(view))
                 .collect();
@@ -116,20 +141,27 @@ impl RootView {
         } else {
             Vec::new()
         };
-        (seen, self.zen.all.clone())
+        let active = self
+            .sessions
+            .as_ref()
+            .and_then(|s| s.active_session_id.as_deref());
+        (seen, self.zen.retained(shown, active))
     }
 
     pub(super) fn zen_keeps(&mut self, kept: Vec<String>) {
         for view in std::mem::replace(&mut self.zen.all, kept) {
             if !self.zen.all.contains(&view) {
+                crate::web::page_head::console(&view, false);
+                self.zen.warm.retain(|id| id != &view);
                 self.zen.there.remove(&view);
+                self.zen.late.remove(&view);
                 crate::host::connect::forget_dynamic_webview(&view);
             }
         }
     }
 }
 
-/// Stands on a chat until all of them are there: its name is where the page has it.
+/// Stands on one chat until it is there: its name is where the page has it.
 pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyElement {
     crate::ui::webview_body::panel_overlay()
         .rounded(px(kamin_metrics::panel_body_radius()))
@@ -139,7 +171,7 @@ pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyEleme
             div()
                 .relative()
                 .h(px(kamin_metrics::PANEL_HEAD))
-                .pl(px(super::rename::NAME))
+                .pl(px(super::head::NAME))
                 .flex()
                 .items_center()
                 .text_size(px(kamin_metrics::FS_SM))
@@ -164,20 +196,5 @@ pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyEleme
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_chat_counts_as_seen_when_half_of_what_fits_is_on_the_screen() {
-        let at = |y, h| Place {
-            x: 0.0,
-            y,
-            w: 400.0,
-            h,
-        };
-        assert!(at(0.0, 400.0).seen(150.0, 1000.0));
-        assert!(!at(0.0, 400.0).seen(250.0, 1000.0));
-        assert!(at(900.0, 1500.0).seen(400.0, 1000.0));
-        assert!(!at(1200.0, 1500.0).seen(400.0, 1000.0));
-    }
-}
+#[path = "stay_tests.rs"]
+mod tests;

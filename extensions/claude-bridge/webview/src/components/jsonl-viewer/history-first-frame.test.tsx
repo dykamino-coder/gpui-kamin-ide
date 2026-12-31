@@ -48,7 +48,7 @@ describe('a chat whose history is still to come', () => {
 
   it('is not called empty when only its replay ended in the background', async () => {
     hostSays({ replayComplete: true })
-    expect(await nextFrame(() => { activeTabId.value = TAB })).toBe('')
+    expect(await nextFrame(() => { activeTabId.value = TAB })).not.toContain(quiet)
     hostSays({ replayComplete: false })
     expect(root.textContent).not.toContain(quiet)
     hostSays({ replayComplete: true })

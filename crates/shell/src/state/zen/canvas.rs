@@ -5,9 +5,7 @@ use super::hold::Held;
 use super::order::ordered;
 use super::places::{Place, places};
 use crate::activity::DynView;
-use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
-use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, MouseButton, MouseDownEvent, SharedString, Window, div, px};
@@ -40,7 +38,7 @@ impl RootView {
         let order = ordered(ids, &self.zen.order);
         let laid = places(order.len(), w - m::RIGHT_RAIL_WIDTH, h, m::gap());
         let active = self.active_session().cloned();
-        let comes = std::mem::take(&mut self.zen.comes);
+        let comes = self.sessions.is_some() && std::mem::take(&mut self.zen.comes);
         let known = |id: &String| self.zen.stand.iter().any(|(chat, _)| chat == id);
         if !comes && let Some(new) = active.clone().filter(|id| !known(id) && order.contains(id)) {
             // The person has just opened it.
@@ -50,24 +48,29 @@ impl RootView {
             self.zen.reveal = self.zen_kept(active.clone());
         }
         self.zen.size = (w, h);
-        let all = order.iter().map(|id| chat_view_of(id)).collect();
-        self.zen_keeps(all);
+        self.zen_keeps(order.iter().map(|id| chat_view_of(id)).collect());
         self.zen.stand = order.into_iter().zip(laid.chats).collect();
         self.zen_reveal(h, laid.height);
+        self.zen.scroll_within(laid.height - h);
         let top = self.zen.scrolled();
         if comes {
+            self.zen.resume_arrivals();
             let seen = |id: &String| {
                 let mut stand = self.zen.stand.iter();
                 stand.any(|(chat, place)| chat == id && place.seen(top, h))
             };
             self.zen.typing = active.filter(seen);
+            match &self.zen.typing {
+                Some(id) => crate::web::held::begin(&chat_view_of(id), id),
+                None => crate::web::held::leave(),
+            }
         }
         let now = Instant::now();
         let held = match &self.zen.held {
             Some(Held::Chat(chat)) => Some((chat.id.clone(), self.held_spot(chat))),
             _ => None,
         };
-        self.zen.seen.clear();
+        let mut seen = Vec::new();
         let (mut shown, mut above) = (Vec::new(), None);
         for (id, place) in self.zen.stand.clone() {
             let Some(session) = open.iter().find(|session| session.id == id) else {
@@ -77,35 +80,48 @@ impl RootView {
             let view = chat_view_of(&id);
             if let Some((_, spot)) = held.as_ref().filter(|(chat, _)| *chat == id) {
                 (at.x, at.y) = *spot;
-                self.zen.seen.push(view);
-                above = Some(self.zen_chat(session, at, true, 0.0, p, cx));
+                crate::web::page_head::console(&view, self.zen.console);
+                seen.push(view);
+                above = Some((session, at));
                 continue;
             }
             let off = self.zen.slides.off(&id, now);
             (at.x, at.y) = (at.x + off.0, at.y + off.1);
+            // Запас за краем нужен картинке чата, но не дорогой живой консоли.
+            crate::web::page_head::console(
+                &view,
+                self.zen.console && at.y + at.h > top && at.y < top + h,
+            );
             if at.y + at.h < top - NEAR || at.y > top + h + NEAR {
                 continue;
             }
             shown.push((view.clone(), session, at));
-            self.zen.seen.push(view);
+            seen.push(view);
         }
-        let hidden = self.zen.covered(comes);
-        if hidden > 0.0 {
-            self.schedule_loader_tick(cx);
+        if self.zen.seen != seen {
+            self.zen.scroll_pages(seen);
+            self.sync_web_visibility();
         }
-        if let Some(view) = self.zen.takes_keys() {
+        if let Some(view) = self.zen.advance_arrivals(now) {
             self.pending_keyboard_view = Some(view);
             window.request_animation_frame();
+        } else if self.zen.keys_wait() {
+            self.schedule_loader_tick(cx);
         }
         let mut chats = Vec::new();
+        let mut waiting = false;
         for (view, session, at) in shown {
-            let veil = if self.zen.late.contains(&view) {
-                hidden
-            } else {
-                0.0
-            };
+            let veil = self.zen.veil(&view, now);
+            waiting |= veil > 0.0;
             chats.push(self.zen_chat(session, at, false, veil, p, cx));
         }
+        if waiting {
+            self.schedule_loader_tick(cx);
+        }
+        let above = above.map(|(session, at)| {
+            let veil = self.zen.veil(&chat_view_of(&session.id), now);
+            self.zen_chat(session, at, true, veil, p, cx)
+        });
         let canvas = div()
             .relative()
             .w_full()
@@ -139,62 +155,38 @@ impl RootView {
             .into_any_element()
     }
 
-    /// The chat to keep in view: the active one if it was, else the first.
-    fn zen_kept(&self, active: Option<String>) -> Option<String> {
-        let (top, height) = (self.zen.scrolled(), self.zen.size.1);
-        let seen = |place: &Place| place.y + place.h > top && place.y < top + height;
-        let mut seen = self.zen.stand.iter().filter(|(_, place)| seen(place));
-        let first = seen.clone().next();
-        seen.find(|(id, _)| Some(id) == active.as_ref())
-            .or(first)
-            .map(|(id, _)| id.clone())
-    }
-
-    /// Bring a chat on the screen that is not there.
-    fn zen_reveal(&mut self, height: f32, whole: f32) {
-        let Some(id) = self.zen.reveal.take() else {
-            return;
-        };
-        let at = self.zen.scrolled();
-        if let Some((_, place)) = self.zen.stand.iter().find(|(chat, _)| *chat == id)
-            && !place.seen(at, height)
-        {
-            self.zen
-                .scroll_to(place.reveal(at, height, m::gap()).min(whole - height));
-        }
-    }
-
     fn zen_chat(
         &mut self,
         session: &Session,
         at: Place,
         held: bool,
-        // How much still hides a chat that is being opened.
         veil: f32,
         p: &'static Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let view = chat_view_of(&session.id);
         let name = self.zen_name_field(&session.id, p);
-        crate::host::connect::register_dynamic_webview(&view);
-        let page = self.contributed_webview_section(
-            &DynView {
-                id: view.clone(),
-                name: session.name.clone(),
-                webview: true,
-                own_head: true,
-            },
-            p,
-            true,
-            cx,
-        );
+        let page = (!self.zen.waits_to_start(&view)).then(|| {
+            crate::host::connect::register_dynamic_webview(&view);
+            self.contributed_webview_section(
+                &DynView {
+                    id: view.clone(),
+                    name: session.name.clone(),
+                    webview: true,
+                    own_head: true,
+                },
+                p,
+                true,
+                cx,
+            )
+        });
         let active = self.active_session() == Some(&session.id);
         let stands = |(id, place): &(String, Place)| *id == session.id && *place == at;
         let loose = held || !self.zen.stand.iter().any(stands);
         let page = div()
             .relative()
             .size_full()
-            .child(page)
+            .children(page)
             .when(veil > 0.0, |chat| {
                 chat.child(super::stay::cover(session.name.clone(), veil, p))
             })
@@ -213,9 +205,7 @@ impl RootView {
                 }
                 this.zen_press(&id, &of, (x, y));
             }
-            let _ = this
-                .tx
-                .try_send(ShellEvent::Zen(ZenEvent::Pick(id.clone())));
+            this.zen_picks(&id);
         });
         div()
             .id(SharedString::from(format!("zen:{view}")))

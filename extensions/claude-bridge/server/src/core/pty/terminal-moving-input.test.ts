@@ -79,6 +79,19 @@ it('does not retain a clipped editor or one split by the scrolling region', asyn
   expect(screen.current.complete).toBe(false)
 })
 
+it.each(['Keyboard: esc Exit', 'Keyboard: ↑↓ Navigate enter Select esc Cancel'])(
+  'recognises controls over a retained status and returns after a split repaint (%s)',
+  async (control) => {
+    const screen = await fixture()
+    await paint(screen, '\x1b[5;1H\x1b[L' + control)
+    expect(screen.current).toMatchObject({ kind: 'panel', complete: true })
+    await paint(screen, '\x1b[5;1H\x1b[J')
+    expect(screen.current.kind).toBe('panel')
+    await paint(screen, '? for shortcuts model · low')
+    expect(screen.current).toMatchObject({ kind: 'composer', complete: true, returned: 1 })
+  },
+)
+
 it('does not close a panel or grant a returned composer from retained rows', async () => {
   const screen = await fixture()
   await paint(screen, '\x1b[H\x1b[2J> choose\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel')

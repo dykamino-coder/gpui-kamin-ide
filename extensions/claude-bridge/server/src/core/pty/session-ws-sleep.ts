@@ -4,6 +4,7 @@
 import { captureSleepingSessionEnd, NO_SESSION_END } from '../hooks/sleeping-session-end'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { errorLog } from '../logging'
+import type { SleepReason } from '../logging/lifecycle-fields'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { PtySession } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
@@ -17,7 +18,7 @@ import { endUnlessContinued, sleepingChat, wakeConversationSession, type Sleepin
 import type { ChatSocket } from './session-ws-chat'
 import { hibernationFrame } from './session-ws-policy'
 import { publishAttachedState, untilChatTakesInput } from './session-ws-ready'
-import { type Asleep, rememberInSleep } from './session-ws-sleep-state'
+import { type Asleep, rememberInSleep, sleepDetails } from './session-ws-sleep-state'
 import { sessionSockets } from './session-ws-sockets'
 import { bindWokenSession } from './session-ws-wake-binding'
 
@@ -31,7 +32,7 @@ export class SocketSleep {
   constructor(private readonly socket: ChatSocket) {
     this.handle = registerHibernationHandle({
       awakeSessionId: () => (this.settled && socket.bound ? socket.authenticatedSessionId : null),
-      hibernate: () => this.hibernate(),
+      hibernate: (reason) => this.hibernate(reason),
       pluginWait: (sessionId, pluginsPending) =>
         sendToClient(socket.ws, { type: 'session:activity', sessionId, hookDriven: true, pluginsPending }),
     })
@@ -48,22 +49,19 @@ export class SocketSleep {
     return !this.asleep && !this.socket.startup && !this.socket.engineSwitch
   }
 
-  hibernate(): boolean {
+  hibernate(reason: SleepReason): boolean {
     const { socket } = this
     const id = socket.authenticatedSessionId
     const session = id ? getSession(id) : undefined
     if (!id || !session || !this.settled || socket.socketGone || !socket.bound) return false
-    lifecycleLog('session_hibernate', {
-      sessionId: id,
-      idleMs: Date.now() - session.lastActivityAt.getTime(),
-      conversationId: session.cliConversationId ?? undefined,
-    })
+    lifecycleLog('session_hibernate', sleepDetails(session, reason))
     sessionSockets.delete(id)
     const { cols, rows } = session.pty
     const pendingEnd = captureSleepingSessionEnd(session, () => socket.ws)
     this.asleep = { session: sleepingChat(session), done: hibernateSession(id), cols, rows, pendingEnd }
     this.refresh()
-    this.tell(id, 'asleep')
+    if (reason === 'plugin-change') void this.wake(false, session.lastActivityAt)
+    else this.tell(id, 'asleep')
     return true
   }
 
@@ -104,10 +102,10 @@ export class SocketSleep {
     if (this.waking) promoteWake(this.waking.ticket)
   }
 
-  wake(urgent: boolean): Promise<boolean> {
+  wake(urgent: boolean, idleSince?: Date): Promise<boolean> {
     const { socket } = this
     const ticket: WakeTicket = { urgent }
-    const run = this.start(this.asleep!, ticket)
+    const run = this.start(this.asleep!, ticket, idleSince)
     socket.engineSwitch = run
     this.waking = { ticket, run }
     void run.finally(() => {
@@ -117,7 +115,7 @@ export class SocketSleep {
     return run
   }
 
-  private async start(sleeping: Asleep, ticket: WakeTicket): Promise<boolean> {
+  private async start(sleeping: Asleep, ticket: WakeTicket, idleSince?: Date): Promise<boolean> {
     const { socket } = this
     const old = sleeping.session
     const operation = socket.beginStartup('replace_resume')
@@ -130,8 +128,8 @@ export class SocketSleep {
     const drop = (late: typeof woken) => {
       if (late && !late.reused) socket.releaseLateSession(late.session, operation)
     }
-    // The client shows the chat as waking until the new CLI reports itself.
-    this.tell(old.id, 'waking')
+    // Replacing launch plugins is maintenance, not a turn or a new idle interval.
+    if (!idleSince) this.tell(old.id, 'waking')
     try {
       // An engine switch on another socket may be moving the chat: the wake joins it there.
       unlock = await lockConversation(socket.resumeLocks, old.tokenId, old, signal)
@@ -161,6 +159,7 @@ export class SocketSleep {
         drop(woken)
         return false
       }
+      if (idleSince && !ticket.urgent && !woken.reused) woken.session.lastActivityAt = idleSince
       this.awake(sleeping, woken)
       // Phases: pool wait, server-side start (teardown wait, settings,
       // MCP endpoint, spawn), CLI boot until its input channel is up.

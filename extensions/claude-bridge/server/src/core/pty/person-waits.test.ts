@@ -11,7 +11,7 @@ import { AntigravityTranscript } from './antigravity-transcript'
 import { root, rows, stepLine } from './antigravity-test-env.test-support'
 import { askInChat } from './chat-elicitation'
 import { holdForPerson } from './mcp-call-report'
-import { failedAfterWait, PersonWaits } from './person-waits'
+import { failedAfterWait, hasQuestion, PersonWaits } from './person-waits'
 import { handleMcpDenied, handleMcpResponse, pendingMcpCalls, sendMcpCall } from './session-mcp-call'
 
 const T0 = Date.UTC(2026, 11, 24, 12)
@@ -193,4 +193,16 @@ it('Claude: a shell task refused on its card answers with the wait; any other fa
     _meta: { 'bridge/userWaitMs': 60_000 },
   })
   expect(failedAfterWait({ error })).toBeUndefined()
+})
+
+it('keeps queued questions without counting a wait before their first delivery', () => {
+  void call('AskUserQuestion', 'queued')
+  const question = pendingMcpCalls.get('queued')!
+  question.delivered = false
+  expect(hasQuestion(session, 'pending')).toBe(true)
+  expect(hasQuestion(session, 'delivered')).toBe(false)
+  question.delivered = true
+  expect(hasQuestion(session, 'delivered')).toBe(true)
+  handleMcpResponse('queued', { content: [] })
+  expect(hasQuestion(session, 'pending')).toBe(false)
 })

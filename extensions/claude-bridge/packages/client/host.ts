@@ -41,6 +41,7 @@ export { ReconnectSchedule } from './transport/schedule.js'
 export type { LinkHost, RetryPlan } from './transport/link-host.js'
 export {
   readFrame,
+  writeFrame,
   describeLostFrame,
   statedSubmissionWire,
   DegradedFrames,

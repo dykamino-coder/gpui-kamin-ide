@@ -82,7 +82,7 @@ export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [str
     ["kamin:webview:inboundBatch", (id, msgs, owner) => invoke("webviewMessages", id, msgs, owner)],
     ["kamin:webview:viewState", (id, active, visible, column) => invoke("webviewViewState", id, active, visible, column)],
     ["kamin:webview:closed", (id) => invoke("webviewDisposed", id)],
-    ["kamin:webviewView:resolve", (viewId, snapshot) => invoke("resolveWebviewView", viewId, snapshot)],
+    ["kamin:webviewView:resolve", (viewId, snapshot, hidden) => invoke("resolveWebviewView", viewId, snapshot, hidden)],
     ["kamin:webview:restore", () => invoke("restoreWebviews")],
     ["kamin:webview:persistState", (id, state, provider, hasState, project, owner) => invoke("webviewPersistState", id, state, provider, hasState, project, owner)],
     ["kamin:webview:flushState", () => invoke("flushWebviewState")],
@@ -104,6 +104,7 @@ export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [str
     ["kamin:doc:setLanguage", (uri, lang) => invoke("doc:setLanguage", uri, lang)],
     ["kamin:doc:close", (uri, owner) => invoke("doc:close", uri, owner)],
     ["kamin:doc:save", (uri, owner, version) => invoke("doc:save", uri, owner, version)],
+    ["kamin:editor:session", (id, selection) => invoke("editor:session", id, selection)],
     ["kamin:editor:active", (uri) => invoke("editor:active", uri)],
     ["kamin:editor:selections", (uri, sels) => invoke("editor:selections", uri, sels)],
     // Parent-owned: theme JSON reader (fs, not an extension concern).

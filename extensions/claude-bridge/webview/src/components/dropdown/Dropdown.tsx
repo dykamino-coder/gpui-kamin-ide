@@ -1,6 +1,6 @@
 import type { JSX, RefObject } from 'preact'
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 import styles from './Dropdown.module.css'
 import { DropdownMenu } from './DropdownMenu'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
@@ -34,7 +34,8 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
     triggerRef.current?.querySelector<HTMLElement>('button, [tabindex]')?.focus({ preventScroll: true })
   }, () => triggerRef.current)
 
-  useEffect(() => {
+  // An outside press can follow a reopen before the next paint.
+  useLayoutEffect(() => {
     if (!open) {
       if (currentEntry?.id === idRef.current) currentEntry = null
       return

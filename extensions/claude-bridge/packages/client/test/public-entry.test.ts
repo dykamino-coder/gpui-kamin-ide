@@ -157,6 +157,10 @@ const TRANSCRIPT = [
   'isServiceEnvelope',
   'isMainChatUserEntry',
   'userText',
+  'inputPrompts',
+  'EarlierPrompts',
+  'PROMPT_LIMIT',
+  'hasCliXmlTags',
   'TASK_STATUSES',
   'TASK_STATUS_WORD',
   'isTaskStatus',
@@ -260,6 +264,7 @@ const PROTOCOL = [
   'ElicitationResponseFrame',
   'EngineBrandIcon',
   'EngineModelsRequestFrame',
+  'EngineRefusalKind',
   'ExternalPromptDefinition',
   'ExternalResourceDefinition',
   'ExternalResourceTemplateDefinition',
@@ -329,6 +334,7 @@ const PROTOCOL = [
 
 /** The ./chat-view entry: the rows a chat shows. */
 const CHAT_VIEW = [
+  'joinStepPages', 'feedKind', 'hiddenContext', 'delivery', 'taskState', 'serviceLabel', 'plainNotice', 'serviceFailure', 'singleLineNotice',
   'ChatBlock', 'ChatRow', 'ChatRowMessage', 'MessageUsage', 'RenderModels',
   'archiveModel', 'RenderModel', 'displayRows', 'DisplayRows', 'TurnBoundaryContext',
   'buildToolResultMap', 'foldToolResultsInto', 'resultChars', 'ToolResults', 'PrependedSince',

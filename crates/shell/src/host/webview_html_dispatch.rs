@@ -110,6 +110,9 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
                 })
                 .unwrap_or_default();
             host::webview_page::publish(id, &document, roots);
+            if revision == 1 && host::webview_documents::resume_chat(id, &publication, &document) {
+                host::webview_inbound::resumed(id);
+            }
             if crate::host_link::view_resolution()
                 .lock()
                 .unwrap()

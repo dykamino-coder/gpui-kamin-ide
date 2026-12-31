@@ -1,3 +1,4 @@
+import type { FilePanelSelection } from './file-panel-state.js'
 import type { PermissionState } from '@kamin/bridge-client/protocol'
 import type { ConnectionState } from './connection-types.js'
 import type { ConnectionRefusal } from './connection-types.js'
@@ -11,7 +12,8 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo extends PermissionState {
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
-  /** The chat waits for the person (a question, a plan, a permission), who does not see it. */
+  manuallyDisconnected?: boolean
+  /** The chat waits for the person (a question, a plan, a permission), including on screen. */
   asks?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
@@ -40,9 +42,11 @@ export interface TabInfo extends PermissionState {
    *  pending reconnect (see ConnectionStatusBadge). */
   nextRetryAt?: number
   retryAttempt?: number
+  engineRefusal?: ConnectionState['engineRefusal']
   transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
   workspaceSyncFailed?: boolean
+  workspaceSyncWait?: string
   effort?: string // current effort level (high, low, medium, default)
   model?: string // current model (opus, sonnet, haiku)
   /** The chat's agent (absent from older hosts → Claude). */
@@ -115,6 +119,8 @@ export interface OnePage { name: string; front: boolean }
 
 export interface StartState {
   one?: OnePage
+  /** Снимок для первого кадра Zen, до чтения истории и следующих событий. */
+  editor?: { tabId: string; selection: FilePanelSelection | null }
   layout?: LayoutState
   config: ConnectionConfig
   tabs: TabInfo[]

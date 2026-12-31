@@ -2,12 +2,17 @@ import { STREAM_STUB_TTL_MS, appendStreamingText, type StreamingTextDelta } from
 import type { PtySession } from '../types/pty'
 import { onSocketWritable } from '../utils/socket-writes'
 import { trySendToClient, WS_SEND_MAX_BUFFER } from './session-io'
+import type { Origin } from './interrupted-preview'
 
 interface LiveEntry {
+  type?: string
+  isSidechain?: boolean
+  parentUuid?: string | null
   message: { id: string; content: unknown[] }
   __streaming: boolean
 }
 type Cursor = {
+  origin?: Origin
   entry: LiveEntry
   last: number
   socket?: PtySession['ws']
@@ -48,7 +53,7 @@ function snapshot(session: PtySession, cursor: Cursor) {
   )
 }
 
-export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, defer = false) {
+export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, defer = false, origin?: Origin) {
   const { id } = entry.message
   let entries = live.get(session)
   if (!entries) live.set(session, (entries = new Map()))
@@ -58,6 +63,9 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   const reuse = entry.__streaming && pending?.stop && pending.blocked === session.ws
   if (!reuse) forgetStream(session, id)
   const cursor: Cursor = reuse ? pending! : { entry, last: 0 }
+  // Two calls sharing an id cannot prove which one owns its text.
+  cursor.origin =
+    entry.type === 'assistant' && !entry.isSidechain && (!pending || pending.origin === origin) ? origin : undefined
   // A replacement may be shorter. The prior size belongs to the old entry.
   if (reuse) cursor.required = undefined
   if (!defer && !reuse) snapshot(session, cursor)
@@ -109,4 +117,23 @@ export function previewStream(
   if (!id || !Array.isArray(content)) return
   streamEntry(session, { ...entry, message: { ...entry.message, id, content } })
   return () => forgetStream(session, id)
+}
+
+export function interruptedWords(session: PtySession) {
+  const streams = live.get(session)
+  if (streams?.size !== 1) return
+  const { entry, origin } = streams.values().next().value!
+  if (!origin || entry.isSidechain || (entry.parentUuid && entry.parentUuid !== origin.question)) return
+  const parts: string[] = []
+  let length = 0
+  for (const value of entry.message.content) {
+    const block = value as { type?: string; text?: unknown }
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      length += block.text.length
+      if (length > 128 * 1024) return
+      parts.push(block.text)
+    }
+  }
+  const text = parts.join('')
+  if (text.trim()) return { ...origin, id: entry.message.id, text, engine: session.engine }
 }

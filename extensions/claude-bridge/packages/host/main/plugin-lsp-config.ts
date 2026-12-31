@@ -1,3 +1,4 @@
+import { isInside } from './utils/within-root'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readEffectivePluginManifest } from './plugins/effective-manifest'
@@ -23,11 +24,6 @@ export interface PluginLspConfig {
   restartOnCrash: boolean
   maxRestarts: number
   diagnostics: boolean
-}
-
-export function isInside(root: string, candidate: string): boolean {
-  const rel = path.relative(path.resolve(root), path.resolve(candidate))
-  return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel))
 }
 
 function readJson(filePath: string): unknown {

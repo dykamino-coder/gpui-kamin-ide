@@ -11,14 +11,12 @@ afterEach(() => {
 })
 
 describe('DisconnectButton', () => {
-  it('renders the inline codicon debug-disconnect SVG with currentColor and preserves tooltip/click', () => {
+  it('renders the inline codicon debug-disconnect SVG with currentColor and names the menu action', () => {
     const onClick = vi.fn()
     act(() => render(<DisconnectButton onClick={onClick} />, root))
 
     const btn = root.querySelector('button')!
-    expect(btn.classList.contains('header-btn')).toBe(true)
-    expect(btn.getAttribute('data-tooltip')).toBe('Disconnect session')
-    expect(btn.getAttribute('aria-label')).toBe('Disconnect session')
+    expect(btn.textContent).toBe('Disconnect')
     expect(btn.querySelector('i.fa-link-slash')).toBeNull()
 
     const svg = btn.querySelector('svg')!

@@ -3,6 +3,8 @@
 //! (`chat-views.ts` of the Bridge names it), so what is typed in it cannot go to
 //! another. The canvas moves finished pictures of the pages.
 
+mod arrivals;
+mod budget;
 mod canvas;
 mod head;
 mod hold;
@@ -10,23 +12,28 @@ mod lane;
 mod order;
 mod places;
 mod rename;
+mod reveal;
 mod stay;
 mod wheel;
 
 use crate::events::ZenEvent;
+use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
+use crate::web::held;
+use arrivals::Arrival;
 use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;
-use stay::Arrival;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use wheel::Turn;
 
 #[derive(Default)]
 pub(crate) struct Zen {
     pub on: bool,
+    pub console: bool,
+    pub switch: crate::ui::motion::layout::Fold,
     scroll: ScrollHandle,
     /// The sessions in the order the person gave them.
     order: Vec<String>,
@@ -35,6 +42,10 @@ pub(crate) struct Zen {
     /// The views of the chats on the screen, and of all of them.
     seen: Vec<String>,
     all: Vec<String>,
+    /// Nearest offscreen renderers. Other open chats keep just their state.
+    warm: Vec<String>,
+    budget: budget::Budget,
+    expiry: Option<gpui::Task<()>>,
     slides: Slides,
     /// The head of a chat or the lane under the pressed button.
     held: Option<Held>,
@@ -44,11 +55,10 @@ pub(crate) struct Zen {
     reveal: Option<String>,
     /// The chat that gets the keyboard.
     typing: Option<String>,
-    arrival: Arrival,
-    /// All pages that were missing have drawn something since.
-    loaded: Option<Instant>,
-    /// The chats that were missing when the person came: they come together.
-    late: Vec<String>,
+    /// Its page, and since when that is loaded.
+    drawn: Option<(String, Instant)>,
+    /// Only views still opening or fading into place.
+    late: HashMap<String, Arrival>,
     /// The pages whose chats are there.
     there: HashSet<String>,
     left: Option<Instant>,
@@ -63,12 +73,9 @@ impl Zen {
         let on = crate::layout_store::load_raw_key("zen") == Some(serde_json::Value::Bool(true));
         Self {
             on,
+            console: crate::layout_store::load_raw_key("zenConsole")
+                == Some(serde_json::Value::Bool(true)),
             comes: on,
-            arrival: if on {
-                Arrival::Began(Instant::now())
-            } else {
-                Arrival::Over
-            },
             order: crate::layout_store::load_string_list("zenOrder"),
             ..Default::default()
         }
@@ -81,23 +88,59 @@ impl Zen {
     fn scroll_to(&self, y: f32) {
         self.scroll.set_offset(point(px(0.), px(-y.max(0.0))));
     }
+
+    /// GPUI clamps the wheel during layout. Use the same bounds before deciding
+    /// which chats to draw and which consoles may sleep.
+    fn scroll_within(&self, most: f32) {
+        let at = self.scrolled();
+        let bounded = at.clamp(0.0, most.max(0.0));
+        if bounded != at {
+            self.scroll_to(bounded);
+        }
+    }
 }
 
 impl RootView {
     pub(crate) fn change_zen(&mut self, event: ZenEvent, cx: &mut Context<Self>) {
         match event {
-            ZenEvent::Toggle => self.set_zen(!self.zen.on, cx),
+            ZenEvent::Toggle => {
+                // By what is on the screen: Customize covers a mode that is on,
+                // and without an open chat there is none to come to.
+                let on = !self.zen_shown() && self.has_open_chat();
+                if on {
+                    self.cz.customize_open = false;
+                }
+                self.set_zen(on, cx);
+            }
+            ZenEvent::Console(console) => {
+                if self.zen_shown() && self.zen.console != console {
+                    self.zen.console = console;
+                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
+                    cx.notify();
+                }
+            }
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {
-                    self.apply_sessions(ShellEvent::ActivateSession(id), cx);
+                    self.apply_sessions(ShellEvent::ActivateSession(id.clone()), cx);
                 }
-                // It is under the pointer: the canvas stays where it is.
+                // It is under the pointer: the canvas stays where it is, and
+                // its page has the keyboard since the press.
                 self.zen.reveal = None;
-                self.zen.typing = None;
+                let view = chat_view_of(&id);
+                if self.zen.there.contains(&view) {
+                    self.zen.typing = None;
+                    held::arrived(&view, &id);
+                    held::leave();
+                } else {
+                    held::begin(&view, &id);
+                    self.zen.typing = Some(id);
+                }
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
             ZenEvent::Stands(view) => {
-                self.zen.there.insert(view);
+                if self.zen.all.contains(&view) {
+                    self.zen.there.insert(view);
+                }
             }
             ZenEvent::Alone(id) => {
                 self.set_zen(false, cx);
@@ -116,6 +159,14 @@ impl RootView {
     pub(crate) fn zen_front(&mut self, id: &str) {
         self.zen.reveal = Some(id.to_owned());
         self.zen.typing = Some(id.to_owned());
+        held::begin(&chat_view_of(id), id);
+    }
+
+    /// The press on a chat of the canvas gave its page the keyboard already.
+    fn zen_picks(&self, id: &str) {
+        let press = held::expect();
+        let _ = (self.tx).try_send(ShellEvent::Zen(ZenEvent::Pick(id.to_owned())));
+        let _ = self.tx.try_send(ShellEvent::Chosen(press));
     }
 
     /// Whether the page of the usual layout shows the active chat.
@@ -137,35 +188,51 @@ impl RootView {
         let active = self.active_session().cloned();
         if !on && active.is_some() {
             // The person goes on typing in the same chat, as on the way in.
-            self.pending_keyboard_view =
-                Some(crate::host::webview_documents::CHAT_VIEW_ID.to_owned());
+            self.pending_keyboard_view = Some(CHAT_VIEW_ID.to_owned());
         }
         self.zen.on = on;
         self.zen.held = None;
-        self.zen.left = (!on).then(Instant::now);
+        self.zen_grace(on, cx);
         if on {
             self.zen.comes = true;
             self.zen.reveal = None;
-            self.zen.arrival = Arrival::Began(Instant::now());
-            self.chat_cover = None;
-        } else if active.is_some() && !self.usual_page_follows() {
+            self.chat_stays_away();
+            // Entering Zen changes pages even when the chat stays the same.
+            // Hold its keys until frame_focus gives that page the keyboard.
+            if let Some(chat) = active {
+                held::begin(&chat_view_of(&chat), &chat);
+            }
+        } else if let Some(chat) = active.as_ref().filter(|_| self.usual_page_follows()) {
+            held::begin(CHAT_VIEW_ID, chat);
+        } else if let Some(chat) = active {
             // It is told already, and shows another chat until it has this one.
-            self.chat_cover = Some((std::time::Instant::now(), None));
+            self.chat_comes(&chat);
             self.reset_cover_retry();
-            self.cover_target = active;
+            self.cover_target = Some(chat);
             self.schedule_loader_tick(cx);
         }
+        self.ask_for_chat();
         crate::layout_store::save_patch(serde_json::json!({ "zen": on }));
     }
 
     /// Whether the chats stand where the panels are otherwise. Without an open
     /// chat there is nothing to put there.
     pub(crate) fn zen_shown(&self) -> bool {
-        self.zen.on
-            && !self.cz.customize_open
-            && self
-                .sessions
-                .as_ref()
-                .is_some_and(|snap| snap.sessions.iter().any(|session| session.open))
+        self.zen.on && !self.cz.customize_open && (self.has_open_chat() || self.zen_awaits_chats())
+    }
+
+    /// The program has started in the mode and does not know the chats yet. It
+    /// does not show the panels until then; a wait that has to be told ends it,
+    /// the words for it stand in the list of the chats.
+    fn zen_awaits_chats(&self) -> bool {
+        self.sessions.is_none() && self.list_message().is_none()
+    }
+
+    fn has_open_chat(&self) -> bool {
+        (self.sessions.as_ref())
+            .is_some_and(|snap| snap.sessions.iter().any(|session| session.open))
     }
 }
+
+#[cfg(test)]
+mod tests;

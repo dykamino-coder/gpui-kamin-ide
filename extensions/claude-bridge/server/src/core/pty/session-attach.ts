@@ -10,6 +10,7 @@ import { watchAbsence } from './session-absence'
 import { notifySessionAttachmentChanged } from './session-input-coordinator'
 import { endAbandonedSession, replayReattachedSession } from './session-reattach-replay'
 import { sessions } from './session-registry'
+import { showConsole } from './session-use'
 import { destroySession } from './session-teardown'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-attach')
@@ -40,6 +41,7 @@ export function detachSession(sessionId: string, allowed?: number): void {
   lifecycleLog('session_detach', { sessionId, graceMs })
   session.outputDebounce?.reset()
   session.detachedAt = new Date()
+  showConsole(session, false)
   watchAbsence(session, allowed)
   notifySessionAttachmentChanged(session)
   holdForPerson(session)
@@ -62,6 +64,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   }
   session.outputDebounce?.reset()
   session.detachedAt = null
+  if (session.ws !== ws) showConsole(session, false)
   session.ws = ws
   replayReattachedSession(session)
 

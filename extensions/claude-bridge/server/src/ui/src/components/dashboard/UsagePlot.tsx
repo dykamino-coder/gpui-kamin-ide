@@ -168,7 +168,11 @@ export function UsagePlot({ labels, series }: { labels: string[]; series: UserSe
           ),
         )}
         {series.map((s, i) => (
-          <g key={s.userName} style={{ transition: 'opacity var(--transition-fast)' }} opacity={hover && active !== i ? 0.25 : 1}>
+          <g
+            key={s.userName}
+            style={{ transition: 'opacity var(--transition-fast)' }}
+            opacity={hover && active !== i ? 0.25 : 1}
+          >
             <Line index={i} color={s.color} points={lines[i]!} hover={active === i ? hover!.slot : undefined} />
           </g>
         ))}

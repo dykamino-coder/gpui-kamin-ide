@@ -6,7 +6,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn(), warm: vi.fn() }))
+const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn(), reconnect: vi.fn(), warm: vi.fn() }))
 
 vi.mock('../../hooks/useBridge', () => ({
   useBridge: () => ({
@@ -14,6 +14,7 @@ vi.mock('../../hooks/useBridge', () => ({
     listSkills: async () => [],
     interruptSession: f.stop,
     warmSession: f.warm,
+    reconnectTab: f.reconnect,
     getEditorSelection: vi.fn().mockResolvedValue(null),
   }),
 }))
@@ -37,6 +38,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
+import { hasHeldSend } from './use-held-send'
 import { tabActivity } from '../../signals/ui'
 import { toasts } from '../../signals/toasts'
 import { beginEngineSwitch, endEngineSwitch } from '../../signals/engine-switch'
@@ -75,6 +77,7 @@ beforeEach(async () => {
   })
   f.sent.mockClear()
   f.warm.mockClear()
+  f.reconnect.mockClear()
   toasts.value = []
   id = 'held-send-' + ++serial
   tabs.value = [{ id, status: 'connected', engine: 'claude', dormant: true } as TabInfo]
@@ -100,13 +103,15 @@ describe('Enter while the chat still loads', () => {
     try {
       await type('review this')
       attachActiveFile.value = true
-      hostEditorSelection.value = { path: '/first', startLine: 1, endLine: 2, text: 'original selection' }
+      hostEditorSelection.value = { tabId: id, selection: { path: '/first', startLine: 1, endLine: 2, text: 'original selection' } }
       await act(() => setReplayProgress(id, 10))
       await enter()
-      hostEditorSelection.value = { path: '/later', startLine: 3, endLine: 4, text: 'later selection' }
+      expect(hasHeldSend()).toBe(true)
+      hostEditorSelection.value = { tabId: id, selection: { path: '/later', startLine: 3, endLine: 4, text: 'later selection' } }
       await act(() => setReplayProgress(id, null))
       await tick()
       expect(f.sent).toHaveBeenCalledOnce()
+      expect(hasHeldSend()).toBe(false)
       expect(f.sent.mock.calls[0]![2]).toContain('original selection')
       expect(f.sent.mock.calls[0]![2]).not.toContain('/later')
       expect(field().value).toBe('')
@@ -197,6 +202,23 @@ describe('Enter while the chat still loads', () => {
     await tick()
     expect(f.sent).toHaveBeenCalledOnce()
     expect(toasts.peek()).toEqual([])
+  })
+
+  it('keeps a manual disconnect through draft edits, then reconnects and sends exactly once', async () => {
+    tabs.value = [{ id, status: 'disconnected', engine: 'claude', manuallyDisconnected: true } as TabInfo]
+    await tick()
+    expect(field().placeholder).toContain('Send')
+    field().focus()
+    await type('wait for me')
+    expect(f.warm).not.toHaveBeenCalled()
+    expect(f.reconnect).not.toHaveBeenCalled()
+    await enter()
+    expect(f.reconnect).toHaveBeenCalledExactlyOnceWith(id)
+    expect(f.sent).not.toHaveBeenCalled()
+    await act(() => { tabs.value = [{ id, status: 'connecting', engine: 'claude' } as TabInfo] })
+    await tick()
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(JSON.stringify(f.sent.mock.calls[0])).toContain('wait for me')
   })
 
   // Live after a restart: Enter came before the wake had connected the

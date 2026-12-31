@@ -5,14 +5,12 @@ import type * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
 import type { SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import { choiceUpdate, openSessionRecord } from '@kamin/bridge-client/host'
-import { getDisplayedTab, onDisplayedTabChange } from '@kamin/bridge-host/displayed-tab'
 import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
 import { setSessionActivateHandler } from '@kamin/bridge-host/session-activation'
 import { bridgeMetaFor } from './agent-session'
 import type { BridgeHost } from './bridge-host'
 import { ChatAdoption } from './chat-adoption'
 import { deleteNativeSession } from './delete-native-session'
-import { DisplayGap } from './display-gap'
 import { sessionDraftChats } from './native-draft-chats'
 import { NewChats } from './new-chats'
 import { NativeRespawnState } from './native-respawn-state'
@@ -20,6 +18,7 @@ import { chatKeyOf, nativeSessionRecord, rememberChatKey } from './native-sessio
 import { SessionIndicators } from './session-indicators'
 import { sessionMenu } from './session-menu'
 import { SessionPairs } from './session-pairs'
+import { ShownChat } from './shown-chat'
 import { ViewResync } from './view-resync'
 import { WarmPool } from './warm-pool'
 
@@ -36,7 +35,10 @@ export class SessionsBridge {
   private readonly warm: WarmPool
   private readonly adoption: ChatAdoption
   private readonly resync: ViewResync
+  /** Whether the chat page has caught up with the active session. */
+  readonly shown: ShownChat
   private recovery: NativeRespawnState | undefined
+  get pageLineage(): string | undefined { return this.recovery?.lineage }
   private disposed = false
   private readonly subs: kaminide.Disposable[] = []
 
@@ -49,7 +51,8 @@ export class SessionsBridge {
     this.warm = new WarmPool(host, this.pairs, this.closedSessions, bind)
     this.adoption = new ChatAdoption(host, this.pairs, bind, (tabId) => this.forgetTab(tabId))
     this.resync = new ViewResync(host)
-    this.subs.push(this.indicators, this.warm, this.adoption, this.resync)
+    this.shown = new ShownChat(host, this.pairs.sessions)
+    this.subs.push(this.indicators, this.warm, this.adoption, this.resync, this.shown)
   }
 
   /** Listens beside whoever holds the one place for a listener. */
@@ -76,6 +79,10 @@ export class SessionsBridge {
   install(): void {
     this.followTabs()
     this.followSessions()
+    this.onIpc('chat:resume', (event) => {
+      const view = (event as { view?: vscode.Webview }).view
+      if (view) this.resyncActive([view])
+    })
     // A model from the other agent's group opens a new chat on that agent.
     this.onIpc('agent:new-session', (_event: unknown, engine: unknown, model: unknown) => {
       void this.openAgentChat(engine, model).catch(() => {})
@@ -124,7 +131,7 @@ export class SessionsBridge {
     this.follow(tm.hooks, 'onSessionTitle', (tabId, title) => {
       if (title) update(tabId, { name: title })
     })
-    this.follow(tm.hooks, 'onStatus', (id, status) => this.indicators.status(id, status))
+    this.follow(tm.hooks, 'onStatus', (id, status) => this.indicators.status(id, status, tm.getConnection(id)?.getState().error))
     this.follow(tm.hooks, 'onActivity', (id, working, hooks) => this.indicators.activity(id, working, hooks))
     this.follow(tm.hooks, 'onAsking', (id, asks) => this.indicators.asking(id, asks))
     // One owner of membership: whoever closes a tab (strip, API, native session), its
@@ -145,16 +152,11 @@ export class SessionsBridge {
       const kid = this.pairs.sessions.get(tabId)
       if (kid) kaminide.sessions.setActiveSession(kid)
     }))
-    // Publish whether the chat has caught up with the active session, so host
-    // surfaces can show a switch in progress instead of silently claiming the
-    // new session while the old transcript is still on screen. Fires from both
-    // ends of the gap: the switch that opens it, and the report that closes it.
-    this.subs.push({ dispose: onDisplayedTabChange(() => this.publishDisplayGap()) })
+
     this.subs.push(
       kaminide.sessions.onDidChangeActiveSession((s) => {
         this.onActive(s, true)
-        if (s) this.displayGap.activated(s.id)
-        this.publishDisplayGap()
+        this.shown.activated(s)
       }),
     )
     // Free the Bridge tab when its owning KaminIDE session is deactivated
@@ -245,20 +247,12 @@ export class SessionsBridge {
   /** Only explicit open:false ends a live session. Metadata updates never do. */
   private onSessionsChanged(e: kaminide.SessionsChangeEvent): void {
     const tm = this.host.getTabManager()
-    for (const s of e.removed) {
-      const tabId = this.pairs.tabs.get(s.id)
-      if (tabId && tm.getTab(tabId)) {
-        tm.closeTab(tabId)
-        this.forgetTab(tabId)
-      }
-      this.closedSessions.delete(s.id)
-    }
-    if (e.removed.length) this.drafts()?.prune()
-    // End the active tab last so fallback cannot wake another closing tab.
+    // A project removal and a bulk close both end the active tab last:
+    // the tab manager must not switch to another tab being closed.
     // Normal SessionEnd hands off queued messages before we forget the binding.
     const close: string[] = []
-    for (const s of e.changed) {
-      const tabId = s.open === false && this.pairs.tabs.get(s.id)
+    for (const s of [...e.removed, ...e.changed.filter(row => row.open === false)]) {
+      const tabId = this.pairs.tabs.get(s.id)
       if (tabId && tm.getTab(tabId)) close.push(tabId)
     }
     if (close.length > 1) {
@@ -270,22 +264,10 @@ export class SessionsBridge {
       tm.closeTab(tabId)
       this.forgetTab(tabId)
     }
+    for (const s of e.removed) this.closedSessions.delete(s.id)
+    if (e.removed.length) this.drafts()?.prune()
   }
 
-  /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
-   *  a stale flag left on an off-screen session would be a spinner nothing clears. */
-  private publishDisplayGap(): void {
-    // Without a token no session gets a tab: the page shows the setup form for all of them.
-    const unset = !this.host.getConfigStore().get().token && kaminide.sessions.active
-    if (unset) return this.displayGap.changed(unset.id, true)
-    const activeTab = this.host.getTabManager().getActiveTabId()
-    const kid = activeTab && this.pairs.sessions.get(activeTab)
-    if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab)
-  }
-
-  private readonly displayGap = new DisplayGap((kid, showing) => {
-    void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
-  })
 
   /** A tab closed (by anyone): drop its mapping and keep its session closed. */
   noteTabClosed(tabId: string): void {
@@ -324,10 +306,8 @@ export class SessionsBridge {
     return (this.host as Partial<Pick<BridgeHost, 'getDrafts'>>).getDrafts?.()
   }
 
-  /** The tab a page of this session shows. */
-  chatOf(sessionId: string): string | undefined {
-    return this.pairs.tabs.get(sessionId)
-  }
+  chatOf(sessionId: string): string | undefined { return this.pairs.tabs.get(sessionId) }
+  sessionOf(tabId: string): string | undefined { return this.pairs.sessions.get(tabId) }
 
   /** The session is on screen beside the active one: it needs its chat. */
   showBeside(sessionId: string): void {

@@ -3,6 +3,7 @@
 // innerHTML, and the model may only be echoing what somebody else wrote.
 import type { Tokens } from 'marked'
 import { highlightCode } from './code-languages'
+import { groupCodeLines } from './code-lines'
 
 export function escapeHtml(s: string): string {
   return s
@@ -37,7 +38,8 @@ const COPY_BUTTON =
  *  and trying every grammar on it can block scrolling for a frame. */
 function highlighted(code: string, lang: string): string {
   try {
-    return highlightCode(code, lang) ?? escapeHtml(code)
+    const html = highlightCode(code, lang)
+    return html ? groupCodeLines(html) : escapeHtml(code)
   } catch {
     return escapeHtml(code)
   }
@@ -54,7 +56,7 @@ export function codeHtml(text: string, info = '', growing = false): string {
     ? 'justify-content:space-between;gap:8px;padding:0 6px 0 14px;border-bottom:1px solid var(--line);height:34px'
     : 'position:absolute;top:6px;right:8px'
   const header = `<div class="hljs-header" style="display:flex;align-items:center;${bar}"><span style="font-size:var(--fs-xs);color:var(--text-muted);font-family:var(--font-mono);text-transform:lowercase">${escapeHtml(lang)}</span>${COPY_BUTTON}</div>`
-  return `<pre class="hljs-block" style="position:relative;background:var(--bg-sidebar);box-shadow:inset 0 0 0 1px var(--ring-soft);overflow-x:auto;font-size:var(--fs-code);margin:12px 0;padding:0 0 10px;border-radius:var(--radius-md);">${header}<code class="hljs" style="display:block;color:var(--editor-fg);font-family:var(--font-mono);line-height:1.65;padding:9px 16px 0">${growing ? escapeHtml(code) : highlighted(code, lang)}</code></pre>`
+  return `<pre class="hljs-block" style="position:relative;background:var(--bg-raised);box-shadow:inset 0 0 0 1px var(--ring-soft);overflow-x:auto;font-size:var(--fs-code);margin:12px 0;padding:0 0 10px;border-radius:var(--radius-md);">${header}<code class="hljs" style="display:block;background:transparent;color:var(--editor-fg);font-family:var(--font-mono);line-height:1.65;padding:9px 16px 0">${growing ? escapeHtml(code) : highlighted(code, lang)}</code></pre>`
 }
 
 const WEB = /^(?:https?:\/\/|mailto:)/i
@@ -120,5 +122,5 @@ export function cellHtml(cell: Tokens.TableCell, body: string): string {
 
 export function tableHtml(header: string, rows: string[]): string {
   const body = rows.map((row) => `<tr>${row}</tr>`).join('')
-  return `<table style="border-collapse:separate;border-spacing:0;width:max-content;margin:12px 0;font-size:.93em;background:var(--bg-sidebar);box-shadow:inset 0 0 0 1px var(--ring-soft);border-radius:var(--radius-md);"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`
+  return `<table style="border-collapse:separate;border-spacing:0;width:max-content;margin:12px 0;font-size:.93em;background:var(--bg-raised);box-shadow:inset 0 0 0 1px var(--ring-soft);border-radius:var(--radius-md);"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`
 }

@@ -62,32 +62,24 @@ export function createSkillFile(roots: SkillRoots, name: string, content: string
   return { name: slug, fileName: slug, path: filePath }
 }
 
-/** Deletes a project/user skill directory or a legacy project command. Any
- *  other path (plugin content, arbitrary files) is refused. */
-export function deleteSkillFile(roots: SkillRoots, skillPath: string): void {
+/** Only a complete managed skill folder or a single legacy command can be recycled. */
+export function skillTrashTarget(roots: SkillRoots, skillPath: string): { path: string; recursive: boolean } {
   const target = path.resolve(skillPath)
   const parent = path.dirname(target)
   const skillsRoots = [roots.projectClaudeDir, roots.userDir]
     .filter((dir): dir is string => dir !== null)
     .map(dir => path.resolve(dir, 'skills'))
   if (path.basename(target).toLowerCase() === 'skill.md' && skillsRoots.includes(path.dirname(parent))) {
-    refuseLinkedAncestors(path.dirname(parent))
-    // A skill directory itself may be a junction. Unlink it without opening
-    // its target; rm's recursive traversal is reserved for our own directory.
-    if (fs.lstatSync(parent).isSymbolicLink()) {
-      fs.unlinkSync(parent)
-      return
-    }
+    refuseLinkedAncestors(parent)
     if (!fs.lstatSync(target).isFile()) throw new Error('Expected a skill file')
-    fs.rmSync(parent, { recursive: true, force: true })
-    return
+    return { path: parent, recursive: true }
   }
   if (roots.projectClaudeDir && target.toLowerCase().endsWith('.md')) {
     const relative = path.relative(path.join(roots.projectClaudeDir, 'commands'), target)
     if (relative && !path.isAbsolute(relative) && !relative.startsWith('..' + path.sep)) {
       refuseLinkedAncestors(parent)
-      fs.unlinkSync(target)
-      return
+      if (!fs.lstatSync(target).isFile()) throw new Error('Expected a command file')
+      return { path: target, recursive: false }
     }
   }
   throw new Error('Only project or user skills can be deleted')

@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, rm } from "node:fs"
 import { join } from "node:path"
 import { disposeWarmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
+import { drainWrites } from "../confirm-writes.js"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { setStoreReporter } from "../store-recovery.js"
@@ -57,6 +58,7 @@ export interface ServiceBootOptions {
   /** Folder passed by Explorer "Open with KaminIDE" (`--open-folder`). When
    *  set + existing, it overrides the persisted workspace for this launch. */
   openFolderPath?: string | null
+  flushChild?: () => Promise<boolean>
   /** Fire-and-forget event toward the renderer (WS broadcast). */
   broadcast: (channel: string, payload: unknown) => void
 }
@@ -175,7 +177,8 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     sessionWrite(id, reply, () => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1])))
   // Синхронный сброс JsonStore на диск: шелл зовёт на выходе — Job Object
   // убивает node раньше 200мс-дебаунса, и последний лейаут сессии терялся.
-  methods.set("kamin:sessions:flush", () => JsonStore.flushAllSync())
+  methods.set("kamin:sessions:flush", () =>
+    drainWrites(() => [JsonStore.flushAll(), opts.flushChild?.() ?? Promise.resolve(true)]))
   // Legacy Electron Bridge cleanup: re-import saved sessions before the shell
   // deletes the old app's config (guarantees nothing is lost).
   methods.set("kamin:bridge:reimportSessions", () => sessions.reimportBridgeSessions())
@@ -189,8 +192,9 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 }
 
 /** App-quit path. */
-export function disposeServices(): void {
-  JsonStore.flushAllSync()
+export async function disposeServices(final = false): Promise<boolean> {
+  const saved = await drainWrites(() => [JsonStore.flushAll(true)], true, final)
   watcher.watchWorkspace(null)
   disposeWarmSearch()
+  return saved
 }

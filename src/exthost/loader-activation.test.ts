@@ -1,9 +1,9 @@
 // The real loader against sideloaded extensions in a temp dir: what an
 // activation leaves behind when it fails, or when its extension is disabled
 // while it still runs, and how long a disable waits for `deactivate`.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { makeLoader } from "./loader-fixture.js"
 import type { ExtensionLoader } from "./loader.js"
@@ -50,6 +50,25 @@ function gate(): { promise: Promise<void>; open: () => void } {
 }
 
 describe("extension activation lifetime", () => {
+  it("keeps each loader's storage and logs private until unload", async () => {
+    const root = extension("paths", `
+      const vscode = require("vscode")
+      exports.activate = (context) => {
+        const dirs = [context.globalStorageUri.fsPath, context.logUri.fsPath]
+        context.subscriptions.push(vscode.commands.registerCommand("audit.paths.dirs", () => dirs))
+      }`)
+    const registry = new Registry()
+    const loader = loaderWith(registry)
+    await loader.installFromDir(root)
+    const [storage, log] = await registry.executeCommand("audit.paths.dirs") as [string, string]
+    const home = dirname(storage)
+    expect(dirname(log)).toBe(home)
+    expect(relative(tmpdir(), dirname(home))).toBe("")
+    expect(existsSync(home)).toBe(true)
+    await loader.unloadAll()
+    expect(existsSync(home)).toBe(false)
+  })
+
   it("removes what a failed activate registered, so the extension can be enabled again", async () => {
     const root = extension("broken", `
       const vscode = require("vscode")

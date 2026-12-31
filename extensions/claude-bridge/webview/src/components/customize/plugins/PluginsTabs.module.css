@@ -27,3 +27,7 @@
 }
 
 .searchWrapper .search { padding-left: 32px; width: 200px; max-width: 100%; }
+
+@media (max-width: 520px) {
+  .searchWrapper, .searchWrapper .search { width: 100%; }
+}

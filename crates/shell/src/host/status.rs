@@ -2,6 +2,7 @@
 
 mod tools;
 
+use super::registry;
 use crate::events::CzEvent;
 pub use crate::events::ShellEvent;
 use crate::events::StyleEvent;
@@ -14,9 +15,9 @@ use serde_json::Value;
 use smol::channel::Sender;
 
 /// The themes or icon sets of the registry: id, name, extension and file of each.
-fn style_list<T>(registry: &Value, key: &str, make: impl Fn(&Value, [String; 4]) -> T) -> Vec<T> {
-    let list = registry.get(key).and_then(Value::as_array);
-    (list.into_iter().flatten())
+fn style_list<T>(snap: &Value, key: &str, make: impl Fn(&Value, [String; 4]) -> T) -> Vec<T> {
+    registry::rows(&snap[key])
+        .iter()
         .filter_map(|one| {
             let text = |key: &str| one.get(key)?.as_str().map(String::from);
             let from = text("from").unwrap_or_default();
@@ -73,55 +74,8 @@ pub fn request_status(tx: Sender<ShellEvent>) {
                     let _ = tx.try_send(ShellEvent::Cz(CzEvent::CustomizePages(pages)));
                 }
             }
-            counts.cmd_count = snap
-                .get("commands")
-                .and_then(Value::as_array)
-                .map(Vec::len)
-                .unwrap_or(0);
-            // Contributed explorer/context: (command, label, group, when)
-            let titles: std::collections::HashMap<String, String> = snap
-                .get("commands")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|c| {
-                            Some((
-                                c.get("id").and_then(Value::as_str)?.to_string(),
-                                c.get("title").and_then(Value::as_str)?.to_string(),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let items: Vec<crate::ui::file_menu::ContribMenuItem> = snap
-                .get("menus")
-                .and_then(|m| m.get("explorer/context"))
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|m| {
-                            let command = m.get("command").and_then(Value::as_str)?.to_string();
-                            Some(crate::ui::file_menu::ContribMenuItem {
-                                label: titles
-                                    .get(&command)
-                                    .cloned()
-                                    .unwrap_or_else(|| command.clone()),
-                                command,
-                                group: m
-                                    .get("group")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_string(),
-                                when: m
-                                    .get("when")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_string(),
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            counts.cmd_count = registry::rows(&snap["commands"]).len();
+            let items = registry::explorer_menu(&snap);
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::ExplorerMenuItems(items)));
             let _ = tx.try_send(ShellEvent::Style(StyleEvent::Themes(style_list(
                 &snap,
@@ -163,24 +117,7 @@ pub fn request_status(tx: Sender<ShellEvent>) {
             // который уже видит заполненный динреестр тулов
             let _ = tx.try_send(ShellEvent::Style(StyleEvent::IconPacks(packs)));
 
-            let keys: Vec<(String, String, String)> = snap
-                .get("keybindings")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|k| {
-                            Some((
-                                k.get("key").and_then(Value::as_str)?.to_string(),
-                                k.get("command").and_then(Value::as_str)?.to_string(),
-                                k.get("when")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_string(),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let keys = registry::keybindings(&snap);
             let _ = tx.try_send(crate::host::requests_search::palette_gate(&snap));
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::KeybindingsList(keys)));
         }

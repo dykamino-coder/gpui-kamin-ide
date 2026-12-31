@@ -8,12 +8,24 @@
 
 import type { KaminSession, SessionsSnapshot } from "../api/types.js"
 
+export interface SessionEditorSelection {
+  readonly path: string
+  readonly startLine: number
+  readonly endLine: number
+  readonly text: string
+  /** Multiple selections in file order. Positions start at 1, end is exclusive.
+   * Columns and lengths count UTF-16 units. Text joins the ranges with LF. */
+  readonly ranges?: readonly (readonly [line: number, column: number, endLine: number, endColumn: number, length: number])[]
+}
+
 export type HostFileType = "file" | "dir" | "symlink" | "other"
 
 /** Projects + Sessions surface backing the `kaminide.sessions` API (Phase 3).
  *  Delegates to the host's sessions store; the in-process change buses return a
  *  Disposable so the api layer can re-fire them as real vscode `Event<T>`. */
 export interface SessionsHost {
+  getEditorSelection?(sessionId: string): SessionEditorSelection | null
+  onEditorSelectionChange?(listener: (sessionId: string) => void): { dispose(): void }
   /** Current projects + sessions + active id. */
   list(): SessionsSnapshot | null
   /** The active session, or null. */

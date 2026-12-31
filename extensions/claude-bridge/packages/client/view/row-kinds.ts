@@ -10,14 +10,8 @@ export const RENDERABLE_ENTRY_TYPES: ReadonlySet<string> = new Set([
   'user', 'assistant', 'system', 'attachment', 'tool_group',
 ])
 
-/** Does an `attachment` row actually DRAW anything?
- *
- *  Most attachments are housekeeping only the model sees (task_reminder,
- *  hook_non_blocking_error, deferred tool lists, …). Exactly two are
- *  user-visible — and only when they carry their payload: a queued_command with
- *  words or a picture, an edited_text_file with a filename. The server's rows
- *  (segment-index.ts) ask this predicate too.
- */
+/** Вложение с собственным содержимым для индекса сегментов. Служебные
+ * уведомления учитываются отдельно при показе ленты (services/index). */
 export function isVisibleAttachment(entry: ChatRow): boolean {
   const att = (entry as { attachment?: { type?: string; prompt?: unknown; filename?: unknown } }).attachment
   if (att?.type === 'queued_command') {
@@ -68,21 +62,7 @@ export function toolNamesInEntry(entry: ChatRow): string[] {
 
 // Avoid hashing entire long answers for a handful of short placeholders.
 const maxSyntheticLength = Math.max(...Array.from(SYNTHETIC_USER_TEXTS, s => s.length))
-/** CLI-synthesised prefixes after a rejection or plan change. */
-export const SYNTHETIC_USER_PREFIXES: readonly string[] = [
-  "The user doesn't want to take this action right now.",
-  "The user doesn't want to proceed with this tool use.",
-  'Permission for this tool use was denied.',
-  'Permission to use ', // AUTO_REJECT_MESSAGE / DONT_ASK_REJECT_MESSAGE
-  'The agent proposed a plan that was rejected by the user.',
-]
-export function isSyntheticUserText(raw: string): boolean {
-  const t = raw.trim()
-  if (!t) return false
-  if (SYNTHETIC_USER_TEXTS.has(t)) return true
-  for (const p of SYNTHETIC_USER_PREFIXES) if (t.startsWith(p)) return true
-  return false
-}
+export { isSyntheticUserText, SYNTHETIC_USER_PREFIXES } from '../session/transcript-noise.js'
 
 export function isInvisibleAssistantEntry(entry: ChatRow): boolean {
   if (entry.type !== 'assistant') return false

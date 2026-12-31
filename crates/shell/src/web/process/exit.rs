@@ -7,6 +7,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 mod barrier;
+pub(crate) mod hurry;
+pub(crate) mod limit;
 
 static OPEN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
@@ -29,8 +31,9 @@ fn count() -> usize {
 
 /// After the ordinary window loop stops, no tick drives handoff recovery.
 /// Never send a browser with an outstanding close straight to CefShutdown.
-pub(super) fn stop_cef(save_and_stop_host: impl FnOnce() -> bool) {
+pub(super) fn stop_cef(save_and_stop_host: impl FnOnce(bool) -> bool) {
     let started = Instant::now();
+    let hurry = hurry::start();
     let ids = browsers::ids();
     let registered = ids.iter().filter(|id| browsers::exists(id)).count();
     log(format!(
@@ -45,10 +48,10 @@ pub(super) fn stop_cef(save_and_stop_host: impl FnOnce() -> bool) {
         retried = handoff::retry_exit();
     }
     let mut left = wait(started + CLOSE_LIMIT, count);
-    if left != 0 {
-        // A missing handoff kept the live handle in the runtime. Preserve
-        // the latest acknowledged snapshot and notify the page owner.
-        let silent = handoff::release_exit();
+    // A renderer may have disappeared before the deadline with its
+    // handoff still pending. An empty browser list is not a receipt.
+    let silent = handoff::release_exit();
+    if left != 0 || silent != 0 {
         log(format!(
             "[exit] {left} still open, {silent} missing final snapshots"
         ));
@@ -62,7 +65,8 @@ pub(super) fn stop_cef(save_and_stop_host: impl FnOnce() -> bool) {
         "[exit] browsers closed in {} ms, {left} left open, {retried} snapshots retried",
         started.elapsed().as_millis()
     ));
-    barrier::finish(save_and_stop_host);
+    barrier::finish(|| save_and_stop_host(silent == 0));
+    drop(hurry);
 }
 
 // A browser retired by a renderer replacement has no logical slot. Only

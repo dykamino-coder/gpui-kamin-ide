@@ -185,13 +185,13 @@ export class ChatSocket implements SocketContext {
     this.authenticatedTokenId = null
   }
 
-  readonly sendError: typeof sendSessionError = (socket, error, code, reason, retry) => {
+  readonly sendError: typeof sendSessionError = (socket, ...args) => {
     const id = this.authenticatedSessionId
     const session = id && sessionSockets.get(id) === socket ? getSession(id) : undefined
-    if (!session) return sendSessionError(socket, error, code, reason, retry)
+    if (!session) return sendSessionError(socket, ...args)
     const { done } = sessionClosing(session)
     this.retireBinding('explicit_end')
-    void done.then(() => sendSessionError(socket, error, code, reason, retry))
+    void done.then(() => sendSessionError(socket, ...args))
   }
 
   /** Teardown for close and error. A bare WS drop DETACHES the session (grace

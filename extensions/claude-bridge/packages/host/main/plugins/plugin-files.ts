@@ -22,7 +22,7 @@ async function taken(dir: string): Promise<{ folders: string[]; files: string[] 
 }
 
 /** Limits in-flight copies and waits for every open file before rollback. */
-export async function copyTree(source: string, destination: string): Promise<void> {
+export async function copyTree(source: string, destination: string, exclude?: ReadonlySet<string>): Promise<void> {
   const pending = [{ source, destination }]
   const batch: Array<{ from: string; to: string }> = []
   async function flush() {
@@ -35,9 +35,13 @@ export async function copyTree(source: string, destination: string): Promise<voi
     const dir = pending.pop()!
     if (dir.destination !== destination) await fs.promises.mkdir(dir.destination)
     const { folders, files } = await taken(dir.source)
-    for (const name of folders) pending.push({ source: path.join(dir.source, name), destination: path.join(dir.destination, name) })
+    for (const name of folders) {
+      const from = path.join(dir.source, name)
+      if (!exclude?.has(from)) pending.push({ source: from, destination: path.join(dir.destination, name) })
+    }
     for (const name of files) {
-      batch.push({ from: path.join(dir.source, name), to: path.join(dir.destination, name) })
+      const from = path.join(dir.source, name)
+      if (!exclude?.has(from)) batch.push({ from, to: path.join(dir.destination, name) })
       if (batch.length === 16) await flush()
     }
   }

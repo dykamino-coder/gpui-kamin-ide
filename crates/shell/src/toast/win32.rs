@@ -167,13 +167,7 @@ pub fn raw_hwnd(_window: &gpui::Window) -> isize {
 /// Клик по карточке отдаёт фокус главному окну (`focus_main`).
 #[cfg(windows)]
 pub fn focus_main() {
-    use windows::Win32::UI::WindowsAndMessaging::{SW_RESTORE, SetForegroundWindow, ShowWindow};
-    if let Some(hwnd) = crate::probe::shot::find_window(false) {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(hwnd);
-        }
-    }
+    crate::startup::waiting::focus_main();
 }
 #[cfg(not(windows))]
 pub fn focus_main() {}

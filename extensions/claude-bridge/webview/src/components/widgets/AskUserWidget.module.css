@@ -1,5 +1,5 @@
 .card {
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -45,10 +45,16 @@
     padding-block: var(--space-1);
     flex-shrink: 1;
   }
-  :global(#content-area):has(~ .asking) { min-height: 12vh; }
+  :global(#content-area):has(~ .asking) { min-height: clamp(0px, 100vh - 320px, 12vh); }
   .asking .card {
     flex-shrink: 0;
     max-height: calc(45vh - 2 * var(--space-1));
+  }
+  /* The panel itself can shrink below 45vh when the composer grows.
+     Pass that constraint down to the scrollable body of a single card. */
+  .asking .card:only-child {
+    flex-shrink: 1;
+    min-height: 0;
   }
   .card .answer {
     margin-top: var(--space-1);

@@ -798,6 +798,15 @@ impl DirectXRenderer {
         self.unpresented
     }
 
+    /// KaminIDE patch: the compositor took the last frame out of the queue. A
+    /// count taken here stays held for the next frame.
+    pub(crate) fn frame_retired(&self) -> bool {
+        let gate = (self.resources.as_ref()).and_then(|resources| resources.frame_gate.as_ref());
+        !self.unpresented
+            && self.retained.presents > 0
+            && gate.is_none_or(FrameLatencyGate::try_take)
+    }
+
     pub(crate) fn handle_device_lost(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
         // KaminIDE patch: layer buffers die with the device.
         self.layer_cache.clear();

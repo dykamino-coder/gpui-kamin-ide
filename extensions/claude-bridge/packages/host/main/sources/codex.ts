@@ -7,7 +7,7 @@ import { bridgeHome, codexHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
 import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { agentOf, connectorOf, hooksOf, readToml, roleFiles, type CodexAgent } from './codex-form'
-import { findConnectors } from './connectors'
+import { connectorFiles, findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, written, type Place } from './files'
 import { failures, field, held, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
 import type { SourceFolder } from './moved-paths'
@@ -127,20 +127,11 @@ export async function findInCodex(context: Context): Promise<{ found: Found[]; u
   const { state, ...inConfig } = objectOf(config.hooks)
   const { hooks, about, unknown } = hooksOf(
     [{ file: home.hooks, hooks: objectOf(read(home.hooks, readJsonObject).hooks) }, { file: home.config, hooks: inConfig }], objectOf(state))
-  stays.push(...unknown.map((event) => `the hooks for ${event}: no engine in Bridge has such an event`))
+  stays.push(...unknown.map((event) => `the hooks for ${event}: no engine in KBridge has such an event`))
   const features = objectOf(config.features)
   const disableAllHooks = (features.hooks ?? features.codex_hooks) === false
 
-  const mcpServers: Json = {}
-  const mcpOAuth: Json = {}
-  const notes = new Map<string, string[]>()
-  for (const [name, server] of Object.entries(objectOf(config.mcp_servers))) {
-    if (!isObject(server)) continue
-    const connector = connectorOf(name, server)
-    put(mcpServers, name, connector.entry)
-    if (connector.registration) put(mcpOAuth, name, connector.registration)
-    notes.set(name, connector.notes)
-  }
+  const connectors = connectorFiles(connectorOf, [config.mcp_servers])
 
   const { marketplaces, installed, enabledPlugins } = await pluginLists(config, failed)
   return {
@@ -149,7 +140,7 @@ export async function findInCodex(context: Context): Promise<{ found: Found[]; u
       ...await findFiles(context, [...await skills(config, stays, failed), ...instructions()], failed),
       ...findAgents(context, await agents(config, failed)),
       ...findHooks(context, { hooks, disableAllHooks }, about),
-      ...findConnectors(context, { settings: {}, connectors: { mcpServers }, credentials: { mcpOAuth }, notes }),
+      ...findConnectors(context, connectors),
     ],
     unreadable, stays,
   }

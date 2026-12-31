@@ -4,6 +4,7 @@ use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::session_tabs::Tx;
+use crate::ui::sessions::choose::choose;
 use crate::ui::sessions::status_dot::{WAITING_TIP, waits_for_person};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -59,8 +60,9 @@ pub(crate) fn chip(
         }))
         .on_keyboard_activate({
             let (tx, id) = (tx.clone(), id.clone());
-            move |_, _| {
-                let _ = tx.try_send(ShellEvent::ActivateSession(id.clone()));
+            move |window, cx| {
+                let chosen = ShellEvent::ActivateSession(id.clone());
+                choose(&tx, &id, chosen, window, cx);
             }
         })
         // Нажатие = кандидат drag-reorder; активация на mouse-up без движения.
@@ -85,7 +87,7 @@ pub(crate) fn chip(
         })
         // Зажатая ЛКМ над чипом → цель вставки reorder
         .on_mouse_move({
-            let tx = tx.clone();
+            let (tx, id) = (tx.clone(), id.clone());
             move |e: &gpui::MouseMoveEvent, _, _| {
                 if e.pressed_button == Some(gpui::MouseButton::Left) {
                     let _ = tx.try_send(ShellEvent::ChipDragOver(id.clone()));
@@ -96,9 +98,7 @@ pub(crate) fn chip(
         // коммитим отсюда (root-обработчик остаётся для up вне чипов)
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
-            move |_, _, _| {
-                let _ = tx.try_send(ShellEvent::PressReleased);
-            }
+            move |_, window, cx| choose(&tx, &id, ShellEvent::PressReleased, window, cx)
         })
         // RMB → то же контекст-меню, что у строки сайдбара
         .on_mouse_down(gpui::MouseButton::Right, {

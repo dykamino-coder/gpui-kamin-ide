@@ -20,12 +20,12 @@ export function HistoryImage({ file, src, alt }: Source & { alt: string }) {
     })
   }, [])
   const releaseSpace = () => setSpace(undefined)
-  return <span ref={ref} title={file && alt} class="history-image" style={space}
+  return <span ref={ref} title={file && alt} class={file === undefined ? 'history-image inline-thumbnail' : 'history-image'} style={file === undefined ? undefined : space}
     onLoadCapture={releaseSpace} onErrorCapture={releaseSpace}>
     {near || open
       ? file !== undefined
         ? <VerifiedUpload key={file} file={file} alt={alt} onOpen={setOpen} reserved={!!space} unavailable={releaseSpace} />
         : <ChatImage src={src} alt={alt} onOpen={setOpen} />
-      : space ? null : alt}
+      : space || file === undefined ? null : alt}
   </span>
 }

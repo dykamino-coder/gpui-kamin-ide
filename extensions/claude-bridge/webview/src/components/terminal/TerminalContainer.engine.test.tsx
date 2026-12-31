@@ -70,14 +70,15 @@ it.each([
 ])('%s that moves to another engine names that one, step by step', async (_name, tab) => {
   h.hasOutput = false
   const root = await show({ engine: 'codex', ...tab })
-  const said = () => root.querySelector('[role="status"] > span')?.textContent
-  expect(said()).toContain('Codex')
+  const said = () => root.querySelector('[role="status"] span')?.textContent
+  const before = tab.status === 'disconnected' ? 'Starting the console…' : 'Codex'
+  expect(said()).toContain(before)
   await act(() => { beginEngineSwitch('ours', 'claude', 'claude-haiku-5-5', 'Claude') })
   expect(said()).toBe('Starting Claude…')
   await act(() => engineSwitchReached('ours', 'finishing'))
   expect(said()).toBe('Opening the chat in Claude…')
   await act(() => endEngineSwitch('ours')) // refused: the chat keeps its engine
-  expect(said()).toContain('Codex')
+  expect(said()).toContain(before)
 })
 
 it('a move to another engine does not cover what the console shows', async () => {

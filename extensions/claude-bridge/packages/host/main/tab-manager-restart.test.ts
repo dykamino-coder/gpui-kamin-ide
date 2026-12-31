@@ -177,3 +177,45 @@ it('asks for no engine when stored chats without a tab are opened, and starts on
   tabs.reconnectTab(info('stored-2').id)
   await expect.poll(() => server.started, { timeout: 10_000 }).toEqual(['chat-0', 'stored-2'])
 }, 30_000)
+
+it('keeps eight visible sleeping chats asleep across repeated restarts alongside one running chat', async () => {
+  await open(1)
+  const ids = names(9).slice(1)
+  tabs.acts.showBeside(info('chat-0').id, true)
+  for (const [i, conversationId] of ids.entries()) {
+    const id = tabs.resumeSession({
+      serverUrl: `http://127.0.0.1:${server.port}`, token: 'synthetic', cwd: '/synthetic',
+      conversationId, engine: (['claude', 'codex', 'antigravity'] as const)[i % 3],
+    }, { toRead: true })
+    tabs.acts.showBeside(id, true)
+  }
+  await settled()
+  expect(server.asleep.slice().sort()).toEqual(ids)
+  for (let i = 0; i < 2; i++) {
+    await restart()
+    await settled()
+    expect(server.started).toEqual(['chat-0'])
+    expect(server.asleep.slice().sort()).toEqual(ids)
+  }
+}, 45_000)
+
+it('remembers idle sleep and still starts for a queued message or a visible console', async () => {
+  const send = vi.fn()
+  await open(3, send)
+  for (const id of names(3)) {
+    tabs.acts.showBeside(info(id).id, true)
+    server.tell(id, { type: 'session:activity', sessionId: server.session(id), hookDriven: true, isWorking: false, hibernation: 'asleep' })
+  }
+  await expect.poll(() => send.mock.calls.filter(([channel, , state]) =>
+    channel === 'session:activity' && state.hibernation === 'asleep').length).toBe(3)
+  const { port } = server
+  await server.stop()
+  await expect.poll(() => tabs.listTabs().some(up)).toBe(false)
+  tabs.acts.submitText(info('chat-0').id, 'queued', 'during-restart')
+  tabs.acts.warmSession(info('chat-1').id)
+  server = await Server.start(port)
+  await settled()
+  expect(server.started.sort()).toEqual(['chat-0', 'chat-1'])
+  expect(server.asleep).toEqual(['chat-2'])
+  await expect.poll(() => server.sent).toEqual([['chat-0', 'queued']])
+}, 30_000)

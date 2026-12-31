@@ -26,7 +26,6 @@ gpui.workspace = true
 gpui-component.workspace = true
 # Тот же буфер, что у gpui-base. LineType::LF нужен для обратного прохода.
 ropey = { version = "=2.0.0-beta.1", features = ["metric_lines_lf"] }
-gpui-platform.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 mimalloc.workspace = true
@@ -60,6 +59,7 @@ arboard = "3.6.1"
 open = "5.4.0"
 
 [target.'cfg(not(windows))'.dependencies]
+gpui-platform.workspace = true
 notify = "8.2.0"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
@@ -78,6 +78,8 @@ gpui-windows = { package = "gpui-pre-windows", version = "=0.3.8", default-featu
 windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Win32_System_Com",
+  "Win32_NetworkManagement_IpHelper", # владелец порта старой версии
+  "Win32_Security", # CreateEventW для запуска с защитой профиля
   "Win32_Foundation",
   "Win32_System_IO",
   "Win32_System_JobObjects",         # общий Job: дети CEF умирают с главным

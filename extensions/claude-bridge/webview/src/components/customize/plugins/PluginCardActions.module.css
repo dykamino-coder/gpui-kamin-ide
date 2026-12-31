@@ -1,15 +1,22 @@
 .actions {
   display: flex;
   gap: 6px;
-  margin-top: 8px;
   flex-wrap: wrap;
-  border-top: 1px solid color-mix(in srgb, var(--bg-surface) 13%, transparent);
-  padding-top: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
-.outcome:not(:empty) {
-  margin-top: 6px;
+.actions > button:first-child { min-width: 7em; }
+.actions > button:nth-child(2) { min-width: 5em; }
+.settings { width: var(--space-7); height: var(--space-7); }
+
+.outcome {
   color: var(--text-secondary);
   font-size: var(--fs-xs);
   line-height: var(--lh-base);
+}
+
+@media (max-width: 520px) {
+  .actions { gap: 4px; }
 }

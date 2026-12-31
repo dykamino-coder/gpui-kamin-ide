@@ -18,7 +18,8 @@ body {
 button, input, textarea, select { font-family: inherit; }
 
 /* A thin line in a wider track, as the program draws its own. */
-::-webkit-scrollbar { width: 11px; height: 11px; }
+:root { --scrollbar-track-width: 11px; }
+::-webkit-scrollbar { width: var(--scrollbar-track-width); height: var(--scrollbar-track-width); }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
   background: var(--bg-surface);

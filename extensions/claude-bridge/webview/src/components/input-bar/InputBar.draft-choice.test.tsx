@@ -87,7 +87,7 @@ async function open() {
   await act(() =>
     render(
       <>
-        <DraftNotice problemsOnly />
+        <DraftNotice />
         <InputBar />
       </>,
       root,

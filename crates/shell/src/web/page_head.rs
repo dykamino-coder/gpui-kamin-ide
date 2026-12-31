@@ -2,9 +2,12 @@
 //! fills the whole panel; the program lays its tabs and buttons over the top of
 //! it and tells the page what they leave free.
 
+pub(crate) mod foot;
+
 use gpui::{Bounds, Pixels};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 #[derive(Clone, Default, PartialEq)]
 struct Head {
@@ -12,9 +15,22 @@ struct Head {
     taken: Option<[i32; 2]>,
     /// What the tab says after the name when another tab has the same name.
     folder: Option<String>,
+    console: bool,
 }
 
 static HEADS: LazyLock<Mutex<HashMap<String, Head>>> = LazyLock::new(Mutex::default);
+
+/// Since when the panel of a page waits for it.
+static WAITS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+
+/// The page goes on with the wait of its panel: one sign, from its first frame on.
+pub(crate) fn waits(view: &str, since: Option<Instant>) {
+    let mut waits = WAITS.lock().unwrap();
+    match since {
+        Some(since) => waits.insert(view.to_owned(), since),
+        None => waits.remove(view),
+    };
+}
 
 /// `free`: the part of the head for the page `view`, which stands in `panel`.
 pub(crate) fn place(view: &str, panel: Bounds<Pixels>, free: Bounds<Pixels>) {
@@ -28,6 +44,11 @@ pub(crate) fn place(view: &str, panel: Bounds<Pixels>, free: Bounds<Pixels>) {
 
 pub(crate) fn name_folder(view: &str, folder: Option<&str>) {
     change(view, |head| head.folder = folder.map(str::to_owned));
+}
+
+/// Только страница одного чата в видимой части холста рисует терминал.
+pub(crate) fn console(view: &str, on: bool) {
+    change(view, |head| head.console = on);
 }
 
 fn change(view: &str, to: impl FnOnce(&mut Head)) {
@@ -50,16 +71,28 @@ pub(crate) fn repeat(view: &str) {
     }
 }
 
-/// The style a document of `view` starts with.
+/// What a document of `view` starts with.
 pub(super) fn block(view: &str) -> String {
+    let since = WAITS.lock().unwrap().get(view).map(Instant::elapsed);
+    let waited = since.map_or_else(String::new, |waited| {
+        let ms = waited.as_millis();
+        format!("<script>window.__kaminWaited={ms};</script>")
+    });
     let head = HEADS.lock().unwrap().get(view).cloned();
+    let waited = if head.as_ref().is_some_and(|head| head.console) {
+        format!("{waited}<script>window.__kaminZenConsole=true;</script>")
+    } else {
+        waited
+    };
     let rules = head.map(|head| {
         let of = |(name, value)| format!("{name}:{value};");
         rules(&head).into_iter().map(of).collect::<String>()
     });
     match rules {
-        Some(rules) if !rules.is_empty() => format!("<style>:root{{{rules}}}</style>"),
-        _ => String::new(),
+        Some(rules) if !rules.is_empty() => {
+            format!("{waited}<style>:root{{{rules}}}</style>")
+        }
+        _ => waited,
     }
 }
 
@@ -95,6 +128,9 @@ fn tell(view: &str, head: &Head) {
         let value = serde_json::Value::from(value);
         set.push_str(&format!("s.setProperty('{name}',{value});"));
     }
+    // Стартовое значение и повтор после загрузки закрывают гонку с созданием CEF.
+    let on = head.console;
+    set.push_str(&format!("if(!!window.__kaminZenConsole!=={on}){{window.__kaminZenConsole={on};window.dispatchEvent(new Event('kamin-zen-console'));}}"));
     super::execute_script(
         view,
         &format!("{{const s=document.documentElement.style;{set}}}"),
@@ -114,6 +150,25 @@ mod tests {
             block("head-test"),
             "<style>:root{--kamin-head:56px;--kamin-head-left:130px;--kamin-head-right:50px;}</style>"
         );
+    }
+
+    #[test]
+    fn a_page_goes_on_with_the_wait_of_its_panel() {
+        let ago = Instant::now() - std::time::Duration::from_secs(2);
+        waits("wait-test", Some(ago));
+        let head = block("wait-test");
+        assert!(head.starts_with("<script>window.__kaminWaited=2"), "{head}");
+        waits("wait-test", None);
+        assert_eq!(block("wait-test"), "");
+    }
+
+    #[test]
+    fn console_is_local_to_a_visible_zen_page() {
+        console("zen-test", true);
+        assert!(block("zen-test").contains("__kaminZenConsole=true"));
+        assert_eq!(block("ordinary-test"), "");
+        console("zen-test", false);
+        assert_eq!(block("zen-test"), "");
     }
 
     #[test]

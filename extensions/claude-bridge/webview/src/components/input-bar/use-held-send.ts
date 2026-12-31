@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { AgentEngine } from '@kamin/bridge-contracts/types'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { rememberOriginal } from '../../lib/send-message'
@@ -24,12 +24,23 @@ export function sameDraft(a: WorkspaceDraft, b: WorkspaceDraft): boolean {
   })
 }
 
+// Enter is a decision the draft alone cannot restore. Track the mounted
+// composers that have one waiting, without making a second copy of the text.
+const waiting = new Set<object>()
+export const hasHeldSend = (): boolean => waiting.size > 0
+
 export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
   field: { current: HTMLTextAreaElement | null }, deliver: (steer: boolean, original: HeldSend) => void) {
   const [held, show] = useState<HeldSend | null>(null)
   // As of now, not as of the render: clearing a draft that is sent is no change of it.
   const live = useRef<HeldSend | null>(null)
-  const setHeld = (item: HeldSend | null) => { live.current = item; show(item) }
+  useLayoutEffect(() => () => { waiting.delete(live) }, [])
+  const setHeld = (item: HeldSend | null) => {
+    if (item) waiting.add(live)
+    else waiting.delete(live)
+    live.current = item
+    show(item)
+  }
   const attachments = pendingAttachments.value
   const engine = tabId ? chatEngine(tabId) : undefined
   const current = () => ({ text: field.current?.value ?? '', attachments: pendingAttachments.peek() })
@@ -58,7 +69,7 @@ export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
     const goes = chatEngine(held.tabId)
     if (held.engine && held.engine !== goes) {
       // The person's next pick takes it along; a refused one, or a move made elsewhere, does not.
-      if (engineSwitchByTab.peek().has(held.tabId)) return setHeld({ ...held, engine: goes })
+      if (engineSwitchByTab.peek().get(held.tabId)?.pickedHere) return setHeld({ ...held, engine: goes })
       return cancel('Message not sent: the chat is not on the engine it was written for. Your text stays in the input.')
     }
     if (gate === 'wait') {

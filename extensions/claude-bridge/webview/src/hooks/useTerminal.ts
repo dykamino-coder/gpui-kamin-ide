@@ -43,7 +43,7 @@ export interface TerminalRefs {
   hasOutput: boolean
 }
 
-export function useTerminal(tabId: string): TerminalRefs {
+export function useTerminal(tabId: string, zen = false, logOnly = false): TerminalRefs {
   const bridge = useBridge()
   // Preact useRef with explicit null initial value — cast to avoid undefined in type
   const containerRef = useRef<HTMLDivElement>(null) as { current: HTMLDivElement | null }
@@ -55,13 +55,14 @@ export function useTerminal(tabId: string): TerminalRefs {
     const container = containerRef.current
     if (!container || terminalRef.current) return
 
+    setHasOutput(false)
     const terminal = new Terminal({
       // Match KaminIDE's native terminal (TerminalSession): --font-mono @ 13px.
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
         || "var(--font-mono)",
       fontSize: 13,
       lineHeight: 1.2,
-      cursorBlink: true,
+      cursorBlink: !zen,
       cursorStyle: 'block',
       theme: buildTerminalTheme(),
       ...CONSOLE_OPTIONS,
@@ -117,14 +118,19 @@ export function useTerminal(tabId: string): TerminalRefs {
       if (stored) terminal.write(stored)
     } catch { /* malformed historical snapshot */ }
 
-    const disposeRenderer = enableTerminalRenderer(terminal)
+    // Все видимые чаты Zen вместе обходятся без контекстов WebGL.
+    const disposeRenderer = zen ? undefined : enableTerminalRenderer(terminal)
+    if (zen) terminal.attachCustomWheelEventHandler(() => terminal.buffer.active.baseY > 0)
     const leaveFont = followConsoleFont(terminal, document.fonts, () => {
       // A hidden console is fitted when it is shown.
       if (container.clientWidth > 0 && container.clientHeight > 0) fitAddon.fit()
     })
 
     // Forward terminal input to server. The terminal also answers the CLI by itself.
-    terminal.onData((data: string) => askHost(() => bridge.sendInput(tabId, data)))
+    terminal.onData((data: string) => {
+      if ((zen || logOnly) && (document.hidden || activeTabId.peek() !== tabId || (logOnly && data !== '\x03'))) return
+      askHost(() => bridge.sendInput(tabId, data))
+    })
 
     // Forward terminal resize to server
     const tellSize = (cols: number, rows: number): void => askHost(() => bridge.resize(tabId, cols, rows))
@@ -147,9 +153,9 @@ export function useTerminal(tabId: string): TerminalRefs {
 
     // One shared tick checkpoints only parsed writes. Snapshot payloads never
     // enter the UI state API or a multi-tab IPC serialization.
-    const snapshot = terminalSnapshots.attach(tabId, scrollback => serializeAddon.serialize({ scrollback }))
+    const snapshot = zen ? undefined : terminalSnapshots.attach(tabId, scrollback => serializeAddon.serialize({ scrollback }))
     const snapshotDirty = terminal.onWriteParsed(() => {
-      if (!terminalRegistry.get(tabId)?.needsClear) snapshot.markDirty()
+      if (!terminalRegistry.get(tabId)?.needsClear) snapshot?.markDirty()
     })
     terminalRef.current = terminal
     fitAddonRef.current = fitAddon
@@ -177,7 +183,7 @@ export function useTerminal(tabId: string): TerminalRefs {
 
     return () => {
       snapshotDirty.dispose()
-      snapshot.detach() // close invalidates the owner before this cleanup
+      snapshot?.detach() // close invalidates the owner before this cleanup
 
       try { firstOutput.dispose() } catch { /* already disposed */ }
       if (redrawTimer) clearTimeout(redrawTimer)
@@ -191,14 +197,14 @@ export function useTerminal(tabId: string): TerminalRefs {
       // immediately so a fast tab-recreate doesn't pile up zombie GL
       // contexts.
       leaveFont()
-      disposeRenderer()
+      disposeRenderer?.()
       disposeConsole()
       try { serializeAddon.dispose() } catch { /* ignore */ }
       terminal.dispose()
       terminalRef.current = null
       fitAddonRef.current = null
     }
-  }, [tabId])
+  }, [tabId, zen, logOnly])
 
   // Live theme switching — when the user toggles dark/light/system the CSS
   // variables on <html> change first, then this effect rebuilds the

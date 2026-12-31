@@ -39,7 +39,7 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     review: {
       ids: ['api:hooksListPendingPluginApprovals', 'invoke:hooks:list-pending-plugin-approvals',
         'api:hooksGetPluginApproval', 'invoke:hooks:get-plugin-approval', 'api:hooksSetPluginApproval', 'invoke:hooks:set-plugin-approval',
-        'api:hooksPluginApprovalUpload', 'invoke:hooks:plugin-approval-upload',
+        'api:hooksPluginApprovalUpload', 'invoke:hooks:plugin-approval-upload', 'api:hooksPutOffReview', 'invoke:hooks:put-off-review',
         'api:onPluginHooksReviewed', 'event:plugin-hooks:reviewed', 'api:pluginCompatibility', 'invoke:plugins:compatibility',
         'api:onPluginCompatibilityChanged', 'event:plugins:compatibility-changed'],
       assertion: 'The pending installed plugin and the opened project leave the review queue after their exact handler hashes are accepted; the kept compatibility report and the page are told about the plugin',
@@ -105,6 +105,8 @@ test('workspace hooks retain settings, execute locally and report rejected clear
     const item = pending.find(row => row.pluginId === pluginId)
     const hash = item.hooks[0].hash
     assert.ok(hash)
+    await call('hooksPutOffReview', pluginId, item.hooks.map(hook => hook.hash))
+    assert.deepEqual((await call('hooksListPendingPluginApprovals')).map(row => [row.pluginId, row.later]), [[pluginId, true]], 'it waits, and no page opens it')
     const report = await call('pluginCompatibility', { read: 'settled' })
     assert.deepEqual(report.state.waiting.map(row => row.pluginId), [pluginId])
     assert.deepEqual(await call('pluginCompatibility', { read: 'ready', version: report.version }), { version: report.version, unchanged: true })

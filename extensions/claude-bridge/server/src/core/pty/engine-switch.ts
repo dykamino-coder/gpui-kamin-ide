@@ -19,6 +19,7 @@ import { UnifiedLog } from '../conversation/unified-log'
 import { holdConversationSync } from './conversation-sync'
 import { engineDriver } from './engine-drivers'
 import { runEngineSwitch, type EngineSwitchResult } from './engine-switch-run'
+import { withConversationHandover } from './session-conversation-owner'
 import { holdConversationIdentity } from './session-conversation-identity'
 import { sessions } from './session-registry'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
@@ -125,16 +126,18 @@ export async function moveChat(
       return transcript
     }
     const folderSuffix = chat.cwd ? '-' + sanitizeDirName(chat.cwd) : ''
-    return await runEngineSwitch({
-      ...request,
-      source: from,
-      known,
-      nativeId,
-      sessionsDir: path.join(SESSIONS_BASE, tokenId + folderSuffix),
-      t0,
-      settle,
-      identity,
-    })
+    return await withConversationHandover(chat, () =>
+      runEngineSwitch({
+        ...request,
+        source: from,
+        known,
+        nativeId,
+        sessionsDir: path.join(SESSIONS_BASE, tokenId + folderSuffix),
+        t0,
+        settle,
+        identity,
+      }),
+    )
   } finally {
     identity.finish(null)
     if (stagedDir) UnifiedLog.removeDirectory(stagedDir)

@@ -5,6 +5,8 @@ import {
   GREP_RANGES,
   READ_LINES,
   READ_MEDIA,
+  MEDIA_URI,
+  MESSAGE_FILE_URI,
   READ_LINE_LENGTH,
   READ_LINE_LIMIT,
   READ_TEXT_BYTES,
@@ -31,7 +33,7 @@ const RELATIVE_PATHS = {
 export function readToolDescription(place?: string): string {
   const source = place ? ` from the filesystem of ${place}` : ''
   return `Read numbered text, Jupyter cells or PNG/JPEG/GIF/WebP${source} by absolute path or relative to the session working directory. PDF rendering is not implemented.
-Default ${READ_LINE_LIMIT} lines of at most ${READ_LINE_LENGTH} characters. For notebooks, offset/limit count source and output lines, images and 4096-character line fragments. Follow the returned offset to continue. Page with offset/limit up to ${READ_TEXT_BYTES / 1024} KiB formatted. For bridge-media:// (base64) or bridge-upload:// (UTF-8), page with byte_offset/byte_limit.`
+Default ${READ_LINE_LIMIT} lines of at most ${READ_LINE_LENGTH} characters. For notebooks, offset/limit count source and output lines, images and 4096-character line fragments. Follow the returned offset to continue. Page with offset/limit up to ${READ_TEXT_BYTES / 1024} KiB formatted. For ${MEDIA_URI} (base64) or ${MESSAGE_FILE_URI} (UTF-8), page with byte_offset/byte_limit.`
 }
 
 export const FILE_TOOLS = [

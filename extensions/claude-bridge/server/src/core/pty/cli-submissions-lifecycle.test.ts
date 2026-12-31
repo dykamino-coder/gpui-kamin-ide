@@ -49,6 +49,21 @@ afterEach(() => {
 })
 
 describe('submission queue wakeups', () => {
+  it('keeps a terminal command safe from restart until a fresh prompt follows Enter', () => {
+    const { queue, mod, frames } = fixture()
+    let back = true
+    Object.assign(mod, { promptWait: () => (back ? undefined : 'Waiting for the prompt') })
+    queue.submit('first', '/fake-note harbour')
+    back = false
+    vi.mocked(mod.submit).mock.calls[0]![3]!()
+    expect(frames.at(-1)).toMatchObject({ committed: true })
+    expect(queue.pending()).toBe(true)
+    back = true
+    expect(queue.pending()).toBe(false)
+    back = false
+    expect(queue.pending()).toBe(false)
+    queue.close()
+  })
   it('wakes nothing before the first message and after the last one is final', () => {
     const f = fixture()
     expect(vi.getTimerCount()).toBe(0)

@@ -93,13 +93,25 @@ pub(crate) fn render_modal(
                 .child(content)
                 .child(answers.pt(px(8.0))),
         );
+    frame("modal-scrim", sheet, !explicit_answer, move |w, cx| {
+        beside(w, cx)
+    })
+}
+
+/// Native questions and extension pages follow the same outside-click policy.
+pub(super) fn frame(
+    id: &'static str,
+    sheet: Sheet,
+    dismissible: bool,
+    beside: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     // Both ends of the click are beside the dialog: a press that slides into it
     // or out of it closes nothing.
     div()
-        .id("modal-scrim")
+        .id(id)
         .absolute()
         .inset_0()
-        .when(!explicit_answer, |scrim| {
+        .when(dismissible, |scrim| {
             scrim.on_click(move |_, window, cx| beside(window, cx))
         })
         .child(sheet)

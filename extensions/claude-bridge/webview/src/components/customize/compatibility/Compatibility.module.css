@@ -1,7 +1,7 @@
 .card {
   container-type: inline-size;
   padding: 10px 14px;
-  background: var(--bg-mantle);
+  background: var(--bg-raised);
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
 }

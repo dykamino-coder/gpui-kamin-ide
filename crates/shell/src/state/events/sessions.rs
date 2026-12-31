@@ -2,6 +2,7 @@
 use crate::host_link::ShellEvent;
 use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
+mod choice;
 mod retry;
 mod snapshot;
 
@@ -49,17 +50,16 @@ impl RootView {
                 if self.zen_shown() {
                     self.zen_front(&id);
                 } else if prev.as_ref().is_some_and(|pv| *pv != id) {
-                    self.chat_cover = Some((std::time::Instant::now(), None));
+                    self.chat_comes(&id);
+                } else {
+                    self.chat_again(prev.is_none(), &id);
                 }
                 if let Some(snap) = self.sessions.as_mut() {
                     snap.active_session_id = Some(id.clone());
                 }
                 self.sync_editor_owner(cx);
-                eprintln!(
-                    "[switch] activate {} t+{:.2}s",
-                    &id[..8.min(id.len())],
-                    crate::host_link::t0().elapsed().as_secs_f32()
-                );
+                let at = crate::host_link::t0().elapsed().as_secs_f32();
+                eprintln!("[switch] activate {} t+{at:.2}s", &id[..8.min(id.len())]);
                 // The chat that is chosen already answers nothing new.
                 self.cover_expect_fresh |= is_closed || prev.as_ref() != Some(&id);
                 self.reset_cover_retry();
@@ -84,11 +84,13 @@ impl RootView {
                     }
                     self.sync_editor_owner(cx);
                     self.switching_to = None;
-                    self.chat_cover = None;
+                    self.chat_stays_away();
                     self.cover_target = None;
                     self.pending_view_resolve = false;
                 }
+                self.ask_for_chat();
             }
+            ShellEvent::Chosen(press) => crate::web::held::decided(press),
             // Повтор из ошибки шторки: заново вызвать подтверждение, а не
             // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
             ShellEvent::RetryChatSwitch => self.retry_chat_switch(cx),
@@ -100,9 +102,7 @@ impl RootView {
                     return;
                 }
                 self.cover_expect_fresh = false;
-                if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
-                    *cleared = Some(std::time::Instant::now());
-                }
+                self.chat_is_there();
             }
             ShellEvent::OpenSessionMenu(data, x, y) => {
                 self.session_menu = Some(crate::ui::context_menu::SessionMenu { data, x, y });
@@ -187,7 +187,11 @@ impl RootView {
                     cd.over = Some(id);
                 }
             }
-            ShellEvent::PressReleased => self.release_press(),
+            ShellEvent::PressReleased => {
+                if let Some(id) = self.release_press() {
+                    self.apply_sessions(ShellEvent::ActivateSession(id), cx);
+                }
+            }
             ShellEvent::HoverPill {
                 id,
                 source,

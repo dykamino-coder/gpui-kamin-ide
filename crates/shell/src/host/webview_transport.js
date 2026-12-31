@@ -2,6 +2,14 @@
 (function () {
   var s=window.__kaminInitialState,n=0,d=window.__kaminDocument,V=__VIEW__;
   var target=window.__kaminTarget,serial=0,out=[],outBytes=0,sending=false,failed=false,failedReason='';
+  // Give the page the first chance to handle Escape, including a nested menu.
+  if(target && target.modal)window.addEventListener('keydown',function(e){
+    if(e.key!=='Escape'||e.repeat)return;
+    setTimeout(function(){
+      fetch('/__ipc',{method:'POST',body:JSON.stringify({__view:V,__kaminEscape:e.defaultPrevented,
+        owner:target.owner,document:target.document})}).catch(function(){});
+    },0);
+  },true);
   // Includes base64 attachments and their envelope; native uses the same ceiling.
   var LIMIT=33554432,COUNT=512,BYTES=67108864;
   function size(v){return new TextEncoder().encode(v).length}
@@ -49,8 +57,8 @@
     setTimeout(again,200); // a page that is being replaced is gone before this
   }
   // Nothing says why a request of the page failed; the shell is asked.
-  function alive(){
-    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminAlive:true,__view:V,document:d})})
+  function alive(resumed){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminAlive:true,__kaminResumed:resumed,__view:V,document:d})})
       .then(function(r){return r.text()}).then(function(status){if(status==='cancelled')cancelled()}).catch(function(){});
   }
   // The person was typing when the page loaded itself again: the keys of the
@@ -150,10 +158,16 @@
   var pending=null,busy=false,retry=null,sealed=null,stateJson=JSON.stringify(s);
   // Seal on the renderer thread before native may replace the document. This bypasses
   // an outstanding state POST; its higher sequence makes that older POST harmless.
-  window.__kaminHandoff=function(token){
+  window.__kaminHandoff=function(token,evict){
+    // A cache eviction can wait. Leave the page live if its last edit or
+    // reading place cannot be put away. A silent handoff retains the renderer.
+    if(evict && sealed===null && window.__kaminCanSuspend){
+      leaving();
+      if(!window.__kaminCanSuspend())return;
+    }
     // A lost final POST is asked for again: the same sealed snapshot, never another.
     if(sealed!==null&&sealed!==token)return;
-    if(sealed===null){sealed=token;++n;leaving()}
+    if(sealed===null){sealed=token;++n;if(!evict||!window.__kaminCanSuspend)leaving()}
     if(retry){clearTimeout(retry);retry=null}
     var body=JSON.stringify({token:token,document:d,sequence:n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
     fetch('/__handoff',{method:'POST',body:body}).catch(function(e){console.error('KaminIDE state handoff failed',e)});
@@ -188,8 +202,15 @@
   window.acquireVsCodeApi=function(){return api};
   // Many chats stand on one canvas: they open together, and one with nothing to
   // scroll gives the wheel back.
+  // How high the part for writing is: a note of the program keeps clear of it.
+  window.__kaminFoot=function(px){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminFoot:px,__view:V,document:d})}).catch(function(){});
+  };
   if(V.indexOf('claudeBridgeChat.')===0)window.__kaminStands=function(){
     fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminStands:true,__view:V,document:d})}).catch(function(){});
+  };
+  if(V.indexOf('claudeBridgeChat.')===0)window.__kaminShowConsoles=function(){
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminShowConsoles:true,__view:V,document:d})}).catch(function(){});
   };
   if(V.indexOf('claudeBridgeChat.')===0)window.addEventListener('wheel',function(e){
     if(e.defaultPrevented||e.ctrlKey||!e.deltaY)return;
@@ -221,6 +242,16 @@
     // Once reverse delivery has failed, reject BEFORE any extension listener can run.
     // An action dispatched before failure may have an uncertain ACK; it is never replayed here.
     if(failed)return;
+    // Only the shell places this envelope on the ordered pull lane. Keep
+    // the renderer epoch and outgoing serial. Only host posts start at one.
+    if(e.resumeChat===true){
+      if(target&&e.owner===target.owner&&e.document!==target.document){
+        target=window.__kaminTarget={owner:e.owner,document:e.document};delivered=0;
+        window.dispatchEvent(new Event('kamin-host-replaced'));
+      }
+      if(matches(e))alive(e.document);
+      return;
+    }
     if(!matches(e)){ack(e,false);return}
     // An envelope is dispatched at most once per document; a repeat is only
     // confirmed. The host numbers its posts increasingly for a document's life.
@@ -237,8 +268,14 @@
     if(failed)return;
     for(var i=0;i<batch.length;i++){
       var e=batch[i];
-      if(!matches(e)){ack(e,false);continue}
       if(ready){D(e)}else{
+        if(e.resumeChat===true&&target&&e.owner===target.owner){
+          // Keep one control slot even at capacity. A repeated marker can
+          // already be waiting for DOM readiness with newer posts behind it.
+          if(q.some(function(item){return item.resumeChat===true&&item.document===e.document}))continue;
+          for(var j=0;j<q.length;j++)if(q[j].resumeChat!==true)ack(q[j],false);
+          q=[e];qBytes=0;continue;
+        }
         var bytes=size(JSON.stringify(e));
         if(q.length>=COUNT||qBytes+bytes>BYTES){ack(e,false)}else{q.push(e);qBytes+=bytes}
       }

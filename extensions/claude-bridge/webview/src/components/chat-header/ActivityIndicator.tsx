@@ -1,9 +1,11 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { WaitingMark } from '../common/WaitingMark'
 import styles from './ActivityIndicator.module.css'
 
 interface ActivityIndicatorProps {
   visible: boolean
+  waiting?: boolean
   text: string
   thinking?: string
   /** Spinner highlight colour — defaults to the global `--accent-primary`,
@@ -50,7 +52,7 @@ function useLiveText(rawText: string, visible: boolean): string {
   return a.rawText.replace(/\(\d+s/, `(${elapsed}s`)
 }
 
-export function ActivityIndicator({ visible, text, thinking, color }: ActivityIndicatorProps): JSX.Element | null {
+export function ActivityIndicator({ visible, text, thinking, color, waiting }: ActivityIndicatorProps): JSX.Element | null {
   const label = /^[\s.·…✢✳✶✻✽]*$/.test(text) ? '' : text.trim()
   const preview = thinking ? truncateThinking(thinking) : ''
   // Working can arrive before the first tool or between two status updates.
@@ -63,9 +65,9 @@ export function ActivityIndicator({ visible, text, thinking, color }: ActivityIn
   const spinnerStyle = color ? `color:${color}` : undefined
   return (
     <span class={styles.indicator} role="status">
-      <span class={styles.spinner} style={spinnerStyle} aria-hidden="true">
+      {waiting ? <WaitingMark /> : <span class={styles.spinner} style={spinnerStyle} aria-hidden="true">
         <i /><i /><i />
-      </span>
+      </span>}
       {liveText && <span class={styles.text}>{liveText}</span>}
       {preview && <span class={styles.thinking} aria-hidden="true" data-tooltip={thinking}>{liveText && '· '}{preview}</span>}
     </span>

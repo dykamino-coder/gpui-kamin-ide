@@ -5,6 +5,7 @@ import { commitSteps, recoverSteps } from './antigravity-step-commit'
 import { requireEmptyProjection } from './antigravity-projection-repair'
 import { present } from '../utils/file-state'
 import fs from 'node:fs'
+import { appendRecord } from '../conversation/journal-record'
 import path from 'node:path'
 import { hash } from 'node:crypto'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '@kamin/bridge-contracts/engine-accounting'
@@ -104,10 +105,8 @@ export abstract class AntigravityProjectionLog {
   }
 
   private append(entry: AntigravityEntry): void {
-    const encoded = `${JSON.stringify(entry)}\n`
     try {
-      fs.appendFileSync(this.output, encoded)
-      this.cursor.output += Buffer.byteLength(encoded)
+      this.cursor.output += appendRecord(this.output, entry)
       this.saveCursor()
     } catch (error) {
       this.reload = true

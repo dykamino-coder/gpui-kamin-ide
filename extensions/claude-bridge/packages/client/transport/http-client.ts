@@ -12,6 +12,8 @@ export interface BridgeHttpOptions {
   /** Bodies read by request() and serverFetch() are refused past this size. */
   maxBytes?: number
   fetch?: HttpFetch
+  /** Opt in to streamed string uploads on runtimes accepting async iterables (Node). */
+  encodeUpload?: (text: string) => Uint8Array
   /** The bearer token of every route the call does not authorize itself (a signed-in dashboard). */
   bearer?: () => string | null | undefined
   /** The deadline of a call that names none (default 8 s). */
@@ -58,7 +60,7 @@ export class HttpClient {
   constructor(origin: string, private readonly token?: string, private readonly options: BridgeHttpOptions = {}) {
     this.base = new URL(origin)
     if (!['http:', 'https:'].includes(this.base.protocol) || this.base.username || this.base.password) throw new Error('Invalid Bridge HTTP origin')
-    this.fetch = options.fetch ?? runtimeFetch()
+    this.fetch = options.fetch ?? runtimeFetch(options.encodeUpload)
   }
 
   /** The absolute URL of `route`. */
@@ -95,7 +97,7 @@ export class HttpClient {
         signal: limit.signal,
         ...(redirect ? { redirect } : {}),
         ...(this.options.session ? { credentials: 'same-origin', cache: 'no-store' } : {}),
-      })
+      }, limit.progress)
       // A server without the header (1.0.182, the workspace host) speaks wire 1;
       // a host's own fetch may answer without headers at all.
       const echoed = response.headers?.get?.(WIRE_HEADER) ?? null

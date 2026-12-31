@@ -20,6 +20,7 @@ export type PluginCheck = (change: PluginChange) => Promise<void>
 
 export interface PluginInstall {
   source: string
+  folders?: string[]
   marketplace: string
   name?: string
   version?: string
@@ -44,7 +45,7 @@ export function publishPlugin(input: PluginInstall) {
   const { source, marketplace, preserveEnabled, update, refuse, unlessSame } = input
   return changePlugins(async data => {
     const found = update ?? findPluginManifest(source)
-    if (!found && marketplaceFiles(source).length) {
+    if (!found && !input.folders && marketplaceFiles(source).length) {
       throw new Error('This folder is a marketplace. Use "Add Marketplace" and select a plugin.')
     }
     // Throws for a manifest that is there and cannot be read.
@@ -74,7 +75,7 @@ export function publishPlugin(input: PluginInstall) {
     const activate = (preserveEnabled ? data.enabled[key] : undefined)
       ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest)
     if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
-    const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision, repository: input.repository })
+    const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision, repository: input.repository, folders: input.folders })
     await input.check?.({ data, key, dependencies })
     await data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
     return { data, dependencies, cacheDir, key, pluginName, version }

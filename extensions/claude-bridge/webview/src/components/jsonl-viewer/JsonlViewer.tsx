@@ -1,5 +1,6 @@
+import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { renderCommitted } from '../../lib/chat-perf'
 import { firstScreenShown } from '../../lib/first-screen'
@@ -8,13 +9,13 @@ import { compactingTabs } from '../../signals/compaction'
 import { generatingImages } from '../../signals/image-generation'
 import { archivedRange, getJsonlGeneration, getJsonlStructureVersion, getJsonlEntries } from '../../signals/jsonl'
 import { replayProgressByTab } from '../../signals/replay-progress'
-import { completedReplays } from '../../signals/tab-load'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
 import { activeResumeMissing, activeTabId, tabs } from '../../signals/tabs'
 import { showSystemLines } from '../../signals/turn-steps'
 import { chatAtBottom, tabWorking } from '../../signals/ui'
 import { EmptyState } from '../ui/EmptyState'
+import { archiveEdge, ArchiveEdge } from './archive-rows'
 import { ArchivePages } from './ArchivePages'
 import { chatRows, liveActivity } from './chat-rows'
 import { CompactionProgress } from './CompactionProgress'
@@ -39,6 +40,9 @@ import { useFilledViewport } from './useFilledViewport'
 import { useNearRows } from './useNearRows'
 import { pageRange, useOlderPages } from './useOlderPages'
 import { useRestingTail } from './useRestingTail'
+import { openingTabs } from '../../signals/tab-load'
+import { FeedFrame, QuietWait, useOldFrame } from './open-frame'
+import { railState } from './rail-groups'
 import { useShownChat } from './useShownChat'
 import { MissedRows } from './MissedRows'
 import styles from './JsonlViewer.module.css'
@@ -53,6 +57,7 @@ export function JsonlViewer(): JSX.Element {
   const bridge = useBridge()
   const currentTabId = activeTabId.value
   const missing = activeResumeMissing.value
+  const edge = useMemo(archiveEdge, [currentTabId])
   const rows = useRowWindow()
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
@@ -62,7 +67,8 @@ export function JsonlViewer(): JSX.Element {
   // inputs stay the same keeps the closures of an old render. So no closure of
   // this component may use a list of rows: it would hold the whole history the
   // reader once scrolled through (INC-2026-0177).
-  const currentEntries = currentTabId ? getJsonlEntries(currentTabId) : []
+  const opening = !!currentTabId && openingTabs.value.has(currentTabId)
+  const currentEntries = currentTabId && !opening ? getJsonlEntries(currentTabId) : NO_ROWS
   const held = currentEntries.length
   // While the first rows are prepared behind the cover, the screen has none.
   const first = useFirstRows(currentTabId, held)
@@ -90,7 +96,7 @@ export function JsonlViewer(): JSX.Element {
     (shownRange == null ? 'live' : 'archived:' + shownRange.fromTs + ':' + shownRange.toTs) +
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
-  const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, onScreen, onNearTop, shownSegment)
+  const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, onScreen, onNearTop, shownSegment, older.drag)
   useRestingTail({
     tab: currentTabId, atBottom, held, drawn: rows.cap, delay: CAP_SHRINK_DELAY_MS, container: containerRef,
     busy: () => older.loading() || rows.growing.current,
@@ -112,16 +118,18 @@ export function JsonlViewer(): JSX.Element {
   }, [rows.cap])
   useWindowOfTab(rows, currentTabId, held > 0)
   useEffect(() => rowCacheRef.current.clear(), [currentTabId])
-  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation)
+  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation, opening || first.preparing)
 
   // Keep live receipts and chain filtering scoped to their own segment.
   const segs = compactSegments.value
   const segIdx = activeSegmentIdx.value
-  const structureVersion = currentTabId ? getJsonlStructureVersion(currentTabId) : 0
+  // A partial replay must not cache an empty model under the incoming
+  // transcript's real version.
+  const structureVersion = opening ? -1 : currentTabId ? getJsonlStructureVersion(currentTabId) : 0
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
   const liveSegment = !!currentTabId && !segment && segIdx >= segs.length - 1
-  const showActivity = liveSegment && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
+  const showActivity = liveSegment && canShowTurnActivity.value && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
   const working = showActivity && !!tabWorking.value.get(currentTabId)
   const display = displayRows(
     model, currentEntries, receipts, working, { ...turnBoundaryContext(currentTabId), showSystemLines: showSystemLines.value }, displayRef.current,
@@ -137,17 +145,24 @@ export function JsonlViewer(): JSX.Element {
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
   const load = historyLoad(bridge, currentTabId, setReplayingTab)
-  const loadingUnderway = replayPct !== undefined || replayingTab === currentTabId
+  const loadingUnderway = opening || replayPct !== undefined || replayingTab === currentTabId
   // A chat can end with hundreds of rows that draw nothing (a mode, a queue
   // operation). It is not empty while the older ones are still being read.
   const unread = !missing && timeline.rows.length === 0 && older.above()
-  const empty = (onScreen.length === 0 || unread) && !hasPending
+  // A receipt arriving between two frames belongs with the finished
+  // history. It must not replace the old screen on its own.
+  const empty = opening || first.preparing || ((onScreen.length === 0 || unread) && !hasPending)
   // ONE loading rule: the cover shows only when there is NOTHING to paint. Rows
   // held here or in the disk mirror always win, and the network replay tops them
   // up silently: a painted conversation is never hidden behind a loader again.
-  const showCover = empty && !missing && (loadingUnderway || first.preparing || (unread && !load.reason))
+  const showCover = empty && !missing && !load.reason && (loadingUnderway || first.preparing || unread)
   first.note(showCover, timeline.rows, viewport)
-  const silentTopUpPct = held > 0 ? replayPct : undefined
+  const hold = useOldFrame(currentTabId, !empty, showCover)
+  // The controls switch immediately. Until the rows switch too, keep
+  // their original width so the old answer does not rewrap for a frame.
+  const railSpace = useRef(false)
+  if (!hold) railSpace.current = railState.value === 'marks'
+  const silentTopUpPct = !empty ? replayPct : undefined
   // A stuck cover is read from outside through the shell's wvjs probe.
   window.__coverDiag = {
     showCover,
@@ -176,8 +191,7 @@ export function JsonlViewer(): JSX.Element {
   } else {
     rows.hidden.current = rows.drawn.current = 0 // not those of the chat before
     if (!missing && (showCover || (currentTabId && load.reason))) {
-      list.push(<HistoryLoadState key={currentTabId ?? ''} tabId={currentTabId} pct={replayPct} calm={!!currentTabId && completedReplays.has(currentTabId)}
-        reason={showCover ? undefined : load.reason} kind={load.kind} onAction={load.retry} />)
+      list.push(<HistoryLoadState key={currentTabId ?? ''} tabId={currentTabId} pct={replayPct} reason={showCover ? undefined : load.reason} kind={load.kind} onAction={load.retry} />)
     } else if (!missing) list.push(<EmptyState key="empty" title="No messages yet." />)
     if (showActivity) list.push(liveActivity(currentTabId, model, timeline.endOf))
   }
@@ -194,20 +208,24 @@ export function JsonlViewer(): JSX.Element {
           />
         </div>
       )}
-      <div ref={containerRef} class={styles.container}>
-        {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
-          <HistoryPageStatus {...older.status} older />
-        )}
-        {older.deep && (
-          <ArchivePages key={older.deep.before} tab={older.deep.tab} before={older.deep.before} range={pageRange(segment)} />
-        )}
-        {list}
-        <ImageProgress tabId={currentTabId} />
-        <CompactionProgress tabId={currentTabId} />
-        {/* Room to scroll past the last message: its edge is not pinned to the input bar. */}
-        <div aria-hidden="true" style="height:20px;flex-shrink:0" />
-        {liveSegment && <MissedRows tabId={currentTabId} />}
-      </div>
+      <ArchiveEdge.Provider value={edge}>
+        {hold && <QuietWait />}
+        <div ref={containerRef} class={styles.container} inert={hold} data-rail-space={railSpace.current || undefined}>
+          <FeedFrame hold={hold}>
+            {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
+              <HistoryPageStatus {...older.status} older />
+            )}
+            {older.deep && (
+              <ArchivePages resident={timeline.rows[0]} key={older.deep.before} tab={older.deep.tab} before={older.deep.before} range={pageRange(segment)} />
+            )}
+            {list}
+            <ImageProgress tabId={currentTabId} />
+            <CompactionProgress tabId={currentTabId} />
+            <div aria-hidden="true" class={styles.tail} />
+            {liveSegment && <MissedRows tabId={currentTabId} />}
+          </FeedFrame>
+        </div>
+      </ArchiveEdge.Provider>
     </>
   )
 }

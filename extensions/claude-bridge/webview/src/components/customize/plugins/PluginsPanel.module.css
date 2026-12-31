@@ -1,6 +1,7 @@
 .panel {
   display: flex;
   flex-direction: column;
+  position: relative;
   height: 100%;
   overflow: hidden;
 }
@@ -65,17 +66,19 @@
   border-left: 1px solid var(--line);
 }
 
-/* Non-blocking background-refresh bar (cache already shown; content stays live). */
+/* The cards are shown already; the bar stands in the free space under the last
+   one, so that they stay where they are. */
 .bgBar {
-  position: relative;
+  position: absolute;
+  inset: auto 24px 1px;
+  animation: bg-bar var(--motion-normal) var(--quiet) both;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 22px;
-  margin: 0 0 6px;
   padding: 0 10px;
   border-radius: var(--radius-sm, 6px);
-  background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
+  background: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-surface));
   overflow: hidden;
 }
 .bgBarFill, .bgBarWait {
@@ -103,3 +106,11 @@
   text-overflow: ellipsis;
 }
 .bgBarLabel > i { font-size: 13px; }
+
+@keyframes bg-bar {
+  from { opacity: 0; }
+}
+
+@media (max-width: 520px) {
+  .topSection { padding-inline: 12px; }
+}

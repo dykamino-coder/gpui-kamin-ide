@@ -1,4 +1,4 @@
-use super::*;
+use super::{query::Query, *};
 use kamin_ws::{HostReply, RpcFrame};
 use std::{net::TcpListener, time::Duration};
 

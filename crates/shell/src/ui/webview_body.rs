@@ -44,8 +44,8 @@ pub fn webview_body_dyn(
     alive: bool,
     has_html: bool,
     placeholder: (&'static str, crate::ui::panel_placeholder::SlotIcon),
-    // Ожидание resolve: (секунды, попытка, бюджет исчерпан). None = вью жив.
-    load: Option<(u64, u32, bool)>,
+    // Ожидание resolve: (сколько, попытка, бюджет исчерпан). None = вью жив.
+    load: Option<(std::time::Duration, u32, bool)>,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &'static Palette,
 ) -> AnyElement {
@@ -77,12 +77,12 @@ pub fn webview_body_dyn(
     // Оригинал (`ContributedContainerBody.tsx:87,139`) показывает скелет, пока
     // НЕТ html; случай «alive, но html ещё не пришёл» падал в плейсхолдер
     // ПУСТОГО слота
-    let load = load.or(if has_html { None } else { Some((0, 0, false)) });
-    if let Some((secs, tries, exhausted)) = load {
+    let load = load.or((!has_html).then_some((std::time::Duration::ZERO, 0, false)));
+    if let Some((waited, tries, exhausted)) = load {
         let body = if exhausted {
             crate::ui::webview_skeleton::load_error(&id, tx, p)
         } else {
-            crate::ui::webview_skeleton::skeleton(secs, tries, p)
+            crate::ui::webview_skeleton::skeleton(&id, waited, tries, p)
         };
         return div().relative().size_full().child(body).into_any_element();
     }

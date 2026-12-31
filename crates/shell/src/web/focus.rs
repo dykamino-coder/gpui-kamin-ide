@@ -8,6 +8,11 @@
 //! теряет фокус и каретка останавливается, вернулось — фокус возвращается тому
 //! же вью.
 
+pub(crate) mod held;
+mod window;
+
+pub(crate) use window::{give_back_keys, own_keys, own_text};
+
 use std::sync::Mutex;
 
 /// Владелец сохраняется при деактивации; эффективный фокус зависит от окна.
@@ -40,6 +45,10 @@ static FOCUSED: Mutex<FocusState> = Mutex::new(FocusState {
     owner: None,
     active: false,
 });
+
+pub(super) fn owner() -> Option<String> {
+    FOCUSED.lock().ok()?.owner.clone()
+}
 
 /// Новый браузер наследует состояние окна, даже если пропустил deactivate.
 pub(crate) fn owns_focus(id: &str) -> bool {

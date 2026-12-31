@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { entryIsVisible, groupChatSegment } from '@kamin/bridge-client/chat-view'
+import { HistoryImage } from './HistoryImage'
 import { AssistantEntry } from './AssistantEntry'
 import { UserEntry } from './UserEntry'
 import { splitUploads, UploadImage } from './UploadImage'
@@ -14,6 +15,26 @@ const file = 'C:\\Client\\bridge-upload-' + 'a'.repeat(64) + '\\payload\\my imag
 afterEach(() => {
   act(() => render(null, root))
   vi.unstubAllGlobals()
+})
+
+it('reserves the inline thumbnail from the first render through decode and eviction', () => {
+  let visible!: (near: boolean) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private notify: (entries: unknown[]) => void) {}
+    observe(target: Element) {
+      visible = isIntersecting => this.notify([{ target, isIntersecting, boundingClientRect: { width: 98, height: 42 } }])
+    }
+    unobserve() {}
+    disconnect() {}
+  })
+  act(() => render(<HistoryImage src={src} alt="Chat image" />, root))
+  const slot = root.querySelector('.inline-thumbnail')!
+  expect(slot.textContent).toBe('')
+  act(() => visible(true))
+  expect(slot.querySelector('img')?.src).toBe(src)
+  act(() => visible(false))
+  expect(slot.querySelector('img')).toBeNull()
+  expect(slot.getAttribute('style')).toBeFalsy()
 })
 
 it('restores a thumbnail from a sent upload when reopening history, never an arbitrary path', async () => {

@@ -1,3 +1,4 @@
+import { batch, effect, signal } from '@preact/signals'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 
@@ -14,7 +15,7 @@ function setup(enabled = true) {
     onHostMessage(fn) { receive = fn; return () => {} },
     onDisconnect(fn) { disconnect = fn; return () => {} },
   }, { addEventListener(name: string, fn: typeof hide) { if (name === 'pagehide') hide = fn } } as unknown as Window,
-  undefined, enabled)
+  undefined, enabled ? batch : undefined)
   transport.sub('jsonl-entries', (id, rows) => seen.push(id + ':' + (rows as string[])[0]))
   transport.sub('jsonl-status', () => seen.push('end'))
   const push = (value: number, id = 'a', length = 150) => receive({
@@ -77,4 +78,16 @@ it('preserves synchronous delivery for standalone clients', () => {
   push(1)
   push(2)
   expect(seen).toEqual(['a:1', 'a:2'])
+})
+
+it('delivers each frame in order but runs dependent work once per burst', () => {
+  const { transport, push, seen } = setup()
+  const last = signal(0)
+  const observed: number[] = []
+  const stop = effect(() => { observed.push(last.value) })
+  transport.sub('jsonl-entries', (_, rows) => { last.value = (rows as number[])[0]! })
+  for (let n = 1; n <= 7; n++) push(n)
+  expect(seen).toEqual(['a:1', 'a:2', 'a:3', 'a:4', 'a:5', 'a:6', 'a:7'])
+  expect(observed).toEqual([0, 1, 7])
+  stop()
 })

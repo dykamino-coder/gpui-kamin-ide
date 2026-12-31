@@ -39,7 +39,7 @@ it.each(ENGINES)(
     // The person changed the level while the chat ran, and closed it again.
     const again = await connect()
     again.send({ type: 'session:resume', ...common, engine, conversationId, noSpawnOnNotFound: true })
-    await again.next((f) => f.type === 'session:created')
+    expect(await again.next((f) => f.type === 'session:created')).toMatchObject({ engine })
     const from = again.frames.length
     again.send({ type: 'session:change-effort', effort: 'high' })
     await again.next(
@@ -69,6 +69,7 @@ it.each(ENGINES)(
     const again = await connect()
     again.send({ type: 'session:resume', ...common, engine, conversationId, noSpawnOnNotFound: true })
     expect(await again.next((f) => f.type === 'session:created', 20_000)).toMatchObject({
+      engine,
       model: START[engine].model,
       effort: 'low',
     })

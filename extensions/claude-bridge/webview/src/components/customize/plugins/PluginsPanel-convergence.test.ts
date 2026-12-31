@@ -14,7 +14,7 @@ vi.mock('./PluginsTabs', () => ({PluginsTabs:() => null}))
 vi.mock('./MarketplaceRow', () => ({MarketplaceRow:() => null}))
 vi.mock('./MarketplaceCloneForm', () => ({MarketplaceCloneForm:() => null}))
 vi.mock('./PluginsGrid', () => ({PluginsGrid:() => null}))
-vi.mock('./plugins-cache', () => ({readPluginsCache:() => [{name:'synthetic',marketplace:'fixture',version:'1.0.0'}],writePluginsCache:fixture.write}))
+vi.mock('./plugins-cache', () => ({invalidatePlugins:vi.fn(),readPluginsCache:() => [{name:'synthetic',marketplace:'fixture',version:'1.0.0'}],writePluginsCache:fixture.write}))
 const bridge = {
  onPluginsBrowseProgress: () => () => {},
  onMarketplaceUpdated: (cb:any) => {fixture.onUpdated=cb;return fixture.off},

@@ -39,6 +39,8 @@ pub const VIEWPORT_MIN_FLOOR_W: f32 = 500.0;
 pub const VIEWPORT_MIN_FLOOR_H: f32 = 400.0;
 /// The names of chats are readable from this width of the sidebar on.
 pub const SIDEBAR_MIN_WIDTH: f32 = 200.0;
+/// A shorter wait is not announced: its sign would only flash.
+pub const WAIT_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
 /// `RESIZE_SETTLE_MS` — адаптер реагирует на УСТОЯВШИЙСЯ размер окна.
 pub const RESIZE_SETTLE: std::time::Duration = std::time::Duration::from_millis(80);
 

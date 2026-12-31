@@ -17,13 +17,15 @@ const STYLE = `
 @keyframes kamin-sweep { 0% { transform:translateX(-100%) } 100% { transform:translateX(100%) } }
 `
 
-export function LoadingCue({ title, sub, pct, compact, children }: {
+export function LoadingCue({ title, sub, pct, compact, age = 0, children }: {
   title: string
   sub?: string
   /** Determinate progress 0-100; omitted = indeterminate running bar. */
   pct?: number
   /** Smaller brand mark for tight surfaces (console overlay). */
   compact?: boolean
+  /** How long the wait lasts already, ms: the bar goes on from there. */
+  age?: number
   children?: ComponentChildren
 }): JSX.Element {
   return (
@@ -37,7 +39,7 @@ export function LoadingCue({ title, sub, pct, compact, children }: {
         {pct !== undefined ? (
           <div style={`width:${String(pct)}%;height:100%;background:var(--accent-primary);transition:width var(--transition-normal)`} />
         ) : (
-          <div style="width:100%;height:100%;background:linear-gradient(90deg, transparent, var(--accent-primary), transparent);animation:kamin-sweep var(--motion-spin) steps(12) infinite" />
+          <div style={`width:100%;height:100%;background:linear-gradient(90deg, transparent, var(--accent-primary), transparent);animation:kamin-sweep var(--motion-spin) steps(12) ${-age}ms infinite`} />
         )}
       </div>
       {sub && (

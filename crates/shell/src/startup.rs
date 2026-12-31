@@ -3,11 +3,17 @@
 use crate::{actions, assets, theme_sync};
 
 mod ahead;
+mod events;
 mod gpu;
+pub(crate) mod waiting;
 pub use ahead::begin as begin_ahead;
+pub use events::{before_the_first_frame, before_the_window, take};
 pub use gpu::run;
 #[cfg(windows)]
 pub use gpu::window_adapter_luid;
+
+/// The font of the interface.
+static GEIST: &[u8] = include_bytes!("../assets/fonts/Geist-Variable.ttf");
 
 // Шелл не зависит от HTML-движка: окружение читает собственный host запуска.
 #[allow(
@@ -36,6 +42,8 @@ fn instrumentation() -> gpui::InstrumentationConfig {
 #[allow(clippy::print_stdout, reason = "startup reports loaded icon fonts")]
 pub fn configure(cx: &mut gpui::App) {
     crate::interface_size::start();
+    crate::ui::icon::prepare_mark(cx);
+    crate::shutdown::tell_what_was_not_saved();
     // Prefer ClearType. GPUI checks whether each target can blend LCD coverage.
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Subpixel);
     // Шрифты вложены в бинарь.
@@ -43,9 +51,7 @@ pub fn configure(cx: &mut gpui::App) {
     // (апстрим: family «96pt ExtraBold», STAT-синтез — см. память).
     cx.text_system()
         .add_fonts(vec![
-            std::borrow::Cow::Borrowed(
-                include_bytes!("../assets/fonts/Geist-Variable.ttf").as_slice(),
-            ),
+            std::borrow::Cow::Borrowed(GEIST),
             std::borrow::Cow::Borrowed(
                 include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf").as_slice(),
             ),
@@ -101,6 +107,8 @@ pub fn configure(cx: &mut gpui::App) {
         gpui::KeyBinding::new("ctrl-z", actions::UndoFileOp, shell_keys),
         gpui::KeyBinding::new("f2", actions::RenameActiveSession, shell_keys),
         gpui::KeyBinding::new("f2", actions::RenameActiveSession, Some("Zen > webview")),
+        // A chosen chat has the keyboard at once; its tab is renamed as before.
+        gpui::KeyBinding::new("f2", actions::RenameActiveSession, Some("Chat")),
     ]);
     // Тема gpui-component: полный сет + оверрайды палитры KaminIDE
     // (общая точка с Appearance-переключателем — theme_sync).
@@ -117,6 +125,11 @@ pub fn configure(cx: &mut gpui::App) {
         };
         theme_sync::apply(kind, cx);
     }
+}
+
+/// Only the application owns the listener. Closing a test window must not
+/// retire the listener for other windows in the same process.
+pub fn on_exit(cx: &mut gpui::App) {
     // Закрытие главного окна закрывает и тосты: иначе цикл gpui ждал их.
     cx.on_window_closed(|cx, _| {
         if !cx
@@ -144,11 +157,12 @@ pub fn forward_launch() -> bool {
     // Single-instance: живой инстанс (probe-порт отвечает) получает нашу
     // папку из argv («Open with KaminIDE») или просто фокус — а мы выходим.
     // СТРОГО до probe::host::start(), иначе начнём отбирать порт у живого.
+    // Even checking a folder from Explorer may wait for a disk.
+    waiting::begin();
     let launch_folder = crate::win_integration::launch_folder();
     if crate::win_integration::forward_to_running_instance(launch_folder.as_deref()) {
         return true;
     }
-    crate::shutdown::prepare_exit();
     crate::win_integration::set_launch_folder(launch_folder);
     // Self-heal контекстного меню Explorer: фоном, reg.exe небыстрый.
     std::thread::spawn(crate::win_integration::register_context_menu);

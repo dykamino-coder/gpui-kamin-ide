@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { enqueueState, jsonChunks, replaceFile } from '../../state-writer'
 import fs from 'fs'
 import type { ExternalMcpServerConfig } from '../../shared/types'
+import { readForUpdate, readJsonFile, UnreadableStateError } from '../durable-file'
 import { bridgeStatePath } from '../bridge-state'
 
 /** Tiny JSON-file store replacing electron-store (KaminIDE VSIX). This is the
@@ -17,23 +18,30 @@ import { bridgeStatePath } from '../bridge-state'
  *  `mcp.json` as the source of truth, so it exists only for a one-time
  *  migration. */
 class McpLegacyStore {
-  private data: { mcpServers: ExternalMcpServerConfig[] }
+  constructor(readonly file: string) {}
 
-  constructor(readonly file: string) {
+  private decode(value: unknown) {
+    const data = value as { mcpServers: ExternalMcpServerConfig[] }
+    if (!Array.isArray(data?.mcpServers)) throw new UnreadableStateError(this.file, new Error('expected connectors'), true)
+    return data
+  }
+
+  get(key: 'mcpServers'): ExternalMcpServerConfig[] {
     try {
-      this.data = JSON.parse(fs.readFileSync(this.file, 'utf8'))
-      if (!Array.isArray(this.data.mcpServers)) this.data.mcpServers = []
-    } catch {
-      this.data = { mcpServers: [] }
+      const value = readJsonFile(this.file)
+      return value === undefined ? [] : this.decode(value)[key]
+    } catch (error) {
+      console.warn('[MCP] Cannot migrate the legacy connectors:', error)
+      return []
     }
   }
-  get(key: 'mcpServers'): ExternalMcpServerConfig[] { return this.data[key] }
+
   async set(key: 'mcpServers', value: ExternalMcpServerConfig[]): Promise<void> {
-    this.data[key] = value
-    try {
-      const snapshot = structuredClone(this.data)
-      await enqueueState(this.file, () => replaceFile(this.file, jsonChunks(snapshot, true), false), this)
-    } catch { /* best-effort */ }
+    const snapshot = structuredClone(value)
+    await enqueueState(this.file, async () => {
+      const saved = await readForUpdate(this.file, data => this.decode(data))
+      await replaceFile(this.file, jsonChunks({ ...saved, [key]: snapshot }, true), false)
+    }, this)
   }
 }
 
@@ -55,6 +63,8 @@ export interface CachedToolSchema {
 }
 type ToolSchemas = Record<string, CachedToolSchema[]>
 
+// A discovery run without the previous snapshot cannot safely replace it.
+const incomplete = new WeakSet<ToolSchemas>()
 const schemaFile = () => bridgeStatePath('mcp-tool-schemas.json')
 export const toolSchemaKey = (fingerprint: string): string => createHash('sha256').update(fingerprint).digest('hex')
 const isKey = (key: string): boolean => /^[0-9a-f]{64}$/.test(key)
@@ -69,8 +79,11 @@ const isWhole = (tools: unknown): tools is CachedToolSchema[] =>
 export function loadToolSchemaCache(): ToolSchemas {
   const file = schemaFile()
   try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const parsed = readJsonFile(file)
+    if (parsed === undefined) return {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new UnreadableStateError(file, new Error('expected a schema map'), true)
+    }
     const kept: ToolSchemas = Object.create(null)
     for (const [key, tools] of Object.entries(parsed)) if (isWhole(tools)) kept[isKey(key) ? key : toolSchemaKey(key)] = tools
     // Versions before 1.1.5 named an entry by the connection itself, env and all.
@@ -79,11 +92,14 @@ export function loadToolSchemaCache(): ToolSchemas {
     }
     return kept
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
-    // Without them each connector starts once and its tools are kept anew.
-    console.warn('[MCP] The kept tool schemas are unreadable:', error instanceof SyntaxError ? 'the file is not JSON' : error)
-    // What cannot be read can still hold the env of a connector.
-    if (error instanceof SyntaxError) void enqueueState(file, () => fs.promises.rm(file, { force: true }))
+    console.warn('[MCP] The kept tool schemas are unreadable:', error)
+    if (!(error instanceof UnreadableStateError && error.damaged)) {
+      const unavailable = {}
+      incomplete.add(unavailable)
+      return unavailable
+    }
+    // This disposable cache can contain old connection secrets. Do not archive those.
+    void enqueueState(file, () => fs.promises.rm(file, { force: true }))
       .catch(() => console.warn('[MCP] Could not remove the damaged schema file'))
     return {}
   }
@@ -92,6 +108,7 @@ export function loadToolSchemaCache(): ToolSchemas {
 /** Only this user reads the file. Preserve a private snapshot across yields.
  * Legacy cleanup stays ordered with later discovery writes for this profile. */
 export async function saveToolSchemaCache(cache: ToolSchemas, migrate = false): Promise<void> {
+  if (incomplete.has(cache)) return
   try {
     const file = schemaFile()
     const snapshot = structuredClone(cache)

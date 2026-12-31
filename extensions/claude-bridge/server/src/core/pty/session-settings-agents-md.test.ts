@@ -31,7 +31,7 @@ import { BRIDGE_ONLY_MCP_TOOLS, getDisallowedBuiltinTools } from './session-env'
 const tempDirs: string[] = []
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-agents-md-'))
+  const dir = fs.mkdtempSync(path.join(process.getBuiltinModule('os').tmpdir(), 'bridge-agents-md-'))
   tempDirs.push(dir)
   return dir
 }

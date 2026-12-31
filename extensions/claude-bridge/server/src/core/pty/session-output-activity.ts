@@ -2,6 +2,7 @@
 // title, as the chat's activity and name.
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from './session-cli-control'
+import { maintenanceLine } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import {
   ANSI_STRIP_CSI,
@@ -48,7 +49,7 @@ export function reportConsoleActivity(session: PtySession, data: string): void {
     // Emit a standalone activity event so the UI stays in sync even when the
     // OSC title hasn't changed (CLI updates OSC less often than the status
     // line, so without this the spinner text freezes on old data).
-    if (!sessionCliControl(session)?.authoritative())
+    if (!maintenanceLine(session) && !sessionCliControl(session)?.authoritative())
       sendToClient(session.ws, {
         type: 'session:activity',
         sessionId: session.id,
@@ -63,12 +64,15 @@ export function reportConsoleActivity(session: PtySession, data: string): void {
   if (oscMatch) {
     const rawOscTitle = (oscMatch[1] ?? '').trim()
 
-    // A plain startup title signals neither work nor a completed turn.
+    // ConPTY announces the executable before the CLI sets its own title.
+    // It is neither a chat name nor a signal that a turn has started.
+    if (/^(?:[a-z]:[\\/]|\\\\).+\.exe$/i.test(rawOscTitle)) return
+
     const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('✳') && !rawOscTitle.startsWith('›')
     // Prefer the live CLI status line ("Shenaniganing… (58s · ↓ 219 tokens)")
     // when present — it's what the user sees in-terminal. Fall back to OSC title.
     const reportedTitle = isWorking ? (statusText ?? session.lastStatusText ?? rawOscTitle) : rawOscTitle
-    if (rawOscTitle !== 'Claude Code' && !sessionCliControl(session)?.authoritative())
+    if (rawOscTitle !== 'Claude Code' && !maintenanceLine(session) && !sessionCliControl(session)?.authoritative())
       sendToClient(session.ws, {
         type: 'session:activity',
         sessionId: session.id,

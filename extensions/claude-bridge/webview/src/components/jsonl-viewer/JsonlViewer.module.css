@@ -1,3 +1,7 @@
+:global(.chat-panel):has(> .container[data-rail-space]) {
+  padding-left: 24px;
+}
+
 .container {
   max-width: var(--chat-max-width);
   width: 100%;
@@ -5,7 +9,9 @@
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  padding: var(--chat-pad-y) var(--chat-pad-x);
+  --turn-summary-height: 32px;
+  --turn-summary-margin: 4px;
+  padding: var(--chat-pad-y) var(--chat-pad-x) 4px;
   min-height: 0;
 }
 
@@ -15,9 +21,15 @@
   flex-shrink: 0;
 }
 
-/* History-still-loading bar: sticks to the top of the chat while older turns
-   stream in behind the already-painted tail. Unobtrusive by design — the chat
-   is usable, this is a background cue, not a blocker. */
+/* The last status borrows the bottom inset. Only the summary fits there.
+   Expanded steps and retry details still add their full height to the feed. */
+.tail {
+  height: calc(var(--turn-summary-height) + 2 * var(--turn-summary-margin));
+}
+.container > [data-live-turn] + .tail,
+.container > .entryWrapper:has(> :global(.turn-steps)) + .tail {
+  height: 0;
+}
 
 /* A row far from the view skips layout and paint but stays in the DOM for
    Ctrl+F and a11y; its height is a guess until useNearRows marks it near. */
@@ -37,10 +49,17 @@
   overflow-anchor: none;
 }
 
+/* A streaming tool can remount inside the live status, outside entryWrapper.
+   Keep layout containment (including margins) while bypassing the 80px guess. */
+.container > [data-live-turn] :global(.jsonl-entry) {
+  contain: layout style;
+}
+
 /* The gap always reserves its full height, even before the near-row observer runs. */
 .entryWrapper:has(> .gap),
 .entryWrapper[data-near],
 .entryWrapper[data-near] :global(.jsonl-entry),
+.container > [data-live-turn] :global(.jsonl-entry),
 .liveEntry,
 .liveEntry :global(.jsonl-entry) {
   content-visibility: visible;

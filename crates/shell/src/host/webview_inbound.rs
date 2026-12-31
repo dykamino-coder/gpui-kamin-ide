@@ -96,6 +96,8 @@ pub(crate) fn forget(owner: &str) {
     wake();
 }
 
+pub(super) use lifecycle::resumed;
+
 pub(crate) fn wake() {
     start_worker();
     let _ = WAKE.0.try_send(());
@@ -214,8 +216,8 @@ pub(crate) fn submit(body: String) -> &'static str {
         super::webview_journal::replay(&super::webview_owner::key(id), replayed);
         return "ok";
     }
-    if let Some(event) = super::webview_acks::canvas(&value) {
-        return super::webview_acks::tell(event);
+    if let Some(status) = super::webview_acks::place(&value) {
+        return status;
     }
     if value["__kaminTransportFailed"] == true {
         return lifecycle::notice(&value);

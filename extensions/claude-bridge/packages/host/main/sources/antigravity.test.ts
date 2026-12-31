@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
-import { testHome } from './home.test-support'
-import { foundSources, listSource, takeFromSource } from './transfer'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
+import { foundSources, listSource } from './transfer'
 
 const { at, put, text, json } = testHome()
 const PLUGIN = '.gemini/config/plugins/desk'
@@ -95,7 +95,7 @@ it('opens no sign-in, changes nothing there, and has nothing left to bring after
 
 it('puts connectors into the form of Bridge, and says what they lose', async () => {
   expect((await items()).get('connector tracker')).toMatchObject({
-    needs: ['skill/deploy'], notes: ['Comes without timeoutSeconds, disabledTools: Bridge has no such settings'],
+    needs: ['skill/deploy'], notes: ['Comes without timeoutSeconds, disabledTools: KBridge has no such settings'],
   })
   await bring('skill deploy', 'connector tracker', 'connector docs', 'connector wiki', 'connector older')
   const { mcpServers } = json('.kbridge/mcp.json')
@@ -113,9 +113,9 @@ it('puts connectors into the form of Bridge, and says what they lose', async () 
 it('writes agents and rules as every engine of Bridge reads them', async () => {
   const all = await items()
   expect(all.get('agent reviewer')!.notes).toEqual([
-    'Comes without the tools draw: Bridge has none with such names', 'Comes without model: these are settings of Antigravity'])
+    'Comes without the tools draw: KBridge has none with such names', 'Comes without model: these are settings of Antigravity'])
   expect(all.get('agent finder')!.notes).toBeUndefined()
-  expect(all.get('rule rare')!.notes).toEqual(['Antigravity gave it when you named it, in Bridge every chat gets it'])
+  expect(all.get('rule rare')!.notes).toEqual(['Antigravity gave it when you named it, in KBridge every chat gets it'])
   await bring('agent reviewer', 'agent finder', 'rule style', 'rule tone', 'rule GEMINI', 'instructions AGENTS.md', 'command release')
   expect(text('.kbridge/agents/reviewer.md')).toBe('---\nname: reviewer\ndescription: Reviews\ntools: Read, Glob, Grep, Bash\n---\n\nReview it.\n')
   expect(text('.kbridge/agents/finder.md')).toBe('---\nname: finder\ndescription: "Finds: things"\ntools: Read, Glob, Grep\n---\n\nFind it.\n')

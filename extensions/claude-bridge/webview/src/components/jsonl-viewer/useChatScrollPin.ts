@@ -29,6 +29,7 @@ export function useChatScrollPin(
   onNearTop?: (fill?: boolean) => void,
   /** Which conversation segment of the tab is shown; '' when the caller has none. */
   viewKey = '',
+  drag?: (active: boolean) => void,
 ): ScrollPinHandle {
   const reader = useRef<ScrollReader | null>(null)
   const onNearTopRef = useRef(onNearTop)
@@ -179,21 +180,26 @@ export function useChatScrollPin(
     h.addEventListener('scroll', onScroll, { passive: true })
     const detachInput = listenForScrollInput(h, askOlder, active => {
       dragging = active
+      drag?.(active)
       if (active) motion.cancel()
     })
 
     const row = watchOpenedRow(h)
+    const target = containerRef.current
     const follow = (go: (jump: boolean) => void) => {
       if (!stickRef.current || restoringRef.current) return
       if (row.leavesView()) {
         motion.cancel()
         pin(false, h)
         recordPosition(h.scrollTop)
-      } else go(false)
+      } else {
+        // The new header can resize the viewport while the old rows are
+        // still visible. Keep their bottom fixed through that very paint.
+        go(!!target?.inert)
+      }
     }
     // Inner content can grow without resizing its flex box. The outer scroll
     // host shrinks when the composer gains attachments without changing rows.
-    const target = containerRef.current
     const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(() => follow(motion.follow)) : null
     if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
     const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
@@ -230,7 +236,7 @@ export function useChatScrollPin(
       mo?.disconnect()
       resize?.disconnect()
     }
-  }, [currentTabId, hasEntries, viewKey])
+  }, [currentTabId, hasEntries, viewKey, drag])
 
   // Mirror the active tab onto the ref each render.
   useEffect(() => { tabRef.current = activeTabId.value ?? null })

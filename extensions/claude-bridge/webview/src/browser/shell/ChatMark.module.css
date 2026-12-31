@@ -1,5 +1,5 @@
 /* The same ink and footprint as the session mark in the window. */
-.mark { display: inline-grid; place-items: center; flex: none; font-style: normal; }
+.mark { display: inline-grid; place-items: center; min-width: 16px; flex: none; font-style: normal; }
 .mark[data-tile="true"] {
   width: var(--chat-tile);
   height: var(--chat-tile);

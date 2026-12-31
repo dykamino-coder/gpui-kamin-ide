@@ -71,6 +71,10 @@ impl RootView {
             if let Some(cmd) = this.contrib_keys.command(&norm, context).map(str::to_owned) {
                 cx.stop_propagation();
                 crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
+            } else if this.focus_handle.is_focused(window)
+                && crate::web::held::root_key(&ev.keystroke)
+            {
+                cx.stop_propagation();
             }
         }))
         .on_action(cx.listener(
@@ -78,8 +82,9 @@ impl RootView {
                 if this.rename_tree_row(window, cx) {
                     return;
                 }
-                // The chats of the Zen mode have the keyboard themselves.
-                if this.zen_shown() {
+                // A chat that has the keyboard is the active one.
+                let in_chat = (window.context_stack().iter()).any(|keys| keys.contains("Chat"));
+                if in_chat || this.zen_shown() {
                     let snap = this.sessions.as_ref();
                     if let Some(id) = snap.and_then(|snap| snap.active_session_id.clone()) {
                         let _ = this.tx.try_send(ShellEvent::BeginRename(id));

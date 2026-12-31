@@ -2,7 +2,7 @@
 
 use crate::host_link::ShellEvent;
 use crate::ui::session_tabs::Tx;
-use crate::ui::sessions::status_dot::waits_for_person;
+use crate::ui::sessions::status_dot::{Activity, activity};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -22,9 +22,9 @@ pub(crate) fn leading(
     } else {
         "Pin session"
     };
-    // A waiting chat shows its mark in place of a fixed pin too: the pin comes
-    // back under the pointer, as on any other tab.
-    let pin_shown = s.pinned && !waits_for_person(s);
+    // Hover still offers the pin action, whatever the chat is doing.
+    let state = activity(s);
+    let pin_shown = s.pinned && state == Activity::Idle;
     let pin_id = s.id.clone();
     let pinned = s.pinned;
     let pin_tx = tx.clone();
@@ -38,7 +38,7 @@ pub(crate) fn leading(
             let dot = div()
                 .when(pin_shown, |d| d.invisible())
                 .group_hover(group.clone(), |st| st.invisible())
-                .child(crate::ui::sessions::mark::mark(s, ink, p));
+                .child(crate::ui::sessions::mark::mark(s, state, ink, p));
             // Под RDP «дыхание» точки гонит кадры по сети — статичная точка.
             // Мигание 1 → 0.25 раз в полсекунды по общему такту `anim_tick`:
             // два кадра окна в секунду вместо кадра на каждую развёртку.
@@ -78,4 +78,60 @@ pub(crate) fn leading(
                 .child(crate::ui::sessions::mark::pin(s, ink, p)),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::prelude::*;
+    use gpui::{SharedString, div, px};
+
+    struct Pinned(bool);
+
+    impl Render for Pinned {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let chat = serde_json::from_value(serde_json::json!({
+                "id":"p","projectId":"test","name":"Pinned","open":true,"pinned":true,
+                "lastOpened":0,"createdAt":0,"metadata":{"bridgeWorking":self.0}
+            }))
+            .unwrap();
+            let group = SharedString::from("pinned");
+            let (tx, _) = smol::channel::bounded(1);
+            let leading = super::leading(
+                &chat,
+                kamin_theme::current_palette(),
+                gpui::rgb(0),
+                false,
+                &group,
+                &tx,
+            );
+            div()
+                .p(px(64.0))
+                .child(div().group(group).size(px(16.)).child(leading))
+        }
+    }
+
+    #[gpui::test]
+    fn a_pinned_tab_shows_the_working_dot_until_done(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::startup::configure);
+        let (view, cx) = cx.add_window_view(|_, _| Pinned(true));
+        for busy in [true, false] {
+            cx.update(|window, cx| {
+                view.update(cx, |view, cx| {
+                    view.0 = busy;
+                    cx.notify();
+                });
+                window.draw(cx).clear(cx);
+                let accent = crate::colors::rgba(kamin_theme::current_palette().accent_primary);
+                let dot = window.painted_quads().iter().any(|q| {
+                    q.background.as_solid() == Some(accent.into())
+                        && q.bounds.size.width.0 == 8.0 * window.scale_factor()
+                });
+                assert_eq!(dot, busy);
+            });
+        }
+    }
 }

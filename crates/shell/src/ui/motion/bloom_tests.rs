@@ -14,6 +14,31 @@ fn opening(x: f32) -> Opening {
 }
 
 #[test]
+fn a_press_cannot_pick_an_unrevealed_or_displaced_menu_row() {
+    let mut menu = opening(0.0);
+    menu.at = Bounds::new(point(px(100.), px(50.)), size(px(270.), px(260.)));
+    menu.from = Bounds::new(menu.at.origin, size(px(0.), px(0.)));
+    let press = menu.at.origin + point(px(30.), px(150.));
+    let outside = menu.at.origin - point(px(1.), px(1.));
+    for step in 1..=5 {
+        assert!(menu.go_on(0.016));
+        if step == 3 {
+            assert!(shown_whole(&menu).bottom().0 < f32::from(press.y));
+        }
+        assert!(menu.blocks_press(press));
+        assert!(!menu.blocks_press(outside), "outside dismissal still works");
+    }
+    assert!(150.0 / menu.grown() > 155.0, "the row is still displaced");
+    for _ in 0..10 {
+        if !menu.go_on(0.016) {
+            break;
+        }
+    }
+    assert!(menu.open);
+    assert!(!menu.blocks_press(press));
+}
+
+#[test]
 fn it_starts_at_its_opener_and_ends_as_the_whole_window() {
     let start = opening(0.0).seen();
     // Along the side as wide as the button, down no more than the seed.

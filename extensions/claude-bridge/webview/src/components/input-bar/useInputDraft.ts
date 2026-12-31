@@ -2,6 +2,7 @@
 import { useLayoutEffect, useCallback } from 'preact/hooks'
 import { pendingAttachments } from '../../signals/ui'
 import { inputDraftPort } from '../../lib/input-draft-port'
+import { composing, earlyText, noteEarly } from '../../lib/early-draft'
 import { bindOwnedDraft, draftOwner, flushOwnedDraft, resetOwnedDraft, retainOwnedDrafts, writeDraft } from '../../lib/draft-owner'
 import { tabs } from '../../signals/tabs'
 
@@ -18,13 +19,19 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
     const owner = draftOwner(tabId)
     let applying = false
     let loaded = false
-    if (el) { el.value = ''; el.readOnly = true }
+    // The stored draft may take a moment. The input is the person's meanwhile.
+    if (el) el.value = earlyText(tabId)
     pendingAttachments.value = []
-    setHasText(false)
+    setHasText(!!el?.value.trim())
     const unbind = bindOwnedDraft(tabId, value => {
       applying = true; loaded = true
       const textChanged = el && el.value !== value.text
-      if (el) { el.value = value.text; el.readOnly = false }
+      if (el && textChanged) {
+        // What was typed meanwhile goes on where the person types it.
+        const typed = el.value, left = typed && value.text.endsWith(typed) ? typed.length - el.selectionEnd : 0
+        el.value = value.text
+        if (left) el.setSelectionRange(value.text.length - left, value.text.length - left)
+      }
       pendingAttachments.value = value.attachments
       setHasText(!!value.text.trim())
       if (textChanged) el?.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { draftRestore: true }))
@@ -35,17 +42,28 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
         { text: el?.value ?? '', attachments: pendingAttachments.peek() })
     }
     const unsubscribe = pendingAttachments.subscribe(flush)
-    el?.addEventListener('input', flush)
+    const typed = (): void => { if (loaded) flush(); else noteEarly(tabId, el?.value ?? '') }
+    el?.addEventListener('input', typed)
+    // Only a draft that is still to come waits for the word.
+    const word = (event: Event): void => {
+      if (loaded) return
+      typed()
+      composing(tabId, event.type === 'compositionstart')
+    }
+    el?.addEventListener('compositionstart', word)
+    el?.addEventListener('compositionend', word)
     const persist = (): void => { flush(); flushOwnedDraft(owner) }
     window.addEventListener('pagehide', persist, true)
     return () => {
+      composing(tabId, false)
       // Capture phase/switch cleanup must use the previous owner, never activeTabId.
       if (loaded && !applying) writeDraft(draftOwner(owner.tabId), { text: el?.value ?? '', attachments: pendingAttachments.peek() })
       flushOwnedDraft(owner)
       unbind(); unsubscribe()
-      el?.removeEventListener('input', flush)
+      el?.removeEventListener('input', typed)
+      el?.removeEventListener('compositionstart', word)
+      el?.removeEventListener('compositionend', word)
       window.removeEventListener('pagehide', persist, true)
-      if (el) el.readOnly = false
     }
   }, [tabId])
   const clearDraft = useCallback(() => { if (tabId) resetOwnedDraft(tabId) }, [tabId])

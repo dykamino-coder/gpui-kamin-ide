@@ -44,4 +44,10 @@
 
 /* Ghost — text-only, for tertiary actions. */
 .ghost { background: transparent; color: var(--text-secondary); }
-.ghost:not(:disabled):hover { background: var(--bg-raised, var(--bg-tertiary)); }
+.ghost:not(:disabled):hover { background: var(--bg-raised, var(--bg-tertiary)); color: var(--text-primary); }
+
+/* The system takes the grounds away: an edge says that it is a button. */
+@media (forced-colors: active) {
+  .btn { box-sizing: border-box; border: 1px solid ButtonText; }
+  .ghost { border-color: transparent; }
+}

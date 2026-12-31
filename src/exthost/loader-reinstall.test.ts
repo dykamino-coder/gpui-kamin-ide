@@ -91,14 +91,15 @@ it("runs the new ESM code after a reinstall over the same path, in real Node", (
     const root = ${JSON.stringify(root)};
     const registry = new Registry();
     const loader = makeLoader(registry);
-    loader.installRequireHook();
-    const first = await loader.installFromDir(root);
-    assert.equal(first.activationError, undefined, first.activationError);
-    assert.equal(await registry.executeCommand('audit.esmfresh.version'), 'A');
-    writeFileSync(join(root, 'lib.mjs'), 'export const version = "B"');
-    await loader.installFromDir(root);
-    assert.equal(await registry.executeCommand('audit.esmfresh.version'), 'B');
-    await loader.unloadAll();
+    try {
+      loader.installRequireHook();
+      const first = await loader.installFromDir(root);
+      assert.equal(first.activationError, undefined, first.activationError);
+      assert.equal(await registry.executeCommand('audit.esmfresh.version'), 'A');
+      writeFileSync(join(root, 'lib.mjs'), 'export const version = "B"');
+      await loader.installFromDir(root);
+      assert.equal(await registry.executeCommand('audit.esmfresh.version'), 'B');
+    } finally { await loader.unloadAll() }
   `
   const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", script], { cwd: process.cwd(), encoding: "utf8" })
   expect(result.status, result.stderr || result.stdout).toBe(0)

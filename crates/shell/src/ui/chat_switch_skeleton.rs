@@ -14,22 +14,51 @@ use crate::colors::{rgba, tint};
 const SWEEP_MS: u64 = 1150;
 /// Шаг бегунка по общему такту (~10 положений в секунду).
 const SWEEP_STEP_MS: u64 = 100;
-/// `.logo { width: 64px; height: 64px }`
-const LOGO: f32 = 64.0;
-/// `.bar { width: 180px; height: 3px }`
-const BAR_W: f32 = 180.0;
 pub(crate) const BAR_H: f32 = 3.0;
 
-/// Шторка переключения чата — брендовый лоадер с подписью по умолчанию.
-pub fn chat_switch_skeleton(p: &'static Palette) -> AnyElement {
-    brand_loader(p, "Loading conversation…")
+/// The sign of a wait has the size, the place and the text of the one in the
+/// page (`WaitingCue.tsx`), which goes on with the same wait.
+struct Sign {
+    text: &'static str,
+    mark: f32,
+    gap: f32,
+    bar: f32,
+    /// Below it the page of a chat has the input.
+    foot: f32,
 }
 
-/// Единый брендовый лоадер (марка + свечение + бегущая полоса).
-/// Используется шторкой чата И скелетом загрузки вебвью-панелей — загрузка
-/// везде выглядит одинаково, а не зоопарком разных плейсхолдеров.
-pub fn brand_loader(p: &'static Palette, caption: &'static str) -> AnyElement {
-    let reduced = crate::win_integration::reduce_motion();
+const CHAT: Sign = Sign {
+    text: "Loading conversation…",
+    mark: 60.0,
+    gap: 12.0,
+    bar: 180.0,
+    foot: 113.0,
+};
+const PANEL: Sign = Sign {
+    text: "Loading…",
+    mark: 40.0,
+    gap: 8.0,
+    bar: 140.0,
+    foot: 0.0,
+};
+const CONSOLE: Sign = Sign {
+    text: "Connecting to session…",
+    ..PANEL
+};
+
+/// The wait of the page `view`, over the whole of its panel.
+pub fn waiting_sign(view: &str, p: &'static Palette) -> AnyElement {
+    page_sign(view, true, p)
+}
+
+/// Long waits settle to a still sign so they need no animation clock.
+pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyElement {
+    let of = match view {
+        crate::host::webview_documents::CHAT_VIEW_ID => &CHAT,
+        "claudeBridgeConsoleView" => &CONSOLE,
+        _ => &PANEL,
+    };
+    let reduced = !animate || crate::win_integration::reduce_motion();
     let accent = rgba(p.accent_primary);
     let clear = tint(accent, 0.0);
 
@@ -67,28 +96,26 @@ pub fn brand_loader(p: &'static Palette, caption: &'static str) -> AnyElement {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(18.0))
-        .p(px(24.0))
+        .gap(px(of.gap))
+        .pb(px(of.foot))
         .overflow_hidden()
         // Шторка лежит поверх области вебвью — у той скруглённые углы
         // (`panel_body_radius`, см. webview_body); без своего скругления её прямые
         // углы торчали за карточку панели.
         .rounded(px(m::panel_body_radius()))
         .child(crate::backdrop::panel_ground(p))
-        .child(crate::ui::icon::mark(LOGO))
+        .child(crate::ui::icon::mark(of.mark))
         .child(
-            // `.caption` — fs-sm, text-muted, трекинг .01em
             div()
-                .text_size(px(m::FS_SM))
-                .letter_spacing(px(m::FS_SM * 0.01))
+                .text_size(px(m::FS_MD))
+                .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgba(p.text_muted))
-                .child(caption),
+                .child(of.text),
         )
         .child(
-            // `.bar` — 180×3, r 999, подложка text-primary 8 %
             div()
                 .relative()
-                .w(px(BAR_W))
+                .w(px(of.bar))
                 .h(px(BAR_H))
                 .rounded(px(999.0))
                 .overflow_hidden()

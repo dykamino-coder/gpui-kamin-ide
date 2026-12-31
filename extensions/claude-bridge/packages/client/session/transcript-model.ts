@@ -102,6 +102,8 @@ export interface JsonlEntry {
   /** A system row's weight: 'warning' stays in view, 'error' ends a turn. */
   level?: string
   sentAsFile?: boolean
+  /** Display receipt for an echo or success written by Bridge's own command. */
+  bridgeMaintenance?: boolean
   /** The trailing lines appended by the composer, in submission order. */
   attachmentKinds?: AttachmentKind[]
   // Core message types render in the viewer.

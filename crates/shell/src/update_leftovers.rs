@@ -12,8 +12,9 @@ const TRIES: u32 = 24;
 
 /// The update did not take place.
 pub(crate) fn discard(installer: &Path) {
-    if let Err(error) = std::fs::remove_file(installer) {
-        crate::web::startup_log(format!("[update] download not removed: {error}"));
+    if !remove_unused(installer) {
+        let path = installer.to_owned();
+        background(move || vec![path]);
     }
 }
 
@@ -25,23 +26,36 @@ pub(crate) fn clear_in_background() {
     else {
         return;
     };
+    background(move || downloads(&dir));
+}
+
+fn background(find: impl FnOnce() -> Vec<PathBuf> + Send + 'static) {
     let started = std::thread::Builder::new()
         .name("kamin-update-clear".into())
-        .spawn(move || clear(&dir, TRIES, || std::thread::sleep(PAUSE)));
+        .spawn(move || {
+            let left = clear(find(), TRIES, || std::thread::sleep(PAUSE));
+            if left > 0 {
+                crate::web::startup_log(format!("[update] downloads still busy: {left}"));
+            }
+        });
     if let Err(error) = started {
         crate::web::startup_log(format!("[update] downloads not cleared: {error}"));
     }
 }
 
-fn clear(dir: &Path, tries: u32, mut pause: impl FnMut()) {
-    for _ in 0..tries {
-        let files = downloads(dir);
-        let busy = files.iter().filter(|path| !remove_unused(path)).count();
-        if busy == 0 {
-            return;
+// Only retry the original candidates. A newer installer may already be waiting
+// for the person to start it, with no open handle between download and launch.
+fn clear(mut files: Vec<PathBuf>, tries: u32, mut pause: impl FnMut()) -> usize {
+    for attempt in 0..tries {
+        if files.is_empty() {
+            break;
         }
-        pause();
+        if attempt > 0 {
+            pause();
+        }
+        files.retain(|path| !remove_unused(path));
     }
+    files.len()
 }
 
 fn downloads(dir: &Path) -> Vec<PathBuf> {
@@ -63,20 +77,24 @@ fn downloads(dir: &Path) -> Vec<PathBuf> {
 /// A file that another window still downloads or that runs is open: it stays.
 fn remove_unused(path: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt as _;
-    let alone = std::fs::File::options()
-        .read(true)
-        .write(true)
+    use windows::Win32::Storage::FileSystem::{
+        DELETE, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    // Keep the exclusive handle through deletion. Never follow a link to its target.
+    match std::fs::File::options()
+        .access_mode(DELETE.0 | 0x80000000) // DELETE and GENERIC_READ
         .share_mode(0)
-        .open(path);
-    alone.is_ok_and(|file| {
-        drop(file);
-        std::fs::remove_file(path).is_ok()
-    })
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+    {
+        Ok(_) => true,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::clear;
+    use super::{clear, downloads};
     use std::fs;
 
     #[test]
@@ -93,7 +111,7 @@ mod tests {
         }
         let mut running = Some(fs::File::open(at("kamin-update-a.exe")).unwrap());
         let mut pauses = 0;
-        clear(dir.path(), 5, || {
+        clear(downloads(dir.path()), 5, || {
             pauses += 1;
             assert!(at("kamin-update-a.exe").exists() && !at("kamin-update-b.part").exists());
             running.take();
@@ -104,13 +122,30 @@ mod tests {
     }
 
     #[test]
+    fn retrying_a_failed_launch_leaves_the_next_download_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let failed = dir.path().join("kamin-update-failed.exe");
+        let next = dir.path().join("kamin-update-next.exe");
+        let mut busy = Some(fs::File::create(&failed).unwrap());
+        let pending = downloads(dir.path());
+        let left = clear(pending, 2, || {
+            fs::write(&next, "ready").unwrap();
+            busy.take();
+        });
+        assert_eq!(left, 0);
+        assert!(!failed.exists());
+        assert_eq!(fs::read(next).unwrap(), b"ready");
+        assert_eq!(clear(vec![failed], 2, || panic!("already gone")), 0);
+    }
+
+    #[test]
     fn a_download_that_stays_open_ends_the_wait() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kamin-update-a.part");
         let _downloading = fs::File::create(&path).unwrap();
         let mut pauses = 0;
-        clear(dir.path(), 3, || pauses += 1);
+        assert_eq!(clear(downloads(dir.path()), 3, || pauses += 1), 1);
         assert!(path.exists());
-        assert_eq!(pauses, 3);
+        assert_eq!(pauses, 2);
     }
 }

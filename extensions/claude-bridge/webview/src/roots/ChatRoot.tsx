@@ -26,6 +26,7 @@ import { CliPanelNotice } from '../components/chat-header/CliPanelNotice'
 import { PluginUpdateNotice } from '../components/chat-header/PluginUpdateNotice'
 import { CliLinkNotice } from '../components/chat-header/CliLinkNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
+import { ZenBody } from '../components/terminal/ZenBody'
 import { InputBar } from '../components/input-bar/InputBar'
 import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
@@ -53,7 +54,9 @@ function ChatPanelContents(): JSX.Element {
 // terminal + input + widgets + agent tiles + plan/todos. Sessions themselves are
 // KaminIDE-native (bound by the extension's SessionsBridge); this panel just
 // shows whichever is active. Runs its own bridge listeners (separate iframe).
-export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}): JSX.Element {
+// A mounted Preact node links back to its parents. Keeping one in the root
+// props can hold the previous chat trees across every switch.
+export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { renderAboveInput?: () => ComponentChildren; Empty?: () => JSX.Element } = {}): JSX.Element {
   const bridge = useBridge()
   const { isDragging } = useDragDrop()
   const promptDebounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
@@ -99,7 +102,7 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
           ) : initFailure.value ? (
             <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
           ) : (
-            <NoSessionEmptyContent />
+            <Empty />
           )}
         </div>
         {overlays}
@@ -111,15 +114,18 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
     <Fragment>
       <div style={COLUMN}>
         <ChatHeaderStrip />
-        <ContentArea navigation={<ConversationSegmentTabs />}>
-          <ChatPanelContents />
-        </ContentArea>
-        <LiveLoopWarning bridge={bridge} tabId={tabId} />
-        <CliPanelNotice bridge={bridge} tabId={tabId} />
-        <PluginUpdateNotice tabId={tabId} />
-        <CliLinkNotice tabId={tabId} />
-        <WidgetsPanel />
-        <InputBar>{aboveInput}</InputBar>
+        <ZenBody tabId={tabId} feed={
+          <ContentArea navigation={<ConversationSegmentTabs />}>
+            <ChatPanelContents />
+          </ContentArea>
+        }>
+          <LiveLoopWarning bridge={bridge} tabId={tabId} />
+          <CliPanelNotice bridge={bridge} tabId={tabId} />
+          <PluginUpdateNotice tabId={tabId} />
+          <CliLinkNotice tabId={tabId} />
+          <WidgetsPanel />
+          <InputBar>{renderAboveInput?.()}</InputBar>
+        </ZenBody>
       </div>
       {overlays}
     </Fragment>

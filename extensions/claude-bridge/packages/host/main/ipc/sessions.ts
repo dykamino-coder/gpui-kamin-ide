@@ -8,7 +8,7 @@ import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
 import { CHAT_CLOSED_UNCONFIRMED } from '../../delivery-returns'
 import type { RecoverChat } from '../../message-ledgers'
-import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
+import { clearDisplayedTab, forgetDisplayedTab, reportDisplayedTab } from '../../displayed-tab'
 import { isAgentEngine, type ConnectionConfig, type ConnectionState, type PersistedTabState, type StartState } from '../../shared/types'
 import { loadTabsState } from '../tabs-state-store'
 import { registerConsoleIpc } from './console'
@@ -106,8 +106,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   // The chat reporting what it has on screen. See displayed-tab.ts — a fact,
   // not a handshake: nothing waits on it.
-  ipcMain.on('chat:bound', (_event: IpcMainEvent, tabId: string) => {
-    if (typeof tabId === 'string' && tabId) reportDisplayedTab(tabId)
+  ipcMain.on('chat:bound', (_event: IpcMainEvent, tabId: string, seq?: number, generation?: number) => {
+    if (tabId === '') clearDisplayedTab() // a page that has just begun shows nothing
+    else if (typeof tabId === 'string') reportDisplayedTab(tabId, seq, generation)
   })
 
   ipcMain.handle('tab:list', () => {
@@ -161,7 +162,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.getConnection(tabId)?.chooseNewConversation()
   })
   ipcMain.on('session:retry-stored', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.getConnection(tabId)?.retryStoredConversation()
+    const tabs = tm()
+    if (tabs?.getTab(tabId)?.waits === 'manual') tabs.reconnectTab(tabId)
+    else tabs?.getConnection(tabId)?.retryStoredConversation()
   })
 
   ipcMain.on('tab:reconnect', (_event: IpcMainEvent, tabId: string) => {

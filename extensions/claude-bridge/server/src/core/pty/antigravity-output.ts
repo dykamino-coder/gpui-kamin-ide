@@ -4,6 +4,7 @@ import { replaceFile } from '../utils/replace-file'
 import { checkedCursor } from './antigravity-cursor-validation'
 // Buffer one projection pass. Flush the rows before saving the cursor.
 import fs from 'node:fs'
+import { appendRecord } from '../conversation/journal-record'
 
 export function projectionOutput(fd: number) {
   let chunks: string[] = []
@@ -33,9 +34,7 @@ export function appendAntigravityTranscriptMarker(output: string, marker: Switch
     throw new Error('Antigravity projection has uncommitted steps. Reopen the chat and retry.')
   const prevOutput = cursor.output
   const entry = { ...marker, parentUuid: cursor.parent }
-  const encoded = `${JSON.stringify(entry)}\n`
-  fs.appendFileSync(output, encoded, { mode: 0o600 })
-  cursor.output += Buffer.byteLength(encoded)
+  cursor.output += appendRecord(output, entry)
   cursor.parent = entry.uuid
   replaceFile(cursorFile, JSON.stringify(cursor))
   return () => {

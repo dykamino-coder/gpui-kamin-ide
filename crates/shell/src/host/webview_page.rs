@@ -6,6 +6,7 @@ use std::sync::{LazyLock, Mutex};
 
 #[derive(Clone, Default)]
 struct Page {
+    modal: bool,
     document: String,
     roots: Vec<String>,
 }
@@ -59,13 +60,18 @@ pub(crate) fn register_editor(id: &str, owner: &str) -> bool {
 }
 
 pub(crate) fn publish(owner: &str, document: &str, roots: Vec<String>) {
-    PAGES.lock().unwrap().insert(
-        owner.into(),
-        Page {
-            document: document.into(),
-            roots,
-        },
-    );
+    let mut pages = PAGES.lock().unwrap();
+    let page = pages.entry(owner.into()).or_default();
+    page.document = document.to_owned();
+    page.roots = roots;
+}
+
+pub(crate) fn is_modal(id: &str) -> bool {
+    editor_owner(id).is_some_and(|owner| PAGES.lock().unwrap().get(&owner).is_some_and(|p| p.modal))
+}
+
+pub(crate) fn mark_modal(owner: &str) {
+    PAGES.lock().unwrap().entry(owner.into()).or_default().modal = true;
 }
 
 pub(crate) fn grant(owner: &str, roots: Vec<String>) {
@@ -90,8 +96,11 @@ pub(crate) fn document_of(owner: &str) -> Option<String> {
 /// ordered link, so it stops posting to that document instead of learning
 /// from refused deliveries.
 pub(crate) fn closing(id: &str) {
-    let owner = super::webview_owner::key(id);
-    let (Some(client), Some(document)) = (crate::host_link::client(), document_of(&owner)) else {
+    closing_for(id, &super::webview_owner::key(id));
+}
+
+pub(crate) fn closing_for(id: &str, owner: &str) {
+    let (Some(client), Some(document)) = (crate::host_link::client(), document_of(owner)) else {
         return;
     };
     let notice = json!({"__kaminClosing":true,"document":document});
@@ -115,7 +124,7 @@ pub(crate) fn bootstrap(owner: &str) -> String {
     let Some(page) = pages.get(owner) else {
         return String::new();
     };
-    let target = json!({"owner": owner, "document": page.document})
+    let target = json!({"owner": owner, "document": page.document,"modal":page.modal})
         .to_string()
         .replace('<', "\\u003c");
     format!("<script>window.__kaminTarget={target};</script>")

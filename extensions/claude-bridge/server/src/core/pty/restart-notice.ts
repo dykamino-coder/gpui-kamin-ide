@@ -7,12 +7,15 @@
 // The chat draws it as an error-level system row (TurnErrorNotice) and offers
 // to send the turn's message again (client view/turn-retry.ts).
 import fs from 'node:fs'
+import { appendRecord } from '../conversation/journal-record'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
 import { lastUuidIn } from '../conversation/log-read'
 import { warnLog } from '../logging'
 import { readHistoryPage } from './jsonl-page'
+import { displayedNotice, saveWords } from './interrupted-preview'
+import { interruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
 import { latestTurnMessage } from './submission-receipts'
@@ -21,6 +24,7 @@ export const TURN_INTERRUPTED = 'turn_interrupted'
 const SUFFIX = '.bridge-notices.jsonl'
 const CAUSES = {
   server_restart: 'The Bridge server restarted, so this turn was interrupted.',
+  chat_closed: 'The chat was closed before the reply finished.',
   app_closed: 'The app was closed, so this turn was interrupted.',
   computer_away: 'Your computer was not connected for over a minute, so this turn was interrupted.',
 }
@@ -51,7 +55,12 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
   if (!notices.length) return [...entries]
   const out: JsonlEntry[] = []
   for (const entry of entries) {
-    out.push(entry, ...notices.filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid))
+    out.push(
+      entry,
+      ...notices
+        .filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid)
+        .map((row) => displayedNotice(transcript, row)),
+    )
   }
   return out
 }
@@ -62,7 +71,9 @@ export async function noticesBefore(transcript: string, pos: number): Promise<Js
   const notices = noticesOf(transcript)
   if (!notices.length) return []
   const held = new Set((await readHistoryPage(transcript, pos)).records.map((row) => row.uuid))
-  return notices.filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
+  return notices
+    .filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
+    .map((row) => displayedNotice(transcript, row))
 }
 
 /** Called before a session is stopped. For one in a turn (or one whose agents work in the background): the
@@ -74,6 +85,7 @@ export function interruptedTurn(
 ): (() => void) | undefined {
   if (!works) return undefined
   const retry = latestTurnMessage(session)
+  const held = interruptedWords(session)
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
     if (!transcript) return
@@ -89,8 +101,10 @@ export function interruptedTurn(
       timestamp: new Date().toISOString(),
       sessionId: session.id,
     } as unknown as JsonlEntry
+    const extra = saveWords(transcript, entry.parentUuid ?? null, held)
+    if (extra) Object.assign(entry, { interruptedPreview: extra.interruptedPreview })
     try {
-      fs.appendFileSync(transcript + SUFFIX, JSON.stringify(entry) + '\n', { mode: 0o600 })
+      appendRecord(transcript + SUFFIX, extra ? { ...entry, proof: extra.proof } : entry)
     } catch (error) {
       warnLog('The interrupted-turn notice was not saved', { sessionId: session.id, error: String(error) })
     }

@@ -14,7 +14,10 @@ const host = vi.hoisted(() => ({
 }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => host }))
 const root = document.createElement('div')
+// The form waits for a waiting text that has just appeared: the age of the page is set, not that of the test.
+const age = vi.spyOn(performance, 'now')
 beforeEach(async () => {
+  age.mockReturnValue(5000)
   hasToken.value = false
   document.body.append(root)
   await act(() => render(<NoTokenGateModal />, root))
@@ -43,6 +46,19 @@ it('connects an existing token through the same form without creating one', asyn
   await act(async () => { submit() })
   expect(host.createToken).not.toHaveBeenCalled()
   expect(host.setConfig).toHaveBeenCalledWith({ serverUrl: 'wss://example.test', token: 'example' })
+})
+
+it('waits with the form while the waiting text has just appeared', async () => {
+  await act(() => render(null, root))
+  vi.useFakeTimers()
+  try {
+    age.mockReturnValue(450)
+    await act(async () => { render(<NoTokenGateModal />, root); await vi.advanceTimersByTimeAsync(349) })
+    expect(root.querySelector('form')).toBeNull()
+    expect(root.textContent).toContain('Loading conversation')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(root.querySelector('form')).not.toBeNull()
+  } finally { vi.useRealTimers() }
 })
 
 it('of all chats on the screen the one in front asks, and it keeps what was typed', async () => {

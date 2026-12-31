@@ -38,6 +38,8 @@ interface AttachedView extends ViewOptions {
   loading?: { missed: boolean }
   /** The page takes its events, but another panel covers its chat. */
   chatCovered?: boolean
+  /** В Zen та же страница продолжает получать историю во время показа консоли. */
+  terminal?: string
 }
 
 export class AttachedViews {
@@ -122,9 +124,27 @@ export class AttachedViews {
     if (page) page.packs = true
   }
 
+  /** Запоздалые команды после перепривязки не должны попасть в другой PTY. */
+  acceptsTerminal(view: vscode.Webview, channel: string, args: unknown[]): boolean {
+    const page = this.attached.get(view)
+    const [id, mark] = args
+    // The old tab must be releasable even after the page has changed chats.
+    if (channel === 'pty-visible')
+      return mark === false || !!(page?.console || page?.shell || (page?.one && page.one.chat() === id))
+    if (!page?.one) return true
+    if (channel === 'pty-drawn' && mark === null) {
+      if (page.terminal === id) page.terminal = undefined
+      return true
+    }
+    if (channel !== 'pty-attach' && channel !== 'pty-input' && channel !== 'pty-resize' && channel !== 'pty-drawn') return true
+    if (typeof id !== 'string' || id !== page.one.chat()) return false
+    if (channel === 'pty-attach') page.terminal = id
+    return channel !== 'pty-drawn' || page.terminal === id
+  }
+
   drawsConsole(view: vscode.Webview): boolean {
     const page = this.attached.get(view)
-    return !!page?.console || !!page?.shell
+    return !!page?.console || !!page?.shell || (!!page?.terminal && page.terminal === page.one?.chat())
   }
 
   /** The pages by the one chat they show; undefined: whichever is active. */

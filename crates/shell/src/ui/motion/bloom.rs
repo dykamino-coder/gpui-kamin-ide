@@ -12,6 +12,7 @@ use gpui::prelude::*;
 use gpui::{
     AnyElement, Bounds, Context, Pixels, Point, ScaledPixels, Window, div, point, px, size,
 };
+pub(crate) use shown::Observation;
 use shown::Shown;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -58,26 +59,7 @@ pub(crate) struct Bloom {
     radius: f32,
 }
 
-/// A read-only view of a live opening. Never keep its motor alive.
-pub(crate) struct Observation(std::rc::Weak<RefCell<Opening>>);
-
-impl Observation {
-    pub(crate) fn position(&self) -> Option<f32> {
-        let state = self.0.upgrade()?;
-        let opening = state.try_borrow().ok()?;
-        Some(if opening.open {
-            1.0
-        } else {
-            opening.x.at.clamp(0., 1.)
-        })
-    }
-}
-
 impl Bloom {
-    pub(crate) fn observation(&self) -> Observation {
-        Observation(Rc::downgrade(&self.state))
-    }
-
     pub(crate) fn new(radius: f32) -> Self {
         let state = Opening {
             x: Spring {
@@ -127,6 +109,19 @@ impl Bloom {
         if !self.is_opening() {
             return f(window);
         }
+        // Div hitboxes already occupy their final places. Capture before the
+        // content installs mouse-down actions (including pending clicks).
+        // Live frames reuse these listeners, so consult the spring at input
+        // time. No timer or layout pass is needed to arm the finished sheet.
+        if part == Part::Content {
+            let state = self.state.clone();
+            window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, cx| {
+                if phase.capture() && state.borrow().blocks_press(e.position) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            });
+        }
         let effect = Shown {
             bloom: self.clone(),
             part,
@@ -145,6 +140,10 @@ pub(crate) enum Part {
 }
 
 impl Opening {
+    fn blocks_press(&self, at: Point<Pixels>) -> bool {
+        !self.open && self.at.contains(&at)
+    }
+
     /// The first tick counts too. A transparent first frame paid for
     /// the entire group without showing any part of the opening.
     fn begin(&mut self) -> bool {
@@ -155,6 +154,7 @@ impl Opening {
         self.advance()
     }
 
+    /// Go on by one frame; whether another one is needed.
     fn advance(&mut self) -> bool {
         let dt = self.clock.tick();
         self.go_on(dt)

@@ -13,13 +13,13 @@
 .tab {
   position: relative;
   display: inline-flex;
-  flex: 1;
+  flex: var(--panel-tab-flex, 1);
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-width: 0;
   height: var(--panel-tab-height, 26px);
-  padding: 0 min(4%, var(--panel-tab-padding, 11px));
+  padding: 0 var(--panel-tab-padding, min(4%, 11px));
   border: 0;
   border-radius: var(--strip-radius);
   color: var(--text-muted);

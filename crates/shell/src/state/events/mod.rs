@@ -27,3 +27,18 @@ pub mod tree_interaction;
 pub mod tree_listing;
 pub mod webview;
 mod zen;
+
+use crate::events::ShellEvent;
+
+impl crate::root::RootView {
+    pub fn apply(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) -> bool {
+        let needs_frame = self.needs_event_frame(&event);
+        let action = measured::start(&event, self);
+        self.dispatch(event, cx);
+        if let Some(action) = action {
+            action.observe(self);
+        }
+        self.checkpoint_if_changed(cx);
+        needs_frame
+    }
+}

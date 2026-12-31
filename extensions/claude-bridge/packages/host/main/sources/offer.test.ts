@@ -1,11 +1,11 @@
 import fs from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import { userSettingsText } from '../hooks/user-hooks'
-import { testHome } from './home.test-support'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
 import { giveUp, offerFrom, putOff } from './offer'
 import { changeLedger, readLedger } from './ledger'
 import { changeOwn } from '../own-files'
-import { foundSources, listSource, takeFromSource } from './transfer'
+import { foundSources, listSource } from './transfer'
 
 const { at, put, keys } = testHome()
 const guard = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node guard.mjs' }] }] } }
@@ -95,7 +95,7 @@ it('stops the tools for a chosen hook that did not come, until it is given up', 
   const [hook] = await keys()
   expect((await takeFromSource('claude', [hook!])).failed).toHaveLength(1)
   put('.kbridge/settings.json', {})
-  expect(userSettingsText()).toContain('The hook PreToolUse · Bash you chose is not in Bridge')
+  expect(userSettingsText()).toContain('The hook PreToolUse · Bash you chose is not in KBridge')
   // It is gone from the source: it still has a row, to be given up there.
   put('.claude/settings.json', {})
   expect((await listSource('claude')).items).toEqual([{ key: hook, kind: 'hook', name: 'PreToolUse · Bash', state: 'gone', error: expect.any(String) }])

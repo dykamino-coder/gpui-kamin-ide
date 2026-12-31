@@ -65,3 +65,29 @@ fn a_release_never_overtakes_its_press(cx: &mut TestAppContext) {
     // The click on the tool went on to open it.
     assert!(opened);
 }
+
+/// The window sees the next move before the events of the press are handled.
+#[gpui::test]
+fn a_move_after_the_button_is_up_makes_no_drag_of_a_click(cx: &mut TestAppContext) {
+    let _scope = focus_ring::test_scope::isolate(cx);
+    let (root, _rx, cx) = fixture(cx);
+    let started = |cx: &mut VisualTestContext| {
+        root.read_with(cx, |view, _| {
+            let chip = view.chip_drag.as_ref().unwrap().started;
+            let tab = view.ed.tab_drag.as_ref().unwrap().started;
+            [chip, tab, view.tool_drag.as_ref().unwrap().started]
+        })
+    };
+    root.update(cx, |view, cx| {
+        view.session_select.store.waiting = false;
+        view.apply(ShellEvent::ChipPress("a".into(), 20., 10.), cx);
+        view.apply(ShellEvent::Ed(EdEvent::TabPress(0, 20., 10.)), cx);
+        let tool = ShellEvent::ToolPress(PanelSlot::Sidebar, "projects".into(), 20., 10.);
+        view.apply(tool, cx);
+    });
+    let far = point(px(300.), px(10.));
+    cx.simulate_mouse_move(far, None, Default::default());
+    assert_eq!(started(cx), [false; 3]);
+    cx.simulate_mouse_move(far, MouseButton::Left, Default::default());
+    assert_eq!(started(cx), [true; 3]);
+}

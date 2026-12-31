@@ -36,6 +36,9 @@ export function mergePluginDeclarations(
 ): Record<string, any> {
   const effective: Record<string, any> = { ...(entry ?? {}), ...(manifest ?? {}) }
 
+  // Only a plugin can name a file as its icon. A marketplace entry cannot.
+  if (!manifest?.icon) delete effective.icon
+
   // These declarations are independent sources. In particular, two inline
   // hook objects must both survive even when they contain the same event key;
   // collectPluginHooks performs the event-level append later.
@@ -94,15 +97,15 @@ export function readEffectivePluginManifestSync(
 }
 
 /** The skills a plugin holds: its folder of them and what it names itself. */
-export function pluginSkillRefs(root: string, manifest: Record<string, unknown>): string[] {
-  const defaultSkills = path.join(root, 'skills')
-  const marketplaceRootSource = marketplaceFiles(root).length > 0
+export async function pluginSkillRefs(root: string, manifest: Record<string, unknown>): Promise<string[]> {
+  const exists = (name: string) => fs.promises.access(path.join(root, name)).then(() => true, () => false)
+  const marketplaceRootSource = manifest.skills !== undefined && marketplaceFiles(root).length > 0
   const declared = typeof manifest.skills === 'string' ? [manifest.skills] : manifest.skills
   const skillsRefs = [
-    ...(fs.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== undefined) ? ['skills'] : []),
+    ...(await exists('skills') && !marketplaceRootSource ? ['skills'] : []),
     ...(Array.isArray(declared) ? declared.filter((ref): ref is string => typeof ref === 'string') : []),
   ]
-  if (skillsRefs.length === 0 && fs.existsSync(path.join(root, 'SKILL.md'))) {
+  if (skillsRefs.length === 0 && await exists('SKILL.md')) {
     skillsRefs.push('SKILL.md')
   }
   return skillsRefs

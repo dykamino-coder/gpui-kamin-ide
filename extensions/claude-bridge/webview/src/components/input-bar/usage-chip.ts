@@ -5,7 +5,7 @@
 export const CHIP_HEIGHT = 18
 
 export const CHIP_STYLE = `
-  display:inline-flex;align-items:center;gap:7px;min-width:0;flex:none;
+  display:inline-flex;align-items:center;gap:7px;flex:none;
   height:${CHIP_HEIGHT}px;box-sizing:border-box;
 `
 

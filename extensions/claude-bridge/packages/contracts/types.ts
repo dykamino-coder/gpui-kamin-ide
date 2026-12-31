@@ -24,6 +24,7 @@ export type {
   CodexModelInfo,
   DescribedEngineInfo,
   KnownAgentEngine,
+  EngineRefusalKind,
   SessionUsage,
   SessionUsageWindow,
 } from './engine-types.js'

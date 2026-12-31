@@ -3,6 +3,7 @@ import {
   abortStreamingForTab, applyStreamingDelta, applyStreamingEntry, forgetJsonlTab,
   getJsonlEntries, replaceWindowWithSegment, setArchivedView,
 } from './jsonl'
+import { pauseStreamingForTab } from './jsonl-streaming'
 import type { JsonlEntryData } from '../types/jsonl'
 
 const tab = 'archive-stream'
@@ -45,4 +46,16 @@ it('freezes the hidden live answer on interrupt without affecting a sibling or a
   forgetJsonlTab(tab)
   applyStreamingEntry(tab, stub('same', 'new'))
   expect(content('same')).toMatchObject([{ text: 'new' }, {}])
+})
+
+it.each(['live', 'stopped', 'finished'])('resumes only a paused live block behind the archive (%s)', state => {
+  applyStreamingEntry(tab, { ...stub('one', 'A'), __streaming: state !== 'finished' })
+  setArchivedView(tab, '', 'end')
+  replaceWindowWithSegment(tab, [stub('one', 'archive')])
+  pauseStreamingForTab(tab)
+  if (state === 'stopped') abortStreamingForTab(tab)
+  delta('one', 'B')
+  expect(content('one')).toMatchObject([{ text: 'archive' }, {}])
+  setArchivedView(tab, null)
+  expect(content('one')).toMatchObject([{ text: state === 'live' ? 'AB' : 'A' }, {}])
 })

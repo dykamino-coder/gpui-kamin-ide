@@ -108,10 +108,12 @@ export class WarmPool {
       this.prefills.delete(timer)
       if (this.pairs.tabs.get(sessionId) !== tabId) return
       const connection = this.host.getTabManager().getConnection(tabId)
-      if (!connection) return
+      // A first reveal (including a Zen pane) already requested its own
+      // replay. A late broadcast would also invalidate other views.
+      if (!connection || connection.wasShown) return
       void connection.replayFromMirror().then(
-        (painted) => connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 }),
-        () => connection.replayJsonlToRenderer(),
+        (painted) => { if (!connection.wasShown) connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 }) },
+        () => { if (!connection.wasShown) connection.replayJsonlToRenderer() },
       )
     }, delay)
     this.prefills.add(timer)

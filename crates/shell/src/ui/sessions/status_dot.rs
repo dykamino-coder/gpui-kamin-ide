@@ -21,8 +21,43 @@ pub(crate) fn working(s: &Session) -> bool {
     flag(s, "bridgeWorking")
 }
 
+fn word<'a>(s: &'a Session, name: &str) -> Option<&'a str> {
+    s.metadata.as_ref()?.get(name)?.as_str()
+}
+
 pub(crate) fn bridge_status(s: &Session) -> Option<&str> {
-    s.metadata.as_ref()?.get("bridgeStatus")?.as_str()
+    word(s, "bridgeStatus")
+}
+
+/// The chat cannot go on. The text says why, where the extension knows it.
+pub(crate) fn problem(s: &Session) -> Option<&str> {
+    let failed = bridge_status(s) == Some("error");
+    failed.then(|| {
+        let reason = word(s, "bridgeProblem").filter(|reason| !reason.is_empty());
+        reason.unwrap_or("This chat has a problem")
+    })
+}
+
+/// One priority for the sidebar, tabs and overflow. A fixed pin can take
+/// the place of an idle mark only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Activity<'a> {
+    Problem(&'a str),
+    Waiting,
+    Working,
+    Idle,
+}
+
+pub(crate) fn activity(s: &Session) -> Activity<'_> {
+    if let Some(reason) = problem(s) {
+        Activity::Problem(reason)
+    } else if waits_for_person(s) {
+        Activity::Waiting
+    } else if working(s) {
+        Activity::Working
+    } else {
+        Activity::Idle
+    }
 }
 
 /// The time a chat has been working. A second repaints this label alone, not
@@ -96,17 +131,34 @@ pub(crate) fn retain_working(sessions: &[Session]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_shape_change, shape, waits_for_person};
+    use super::{Activity, activity, next_shape_change, problem, shape, waits_for_person};
+
+    fn chat(metadata: serde_json::Value) -> kamin_model::Session {
+        serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "A", "projectId": "p", "lastOpened": 0.0, "createdAt": 0.0,
+            "pinned": true, "metadata": metadata,
+        }))
+        .expect("a session")
+    }
+
+    #[test]
+    fn trouble_precedes_a_question_then_work_then_idle() {
+        use serde_json::json;
+        let s = chat(json!({
+            "bridgeWorking": true, "bridgeAsks": true, "bridgeStatus": "error", "bridgeProblem": "Offline"
+        }));
+        assert_eq!(activity(&s), Activity::Problem("Offline"));
+        let asking = chat(json!({"bridgeWorking": true, "bridgeAsks": true}));
+        assert_eq!(activity(&asking), Activity::Waiting);
+        assert_eq!(
+            activity(&chat(json!({"bridgeWorking": true}))),
+            Activity::Working
+        );
+        assert_eq!(activity(&chat(json!({}))), Activity::Idle);
+    }
 
     #[test]
     fn a_chat_waits_only_while_the_bridge_says_so() {
-        let chat = |metadata: serde_json::Value| -> kamin_model::Session {
-            let session = serde_json::json!({
-                "id": "a", "name": "A", "projectId": "p", "lastOpened": 0.0, "createdAt": 0.0,
-                "metadata": metadata,
-            });
-            serde_json::from_value(session).expect("a session")
-        };
         assert!(waits_for_person(&chat(
             serde_json::json!({"bridgeAsks": true})
         )));
@@ -117,6 +169,20 @@ mod tests {
             serde_json::json!({"bridgeWorking": true})
         )));
         assert!(!waits_for_person(&chat(serde_json::Value::Null)));
+    }
+
+    #[test]
+    fn a_problem_says_why_and_only_while_it_lasts() {
+        let signed_out = chat(serde_json::json!({
+            "bridgeStatus": "error", "bridgeProblem": "Antigravity is signed out"
+        }));
+        assert_eq!(problem(&signed_out), Some("Antigravity is signed out"));
+        let silent = chat(serde_json::json!({"bridgeStatus": "error", "bridgeProblem": ""}));
+        assert_eq!(problem(&silent), Some("This chat has a problem"));
+        let over = chat(serde_json::json!({
+            "bridgeStatus": "connected", "bridgeProblem": "Antigravity is signed out"
+        }));
+        assert_eq!(problem(&over), None);
     }
 
     #[test]

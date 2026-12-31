@@ -153,3 +153,89 @@ fn host_audit_ttl_handoff_rechecks_visibility_before_closing_renderer() {
     super::super::browsers::dispose_owner_now(id, &owner);
     webview_editor::close(id);
 }
+
+#[test]
+fn silent_hidden_panel_keeps_its_state_and_retries_only_after_reveal() {
+    let _serial = view_resolution::serial_test();
+    let _cef = super::super::input::test_dispatch::capture();
+    let id = "silent-ttl-panel";
+    let owner = json!(["editor", "audit.handoff", "silent", id, false]).to_string();
+    assert!(webview_page::register_editor(id, &owner));
+    webview_state::begin_document(&owner);
+    let (_, _browser) = super::super::browsers::ready_fixture(id, &owner, 1);
+    let now = Instant::now();
+    let tick = |seconds, shown| {
+        let mut visible = std::collections::HashSet::new();
+        if shown {
+            visible.insert(id.to_owned());
+        }
+        super::super::lifecycle::reap_hidden_at(
+            vec![id.into()],
+            &visible,
+            &Default::default(),
+            now + Duration::from_secs(seconds),
+        );
+    };
+    tick(0, false);
+    tick(21, false);
+    PENDING.lock().unwrap().get_mut(id).unwrap().started = now - Duration::from_secs(3);
+    watchdog();
+    for at in [24, 27, 45, 240] {
+        tick(at, false);
+        assert!(!pending(id));
+        assert!(super::super::browsers::exists(id));
+    }
+    tick(241, true);
+    tick(242, false);
+    tick(263, false);
+    assert!(PENDING.lock().unwrap().remove(id).is_some());
+    super::super::browsers::dispose_owner_now(id, &owner);
+    webview_editor::close(id);
+}
+
+#[test]
+fn webview_chat_resume_keeps_renderer_and_input_order_across_host_replacement() {
+    use crate::host::webview_documents as pages;
+    let _serial = view_resolution::serial_test();
+    let _cef = super::super::input::test_dispatch::capture();
+    let id = "claudeBridgeChat.resume-fixture";
+    let html = "<html></html><!-- kamin-chat:restored -->";
+    webview_state::bind(id, "fixture");
+    webview_state::begin_document(id);
+    let epoch = webview_state::document(id).unwrap();
+    webview_page::publish(id, "first", Vec::new());
+    pages::stage_html(id, html.into());
+    let bootstrap = webview_state::bootstrap(id) + &webview_page::bootstrap(id);
+    let rev = pages::html_rev(id).unwrap();
+    let (incarnation, _browser) = super::super::browsers::ready_fixture(id, id, rev);
+    webview_page::publish(id, "second", Vec::new());
+    assert!(!pages::resume_chat(
+        id,
+        "<!-- kamin-chat:other -->",
+        "second"
+    ));
+    assert!(pages::resume_chat(id, html, "second"));
+    pages::stage_html(id, html.into());
+    assert_eq!(pages::html_rev(id), Some(rev));
+    let batch = super::super::documents::pull(id, id, incarnation, epoch).unwrap();
+    // A failed pull and an acknowledgement for the previous target must
+    // both leave the control available. The next pull repeats only it.
+    super::super::confirm_resume(id, id, epoch, "first");
+    assert!(super::super::outbox::waits(id));
+    let repeated = super::super::documents::pull(id, id, incarnation, epoch).unwrap();
+    assert_eq!(repeated, batch);
+    let resume: Value = serde_json::from_str(&repeated).unwrap();
+    let seen = renderer(json!({"id":id,"bootstrap":bootstrap,"resume":resume,
+        "transport":include_str!("../host/webview_transport.js")}));
+    assert_eq!(seen["events"], json!(["old", "kamin-host-replaced", "new"]));
+    assert_eq!(seen["serial"], json!([1, 2]));
+    assert_eq!(seen["confirmed"], "second");
+    super::super::confirm_resume(id, id, epoch, "second");
+    assert!(!super::super::outbox::waits(id));
+    assert_eq!(
+        seen["sent"],
+        json!(["before", "0123456789".repeat(12) + "done"])
+    );
+    super::super::browsers::dispose_owner_now(id, id);
+    pages::drop_html(id);
+}

@@ -55,6 +55,7 @@ const CLIENT_FRAME_FIELDS: { readonly [T in ClientMessage['type']]: Fields } = {
   'session:resize': { cols: 'number', rows: 'number' },
   'session:drawn': { total: 'number' },
   'session:console-request': {},
+  'session:console-visible': { sessionId: 'string', visible: 'boolean' },
   'session:config-ready': { attachId: 'string', hookSyncFailed: 'boolean' },
   'session:change-effort': { effort: 'string' },
   'session:change-model': { model: 'string' },

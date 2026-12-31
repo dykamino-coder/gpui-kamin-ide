@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals'
 import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
-import { showToast } from '../signals/toasts'
 import { ownErrors } from './own-errors'
-import { readBeforeSave, savedTabsRead, savedTabsWereRead } from './tabs-read'
+import { tellOfPins } from './tabs-notice'
+import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from './tabs-read'
 
 const SAVE_DEBOUNCE_MS = 200
 // A refused save is written again after these delays (the last one repeats)
@@ -26,8 +26,9 @@ const update = (patch: Partial<typeof tabsPersistState.value>): void => {
 
 /** The saved pins and order could not be read at start-up. */
 export function failTabsRestore(reason: string): void {
+  if (tabsPersistState.peek().restoreError === reason) return
   update({ restoreError: reason })
-  showToast({ type: 'error', title: 'Pinned sessions and order were not restored', message: reason, duration: 0 })
+  tellOfPins('Pinned sessions and order were not restored', reason)
 }
 
 async function saveNow(): Promise<void> {
@@ -36,11 +37,12 @@ async function saveNow(): Promise<void> {
   const version = tabsPersistState.peek().dirty
   let error: string | null = null
   try {
-    await readBeforeSave(bridge, applyRestoredState)
+    await ensureSavedTabs(bridge, applyRestoredState)
     const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
     const result = await ownErrors(bridge).saveTabsState(snapshot) as { ok?: boolean; error?: string } | undefined
     if (result && result.ok === false) error = result.error || 'the host did not save it'
   } catch (e) {
+    if (e instanceof TabsAccountChanged) return
     error = e instanceof Error ? e.message : String(e)
   }
   const state = tabsPersistState.peek()
@@ -51,7 +53,7 @@ async function saveNow(): Promise<void> {
   }
   // One notice per failure episode; the state carries it until a save succeeds.
   if (state.saveError === null && (state.restoreError === null || savedTabsWereRead())) {
-    showToast({ type: 'error', title: 'Pinned sessions and order are not saved', message: error, duration: 0 })
+    tellOfPins('Pinned sessions and order are not saved', error)
   }
   update({ saveError: error })
   if (retryTimer) clearTimeout(retryTimer)
@@ -127,17 +129,14 @@ export function scheduleSaveTabsState(): void {
   }, SAVE_DEBOUNCE_MS)
 }
 
-/** Apply a restored snapshot to the signals. Matches tabs by conversationId
- *  first, then falls back to (cwd + title). Unknown persisted entries are
- *  silently dropped — the tab is gone, its pin goes with it.
- *  The tab list is the host's (tab-list-sync.ts): the saved state decorates
- *  the list the page holds when the read finishes, never a copy taken before
- *  it. Tabs the host restored meanwhile keep their row and get their pin. */
+/** Decorate the current host list, including tabs restored while the read
+ *  was in flight. Unmatched pins stay available as sleeping tabs. */
 export function applyRestoredState(persisted: PersistedTabState[]): void {
   const tabList = tabs.peek()
   // Pinned before the list was read: the person's too.
   const early = savedTabsWereRead() ? [] : [...pinnedTabs.peek()]
   savedTabsRead()
+  if (tabsPersistState.peek().restoreError !== null) update({ restoreError: null })
   const colors = new Map<string, string>()
   const pinned = new Set<string>(early)
   const byConv = new Map<string, TabInfo>()
@@ -151,9 +150,15 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
     ?? byFallback.get(matchKey({ conversationId: p.conversationId, cwd: p.cwd, sessionTitle: p.title }))
   // Folder ordering groups by cwd (lowercased) like SidebarTree grouping.
   const orderByFolder = new Map<string, Array<{ id: string; order: number }>>()
+  const topEntries: Array<{ id: string; topOrder: number }> = []
+  const ghosts: PersistedTabState[] = []
   for (const p of persisted) {
     const match = find(p)
-    if (!match) continue
+    if (!match) {
+      if (p.pinned) ghosts.push(p)
+      continue
+    }
+    if (typeof p.topOrder === 'number' && p.topOrder >= 0) topEntries.push({ id: match.id, topOrder: p.topOrder })
     if (p.color && !match.color) colors.set(match.id, p.color)
     if (p.pinned) pinned.add(match.id)
     const folderKey = normalizeCwdKey(match.cwd)
@@ -167,21 +172,12 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   }
   pinnedTabs.value = pinned
   tabOrder.value = orderMap
-  const topEntries: Array<{ id: string; topOrder: number }> = []
-  for (const p of persisted) {
-    const match = find(p)
-    if (match && typeof p.topOrder === 'number' && p.topOrder >= 0) topEntries.push({ id: match.id, topOrder: p.topOrder })
-  }
-  topEntries.sort((a, b) => a.topOrder - b.topOrder)
-  topTabsOrder.value = topEntries.map(e => e.id)
-  // Unmatched pins sleep in the top strip until resumed.
-  const ghosts: PersistedTabState[] = []
-  for (const p of persisted) {
-    if (!p.pinned) continue
-    const match = find(p)
-    if (match) continue
-    ghosts.push(p)
-  }
+  // A drag orders every visible tab. A late read can place newcomers after
+  // them, but must not undo the order already shown and about to be saved.
+  const live = new Set(tabList.map(tab => tab.id))
+  const order = new Set(topTabsOrder.peek().filter(id => live.has(id)))
+  for (const entry of topEntries.sort((a, b) => a.topOrder - b.topOrder)) order.add(entry.id)
+  topTabsOrder.value = [...order]
   ghostPinnedTabs.value = ghosts
   // Sync the `pinned` flag onto the tabs signal so SessionItem can read it.
   tabs.value = tabList.map(t => ({ ...t, color: t.color ?? colors.get(t.id), pinned: pinned.has(t.id) }))

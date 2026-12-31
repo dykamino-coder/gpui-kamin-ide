@@ -45,14 +45,20 @@ impl RootView {
                 match showing.filter(|_| snap.active_session_id == self.cover_target) {
                     Some(false) => self.cover_expect_fresh = false,
                     Some(true) if !self.cover_expect_fresh => {
-                        if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
-                            *cleared = Some(std::time::Instant::now());
-                        }
+                        self.chat_is_there();
                     }
                     _ => {}
                 }
+                let starts = self.sessions.is_none();
                 if self.sessions.as_ref() != Some(&snap) {
                     self.sessions = Some(snap);
+                    if starts {
+                        // The mode stands from the beginning, nobody has switched it.
+                        self.zen.switch = Default::default();
+                    }
+                    if starts && !self.zen_shown() {
+                        self.keys_wait_for_active();
+                    }
                     self.sync_editor_owner(cx);
                     if self.ed.owners.dirty_since_checkpoint {
                         self.checkpoint(cx);

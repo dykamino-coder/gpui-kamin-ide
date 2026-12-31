@@ -20,7 +20,7 @@ impl RootView {
     /// несохранённые правки, и расширение обязано видеть именно их.
     fn reseed_exthost_documents(&mut self, cx: &mut Context<Self>) {
         self.ed.owners.mirrors.clear();
-        self.ed.owners.focus = None;
+        self.forget_told();
         self.forget_painted(cx);
         self.sync_documents(cx);
         self.sync_focus(cx);
@@ -41,13 +41,17 @@ impl RootView {
                 self.ws_connected = true;
                 #[cfg(feature = "probe")]
                 crate::probe::cmds::folders::connected();
+                self.page_windows.clear();
                 self.reseed_exthost_documents(cx);
                 self.push_syslog("info", "shell", "Connected to kamin-host");
                 // Префы нужны ДО Customize: `skipDeleteConfirm` спрашивают на
                 // первом же удалении сессии, а панель могут не открыть вовсе.
                 crate::host_link::request_app_prefs(self.tx.clone());
             }
+            ShellEvent::PageDismiss(owner, force) => self.dismiss_page(&owner, force, cx),
+            ShellEvent::PageEscape(owner, handled) => self.answer_escape(&owner, handled, cx),
             ShellEvent::WsDisconnected => {
+                self.page_windows.clear();
                 self.wait_for_session_list();
                 self.ws_connected = false;
                 // Запросы оборванного соединения завершать некому: пик и тосты
@@ -62,6 +66,7 @@ impl RootView {
             // (`ws_events/views.rs`), а открытые документы знает только
             // модель — она и засевает их заново.
             ShellEvent::HostEvent(channel, value) if channel == "kamin:exthost:respawned" => {
+                self.page_windows.clear();
                 self.ed.panels.apply(&channel, &value);
                 self.reseed_exthost_documents(cx);
             }
@@ -69,6 +74,13 @@ impl RootView {
                 self.apply_indentation(crate::indentation::Options::read(&value), cx);
             }
             ShellEvent::HostEvent(channel, value) => {
+                if channel.starts_with("kamin:webview:")
+                    && self.page_windows.queue.apply(&channel, &value)
+                {
+                    self.sync_web_visibility();
+                    cx.notify();
+                    return;
+                }
                 self.ed.panels.apply(&channel, &value);
                 if matches!(
                     channel.as_str(),

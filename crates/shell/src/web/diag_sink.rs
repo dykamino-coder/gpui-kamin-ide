@@ -160,6 +160,17 @@ mod tests {
     use std::sync::mpsc::channel;
 
     #[test]
+    fn the_process_log_lands_in_the_test_cache() {
+        let cache = crate::host::paths::data_dirs().1;
+        assert!(cache.starts_with(crate::test_temp::dir("local-app-data")));
+        std::fs::create_dir_all(&cache).unwrap();
+        emit_line("[test] private diagnostic record".into());
+        flush(Duration::from_secs(5));
+        let log = std::fs::read_to_string(cache.join("diag.log")).unwrap();
+        assert!(log.contains("[test] private diagnostic record"));
+    }
+
+    #[test]
     fn a_blocked_writer_does_not_block_the_caller() {
         // The writer is stuck, as with a stalled disk or an on-access scan.
         let (release, gate) = channel::<()>();

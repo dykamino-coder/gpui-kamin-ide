@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { reportDisplayedTab, getDisplayedTab, onDisplayedTabChange, forgetDisplayedTab, clearDisplayedTab } from './displayed-tab'
+import { reportDisplayedTab, getDisplayedTab, onDisplayedTabChange, forgetDisplayedTab, clearDisplayedTab, showsSwitch } from './displayed-tab'
 
 describe('displayed tab', () => {
   beforeEach(() => { clearDisplayedTab() })
@@ -77,5 +77,22 @@ describe('displayed tab', () => {
     off()
     expect(seen).toEqual([''])
     expect(getDisplayedTab()).toBeNull()
+  })
+
+  it('what the page showed before a switch does not answer it, even for the same chat', () => {
+    const last = { tabId: 'tab-a', seq: 5, generation: 2 }
+    expect(showsSwitch({ ...last, tabId: null })).toBe(false)
+    reportDisplayedTab('tab-a')
+    expect(showsSwitch(last), 'said without a switch').toBe(false)
+    reportDisplayedTab('tab-a', 3, 2)
+    expect(showsSwitch(last)).toBe(false)
+    const seen: string[] = []
+    const off = onDisplayedTabChange((id) => seen.push(id))
+    reportDisplayedTab('tab-a', 5, 2)
+    reportDisplayedTab('tab-a', 5, 2)
+    off()
+    expect(seen).toEqual(['tab-a'])
+    expect(showsSwitch(last)).toBe(true)
+    expect(showsSwitch({ ...last, generation: 3 }), 'another host').toBe(false)
   })
 })

@@ -1,0 +1,47 @@
+.waiting {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.waiting,
+.quiet {
+  animation: appear var(--motion-normal) var(--quiet) both;
+}
+
+.sign {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.compact {
+  gap: 8px;
+}
+
+.more {
+  position: absolute;
+  top: calc(100% + 12px);
+  width: min(420px, 80vw);
+  text-align: center;
+}
+
+/* A low chat of Zen: the sign keeps clear of the head and the input. */
+@media (max-height: 420px) {
+  .sign > svg {
+    height: 40px;
+    width: auto;
+  }
+
+  .more {
+    display: none;
+  }
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}

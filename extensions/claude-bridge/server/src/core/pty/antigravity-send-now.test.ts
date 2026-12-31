@@ -22,6 +22,7 @@ function fixture() {
   const frames: Array<{ actions: string[] }> = []
   const session = {
     id: 'agy-send-now',
+    engine: 'antigravity',
     state: 'running',
     ws: { send: (f: (typeof frames)[number]) => frames.push(f) },
   } as unknown as PtySession

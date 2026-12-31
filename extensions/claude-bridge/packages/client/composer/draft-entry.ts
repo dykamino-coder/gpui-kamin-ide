@@ -55,7 +55,7 @@ export function besideReturned(entry: DraftEntry, base: number, { over, returned
 export interface DraftChoice {
   revision: number
   local: WorkspaceDraft
-  /** Not a choice: the save of `local` over `revision` failed. */
+  /** The host has yet to confirm `local` over `revision`. */
   unsaved?: boolean | undefined
   /** The revision it was typed over, when messages returned into the draft since. */
   over?: number | undefined
@@ -76,7 +76,6 @@ export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoi
   if (shown && equal(shown, entry.state.value)) {
     // The save had arrived, only its answer was lost: the input shows it already.
     Object.assign(entry, { desired: undefined, over: undefined, loaded: true, status: 'saved' })
-    choices.write(id, undefined)
     return true
   }
   if (!saved || (saved.unsaved && equal(saved.local, entry.state.value))) return false
@@ -86,7 +85,8 @@ export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoi
   if (saved.over !== undefined) entry.over = { base, upTo: saved.revision }
   const joined = saved.unsaved ? besideReturned(entry, base, entry.state) : undefined
   const own = !!saved.sent && entry.state.revision === saved.revision + 1 && equal(saved.sent, entry.state.value)
-  const goesOn = !!joined || (!!saved.unsaved && (own || saved.revision === entry.state.revision))
+  // A fresh host can have forgotten that it cleared the field after Send.
+  const goesOn = !!joined || (!!saved.unsaved && (own || saved.revision === entry.state.revision || vacant(entry.state.value)))
   Object.assign(entry, { desired: joined?.value ?? saved.local, over: joined?.over })
   entry.status = goesOn ? 'unsaved' : 'conflict'
   entry.failures = goesOn ? 1 : 0
@@ -98,11 +98,18 @@ export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoi
 
 export function rememberChoice(id: string, entry: DraftEntry, choices?: DraftChoices): void {
   if (!choices) return
-  if (entry.kept) { keepUnsaved(id, entry, choices); return }
-  const unsaved = !choosing(entry) && (entry.status === 'unsaved' || entry.failures > 0)
-  if ((choosing(entry) || unsaved) && entry.desired)
-    choices.write(id, { revision: entry.state.revision, local: entry.desired, ...(unsaved && { unsaved, over: entry.over?.base, sent: entry.writes.at(-1)?.value }) })
-  else if (entry.status === 'saved') choices.write(id, undefined)
+  const { desired: local, kept, state: { revision } } = entry
+  if (!local) {
+    if (entry.status === 'saved') choices.write(id, undefined)
+    return
+  }
+  if (kept) return choices.write(id, { ...kept, local, sent: kept.sent === local ? undefined : kept.sent })
+  if (choosing(entry)) return choices.write(id, { revision, local })
+  // While a previous edit travels, either it or the base revision can be
+  // waiting on the host when the next page opens. Keep even a clear.
+  const last = entry.writes.at(-1)
+  const sent = last?.base === revision && !equal(last.value, local) ? last.value : undefined
+  choices.write(id, { revision, local, unsaved: true, over: entry.over?.base, sent })
 }
 
 /** Text the page before this one could not save stands in the input at once: the
@@ -110,15 +117,9 @@ export function rememberChoice(id: string, entry: DraftEntry, choices?: DraftCho
 export function showKept(id: string, entry: DraftEntry, choices?: DraftChoices): void {
   if (!choices || entry.loaded || entry.desired !== undefined) return
   const kept = choices.read(id)
-  if (kept?.unsaved) Object.assign(entry, { kept, desired: kept.local })
-}
-
-/** The page ends now: text the host has not confirmed is kept for the next one. */
-export function keepUnsaved(id: string, entry: DraftEntry, choices?: DraftChoices): void {
-  if (!choices || !entry.desired || choosing(entry)) return
-  if (entry.kept) { choices.write(id, { ...entry.kept, local: entry.desired }); return }
-  const { revision } = entry.state
-  choices.write(id, { revision, local: entry.desired, unsaved: true, over: entry.over?.base, sent: entry.writes.at(-1)?.value })
+  // The last edit itself may be in flight. Remember it separately in memory
+  // before typing can replace it, without storing the whole draft twice.
+  if (kept?.unsaved) Object.assign(entry, { kept: { ...kept, sent: kept.sent ?? kept.local }, desired: kept.local })
 }
 
 /** Reconcile uncertain writes by reading. A choice the person has not made stays theirs. */

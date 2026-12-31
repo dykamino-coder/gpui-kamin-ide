@@ -1,3 +1,5 @@
+import type { Cursor } from './antigravity-cursor'
+import type { StepLedger } from './antigravity-step-ledger'
 import { createdChild } from './antigravity-child'
 import type { ContentBlock, ToolResultBlock } from '@kamin/bridge-contracts/jsonl-types'
 
@@ -9,6 +11,19 @@ export type PendingCall = {
   also?: string[]
   image?: boolean | 'generator'
   agent?: boolean
+}
+
+/** A rewrite can replace just a generating step. The new ledger contains
+ * only unchanged completed steps so far. The pending batch belongs to one
+ * planner response: keep it if that exact response survived the rewrite. */
+export function retainPendingCalls(cursor: Cursor, replayed: StepLedger): void {
+  const response = cursor.calls?.[0]?.after
+  if (response === undefined || !replayed.has(response)) {
+    cursor.calls = []
+    cursor.gaps = []
+    return
+  }
+  cursor.gaps = cursor.gaps?.filter((index) => replayed.has(index))
 }
 
 /** The pending call a tool step at `index` answers. agy gives a response's

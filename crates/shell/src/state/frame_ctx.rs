@@ -34,6 +34,7 @@ impl RootView {
             self.cz.design_input.as_ref().is_some_and(|inp| {
                 gpui::Focusable::focus_handle(inp.read(cx), cx).is_focused(window)
             });
+        self.prepare_pages(window, cx);
         self.frame_focus(window, cx);
         self.frame_overlay();
         self.frame_webviews();

@@ -1,6 +1,5 @@
 //! Подсказки дропа плиток тулов по слотам.
 
-use crate::host_link::ShellEvent;
 use crate::state::drag::move_item;
 use crate::state::model::RootView;
 use gpui::AnyElement;
@@ -68,17 +67,15 @@ impl RootView {
     }
 
     /// Завершение чип-жеста: клик без движения = активация; драг с целью =
-    /// reorder (src встаёт на место over) + persist sessionOrder.
-    pub(crate) fn commit_chip_drag(&mut self) {
-        let Some(cd) = self.chip_drag.take() else {
-            return;
-        };
+    /// reorder (src встаёт на место over) + persist sessionOrder. Возвращает
+    /// выбранный чат: он выбран уже сейчас, не следующим событием.
+    pub(crate) fn commit_chip_drag(&mut self) -> Option<String> {
+        let cd = self.chip_drag.take()?;
         if self.session_select.store.waiting {
-            return;
+            return None;
         }
         if !cd.started {
-            let _ = self.tx.try_send(ShellEvent::ActivateSession(cd.src));
-            return;
+            return Some(cd.src);
         }
         if let Some(over) = cd.over
             && over != cd.src
@@ -113,6 +110,7 @@ impl RootView {
                 self.chip_order = ids;
             }
         }
+        None
     }
 
     /// Спавн шелла по профилю; новый таб становится активным.

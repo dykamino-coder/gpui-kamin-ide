@@ -1,13 +1,12 @@
 // Idle time counts from the end of the work. Counted from the message, a turn
 // longer than the limit left its chat overdue: the chat was stopped as the turn
 // ended, before the answer was read (INC-2026-0203).
-import './session-switch-fixture.test-support'
+import { createChat, port, say } from './session-enabled-engines.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import { idles, quietFor } from '../../../test-support/idle-chat'
 import { Client, text } from '../../../test-support/session-client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getSession } from './session-core'
-import { createChat, port, say } from './session-codex-fixture.test-support'
 import { sessionWork } from './session-work'
 import { startSessionReaper, stopSessionReaper } from './session-reaper'
 import type { PtySession } from '../types/pty'

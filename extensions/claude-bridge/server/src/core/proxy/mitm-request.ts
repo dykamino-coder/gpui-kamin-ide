@@ -3,7 +3,7 @@ import type * as http from 'node:http'
 import { fetch as undiciFetch } from 'undici'
 import { warnLog } from '../logging'
 import { describeFetchError } from './fetch-error'
-import { ANTHROPIC_HOST, isMessagesPost, type MitmExchange } from './mitm-exchange'
+import { ANTHROPIC_HOST, isMessagesPost, isTokenCount, type MitmExchange } from './mitm-exchange'
 import { LiveView, requestingAgent } from './mitm-live-view'
 import type { NativeMitmOptions } from './mitm-options'
 import { deliverPlain, logMissingStream } from './mitm-plain-response'
@@ -37,7 +37,17 @@ export async function handleRequest(
 ): Promise<void> {
   const abort = trackRequest(res, active)
   const host = (req.headers.host || ANTHROPIC_HOST).split(':')[0]!
-  const body = await readRequestBody(req, opts.ptySessionId)
+  const agent = requestingAgent(req)
+  const bind = isMessagesPost(req) && !isTokenCount(req) && !agent ? opts.onMessagesRequest?.() : undefined
+  let answer: Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> | undefined
+  const body = await readRequestBody(
+    req,
+    opts.ptySessionId,
+    bind &&
+      ((last) => {
+        answer = bind(last)
+      }),
+  )
   const pool = await acquirePool(opts.upstreamProxyUrl)
   // The CLI hung up while a connection was being chosen: nothing to send.
   if (res.destroyed) return
@@ -73,9 +83,9 @@ export async function handleRequest(
     deliverPlain(exchange, upstream.body)
     return
   }
-  const agent = requestingAgent(req)
   const compacting = body.compacts() || !!opts.compaction?.()?.covers(agent)
-  new SseDelivery(exchange, upstream.body, new LiveView(opts, agent, compacting, body.rules))
+  const view = new LiveView(answer && !compacting ? { ...opts, ...answer } : opts, agent, compacting, body.rules)
+  new SseDelivery(exchange, upstream.body, view)
 }
 
 /** Aborts the upstream request when the CLI hangs up: destroying the Node

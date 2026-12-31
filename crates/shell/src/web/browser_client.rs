@@ -149,6 +149,9 @@ cef::wrap_request_handler! {
             let url = target_url.map(|url| url.to_string()).unwrap_or_default();
             super::links::open_beside(&self.id, &url, user_gesture != 0) as i32
         }
+        fn on_render_view_ready(&self, _browser: Option<&mut Browser>) {
+            super::browsers::answered(&self.id, self.incarnation);
+        }
         /// Renderer этого вью умер (падение, OOM, убит системой).
         ///
         /// Сам ребёнок в этот момент записать о себе уже ничего не может —
@@ -168,7 +171,10 @@ cef::wrap_request_handler! {
             // Не пишем _error_string: Chromium может вернуть URL/путь. Для
             // incident trail достаточно allowlisted status + opaque view ref.
             let status = format!("{:?}", *status.as_ref());
-            kamin_crash::note_renderer_termination(&self.id, &status, error_code);
+            // The crash reporter resolves LOCALAPPDATA outside the shell.
+            if !cfg!(test) {
+                kamin_crash::note_renderer_termination(&self.id, &status, error_code);
+            }
             super::diag::renderer_died();
             super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::RendererExit);
             super::repaint_requested();
@@ -182,19 +188,18 @@ cef::wrap_life_span_handler! {
         incarnation: u64,
     }
     impl LifeSpanHandler {
-        /// Браузер готов — только ЗДЕСЬ мы получаем на него ссылку: создание
-        /// асинхронное, потому что синхронное разрешено лишь с потока CEF.
+        /// Register the browser on the CEF thread before creation returns.
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             let Some(browser) = browser else { return };
             let number = browser.identifier();
-            let Some(pending) = creation::accept(number, || {
-                super::browsers::created(&self.id, self.incarnation, browser.clone()).ok()
-            }) else { return };
+            if !creation::accept(number, || {
+                super::browsers::created(&self.id, self.incarnation, browser.clone()).is_ok()
+            }) { return; }
             let Some(host) = browser.host() else { return };
             super::site_scheme::tell(&self.id, &host);
             host.set_focus(super::focus::owns_focus(&self.id) as i32);
             host.was_hidden(super::visibility::hidden_flag(&self.id));
-            if pending { host.notify_screen_info_changed(); host.was_resized(); }
+            super::browser_size::tell(&self.id, &host);
         }
 
         /// Новое окно не создаём никогда: адрес решает `links`.

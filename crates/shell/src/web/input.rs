@@ -8,7 +8,7 @@ use cef::{ImplBrowser, ImplBrowserHost, MouseButtonType, MouseEvent};
 
 /// Модификаторы CEF (`cef_event_flags_t`), нужные для кликов и колеса.
 pub(super) const FLAG_SHIFT: u32 = 1 << 1;
-const FLAG_CTRL: u32 = 1 << 2;
+pub(super) const FLAG_CTRL: u32 = 1 << 2;
 const FLAG_ALT: u32 = 1 << 3;
 const FLAG_LEFT_DOWN: u32 = 1 << 4;
 const FLAG_MIDDLE_DOWN: u32 = 1 << 5;
@@ -86,12 +86,15 @@ pub(crate) fn run_on_cef(f: impl FnOnce() + Send + 'static) {
     run_on_cef_after(std::time::Duration::ZERO, f);
 }
 
-pub(super) fn run_on_cef_after(wait: std::time::Duration, f: impl FnOnce() + Send + 'static) {
+pub(super) fn run_on_cef_after(
+    wait: std::time::Duration,
+    f: impl FnOnce() + Send + 'static,
+) -> bool {
     use cef::{ImplTask, Task, ThreadId, WrapTask, rc::*};
 
     #[cfg(test)]
     if test_dispatch::intercept() {
-        return;
+        return true;
     }
 
     let job = std::sync::Mutex::new(Some(Box::new(f) as Box<dyn FnOnce() + Send>));
@@ -114,9 +117,9 @@ pub(super) fn run_on_cef_after(wait: std::time::Duration, f: impl FnOnce() + Sen
     let mut task = HostTask::new(std::sync::Arc::new(job));
     let thread = ThreadId::from(cef::sys::cef_thread_id_t::TID_UI);
     if wait.is_zero() {
-        cef::post_task(thread, Some(&mut task));
+        cef::post_task(thread, Some(&mut task)) == 1
     } else {
-        cef::post_delayed_task(thread, Some(&mut task), wait.as_millis() as i64);
+        cef::post_delayed_task(thread, Some(&mut task), wait.as_millis() as i64) == 1
     }
 }
 
@@ -131,6 +134,9 @@ pub(crate) fn click(
     mods: u32,
 ) {
     let Some(kind) = button(b) else { return };
+    if super::held::drops_click(id, up) {
+        return;
+    }
     let event = MouseEvent {
         x: x.round() as i32,
         y: y.round() as i32,

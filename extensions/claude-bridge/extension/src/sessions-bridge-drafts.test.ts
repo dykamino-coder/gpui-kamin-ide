@@ -166,6 +166,20 @@ it('closing a tab keeps the draft of a chat still in the strip; deleting the cha
   expect(draft(start().getActiveTabId()!)).toBe('')
 })
 
+it('deleting a project never switches to another chat being deleted', async () => {
+  const tm = start()
+  k.active = k.sessions[1]
+  k.activeListener?.(k.active)
+  await settle()
+  expect(tm.listTabs()).toHaveLength(2)
+  const switched = vi.spyOn(tm, 'switchTab')
+  k.active = undefined
+  k.sessionsListener?.({ added: [], removed: k.sessions.splice(0).reverse(), changed: [] })
+  expect(switched).not.toHaveBeenCalled()
+  expect(tm.getActiveTabId()).toBeNull()
+  expect(tm.listTabs()).toHaveLength(0)
+})
+
 it('ends working and idle sessions once and retains both drafts without switching through the batch', async () => {
   const tm = start()
   const ids = [tm.getActiveTabId()!]

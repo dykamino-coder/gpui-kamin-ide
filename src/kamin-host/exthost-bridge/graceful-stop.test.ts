@@ -31,12 +31,46 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
   }))
   const done = join(root, "saved")
   const ready = join(root, "ready")
+  const sessions = join(root, "sessions.json")
+  const attempts = join(root, "attempts")
+  const preload = join(root, "fail-first.cjs")
+  const before = mode === "before" || mode === "recover"
+  const sessionEdit = before || ["late", "persistent", "edge", "pair"].includes(mode)
+  if (sessionEdit) {
+    writeFileSync(sessions, JSON.stringify({
+      projects: [{ id: "project", createdAt: 1 }],
+      sessions: [{ id: "demo", name: "persisted", projectId: "project", open: true, createdAt: 1, lastOpened: 1 }],
+      activeSessionId: "demo", bridgeImported: true,
+    }))
+    writeFileSync(preload, `
+      const fs = require("node:fs")
+      const write = fs.promises.writeFile
+      const attempts = ${JSON.stringify(attempts)}
+      fs.promises.writeFile = async (file, bytes, ...rest) => {
+        if (String(file).startsWith(${JSON.stringify(`${sessions}.`)}) &&
+            String(file).endsWith(".tmp") && ["interim", "last"].includes(JSON.parse(bytes).sessions[0].name)) {
+          fs.appendFileSync(attempts, "x")
+          const mode = ${JSON.stringify(mode)}
+          const refuse = mode === "recover" ? !fs.existsSync(${JSON.stringify(done)})
+            : mode === "persistent" || (mode !== "edge" && mode !== "pair" && fs.statSync(attempts).size === 1)
+          if (refuse) throw Object.assign(Error("refused"), { code: "EIO" })
+          if (mode === "pair") await new Promise(resolve => setTimeout(resolve, 4000))
+          if (mode === "before" || mode === "edge")
+            await new Promise(resolve => setTimeout(resolve, mode === "edge" ? 7350 : 4400))
+        }
+        return write(file, bytes, ...rest)
+      }
+      require("node:module").syncBuiltinESMExports()
+    `)
+  }
   writeFileSync(join(fixture, "extension.cjs"), `
     const fs = require("node:fs")
     const mode = ${JSON.stringify(mode)}
     const ready = ${JSON.stringify(ready)}
     const done = ${JSON.stringify(done)}
+    const edit = () => require("kaminide").sessions.updateSession("demo", { name: "last", pinned: true })
     exports.activate = context => {
+      if (${before}) return edit().then(row => fs.writeFileSync(ready, JSON.stringify(row)))
       if (mode === "panel") {
         const { window, commands } = require("vscode")
         context.subscriptions.push(window.registerWebviewViewProvider("fixture.view", { resolveWebviewView() {} }))
@@ -57,6 +91,16 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     }
     if (mode !== "panel") exports.deactivate = async () => {
       if (mode === "idle" || fs.existsSync(done)) return
+      if (${before}) {
+        await new Promise(resolve => setTimeout(resolve, mode === "before" ? 4000 : 90))
+        return fs.writeFileSync(done, "disk available")
+      }
+      if (mode === "pair") {
+        const row = await require("kaminide").sessions.updateSession("demo", { name: "interim", pinned: false })
+        if (row.name !== "interim" || row.pinned) throw Error("First rename failed")
+        await new Promise(resolve => setTimeout(resolve, 70))
+      }
+      if (${sessionEdit}) return fs.writeFileSync(done, JSON.stringify(await edit()))
       fs.writeFileSync(done, "begin")
       if (mode === "reason") return fs.writeFileSync(done, String(require("kaminide").exitReason()))
       if (mode === "hung") await new Promise(() => {})
@@ -66,6 +110,7 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     }
   `)
   const host = spawn(process.execPath, [
+    ...sessionEdit ? ["--require", preload] : [],
     "--import", "tsx", resolve("src/kamin-host/kamin-host.ts"),
     `--builtin-dir=${join(root, "builtin")}`, `--data-dir=${root}`,
   ], {
@@ -98,8 +143,25 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
     const [code] = await Promise.race([exited, wait(SHELL_MS, null, { ref: false }).then(() => [null])])
     const duration = performance.now() - start
     console.info("Host exit", mode, duration, "ms")
-    expect(code).toBe(0)
-    if (mode === "reason") expect(readFileSync(done, "utf8")).toBe(String(leaving))
+    // An extension that never returned to its event loop cannot have
+    // confirmed its final storage. The shell must report this on restart.
+    expect(code).toBe(mode === "blocked" || mode === "persistent" ? 1 : 0)
+    if (sessionEdit) {
+      const saved = { name: "last", pinned: true }
+      expect(JSON.parse(readFileSync(before ? ready : done, "utf8"))).toMatchObject(saved)
+      const writes = readFileSync(attempts, "utf8").length
+      const [row] = (JSON.parse(readFileSync(sessions, "utf8")) as { sessions: unknown[] }).sessions
+      if (mode === "persistent") {
+        expect(writes).toBeGreaterThan(2)
+        expect(writes).toBeLessThan(100)
+        expect(row).toMatchObject({ name: "persisted" })
+        expect(row).not.toHaveProperty("pinned")
+      } else {
+        if (mode === "pair") expect(writes).toBe(1)
+        else expect(writes).toBeGreaterThanOrEqual(mode === "edge" ? 1 : 2)
+        expect(row).toMatchObject(saved)
+      }
+    } else if (mode === "reason") expect(readFileSync(done, "utf8")).toBe(String(leaving))
     else if (mode !== "idle") expect(readFileSync(done, "utf8")).toBe(
       mode === "hung" || mode === "blocked" ? "begin" : "begin-end",
     )
@@ -109,7 +171,7 @@ async function exercise(mode: string, leaving?: string): Promise<number> {
   }
 }
 
-it.each(["idle", "save", "restart", "panel", "hung", "blocked"])("shuts down real processes (%s)", async mode => {
+it.each(["idle", "save", "restart", "panel", "late", "recover", "before", "persistent", "edge", "pair", "hung", "blocked"])("shuts down real processes (%s)", async mode => {
   expect(await exercise(mode)).toBeLessThan(SHELL_MS)
 }, BOOT_MS + SHELL_MS)
 

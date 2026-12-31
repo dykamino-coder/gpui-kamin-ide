@@ -11,7 +11,7 @@ interface Props {
   children: ComponentChildren
 }
 
-const ROW = '[data-menu-row]'
+const ROW = '[data-menu-row]:not([aria-disabled="true"], :disabled)'
 const ITEM = '[data-menu-item]:not([aria-disabled="true"], :disabled)'
 
 function step(list: HTMLElement[], from: Element | null, delta: number): HTMLElement | undefined {

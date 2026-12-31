@@ -39,7 +39,7 @@ export interface CustomizeSection {
  * never drift out of sync. Order here is the canonical order everywhere.
  */
 export const SECTIONS: CustomizeSection[] = [
-  { panel: 'settings', icon: 'fas fa-gear', label: 'Settings', desc: 'Model, effort, permissions', Component: SettingsPanel },
+  { panel: 'settings', icon: 'fas fa-sliders', label: 'Settings', desc: 'Model, effort, permissions', Component: SettingsPanel },
   { panel: 'skills', icon: 'fas fa-wand-magic-sparkles', label: 'Skills', desc: 'Custom slash commands', Component: SkillsPanel, ownScroll: true },
   { panel: 'agents', icon: 'fas fa-users', label: 'Agents', desc: 'Available subagents', Component: AgentsPanel, ownScroll: true },
   { panel: 'mcp', icon: 'fas fa-plug', label: 'MCP Servers', desc: 'External tool servers', Component: ConnectorsPanel, ownScroll: true },
@@ -48,7 +48,7 @@ export const SECTIONS: CustomizeSection[] = [
   { panel: 'sources', icon: 'fas fa-download', label: 'Sources', desc: 'What to bring from other programs', Component: SourcesPanel, ownScroll: true },
   { panel: 'compatibility', icon: 'fas fa-table-cells', label: 'Compatibility', desc: 'What each plugin gives each engine', Component: CompatibilityPanel },
   { panel: 'monitors', icon: 'fas fa-chart-line', label: 'Monitors', desc: 'Plugin status-bar monitors', Component: MonitorsPanel },
-  { panel: 'sync', icon: 'fas fa-cloud-arrow-up', label: 'Synced data', desc: 'Skills / agents / commands on server', Component: SyncedDataPanel },
+  { panel: 'sync', icon: 'fas fa-cloud-arrow-up', label: 'Synced data', desc: 'Skills / agents / commands on server', Component: SyncedDataPanel, ownScroll: true },
   { panel: 'logs', icon: 'fas fa-triangle-exclamation', label: 'Logs', desc: 'Errors & warnings since app start', Component: LogsPanel },
   { panel: 'stats', icon: 'fas fa-chart-column', label: 'Stats', desc: 'Token usage overview', Component: StatsPanel },
   { panel: 'design', icon: 'fas fa-layer-group', label: 'Bridge components', desc: 'Live controls, theme and motion', Component: DesignPanel, ownScroll: true },

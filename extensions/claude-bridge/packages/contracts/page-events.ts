@@ -96,8 +96,9 @@ export const EVENT = {
 type EventMethod = keyof typeof EVENT
 /** Events the page's bridge itself listens to, with no API method. */
 interface BridgeEvents {
-  /** The host's socket to the server is back: re-read what changed meanwhile. */
-  'bridge:reconnected': []
+  /** One chat's upstream socket returned. A workspace transport reconnect has no tab. */
+  'bridge:reconnected': [tabId?: string]
+  'bridge:console-check': []
   /** The workspace wire both sides speak, answering the page's first frame. */
   'workspace:wire': [version: number]
   /** The host cannot read the page's workspace wire; it closes the socket after this. */

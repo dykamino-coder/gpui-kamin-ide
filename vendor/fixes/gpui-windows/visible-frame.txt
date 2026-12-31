@@ -1,0 +1,2 @@
+FirstFrame defers the main window during a restart. The waiting window has no access to the saved placement and cannot cover its surface. DWM cloaking keeps the final placement and first draw, and the frame-latency gate signals retirement without blocking the UI thread.
+The deferred window starts disabled and is placed without activation, including when maximized. The notice stays until DWM confirms that the main window is visible. Only then may it take keyboard focus.

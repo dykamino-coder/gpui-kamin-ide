@@ -6,6 +6,23 @@ const stack: Ref[] = []
 let locks = 0
 let previousOverflow = ''
 
+// Only the ancestors of the top dialog remain interactive. A second
+// dialog may be a sibling of the first, or mounted inside its subtree.
+const isolated = new Set<HTMLElement>()
+function isolate(): void {
+  for (const node of isolated) node.inert = false
+  isolated.clear()
+  let node = stack.at(-1)?.current
+  while (node && node !== document.body && node.parentElement) {
+    for (const child of node.parentElement.children) {
+      if (child === node || !(child instanceof HTMLElement) || child.inert) continue
+      child.inert = true
+      isolated.add(child)
+    }
+    node = node.parentElement
+  }
+}
+
 function tabRound(dialog: HTMLElement, event: KeyboardEvent) {
   const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
     'input,button,select,textarea,summary,[href],[tabindex],[contenteditable=true]',
@@ -29,6 +46,7 @@ export function bindDialogFocus(dialog: Ref, options: {
     document.body.style.overflow = 'hidden'
   }
   stack.push(dialog)
+  isolate()
   const top = () => stack.at(-1) === dialog
   const outside = () => top() && dialog.current !== null && !dialog.current.contains(document.activeElement)
   const hold = () => {
@@ -65,6 +83,7 @@ export function bindDialogFocus(dialog: Ref, options: {
     if (options.lockScroll && --locks === 0) document.body.style.overflow = previousOverflow
     const restore = top()
     stack.splice(index, 1)
+    isolate()
     if (!restore) return
     for (const target of [previous, stack.at(-1)?.current, options.fallback?.()]) {
       if (!(target instanceof HTMLElement) || !target.isConnected || target === document.body) continue

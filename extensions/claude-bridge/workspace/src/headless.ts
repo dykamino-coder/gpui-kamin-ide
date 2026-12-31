@@ -15,6 +15,7 @@ import { loadCredentials, resetCredentials, SESSION_FILE } from './credentials.j
 import { invalidateFileCache } from '@kamin/bridge-host/main/utils/file-read-cache'
 import { WorkspaceFiles } from './files.js'
 import { WorkspacePreview } from './preview.js'
+import { ConfigStore } from '@kamin/bridge-host/main/config/store'
 import { createSharedBackend } from './runtime.js'
 import { StartupError } from './startup-error.js'
 import { startWorkspaceServer } from './server.js'
@@ -108,7 +109,8 @@ export async function startHeadlessWorkspace(options: HeadlessWorkspaceOptions):
 
   const preview = new WorkspacePreview()
   const browser = createBrowserEnvironment({ root, preview })
-  const backend = createSharedBackend({ root, storage, serverUrl, token, version: BRIDGE_VERSION, environment: browser.environment })
+  const openedConfig = await ConfigStore.open(storage, false)
+  const backend = createSharedBackend({ openedConfig, root, storage, serverUrl, token, version: BRIDGE_VERSION, environment: browser.environment })
   const dispose = () => {
     try { terminals?.dispose() } finally { try { files?.dispose() } finally { backend.dispose() } }
   }

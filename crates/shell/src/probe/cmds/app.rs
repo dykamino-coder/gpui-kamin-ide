@@ -18,6 +18,19 @@ pub(crate) fn handle_app(cmd: &str, req: &Value) -> Option<Value> {
             focus_main_window();
             Some(json!({"ok": true}))
         }
+        // A second start of the program: {"instance":…,"path":…}. The answer
+        // does not wait for the window.
+        "launch" => {
+            let key = req.get("instance").and_then(Value::as_str);
+            if !crate::win_integration::instance::takes(key) {
+                return Some(json!({"ok": false, "err": "not this program"}));
+            }
+            if let Some(path) = req.get("path").and_then(Value::as_str) {
+                super::folders::enqueue(path.to_string());
+            }
+            std::thread::spawn(focus_main_window);
+            Some(json!({"ok": true, "instance": key}))
+        }
         "focusWindow" => {
             focus_main_window();
             Some(json!({"ok": true}))
@@ -46,24 +59,8 @@ pub(crate) fn handle_app(cmd: &str, req: &Value) -> Option<Value> {
     }
 }
 
-/// Поднять и сфокусировать главное окно (второй запуск без папки = юзер
-/// просто ткнул ярлык — покажем существующее окно).
 #[cfg(windows)]
-fn focus_main_window() {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
-    };
-    if let Some(hwnd) = crate::probe::shot::find_window(false) {
-        // Safety: hwnd только что найден enum'ом наших окон; вызовы —
-        // стандартный restore+foreground, без разыменований.
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(hwnd);
-        }
-    }
-}
+use crate::startup::waiting::focus_main as focus_main_window;
 
 #[cfg(not(windows))]
 fn focus_main_window() {}

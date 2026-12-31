@@ -6,6 +6,7 @@ import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import type { PluginPublication } from '../plugins/publish'
 import { updateInstalledSources, syncPluginCacheFromSubClone } from '../plugins/sub-clone'
 import { runGit } from '../lib/git-async'
+import { refreshCatalog } from './catalog-copy'
 import { pullCheckout } from './pull'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
@@ -59,13 +60,17 @@ export async function refreshMarketplaceOnce(
   }
 
   // Directory-backed marketplaces are live; skip.
-  if (entry.source?.source === 'directory') {
+  if (!entry.catalogOrigin && entry.source?.source === 'directory') {
     return { ok: true, lastUpdated: await stamp(), changed: false }
   }
 
   assertAbsolutePath(loc, 'installLocation')
 
   try {
+    if (entry.catalogOrigin) {
+      const changed = await refreshCatalog(entry)
+      return { ok: true, changed, lastUpdated: await stamp() }
+    }
     let changed = await pullCheckout(loc)
     const lastUpdated = await stamp()
     // Reconcile the installed plugins' sources with their cache even when
@@ -103,10 +108,15 @@ export async function refreshMarketplaceOnce(
 /** The marketplace as its remote has it now, as a copy in `place`; nothing here
  *  is brought to it. None for a folder of the person, which is always current. */
 export async function marketplaceAhead(name: string, place: string): Promise<string | undefined> {
-  const { source, installLocation: loc } = knownMarketplaces()[name] ?? {}
+  const entry = knownMarketplaces()[name]
+  const { source, installLocation: loc } = entry ?? {}
   if (!loc) throw new Error(`Marketplace "${name}" not found`)
-  if (source?.source === 'directory') return undefined
   const copy = path.join(place, 'marketplace')
+  if (entry?.catalogOrigin) {
+    await refreshCatalog(entry, copy)
+    return copy
+  }
+  if (source?.source === 'directory') return undefined
   const git = (cwd: string, ...args: string[]) => runGit(args, { cwd, timeoutMs: 60_000 })
   try {
     const origin = (await git(loc, 'remote', 'get-url', 'origin')).stdout.trim()
@@ -121,7 +131,12 @@ export async function marketplaceAhead(name: string, place: string): Promise<str
 
 /** Brings the checkout of a marketplace up to date and none of its installed plugins. */
 export async function pullMarketplace(name: string): Promise<void> {
-  const loc = knownMarketplaces()[name]?.installLocation
+  const entry = knownMarketplaces()[name]
+  if (entry?.catalogOrigin) {
+    await refreshCatalog(entry)
+    return
+  }
+  const loc = entry?.installLocation
   if (!loc) throw new Error(`Marketplace "${name}" not found`)
   try {
     await pullCheckout(loc)

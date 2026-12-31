@@ -16,6 +16,9 @@ import { activeTabId } from '../../signals/tabs'
 interface EditorContext {
   openedFile?: string
   selectedRange?: { line?: number; startLine?: number; endLine?: number }
+  selectionLabel?: string
+  selectedChars?: number
+  truncated?: boolean
   textInSelectedRange?: string | null
 }
 
@@ -76,7 +79,8 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   const uploads = splitUploads(rawText, entry.attachmentKinds)
   const { body: displayText, ctx: editorCtx } = splitEditorContext(uploads.text)
   const ctxFile = editorCtx?.openedFile
-  const ctxRange = rangeLabel(editorCtx?.selectedRange)
+  const ctxRange = typeof editorCtx?.selectionLabel === 'string' ? editorCtx.selectionLabel : rangeLabel(editorCtx?.selectedRange)
+  const chars = typeof editorCtx?.selectedChars === 'number' ? editorCtx.selectedChars : editorCtx?.textInSelectedRange?.length
 
   // The result of a goal check (`/goal`, Stop hook) is one line of JSON that would
   // fill half of the screen. It is drawn as a card.
@@ -103,7 +107,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         {ctxFile && (
           <span
             class="user-editor-context-badge"
-            data-tooltip={`Sent with editor context: ${ctxFile}${ctxRange ? ` ${ctxRange}` : ''}${editorCtx?.textInSelectedRange ? ` · ${editorCtx.textInSelectedRange.length} chars selected` : ''}`}
+            data-tooltip={`Sent with editor context: ${ctxFile}${ctxRange ? ` ${ctxRange}` : ''}${chars ? ` · ${chars} chars selected` : ''}${editorCtx?.truncated ? ' · truncated' : ''}`}
             style="margin-left:4px;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;background:var(--bg-surface);color:var(--accent-primary);font:500 11.5px var(--font-mono);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle"
           >
             <i class="fas fa-paperclip" style="font-size:14px;flex-shrink:0" />
@@ -140,7 +144,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
       )}
       {displayText && (
         <div class="user-message-body">
-          {displayText.length <= 16_000 && hasCliXmlTags(displayText)
+          {!entry.submissionId && displayText.length <= 16_000 && hasCliXmlTags(displayText)
             ? <CliXmlContent text={displayText} />
             : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
         </div>

@@ -50,7 +50,13 @@ export function chatRows(opts: {
   // thousands of DOM nodes in one synchronous pass. A row that renders
   // nothing never takes a slot (render-window.ts, INC-2026-0071): a tail
   // of counted-but-empty rows used to mount nothing under the pill.
-  const win = prepareChatWindow(opts.cache, displayedEntries, viewport, opts.ver, model.toolResults, opts.working)
+  // The trailing fold shares the status slot. Counting it against the row
+  // limit would evict the first mounted message when the first tool arrives.
+  const last = displayedEntries.at(-1)
+  const slots = showActivity && !viewport.bottom && last && isTurnSteps(last)
+    ? { ...viewport, limit: viewport.limit + 1 }
+    : viewport
+  const win = prepareChatWindow(opts.cache, displayedEntries, slots, opts.ver, model.toolResults, opts.working)
   const prepared = win.drawn.map(({ index, value }) => {
     const e = displayedEntries[index]!
     return { index, entry: e, rendered: value, isAssistant: isAssistantRow(e) }
@@ -131,7 +137,10 @@ export function chatRows(opts: {
         hasActivity = true
         continue
       }
-      const wrapCls = p.index >= liveFrom
+      // The live fold moves to an ordinary wrapper when prose follows.
+      // Its expanded contents must keep their real height on that first frame.
+      const handoff = p.index === liveFrom - 1 && isTurnSteps(p.entry)
+      const wrapCls = handoff || p.index >= liveFrom
         ? `${styles.entryWrapper} ${styles.liveEntry}`
         : styles.entryWrapper
       out.push(

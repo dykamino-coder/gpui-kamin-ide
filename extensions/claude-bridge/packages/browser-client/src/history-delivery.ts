@@ -1,7 +1,9 @@
 // Keep IPC frames separate and ordered. During a long replay, dispatch a few
 // consecutive batches in one JS turn so the UI paints their combined result.
 // Single messages, the first screen and control frames never wait for a timer.
-export function historyDelivery(receive: (frame: unknown) => void, enabled: boolean) {
+export type HistoryBatch = boolean | ((deliver: () => void) => void)
+
+export function historyDelivery(receive: (frame: unknown) => void, batch?: HistoryBatch) {
   let tab: string | undefined
   let until = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -13,7 +15,11 @@ export function historyDelivery(receive: (frame: unknown) => void, enabled: bool
     queued = []
     clearTimeout(timer)
     timer = undefined
-    for (const frame of frames) receive(frame)
+    const deliver = () => {
+      for (const frame of frames) receive(frame)
+    }
+    if (typeof batch === 'function') batch(deliver)
+    else deliver()
   }
 
   function accept(frame: unknown) {
@@ -42,5 +48,5 @@ export function historyDelivery(receive: (frame: unknown) => void, enabled: bool
     until = 0
     flush()
   }
-  return { accept: enabled ? accept : receive, reset, flush }
+  return { accept: batch ? accept : receive, reset, flush }
 }

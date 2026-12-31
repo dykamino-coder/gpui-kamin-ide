@@ -11,7 +11,7 @@ const sessions = {} as SessionsApi
 function api(extensionId = "pub.ext") {
   const show = vi.fn<ShowMessageHook>().mockResolvedValue("Open")
   const close = vi.fn<CloseMessagesHook>()
-  return { show, close, k: createKaminideApi(sessions, show, close, extensionId, () => Promise.resolve(["C:\\a.txt"])) }
+  return { show, close, k: createKaminideApi(sessions, show, close, extensionId, () => Promise.resolve(["C:\\a.txt"]), vi.fn()) }
 }
 
 describe("kaminide.window.showTransientMessage", () => {
@@ -28,7 +28,7 @@ describe("kaminide.window.showTransientMessage", () => {
   })
 
   it("advertises the additive API version", () => {
-    expect(api().k.version).toBe("2.4.0")
+    expect(api().k.version).toBe("2.6.0")
   })
 
   it("reads the files on the clipboard", async () => {

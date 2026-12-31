@@ -155,7 +155,7 @@ it.each([
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(chat.dials).toHaveBeenCalledTimes(1)
   const lists = chat.session.window.webContents.send.mock.calls.filter(([name]: [string]) => name === 'engine-models')
-  expect(lists).toEqual([['engine-models', 'tab', { engine: 'claude', models: [], error }]])
+  expect(lists).toEqual([['engine-models', 'tab', { engine: 'claude', models: [], noReply: true, error }]])
 
   chat.m.changeModel('haiku', 'claude')
   await reopensAsleep(chat)

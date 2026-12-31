@@ -25,6 +25,7 @@ const DRAWN_IN: f32 = 0.46;
 /// The mode is on: the button is filled. `named`: there is room for the word.
 pub(crate) fn zen_button(
     on: bool,
+    entering: bool,
     named: bool,
     tx: &Sender<ShellEvent>,
     strip: Strip,
@@ -42,16 +43,26 @@ pub(crate) fn zen_button(
         "All open chats side by side"
     };
     let tx = tx.clone();
-    let toggle = move |_: &mut Window, _: &mut App| {
+    let toggle = move |window: &mut Window, cx: &mut App| {
+        // The old page is about to leave. Let the window take keystrokes
+        // even before the canvas has handled this choice.
+        let press = (!on).then(|| {
+            let press = crate::web::held::expect();
+            crate::web::give_back_keys(window, cx);
+            press
+        });
         let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
+        if let Some(press) = press {
+            let _ = tx.try_send(ShellEvent::Chosen(press));
+        }
     };
     let filled = on.then(|| rgba(p.pill));
     let button = strip_button(ID, tip, named, filled, Some(strip), p, toggle)
         .child(if on {
-            // Drawn stroke by stroke when the mode begins.
+            // On restore the Chat/Console switch is already open.
             let begin = move || Enso {
                 ink,
-                since: (!crate::ui::motion::at_once()).then(Instant::now),
+                since: (entering && !crate::ui::motion::at_once()).then(Instant::now),
             };
             let same = move |enso: &mut Enso| enso.ink = ink;
             crate::ui::ticking::alone("zen-enso", begin, same)
@@ -77,6 +88,62 @@ pub(crate) fn zen_button(
         .into_any_element()
 }
 
+/// Both positions share the same track as the Style switch. Reserve its whole
+/// width even in the middle of a glide, collapsing only when leaving Zen.
+pub(super) fn switch(state: &crate::ui::titlebar::TitlebarState, p: &Palette) -> AnyElement {
+    use crate::probe::registry::probe_area;
+    use crate::ui::activate::Activate;
+    use crate::ui::pane;
+
+    const TRACK: Strip = pane::switch_strip("zen-view");
+    let named = state.room.zen_labels();
+    let (chat, console) = if named { (76.0, 94.0) } else { (36.0, 36.0) };
+    let choice = |console, id: &'static str, icon, name: &'static str, width| {
+        let tx = state.tx.clone();
+        let selected = state.zen_console == console;
+        let tip = if console {
+            "Show all consoles"
+        } else {
+            "Show all chats"
+        };
+        let bright = rgba(p.text_primary);
+        let ink = if selected { bright } else { rgba(p.text_muted) };
+        pane::switch_cell(TRACK, id.into(), selected, p)
+            .relative()
+            .occlude()
+            .w(px(width))
+            .px(px(0.0))
+            .gap(px(m::SPACE_1))
+            .justify_center()
+            .child(probe_area(id))
+            .child(ui_icon(icon, 15.0).text_color(ink))
+            .when(named, |cell| {
+                cell.child(TRACK.label(id.into(), name.into(), bright))
+            })
+            .tooltip(crate::ui::tooltip::tooltip(tip))
+            .on_press(move |_, _| {
+                let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Console(console)));
+            })
+    };
+    div()
+        .flex()
+        .min_w(px(0.0))
+        .justify_end()
+        .overflow_hidden()
+        .mr(px(m::SPACE_2 * state.switch_width))
+        .w(px(
+            (chat + console + 2.0 * pane::SWITCH_INSET) * state.switch_width
+        ))
+        .opacity(state.switch_width)
+        .child(
+            pane::switch(TRACK, p)
+                .bg(rgba(p.glass.track))
+                .child(choice(false, "zen-chat", "message-square", "Chat", chat))
+                .child(choice(true, "zen-console", "terminal", "Console", console))
+                .child(TRACK.layer()),
+        )
+        .into_any_element()
+}
 struct Enso {
     ink: Rgba,
     /// Being drawn since then.

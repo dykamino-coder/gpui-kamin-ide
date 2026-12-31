@@ -5,11 +5,12 @@
 // `window` is per extension, because the toasts it owns belong to that
 // extension alone (one extension cannot close another's notices).
 import type { SessionsApi } from "./api/sessions.js"
+import type { Modal, ModalOptions } from "./api/webview-modal.js"
 import { exitReason, type ExitReason } from "./exit-reason.js"
 
 /** `kaminide.version` — the API contract version, bumped when the surface in
  *  kaminide.d.ts changes (minor = additive; extensions feature-detect on it). */
-const KAMINIDE_API_VERSION = "2.4.0"
+const KAMINIDE_API_VERSION = "2.6.0"
 
 /** Lifetime of a `shell.showMessage` toast. VS Code keeps every notification
  *  with buttons until the user decides, and `vscode.window.show*Message` keeps
@@ -55,7 +56,10 @@ export interface KaminideWindowApi {
   showOwnedMessage(message: string, options: OwnedMessageOptions, ...items: string[]): Promise<string | undefined>
   closeMessages(owner: string): void
   readClipboardFiles(): Promise<string[]>
+  createModal(viewType: string, title: string, options?: ModalOptions): Modal
 }
+
+export type CreateModalHook = (viewType: string, title: string, options: ModalOptions) => Modal
 
 export interface KaminideApi {
   readonly version: string
@@ -90,6 +94,7 @@ export function createKaminideApi(
   closeMessages: CloseMessagesHook,
   extensionId: string,
   readClipboardFiles: () => Promise<string[]>,
+  createModal: CreateModalHook,
 ): KaminideApi {
   const titlesOf = (items: unknown[]): string[] => items.filter((it): it is string => typeof it === "string")
   const window: KaminideWindowApi = {
@@ -107,6 +112,7 @@ export function createKaminideApi(
       if (path) closeMessages(path)
     },
     readClipboardFiles,
+    createModal: (viewType, title, options) => createModal(viewType, title, options ?? {}),
   }
   return { version: KAMINIDE_API_VERSION, sessions, window, exitReason }
 }

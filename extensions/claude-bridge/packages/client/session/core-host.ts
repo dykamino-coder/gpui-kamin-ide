@@ -68,7 +68,7 @@ export interface CoreHost<S extends SessionSocket, M extends { type: string }> {
   detached(id: string): void
 
   /** Intentional teardown of the socket (the host owns what ends with it). */
-  disconnect(options: { endSession?: boolean; linger?: boolean; acknowledged?: boolean }): void
+  disconnect(options: { reconnecting?: boolean; endSession?: boolean; linger?: boolean; acknowledged?: boolean }): void
   /** A rebind starts: the host forgets per-socket state (hibernation). */
   rebinding(): void
 

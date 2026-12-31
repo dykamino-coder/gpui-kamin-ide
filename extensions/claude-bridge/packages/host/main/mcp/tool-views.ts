@@ -69,11 +69,11 @@ export class ToolViews {
   }
 
   /** Full tool schemas of the view, live connectors first. */
-  schemas(folder?: string): ExternalToolSchema[] {
+  schemas(folder?: string, visible = this.visible(folder)): ExternalToolSchema[] {
     // Keep both names stable through lazy starts and reconnects. A stale
     // unqualified call must not be silently routed to a different peer.
     const shared = this.sharedNames(folder)
-    const states = [...this.visible(folder).values()]
+    const states = [...visible.values()]
     const owners = new Map<string, McpServerState>()
     for (const state of states) {
       for (const raw of (state.status === 'connected' ? state.tools : this.cached(state)?.map(t => t.name)) ?? []) {

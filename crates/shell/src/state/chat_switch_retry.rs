@@ -13,12 +13,13 @@ use super::model::RootView;
 use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use gpui::Context;
+use std::time::Duration;
 
 /// Сколько срок шторки ждёт, пока переключение не принято (нет false), и
 /// сколько — когда принято и страница чата его догоняет: медленная страница
 /// показывает прогресс, а не ошибку.
-pub(crate) const COVER_TIMEOUT_MS: u128 = 2500;
-pub(crate) const COVER_ACCEPTED_TIMEOUT_MS: u128 = 15_000;
+const TIMEOUT: Duration = Duration::from_millis(2500);
+const ACCEPTED_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Стенд (только debug): `KAMIN_DEBUG_DROP_SWITCH_SIGNAL=<n>` глотает
 /// подтверждение чата (bridgeShowing true) в n следующих переключениях или
@@ -63,11 +64,11 @@ pub(crate) fn switch_signal(showing: bool) -> Option<bool> {
 
 impl RootView {
     /// Срок шторки для текущего этапа переключения.
-    pub(crate) fn cover_timeout_ms(&self) -> u128 {
+    pub(super) fn cover_timeout(&self) -> Duration {
         if self.cover_expect_fresh {
-            COVER_TIMEOUT_MS
+            TIMEOUT
         } else {
-            COVER_ACCEPTED_TIMEOUT_MS
+            ACCEPTED_TIMEOUT
         }
     }
 
@@ -154,7 +155,7 @@ mod tests {
                 root.apply(ShellEvent::ActivateSession("chat-b".into()), cx);
                 root.apply(snapshot("chat-b", false), cx);
                 assert!(!root.cover_expect_fresh, "B's switch is taken");
-                assert_eq!(root.cover_timeout_ms(), COVER_ACCEPTED_TIMEOUT_MS);
+                assert_eq!(root.cover_timeout(), ACCEPTED_TIMEOUT);
                 let expired = std::time::Instant::now() - std::time::Duration::from_secs(16);
                 root.chat_cover = Some((expired, None));
                 root.apply(ShellEvent::ActivateSession("chat-a".into()), cx);
@@ -162,7 +163,7 @@ mod tests {
                     root.cover_expect_fresh,
                     "a new switch waits for its own false"
                 );
-                assert_eq!(root.cover_timeout_ms(), COVER_TIMEOUT_MS);
+                assert_eq!(root.cover_timeout(), TIMEOUT);
                 root.apply(snapshot("chat-a", true), cx);
                 assert!(!revealed(root), "a true left from before is not A's answer");
                 root.apply(snapshot("chat-a", false), cx);

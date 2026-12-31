@@ -62,7 +62,7 @@ export function agentFrom(source: string, fallback: string): Converted {
     name, description,
     text: declared({ name, ...(description ? { description } : {}), ...(wanted.includes('*') ? {} : { tools: tools.join(', ') }), ...(model ? { model } : {}) }, body(source)),
     notes: [
-      ...(unknown.length ? [`Comes without the tools ${unknown.join(', ')}: Bridge has none with such names`] : []),
+      ...(unknown.length ? [`Comes without the tools ${unknown.join(', ')}: KBridge has none with such names`] : []),
       ...(lost.length ? [`Comes without ${lost.join(', ')}: these are settings of Antigravity`] : []),
     ],
   }
@@ -78,7 +78,7 @@ export function ruleFrom(source: string): Converted {
   return {
     description, off: trigger === 'manual' || undefined,
     text: Object.keys(kept).length ? declared(kept, body(source)) : `${body(source)}\n`,
-    notes: asked ? [`Antigravity gave it when ${asked}, in Bridge every chat gets it`] : [],
+    notes: asked ? [`Antigravity gave it when ${asked}, in KBridge every chat gets it`] : [],
   }
 }
 

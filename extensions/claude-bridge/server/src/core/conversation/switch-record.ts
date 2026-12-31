@@ -8,6 +8,7 @@
 
 import { readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
+import { appendRecord } from './journal-record'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
@@ -170,8 +171,7 @@ export function singleEngineSwitchesPath(nativeFile: string): string {
 export function appendSingleEngineSwitch(nativeFile: string, afterByte: number, entry: SwitchMarkerEntry): void {
   const sidecar = singleEngineSwitchesPath(nativeFile)
   fs.mkdirSync(path.dirname(sidecar), { recursive: true })
-  const record: SingleEngineSwitchRecord = { afterByte, entry }
-  fs.appendFileSync(sidecar, `${JSON.stringify(record)}\n`, { mode: 0o600 })
+  appendRecord(sidecar, { afterByte, entry } satisfies SingleEngineSwitchRecord)
 }
 
 export function readSingleEngineSwitches(nativeFile: string): SingleEngineSwitchRecord[] {

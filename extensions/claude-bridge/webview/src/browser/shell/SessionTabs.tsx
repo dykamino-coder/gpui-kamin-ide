@@ -1,16 +1,16 @@
 import { Button } from '../../components/ui/Button'
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { ActionItem } from '../../components/dropdown/ActionMenu'
+import { WorkspaceMenu } from './WorkspaceMenu'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
+import { sessionNames } from './session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 
 export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  useEscapeLayer(menu !== null, escapePriority.menu, () => { setMenu(null); opener.current?.focus() }, () => menuRef.current)
   const strip = useRef<HTMLDivElement>(null)
   const active = activeTabId.value
   useLayoutEffect(() => {
@@ -27,7 +27,7 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
       {ghostPinnedTabs.value.map(g => <Button size="bare" class="ws-session-tab sleeping" role="tab" aria-selected="false" key={'ghost-' + g.id}
         title={g.cwd} onClick={() => void wakeSession(g)}
         onContextMenu={e => { e.preventDefault(); ghostPinnedTabs.value = ghostPinnedTabs.value.filter(p => p.id !== g.id); scheduleSaveTabsState() }}>
-        <ChatMark chat={g} pinned /><span>{g.title || g.cwd.split('/').pop() || 'Session'}</span>
+        <ChatMark chat={g} pinned /><span>{sessionNames.value.get(g.id)}</span>
       </Button>)}
       {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (active === tab.id ? ' selected' : '')}
         role="tab" aria-selected={active === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
@@ -41,17 +41,18 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
           onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}>
           <ChatMark chat={tab} pinned={pinnedTabs.value.has(tab.id)} />
         </Button>
-        <span>{tab.sessionTitle || tab.label || tab.folderName || 'Session'}</span>
+        <span>{sessionNames.value.get(tab.id)}</span>
         <Button size="bare" aria-label="Close tab" onClick={e => { e.stopPropagation(); closeSession(tab.id) }}><i class="fas fa-xmark" /></Button>
       </div>)}
     </div>
     <Button size="bare" class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></Button>
     {menu && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>
-      <div ref={menuRef} class="ws-session-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 198), top: menu.y }}>
-        <Button size="bare" role="menuitem" autoFocus onClick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</Button>
-        <Button size="bare" role="menuitem" onClick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</Button>
-        <Button size="bare" role="menuitem" onClick={() => { closeSession(menu.id); setMenu(null) }}>Close session</Button>
-      </div>
+      <WorkspaceMenu class="ws-session-menu" label="Session" opener={opener.current} close={() => setMenu(null)}
+        style={{ left: Math.min(menu.x, window.innerWidth - 198), top: menu.y }}>
+        <ActionItem icon="fas fa-pen" onPick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</ActionItem>
+        <ActionItem icon="fas fa-thumbtack" onPick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</ActionItem>
+        <ActionItem icon="fas fa-xmark" onPick={() => { closeSession(menu.id); setMenu(null) }}>Close session</ActionItem>
+      </WorkspaceMenu>
     </div>}
   </>
 }

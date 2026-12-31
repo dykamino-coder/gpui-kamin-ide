@@ -72,7 +72,9 @@ test('a dialog separates fields from the sheet and focuses their existing border
   assert.match(focus, /outline: none;/)
   assert.match(focus, /border-color: var\(--accent-primary, var\(--border-focus\)\);/)
   assert.doesNotMatch(field, /\.input:focus-visible\s*\{[^}]*outline:\s*\d/)
-  assert.match(modal, /background: var\(--bg-sidebar, var\(--bg-secondary\)\);/)
+  assert.match(modal, /background: var\(--dialog-ground, var\(--bg-sidebar, var\(--bg-secondary\)\)\);/)
+  const embedded = css('webview/src/theme/kamin-bridge.css')
+  assert.match(embedded, /--dialog-ground: color-mix\(in srgb, var\(--kamin-page-ground\), rgb\(var\(--panel-ink\)\) \d+%\);/)
   const server = css('server/src/ui/src/assets/styles/variables.css')
   for (const [index, mode] of ['dark', 'light'].entries()) {
     const page = css('webview/src/theme/' + mode + '-theme.css')

@@ -21,6 +21,8 @@ export class SubmissionQueue {
   private handed: Submission[] = []
   /** When the last message went to the CLI (a queue that holds while busy). */
   handOffAt = 0
+  /** A command reached the terminal but may still start a turn. */
+  commandAt?: number
   /** In hand-off order, which is the order the CLI stores them in. */
   awaiting: Awaiting[] = []
   /** Ends of prompts the CLI recorded without quoting them, not yet given to a message. */
@@ -63,6 +65,13 @@ export class SubmissionQueue {
   /** A submission the CLI has not read yet: the session still owes it a turn. */
   pending(): boolean {
     for (const item of this.items.values()) if (!final(item)) return true
+    // Unlike a message, a slash command may never have a transcript receipt.
+    // Wait for the same fresh prompt that would admit the next line before
+    // allowing a restart, including the gap before the CLI reports a turn.
+    if (this.commandAt !== undefined) {
+      if (this.mod.promptWait?.(this.commandAt)) return true
+      this.commandAt = undefined
+    }
     return false
   }
 

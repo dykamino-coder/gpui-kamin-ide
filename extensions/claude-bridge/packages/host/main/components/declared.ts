@@ -1,4 +1,5 @@
 // The commands, agents or output styles a plugin's manifest names itself.
+import { isInside } from '../utils/within-root'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readCatalogText } from '../ipc/catalog-read'
@@ -14,8 +15,7 @@ export interface DeclaredEntry {
 /** The place a manifest names, or null when it lies outside the plugin. */
 export function insidePlugin(pluginRoot: string, ref: string): string | null {
   const resolved = path.resolve(pluginRoot, ref)
-  const relative = path.relative(path.resolve(pluginRoot), resolved)
-  return relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ? null : resolved
+  return isInside(pluginRoot, resolved) ? resolved : null
 }
 
 /** The existing paths a manifest names, each a folder or a file. */

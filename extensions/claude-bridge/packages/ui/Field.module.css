@@ -61,5 +61,17 @@ select.input { cursor: pointer; }
   cursor: pointer;
   transition: opacity var(--transition-fast);
 }
+/* A compact glyph inside a full-size clickable label. */
+.checkbox.compact {
+  inline-size: var(--fs-sm);
+  block-size: var(--fs-sm);
+}
+/* A dark native box is a filled grey square and reads as one that cannot be ticked: an empty one is an outline. */
+.checkbox:not(:checked, :indeterminate) {
+  appearance: none;
+  border: 1px solid var(--text-muted);
+  border-radius: 2.5px;
+}
+.checkbox:not(:checked, :indeterminate, :disabled):hover { border-color: var(--text-secondary); }
 .checkbox:disabled { cursor: default; opacity: var(--disabled-opacity); }
 .checkbox:focus-visible { outline: 2px solid var(--accent-primary, var(--accent-blue)); outline-offset: 2px; }

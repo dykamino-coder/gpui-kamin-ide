@@ -32,12 +32,16 @@ export const EXTHOST_ROLE_VALUE = "exthost"
 export const CHILD_INVOKE = "exthost:invoke"
 /** Child signals it has booted + activated its extensions. */
 export const CHILD_READY = "exthost:ready"
+export const CHILD_FLUSH = "exthost:flushStorage"
 export const CHILD_STOP = "exthost:stop"
+/** Deactivation ended. Both processes can flush together. Only the stop reply confirms storage. */
+export const CHILD_DRAINING = "exthost:draining"
 export const CHILD_RESTART = "exthost:restart"
 /** Whether any extension listens to file events (boolean). */
 export const CHILD_WATCHES = "exthost:watches"
 export const CHILD_STOP_MS = 6_000
-export const HOST_STOP_MS = 7_000
+// Leave the process half a second to exit before the shell closes its job.
+export const HOST_STOP_MS = 7_500
 
 // Mirror pushes (fire-and-forget) keep the child's small shared-state copies
 // fresh so the synchronous vscode getters read without a round-trip.

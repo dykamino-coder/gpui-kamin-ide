@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { expect, it, vi } from 'vitest'
-import { testHome } from './home.test-support'
-import { listSource, takeFromSource } from './transfer'
+import { connectorFiles } from './connectors'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
+import { listSource } from './transfer'
 
 const { put, json, text, states, keys } = testHome()
 const url = 'https://mcp.example.test/mcp'
@@ -16,7 +17,7 @@ it('brings the connectors of every chat and of one folder', async () => {
   const { items } = await listSource('claude')
   expect(items.map(({ key, description, off }) => [key, description, off])).toEqual([
     ['connector/docs', url, undefined], ['connector/both', 'used', undefined], ['connector/off', 'off', true],
-    ['connector/C:/work/local', 'local --fast — for work', undefined]])
+    ['connector/C:/work/local', 'local --fast — for C:/work', undefined]])
   await takeFromSource('claude', ['connector/docs', 'connector/C:/work/local'])
   expect(json('.kbridge/mcp.json')).toEqual({ mcpServers: { docs: { type: 'http', url } },
     projects: { 'C:/work': { mcpServers: { local: { command: 'local', args: ['--fast'] } } } } })
@@ -67,4 +68,14 @@ it('leaves credentials untouched when the connector already has a registration',
     expect(json('.kbridge/mcp.json').mcpServers.docs.url).toBe(url)
     expect(rename.mock.calls.some(([, to]) => String(to).endsWith('credentials.json'))).toBe(false)
   } finally { rename.mockRestore() }
+})
+
+it('imports definitions in order, keeping the last supplied registration', () => {
+  const files = connectorFiles((_name, entry) => ({
+    entry, notes: [String(entry.command)],
+    ...(entry.command === 'first' ? { registration: { clientId: 'registered' } } : {}),
+  }), [{ docs: { command: 'first' } }, { docs: { command: 'second' }, skipped: null }])
+  expect(files.connectors.mcpServers).toEqual({ docs: { command: 'second' } })
+  expect(files.notes?.get('docs')).toEqual(['second'])
+  expect(files.credentials.mcpOAuth).toEqual({ docs: { clientId: 'registered' } })
 })

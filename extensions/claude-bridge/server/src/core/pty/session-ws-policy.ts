@@ -58,6 +58,7 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
   'session:drawn': 'ignore',
   // Nothing runs, so there is no console: the page says when it starts.
   'session:console-request': 'ignore',
+  'session:console-visible': 'ignore',
   // The chat moves from its files, without its engine.
   'session:switch-engine': 'pass',
   'client-elicitation:request': 'pass',

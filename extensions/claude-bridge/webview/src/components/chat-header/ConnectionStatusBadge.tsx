@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import { ProblemMark } from '../common/ProblemMark'
 import { timedTooltip } from '../overlays/Tooltip'
 import { failureLabel, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
 import { refusalLabel } from '../../lib/connection-refusal'
@@ -16,12 +17,11 @@ interface ConnectionStatusBadgeProps {
   transportFailure?: TransportFailure
   /** The tab's last workspace upload failed (ConnectionState.workspaceSyncFailed). */
   syncFailed?: boolean
+  syncWait?: string
 }
 
-/** A failed workspace upload does not block sending, so it is a state of the
- *  connection, not a refusal: the dot turns amber while connected. */
-export const SYNC_FAILED_LABEL =
-  'Workspace sync failed: hooks, skills and commands on the server may be out of date. Retrying automatically; sending still works.'
+/** Hosts without the detailed status may not retry. */
+export const SYNC_FAILED_LABEL = 'Workspace sync failed. Hooks, skills and commands may be out of date.'
 
 const COLOR: Record<ConnectionStatusBadgeProps['status'], string> = {
   connected: 'var(--accent-green)',
@@ -46,13 +46,16 @@ export function retryLabel(secondsLeft: number, attempt: number): string {
   return `Reconnecting — ${which}${when}. Retries continue (up to ${String(MAX_BACKOFF_S)}s apart).`
 }
 
-/** Compact "traffic-light" status dot — replaces the previous text badge.
- *  The chat title is the dominant chrome of the header now; status reads
- *  as a single 7-px coloured dot with the full label in a tooltip. */
-export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed }: ConnectionStatusBadgeProps): JSX.Element {
-  const pending = nextRetryAt !== undefined && status !== 'connected'
-  const synced = !(syncFailed && status === 'connected')
-  const label = synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`
+/** Диск и точка занимают одни и те же 15 пикселей перед названием. */
+export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed, syncWait }: ConnectionStatusBadgeProps): JSX.Element {
+  if (status === 'error') {
+    return <ProblemMark size={15} reason={error || (transportFailure && failureLabel(transportFailure))} />
+  }
+  const wait = status !== 'disconnected' && syncWait
+  const pending = !wait && nextRetryAt !== undefined && status !== 'connected'
+  const synced = !wait && !(syncFailed && status === 'connected')
+  const label = wait ? `${wait} New messages wait for workspace hooks.`
+    : synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`
   const reason = refusal ? refusalLabel(refusal) : transportFailure ? failureLabel(transportFailure) : ''
   const prefix = reason && status !== 'connected' ? reason + ' ' : ''
   const countdown = () => {
@@ -60,7 +63,7 @@ export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt
     const left = Math.ceil(remaining / 1000)
     return { text: prefix + retryLabel(left, retryAttempt ?? 0), nextMs: remaining ? remaining - (left - 1) * 1000 : 0 }
   }
-  const tooltip = pending ? countdown().text : error && !reason ? `${label}: ${error}` : prefix + label
+  const tooltip = wait ? label : pending ? countdown().text : error && !reason ? `${label}: ${error}` : prefix + label
   const color = synced ? COLOR[status] : 'var(--accent-yellow)'
   return (
     <span

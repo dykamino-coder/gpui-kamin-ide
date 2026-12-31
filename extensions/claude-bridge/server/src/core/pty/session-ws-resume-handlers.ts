@@ -12,11 +12,11 @@ import type { SessionConfig } from '../types/pty'
 import { EngineConfigurationError } from './engine-driver'
 import { SessionAdmissionError } from './session-admission'
 import { conversationIdentityStamp } from './session-conversation-identity'
-import { retryOpening, sendConfigurationError } from './session-error'
+import { EngineUnavailableError, retryOpening, sendConfigurationError } from './session-error'
 import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
 import { UnreadableManifestError } from '../conversation/manifest'
-import { ConversationAlreadyOwnedError } from './session-conversation-owner'
+import { ConversationAlreadyOwnedError, waitForHandover } from './session-conversation-owner'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
@@ -61,6 +61,8 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
     if (resumeLockKey) {
       if (ctx.resumeLocks.has(resumeLockKey)) lifecycleLog('resume_wait')
       releaseResumeLock = await acquireResumeLock(ctx.resumeLocks, resumeLockKey, operation.signal)
+      // A native id can have a different lock than the chat's shared id.
+      await waitForHandover(resolved.tokenId, [msg.conversationId], operation.signal)
     }
 
     // Reattach path: the conversation's CLI is still alive (client WS
@@ -197,7 +199,14 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       // Opening again would end the same way: the client shows why and waits.
       if (err instanceof EngineDisabledError || err instanceof UnreadableManifestError) {
         resumeEnd = err instanceof EngineDisabledError ? 'engine_disabled' : 'failed'
-        ctx.sendError(ctx.ws, err.message, undefined, undefined, false)
+        ctx.sendError(
+          ctx.ws,
+          err.message,
+          undefined,
+          undefined,
+          false,
+          err instanceof EngineDisabledError ? 'disabled' : undefined,
+        )
         return
       }
       resumeEnd = 'failed'
@@ -207,6 +216,8 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         storageFailure(err) ?? `Failed to resume session: ${errMsg}`,
         err instanceof SessionAdmissionError && err.kind === 'token' ? 4002 : undefined,
         'Max sessions reached',
+        true,
+        err instanceof EngineUnavailableError ? 'unavailable' : undefined,
       )
     } finally {
       releaseResumeLock()

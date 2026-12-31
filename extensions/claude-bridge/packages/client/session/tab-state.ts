@@ -19,6 +19,7 @@ export interface ExtendedConnectionState {
   nextRetryAt?: number | undefined
   retryAttempt?: number | undefined
   refusal?: 'session-limit' | undefined
+  engineRefusal?: import('./engine-description.js').EngineRefusalKind | undefined
   transportFailure?: import('./transport-failure.js').TransportFailure | undefined
   closeCode?: number | undefined
   /** The server's input budget for this chat (session:created), kept across

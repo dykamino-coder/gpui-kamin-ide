@@ -6,7 +6,7 @@
 
 #[cfg(debug_assertions)]
 mod acceptance;
-mod availability;
+pub(crate) mod availability;
 mod blank_probe;
 mod browser_actions;
 mod browser_client;
@@ -61,6 +61,7 @@ pub(crate) mod ime;
 mod input;
 mod key_codes;
 mod keyboard;
+pub(crate) mod modal;
 #[cfg(feature = "probe")]
 pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
@@ -76,6 +77,7 @@ mod motion_css;
 mod occlusion;
 mod open_shared;
 mod outbox;
+pub(crate) use outbox::confirm_resume;
 mod page_frame;
 pub(crate) mod page_ground;
 pub(crate) mod page_head;
@@ -92,7 +94,7 @@ mod render_handler;
 #[cfg(feature = "probe")]
 pub(crate) mod resource_counts;
 mod resources;
-mod respawn;
+pub(crate) mod respawn;
 mod scheme;
 mod shared_texture;
 pub(crate) mod site_scheme;
@@ -105,7 +107,7 @@ pub use availability::{Unavailable, unavailable};
 pub use commands::{execute_script, go_back, go_forward, navigate, open_devtools, reload};
 pub use diag::{ctx_took, draw_took, drawn, rows_built};
 pub use element::{ensure_focus_handles, focus_mounted_view, web_view};
-pub(crate) use process::shutdown;
+pub(crate) use process::{exit, shutdown};
 pub use process::{exit_if_child_process, init};
 pub use profile_gate::Outcome;
 pub(crate) use profile_gate::Recovery;
@@ -188,7 +190,7 @@ pub(crate) fn execute_menu_command(id: &str, cmd: i32) {
     context_menu::execute(id, cmd);
 }
 
-pub(crate) use focus::{blur_all, blur_if_outside};
+pub(crate) use focus::{blur_all, blur_if_outside, give_back_keys, held, own_keys, own_text};
 pub(crate) use occlusion::covered as covered_by_overlay;
 pub(crate) use occlusion::{begin_frame as begin_overlay_frame, cover as cover_overlay};
 
@@ -231,16 +233,17 @@ pub(crate) fn forget_messages(view_id: &str) {
     pull::came(view_id);
 }
 
-pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) {
+pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) -> bool {
     diag_why::post(view_id);
     let id = view_id;
     if !documents::enqueue(id, owner, document, json) {
-        return;
+        return false;
     }
     // Страница заберёт ВСЁ накопленное для себя: пачки идут быстрее, чем она
     // успевает приходить, и нумеровать их незачем.
     diag_outbox::marked(id);
     pull::request(id);
+    true
 }
 
 /// Все живые вью (для рассылок вроде смены темы `webview_theme::push_live`).
@@ -265,8 +268,7 @@ pub(crate) fn dispose(id: &str) {
     browsers::dispose(id);
 }
 
-#[cfg(test)]
-pub(crate) use visibility::notify_view_state;
+pub(crate) use visibility::{is_visible, notify_view_state};
 pub(crate) use {browsers::dispose_owner, handoff::dispose_then};
 
 /// Завершение обратного RPC относится только к тому же владельцу и документу.

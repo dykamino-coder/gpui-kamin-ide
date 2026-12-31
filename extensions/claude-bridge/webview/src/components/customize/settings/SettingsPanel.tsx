@@ -16,6 +16,7 @@ import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { isBrowserHost } from '../../../lib/webview-api'
 import styles from './SettingsPanel.module.css'
 import { PanelError } from '../../ui/PanelError'
+import { QuietNote } from '../../common/QuietNote'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
 export function SettingsPanel(): JSX.Element {
@@ -77,7 +78,7 @@ export function SettingsPanel(): JSX.Element {
   const identity = useTokenIdentity(serverUrl, token)
 
   if (loadFailed) return <div class={styles.panel}><PanelError message={loadFailed} onRetry={() => setRetry(n => n + 1)} /></div>
-  if (configuredToken === null) return <div class={styles.panel} role="status">Loading settings…</div>
+  if (configuredToken === null) return <div class={styles.panel}><QuietNote>Loading settings…</QuietNote></div>
   return (
     <div class={styles.panel}>
       <SourceLeftNotice />

@@ -39,6 +39,10 @@ export interface SocketListener {
  *  synchronously (invalid address); the link then schedules a retry. */
 export type SocketFactory<S extends SessionSocket = SessionSocket> = (url: string, listener: SocketListener) => S
 
+// A platform socket declares its own, richer event types. Use method variance
+// for these callbacks so the adapter can register handlers without DOM types.
+type SocketHandler<T> = { handle(event: T): void }['handle']
+
 /** The WHATWG WebSocket members the adapter needs (browsers, Node >= 22, Deno, Bun). */
 export interface WebSocketLike {
   readonly readyState: number
@@ -46,10 +50,10 @@ export interface WebSocketLike {
   binaryType?: string
   send(data: string): void
   close(code?: number, reason?: string): void
-  onopen: ((event: unknown) => void) | null
-  onmessage: ((event: { data: unknown }) => void) | null
-  onclose: ((event: { code: number; reason: string }) => void) | null
-  onerror: ((event: unknown) => void) | null
+  onopen: SocketHandler<unknown> | null
+  onmessage: SocketHandler<{ data: unknown }> | null
+  onclose: SocketHandler<{ code: number; reason: string }> | null
+  onerror: SocketHandler<unknown> | null
 }
 
 export type WebSocketConstructor = new (url: string) => WebSocketLike

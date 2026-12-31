@@ -29,7 +29,8 @@ pub(crate) fn right_cluster(p: &Palette, state: &TitlebarState, window: &Window)
         .when(state.room.tools(), |row| {
             row.child(crate::ui::zen_button::zen_button(
                 state.zen,
-                state.room.full(),
+                state.switch_width < 1.0,
+                state.named_tools,
                 &state.tx,
                 strip,
                 p,
@@ -59,7 +60,7 @@ pub(crate) fn right_cluster(p: &Palette, state: &TitlebarState, window: &Window)
                 Some(strip),
             ))
         })
-        .when(state.room.full(), |row| {
+        .when(state.named_tools, |row| {
             row.child(action_button(
                 "devtools",
                 "Open the developer tools",

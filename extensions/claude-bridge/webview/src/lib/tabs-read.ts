@@ -7,19 +7,46 @@ import { readWithRetry } from './read-with-retry'
 
 type Reader = { restoreTabsState?: () => Promise<PersistedTabState[] | null> }
 
+/** A pending read belongs to the account that started it. */
+export class TabsAccountChanged extends Error {}
+
 let read = false
 let asking: Promise<void> | undefined
+let finish: (() => void) | undefined
 
 export const savedTabsWereRead = (): boolean => read
-export const savedTabsRead = (): void => { read = true }
+export const savedTabsRead = (): void => {
+  read = true
+  finish?.()
+}
 /** The list of another account: this page has not seen it. */
-export const savedTabsUnread = (): void => { read = false }
+export const savedTabsUnread = (): void => {
+  read = false
+  asking = undefined
+  finish?.()
+  finish = undefined
+}
 
-/** Before a save: the list, if this page has not got it. Rejects when it cannot be read. */
-export function readBeforeSave(bridge: Reader, apply: (saved: PersistedTabState[]) => void): Promise<void> {
+/** For start-up or a save: the list, if this page has not got it. Rejects when it cannot be read. */
+export function ensureSavedTabs(bridge: Reader, apply: (saved: PersistedTabState[]) => void): Promise<void> {
   if (read || !bridge.restoreTabsState) return Promise.resolve()
-  return asking ??= readWithRetry('tabs:restore-state', () => ownErrors(bridge).restoreTabsState!()).then(saved => {
+  if (asking) return asking
+  // A tab event can precede view:start. Its list is enough to unblock the
+  // save and stop the retries, even when the separate reply never arrives.
+  const supplied = new Promise<void>(resolve => { finish = resolve })
+  const request = readWithRetry('tabs:restore-state', () =>
+    Promise.race([ownErrors(bridge).restoreTabsState!(), supplied]),
+  ).then(saved => {
+    if (asking !== request) throw new TabsAccountChanged('the account changed while reading saved tabs')
+    if (read) return
     if (!Array.isArray(saved)) throw new Error('the saved tabs could not be read')
-    if (!read) apply(saved)
-  }).finally(() => { asking = undefined })
+    apply(saved)
+  }).finally(() => {
+    if (asking === request) {
+      asking = undefined
+      finish = undefined
+    }
+  })
+  asking = request
+  return request
 }

@@ -15,6 +15,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::BeginRename(..) => "host/BeginRename",
         ShellEvent::CancelRename => "host/CancelRename",
         ShellEvent::ChatBound(_) => "host/ChatBound",
+        ShellEvent::Chosen(_) => "ui/Chosen",
         ShellEvent::SessionSelectSettled(..) => "host/SessionSelectSettled",
         ShellEvent::RetryChatSwitch => "host/RetryChatSwitch",
         ShellEvent::Zen(_) => "ui/Zen",
@@ -122,6 +123,8 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::WsConnected => "host/WsConnected",
         ShellEvent::WsDisconnected => "host/WsDisconnected",
         ShellEvent::HostRpc(..) => "host/HostRpc",
+        ShellEvent::PageEscape(..) => "host/PageEscape",
+        ShellEvent::PageDismiss(..) => "host/PageDismiss",
     }
 }
 

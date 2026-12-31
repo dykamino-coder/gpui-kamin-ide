@@ -14,9 +14,11 @@ import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-appro
 afterEach(() => { render(null, document.body); activeWidgets.value = []; f.respond.mockReset() })
 
 it.each([['Approve', PLAN_APPROVED], ['Reject', PLAN_REJECTED]])('the %s button answers with the shared plan answer', (label, expected) => {
-  const data = { requestId: 'plan', question: 'Approve this plan?', plan: 'steps', isPlanApproval: true }
+  const data = { requestId: 'plan', question: 'Approve this plan?', plan: '# Prepare\n\n1. **Build**', isPlanApproval: true }
   activeWidgets.value = [{ requestId: 'plan', resolved: false, type: 'askUser', data: { tabId: 'tab', data } }]
   act(() => render(<AskUserWidget tabId="tab" data={data} />, document.body))
+  expect(document.querySelector('.widget-plan h1')?.textContent).toBe('Prepare')
+  expect(document.querySelector('.widget-plan li strong')?.textContent).toBe('Build')
   const button = [...document.body.querySelectorAll('button')].find(b => b.textContent === label)!
   act(() => button.click())
   expect(f.respond).toHaveBeenCalledExactlyOnceWith('plan', expected, 'tab')

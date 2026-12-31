@@ -33,7 +33,7 @@ export class ChatViews {
     this.follow()
     const changes = [
       kaminide.sessions.onDidChangeSessions(() => { this.follow() }),
-      kaminide.sessions.onDidChangeActiveSession(() => { if (!this.host.getConfigStore().get().token) this.places() }),
+      kaminide.sessions.onDidChangeActiveSession(() => { this.places() }),
     ]
     const token = this.host.getConfigStore().onDidChange((now, before) => {
       if (!now.token === !before.token) return
@@ -54,6 +54,8 @@ export class ChatViews {
   /** What the page of a session is given. */
   of(sessionId: string): OneChat {
     return { chat: () => this.sessions.chatOf(sessionId), name: () => nameOf(sessionId),
+      editor: () => kaminide.sessions.getEditorSelection?.(sessionId) ?? null,
+      sameAccount: (a, b) => this.host.getTabManager().acts.sameAccount(a, b),
       front: () => (kaminide.sessions.active?.id ?? sessionId) === sessionId }
   }
 
@@ -69,7 +71,7 @@ export class ChatViews {
     const changes = view.onDidChangeVisibility(() => {
       this.draw(sessionId, page)
       // A page off the screen has not heard which chat is in front.
-      if (view.visible && !this.host.getConfigStore().get().token) tellPlace(this.host, view.webview, this.of(sessionId))
+      if (view.visible) tellPlace(this.host, view.webview, this.of(sessionId))
     })
     return {
       dispose: () => {

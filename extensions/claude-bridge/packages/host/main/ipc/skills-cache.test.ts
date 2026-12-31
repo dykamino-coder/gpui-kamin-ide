@@ -4,12 +4,14 @@ import os from 'node:os'
 import path from 'node:path'
 
 const ipcHandlers = vi.hoisted(() => new Map<string, (...args: any[]) => unknown>())
+const trashItem = vi.hoisted(() => vi.fn<(file: string, recursive: boolean) => Promise<void>>())
 
 vi.mock('@kaminide/host-compat', () => ({
   ipcMain: {
     handle: (channel: string, handler: (...args: any[]) => unknown) => ipcHandlers.set(channel, handler),
   },
   shell: {
+    trashItem,
     openPath: vi.fn(),
     showItemInFolder: vi.fn(),
   },
@@ -23,6 +25,7 @@ describe('skills:list cache invalidation', () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'kamin-skills-cache-'))
+    trashItem.mockReset().mockImplementation(file => fs.promises.rename(file, path.join(root, 'trash')))
     project = path.join(root, 'project')
     const home = path.join(root, 'home')
     fs.mkdirSync(project, { recursive: true })
@@ -100,6 +103,16 @@ describe('skills:list cache invalidation', () => {
     expect((await invoke<any[]>('skills:list')).find(r => r.name === 'no-folder')?.source).toBe('user')
   })
 
+  it('keeps a skill when the bin refuses it and moves its complete folder on retry', async () => {
+    const created = await invoke<{ path: string }>('skills:create', 'save-me', 'My skill')
+    trashItem.mockRejectedValueOnce(new Error('Bin unavailable'))
+    await expect(invoke('skills:delete', created.path)).rejects.toThrow('Bin unavailable')
+    expect(fs.existsSync(created.path)).toBe(true)
+    await invoke('skills:delete', created.path)
+    expect(trashItem).toHaveBeenCalledWith(path.dirname(created.path), true)
+    expect(fs.readFileSync(path.join(root, 'trash', 'SKILL.md'), 'utf8')).toContain('My skill')
+  })
+
   it('still lists and deletes legacy project commands', async () => {
     const commandsDir = path.join(project, '.claude', 'commands')
     fs.mkdirSync(commandsDir, { recursive: true })
@@ -108,6 +121,7 @@ describe('skills:list cache invalidation', () => {
 
     expect((await invoke<any[]>('skills:list')).map(row => row.name)).toContain('legacy')
     await invoke('skills:delete', legacy)
+    expect(trashItem).toHaveBeenCalledWith(legacy, false)
     expect(fs.existsSync(legacy)).toBe(false)
   })
 

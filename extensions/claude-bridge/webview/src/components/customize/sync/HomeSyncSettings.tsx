@@ -14,13 +14,13 @@ function isView(value: unknown): value is HomeSyncView {
   return !!view && typeof view.enabled === 'boolean' && Array.isArray(view.off) && Array.isArray(view.categories)
 }
 
-export function HomeSyncSettings({ onChanged }: { onChanged: () => void }): JSX.Element | null {
+export function HomeSyncSettings({ onChanged, onKnown }: { onChanged: () => void; onKnown: () => void }): JSX.Element | null {
   const bridge = useBridge()
   const [view, setView] = useState<HomeSyncView | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    void bridge.getHomeSync().then(value => { if (isView(value)) setView(value) }, () => {})
+    void bridge.getHomeSync().then(value => { if (isView(value)) setView(value); onKnown() }, onKnown)
   }, [bridge])
 
   if (!view) return null
@@ -33,7 +33,7 @@ export function HomeSyncSettings({ onChanged }: { onChanged: () => void }): JSX.
   const where = view.server || 'the Bridge server'
 
   return (
-    <div style="display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
+    <div style="display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
       <Switch
         checked={view.enabled}
         disabled={busy}

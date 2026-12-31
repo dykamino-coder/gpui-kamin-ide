@@ -67,13 +67,30 @@ export class TokenSessions {
   }
 
   /** Deletes a chat on the server, with the chats that go with it. */
-  async remove(sessionId: string): Promise<void> {
-    const answer = await callJson('dashboard.session.delete', { params: { id: sessionId }, query: { rmFile: 1 } })
-    const { removed } = answer as { removed: string[] }
-    const before = this.rows.value ?? []
-    const kept = before.filter((row) => !removed.includes(row.sessionId))
-    this.rows.value = kept
-    if (this.total.value !== null) this.total.value -= before.length - kept.length
+  async remove(sessionId: string): Promise<string | undefined> {
+    if (this.loading.value || this.closed.signal.aborted) return
+    this.loading.value = true
+    try {
+      const { removed, skipped, fileRemoved } = (await callJson('dashboard.session.delete', {
+        params: { id: sessionId },
+        query: { rmFile: 1 },
+      })) as { removed: string[]; skipped?: number; fileRemoved?: boolean }
+      if (!Array.isArray(removed) || !removed.includes(sessionId)) throw new Error('Missing deletion confirmation')
+      const before = this.rows.value ?? []
+      const kept = before.filter((row) => !removed.includes(row.sessionId))
+      this.rows.value = kept
+      if (this.total.value !== null) this.total.value -= before.length - kept.length
+      this.loading.value = false
+      if (skipped)
+        return `The server skipped ${skipped} ${skipped === 1 ? 'transcript' : 'transcripts'}. Some files may remain.`
+      if (fileRemoved !== true) return 'The server did not confirm removal of the transcript file.'
+    } catch (error) {
+      // A lost reply may follow a successful deletion. Refresh without repeating it.
+      this.rows.value = null
+      this.total.value = this.next.value = null
+      if (!this.closed.signal.aborted) this.open()
+      throw error
+    }
   }
 
   close(): void {

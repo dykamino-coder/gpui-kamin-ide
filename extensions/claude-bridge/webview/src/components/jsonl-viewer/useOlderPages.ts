@@ -1,6 +1,6 @@
 import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { useSignal } from '@preact/signals'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
 import { clearTabLoad, failTabLoad, STALLED_REASON } from '../../signals/tab-load'
 import { archivedRange, getJsonlGeneration, getJsonlEntries, prependJsonlEntries, SCROLL_UP_MAX, STORE_WINDOW } from '../../signals/jsonl'
@@ -13,6 +13,18 @@ import type { RowWindow } from './row-window'
 
 type Segment = ReturnType<typeof archivedRange> | null
 type Bridge = ReturnType<typeof useBridge>
+
+class ThumbHold {
+  dragging = false
+  release: (() => void) | undefined
+  drag = (active: boolean) => {
+    this.dragging = active
+    if (active) return
+    const apply = this.release
+    this.release = undefined
+    apply?.()
+  }
+}
 
 /** An archive click fixes the upper boundary; the reader can keep scrolling past
  *  the lower one into the preceding compact. */
@@ -44,6 +56,9 @@ export function useOlderPages(opts: {
   const [deep, setDeep] = useState<Omit<PageRequest, 'fill'> | null>(null)
   // Bumped when a page was given up, so that the check of the viewport runs again.
   const [retries, setRetries] = useState(0)
+  // A prepend changes the scrollbar's range. Keep at most the one pending
+  // page until the thumb is released, scoped to this exact history.
+  const thumb = useMemo(() => new ThumbHold(), [tab, segment, generation])
   const pending = useRef<ReturnType<typeof olderPageRequest> | null>(null)
   const cursor = useRef<number | null>(null)
   const atStart = useRef(false)
@@ -53,10 +68,10 @@ export function useOlderPages(opts: {
   const request = useCallback((asked: PageRequest) => {
     const { tab: id, before, fill } = asked
     if (rows.drawn.current) edge.value = { page: asked, failed: false }
+    const current = () => id === activeTabId.peek() && asked.segment === archivedRange(id) &&
+      asked.generation === getJsonlGeneration(id)
     const page = olderPageRequest(bridge, {
-      tab: id, before, range: pageRange(asked.segment),
-      current: () => id === activeTabId.peek() && asked.segment === archivedRange(id) &&
-        asked.generation === getJsonlGeneration(id),
+      tab: id, before, range: pageRange(asked.segment), current,
       failed(reason) {
         if (rows.drawn.current) {
           // The loader itself can make a short chat tall enough to stop the
@@ -77,7 +92,11 @@ export function useOlderPages(opts: {
           setRetries((n) => n + 1)
         }
       },
-      received(reply) {
+      received: function apply(reply) {
+        if (thumb.dragging) {
+          thumb.release = () => { if (current()) apply(reply) }
+          return
+        }
         edge.value = null
         if (olderPageIsStale(chatAtBottom.peek(), fill)) return
         timedOut.current = null
@@ -93,7 +112,7 @@ export function useOlderPages(opts: {
     })
     pending.current = page
     page.send()
-  }, [bridge])
+  }, [bridge, thumb])
 
   useEffect(() => {
     // A server that came back sends the same chat again. The row stays until the
@@ -117,6 +136,10 @@ export function useOlderPages(opts: {
   }
 
   const onNearTop = useCallback((fill = false) => {
+    if (thumb.dragging) {
+      thumb.release ??= () => onNearTop(fill)
+      return
+    }
     if (rows.growing.current) return
     if (pending.current?.active()) return pending.current.send()
     // Rows already held come first: no request.
@@ -133,7 +156,7 @@ export function useOlderPages(opts: {
     const page = { tab, before, generation: getJsonlGeneration(tab), segment: archivedRange(tab) }
     if (store.length >= SCROLL_UP_MAX || (store.length >= STORE_WINDOW && !fill)) setDeep(page)
     else request({ ...page, fill })
-  }, [tab, request])
+  }, [tab, request, thumb])
 
   const notice = edge.value
   const showing = notice?.page
@@ -154,8 +177,9 @@ export function useOlderPages(opts: {
     deep: deep && deep.tab === tab && deep.segment === segment && deep.generation === generation ? deep : null,
     dropDeep: () => setDeep(null),
     onNearTop,
+    drag: thumb.drag,
     retries,
-    loading: () => !!pending.current?.active(),
+    loading: () => thumb.dragging || !!pending.current?.active(),
     /** The held rows are not the start of the history. */
     above: () => !!tab && !atStart.current && (begin(tab) ?? 0) > 0,
     /** The store let its older rows go: they are read from its first row again. */

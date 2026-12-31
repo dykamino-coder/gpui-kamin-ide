@@ -42,9 +42,10 @@ pub(super) fn paint(
         let mismatched = super::frame_size::mismatch(id, (tw, th), (want_w, want_h), scale);
         if mismatched && !kamin_metrics::layout_moving() {
             super::diag::cropped();
-            super::frame_size::nudge_if_lost(id);
+            super::frame_size::chase(id);
             note_mismatch(id);
         } else {
+            super::frame_size::settled(id);
             clear_mismatch(id);
         }
         site_ground(id, bounds, corners, window);
@@ -155,7 +156,9 @@ pub(super) fn paint(
             && super::frame_size::mismatch(id, frame, (want_w, want_h), scale)
         {
             super::diag::cropped();
-            super::frame_size::nudge_if_lost(id);
+            super::frame_size::chase(id);
+        } else {
+            super::frame_size::settled(id);
         }
         site_ground(id, bounds, corners, window);
         let draw = gpui::Bounds {

@@ -101,9 +101,6 @@
     animation: none;
   }
 }
-.rail + :global(.chat-panel) {
-  padding-left: 24px;
-}
 .failure {
   position: absolute;
   inset: 0 12px auto;
@@ -111,6 +108,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: var(--bg-primary);
+  background: var(--bg-pop);
   z-index: 6;
 }

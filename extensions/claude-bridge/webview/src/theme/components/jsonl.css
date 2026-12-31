@@ -11,7 +11,7 @@
 }
 .jsonl-entry-user {
   padding: var(--chat-pad-y) var(--chat-pad-x);
-  background: var(--bg-base);
+  background: var(--bg-raised);
   border-radius: var(--radius-md);
 }
 /* Shared role-line layout — colour overrides go per type below. */
@@ -26,8 +26,8 @@
   align-items: center;
   gap: 6px;
 }
-.jsonl-entry-user .entry-role { color: var(--accent-primary); font-weight: 600; flex-wrap: wrap; }
-.jsonl-entry-assistant .entry-role { color: var(--accent-maroon); font-weight: 600; }
+.jsonl-entry-user .entry-role { color: var(--text-secondary); font-weight: 600; flex-wrap: wrap; }
+.jsonl-entry-assistant .entry-role { color: var(--text-secondary); font-weight: 600; }
 /* Shared text body — type-specific tone overrides below. */
 .jsonl-entry-user .entry-text,
 .jsonl-entry-system .entry-text {
@@ -38,7 +38,7 @@
 }
 .jsonl-entry-user .entry-text { color: var(--text-primary); }
 .jsonl-entry-system {
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border: 1px solid var(--ring-soft);
   padding: 8px 0 10px;
 }
@@ -48,7 +48,9 @@
   line-height: var(--lh-normal);
   color: var(--text-muted);
 }
-.jsonl-entry-assistant { background: transparent; }
+/* Скругление принадлежит самой плитке. У прозрачной строки нет края,
+   который нужно обрезать вместе с плиткой и фокусом кнопок. */
+.jsonl-entry-assistant { background: transparent; border-radius: 0; overflow: visible; }
 .hook-summary-line {
   cursor: pointer;
   list-style: none;
@@ -78,7 +80,7 @@
   margin: 2px auto 6px;
   padding: 6px 12px;
   list-style: none;
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
   border-radius: var(--radius-sm);
   line-height: var(--lh-normal);
 }
@@ -89,8 +91,6 @@
    prose, identity dots and tool summaries align in both browser and IDE. */
 .asst-merge-container {
   margin: var(--chat-msg-gap) 0;
-  border-radius: var(--radius-md);
-  overflow: clip;
   background: transparent;
   padding: 0 0 0 var(--chat-gutter);
 }
@@ -100,6 +100,10 @@
   margin: 0;
   border-radius: 0;
   padding: 0;
+}
+/* Между самостоятельными ответами в одной группе оставляем обычный интервал. */
+.asst-merge-container > [data-row-key] + [data-row-key] > .assistant-message {
+  margin-top: var(--chat-msg-gap);
 }
 .jsonl-entry-assistant > .tool-group-header { border-radius: 9px; }
 /* Inside an expanded Tool burst the nested .jsonl-entry cards should
@@ -136,7 +140,7 @@
   gap: 6px;
   font-size: var(--fs-xs);
   font-weight: 500;
-  color: var(--accent-green);
+  color: var(--text-secondary);
   letter-spacing: 0.08em;
   font-feature-settings: 'ss01';
 }
@@ -146,8 +150,8 @@
   gap: 5px;
 }
 .jsonl-entry-teammate {
-  background: var(--bg-tint-primary);
-  border: 1px solid var(--bg-overlay-hover);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
   padding: 8px 12px;
   margin-right: 40px;
 }
@@ -173,11 +177,15 @@
   font-weight: 420;
   color: var(--text-primary);
 }
-.streaming-cursor {
+.streaming-text > .stream-fresh::after,
+.streaming-text > div:last-child > p:last-child::after,
+.streaming-text > div:last-child > :is(ol, ul):last-child > li:last-child::after {
+  content: '';
+  position: absolute;
   display: inline-block;
   width: 0.55em;
   height: 1em;
-  overflow: hidden; /* its glyph is taller: the text would get a scrollbar */
+  margin-top: 0.25em;
   margin-left: 1px;
   background: currentColor;
   vertical-align: text-bottom;
@@ -256,10 +264,10 @@
 /* A turn's steps folded into one quiet row ("12 steps · worked 3 min 12 s"),
  * the same look as the thinking fold. Hover/focus never dims the text: the
  * row gets a surface tint and the note moves UP to text-secondary. */
-.turn-steps { margin: 4px 0; }
+.turn-steps { margin: var(--turn-summary-margin, 4px) 0; }
 .turn-steps-summary {
   display: flex; align-items: center; gap: 9px;
-  min-height: 32px;
+  min-height: var(--turn-summary-height, 32px);
   max-width: calc(100% - var(--chat-gutter) + 10px); margin-left: calc(var(--chat-gutter) - 10px);
   padding: 0 10px; border: 0; border-radius: 9px;
   background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; text-align: left;
@@ -305,7 +313,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 }
 .block-tool-use.expanded {
   margin: 8px 0; border-color: var(--ring-soft);
-  border-radius: var(--radius-md); background: var(--bg-sidebar);
+  border-radius: var(--radius-md); background: var(--bg-raised);
 }
 .block-tool-use:not(.expanded) > .tool-result-inline { display: none; }
 .block-tool-use .tool-header {
@@ -382,7 +390,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 .unknown-block {
   margin: 6px 12px; padding: 8px 12px;
   border: 1px dashed var(--ring-soft); border-radius: var(--radius-sm);
-  background: var(--bg-mantle); color: var(--text-muted);
+  background: var(--bg-raised); color: var(--text-muted);
   font-family: var(--font-mono); font-size: var(--fs-sm);
   white-space: pre-wrap; word-break: break-word;
   max-height: 320px; overflow: auto;
@@ -391,7 +399,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 .block-tool-result {
   margin: 6px 0; border: 1px solid var(--ring-soft);
   border-radius: var(--radius-md); overflow: hidden;
-  background: var(--bg-sidebar);
+  background: var(--bg-raised);
 }
 .block-tool-result .result-header,
 .tool-result-inline .result-header {

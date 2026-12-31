@@ -1,7 +1,6 @@
 //! Область Customize: панель на всю рабочую зону (колонки скрыты).
 
 use crate::state::model::RootView;
-use crate::ui::webview_body::gap_wrap;
 use gpui::prelude::*;
 use gpui::{IntoElement, div, px};
 use kamin_theme::Palette;
@@ -25,8 +24,7 @@ impl RootView {
                     .flex_1()
                     .min_w(px(0.))
                     .h_full()
-                    .pr(px(kamin_metrics::gap() / 2.0))
-                    .child(gap_wrap(crate::ui::card::card(
+                    .child(crate::ui::card::edge_panel(
                         p,
                         if self.cz.customize_panel == "contrib"
                             && !self.cz.customize_pages.iter().any(|c| {
@@ -81,18 +79,15 @@ impl RootView {
                                     crate::web::ensure_html_view(contrib_id);
                                 }
                                 // Страницу рисует CEF: обычный элемент кадра,
-                                // без дыры в фоне. Край в край, без инсетов и
-                                // радиуса — страница красит себя сама.
+                                // без дыры в фоне.
                                 div()
                                     .id("cz-contrib")
                                     .relative()
                                     .size_full()
                                     .child(crate::probe::registry::probe_area("cz-contrib"))
-                                    // Радиус как у остальных вью (нижние углы
-                                    // страницы срезались прямыми).
                                     .child(crate::web::web_view(
                                         contrib_id,
-                                        gpui::Corners::all(px(kamin_metrics::panel_body_radius())),
+                                        crate::ui::card::edge_view(),
                                     ))
                                     .into_any_element()
                             } else {
@@ -101,17 +96,19 @@ impl RootView {
                                 // и попытки, иначе подписи не появятся вовсе.
                                 let id = self.cz.customize_contrib.clone().unwrap_or_default();
                                 let owner = crate::host::webview_owner::key(&id);
-                                let secs = self
+                                let waited = self
                                     .view_resolve_start
                                     .get(&owner)
-                                    .map(|t| t.elapsed().as_secs())
-                                    .unwrap_or(0);
+                                    .map(std::time::Instant::elapsed)
+                                    .unwrap_or_default();
                                 let tries =
                                     self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
                                 div()
                                     .relative()
                                     .size_full()
-                                    .child(crate::ui::webview_skeleton::skeleton(secs, tries, p))
+                                    .child(crate::ui::webview_skeleton::skeleton(
+                                        &id, waited, tries, p,
+                                    ))
                                     .into_any_element()
                             };
                             // Хедер `h1` + «Contributed by an
@@ -144,7 +141,7 @@ impl RootView {
                                 p,
                             )
                         },
-                    ))),
+                    )),
             )
         })
     }
