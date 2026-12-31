@@ -20,7 +20,11 @@ impl Render for Strip {
         focus_ring::begin_frame(window, cx);
         let chats = ["a", "b", "c", "d"].map(|id| {
             serde_json::json!({
-                "id": id, "name": if id == "a" || id == "b" { "Session 52" } else { "Beta" },
+                "id": id, "name": match id {
+                    "c" => "Beta",
+                    "d" => "Documentation review with a much longer name",
+                    _ => "Session 52",
+                },
                 "open": true, "projectId": "p", "lastOpened": 1, "createdAt": 1,
                 "pinned": id == "a", "color": "#89b4fa",
             })
@@ -72,18 +76,30 @@ fn selection_and_keyboard_navigation_keep_the_first_layout(cx: &mut TestAppConte
         zen: false,
     });
     draw(cx);
-    let bounds = |cx: &mut VisualTestContext| {
-        ["chat-tab:a", "chat-tab:b", "hidden-tabs"].map(|id| cx.debug_bounds(id).expect(id))
+    let bounds = |cx: &mut VisualTestContext, last: &'static str| {
+        ["chat-tab:a", last, "hidden-tabs"].map(|id| cx.debug_bounds(id).expect(id))
     };
-    let first = bounds(cx);
-    for (active, zen) in [("b", false), ("a", true), ("d", true), ("a", false)] {
+    let first = bounds(cx, "chat-tab:b");
+    for (active, zen) in [
+        ("b", false),
+        ("d", false),
+        ("c", false),
+        ("a", true),
+        ("d", true),
+        ("a", false),
+    ] {
         strip.update(cx, |strip, cx| {
             strip.active = active;
             strip.zen = zen;
             cx.notify();
         });
         draw(cx);
-        assert_eq!(bounds(cx), first);
+        let slot = match (active, zen) {
+            ("d", false) => "chat-tab:d",
+            ("c", false) => "chat-tab:c",
+            _ => "chat-tab:b",
+        };
+        assert_eq!(bounds(cx, slot), first);
     }
     for (id, key) in [("chip:a", "space"), ("tabs-overflow", "enter")] {
         for _ in 0..8 {
@@ -102,7 +118,7 @@ fn selection_and_keyboard_navigation_keep_the_first_layout(cx: &mut TestAppConte
             _ => false,
         }));
         draw(cx);
-        assert_eq!(bounds(cx), first);
+        assert_eq!(bounds(cx, "chat-tab:b"), first);
     }
 }
 

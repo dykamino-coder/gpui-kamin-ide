@@ -88,16 +88,18 @@ pub fn session_tabs(
     // Активная всегда на экране: если она за границей — подтянуть в конец видимых
     let mut visible: Vec<&Session> = open.iter().take(fit).copied().collect();
     let mut hidden: Vec<&Session> = open.iter().skip(fit).copied().collect();
-    if fit > 0
-        && let Some(aid) = active_id
+    // Allocate slots in strip order before displaying a hidden chat in
+    // the last one. Letting its name enter the fit would resize siblings.
+    let row_w = available_w - if fit_all { 0.0 } else { OVERFLOW_W };
+    let mut widths = crate::ui::tabs::widths::fit(row_w, &visible, &names, window);
+    if let Some(aid) = active_id
         && !visible.iter().any(|s| s.id == aid)
+        && let Some((slot, space)) = visible.last_mut().zip(widths.last_mut())
         && let Some(pos) = hidden.iter().position(|s| s.id == aid)
     {
         let active = hidden.remove(pos);
-        if let Some(last) = visible.pop() {
-            hidden.insert(0, last);
-        }
-        visible.push(active);
+        hidden.insert(0, std::mem::replace(slot, active));
+        space.retitle(active, &names, window);
     }
 
     let mut row = div()
@@ -110,8 +112,6 @@ pub fn session_tabs(
         .min_w(px(0.))
         .h_full()
         .overflow_hidden();
-    let row_w = available_w - if fit_all { 0.0 } else { OVERFLOW_W };
-    let widths = crate::ui::tabs::widths::fit(row_w, &visible, &names, window);
     for (i, (s, size)) in visible.into_iter().zip(widths).enumerate() {
         // .dropBar: отдельная полоса 2×22 r1 accent + glow ПЕРЕД целью
         // вставки

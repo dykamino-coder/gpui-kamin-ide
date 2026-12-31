@@ -21,15 +21,37 @@ struct Demand {
     plug: bool,
 }
 
+fn demand(tab: &Session, names: &TabNames<'_>, mut measure: impl FnMut(&str) -> f32) -> Demand {
+    let title = names.title(tab);
+    Demand {
+        name: measure(title.name),
+        suffix: title
+            .folder
+            .map_or(0., |folder| measure(&format!(" · {folder}"))),
+        plug: tab.open,
+    }
+}
+
+fn measure(text: &str, window: &mut Window) -> f32 {
+    crate::ui::text_fit::measure_as(text, SIZE, FontWeight::NORMAL, window).ceil()
+}
+
+impl Space {
+    /// A chat from overflow borrows the last slot. Only the label and its
+    /// padding change, even when its title is longer than the old one.
+    pub(crate) fn retitle(&mut self, tab: &Session, names: &TabNames<'_>, window: &mut Window) {
+        let title = demand(tab, names, |text| measure(text, window));
+        self.text = title.name + title.suffix;
+    }
+}
+
 pub(crate) fn fit(
     row: f32,
     tabs: &[&Session],
     names: &TabNames<'_>,
     window: &mut Window,
 ) -> Vec<Space> {
-    measured(row, tabs, names, |text| {
-        crate::ui::text_fit::measure_as(text, SIZE, FontWeight::NORMAL, window).ceil()
-    })
+    measured(row, tabs, names, |text| measure(text, window))
 }
 
 fn measured(
@@ -40,16 +62,7 @@ fn measured(
 ) -> Vec<Space> {
     let titles: Vec<_> = tabs
         .iter()
-        .map(|tab| {
-            let title = names.title(tab);
-            Demand {
-                name: measure(title.name),
-                suffix: title
-                    .folder
-                    .map_or(0., |folder| measure(&format!(" · {folder}"))),
-                plug: tab.open,
-            }
-        })
+        .map(|tab| demand(tab, names, &mut measure))
         .collect();
     distribute(row, &titles)
 }
