@@ -38,6 +38,7 @@ use windows::{
     core::*,
 };
 
+mod message_loop;
 mod shutdown;
 pub(crate) use shutdown::WindowLifetime;
 
@@ -609,12 +610,8 @@ impl Platform for WindowsPlatform {
         }
         on_finish_launching();
 
-        let mut msg = MSG::default();
-        unsafe {
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                shutdown::dispatch_message(&msg);
-            }
-        }
+        // KaminIDE patch: keys and clicks before frames (`message_loop.rs`).
+        message_loop::run();
 
         let mut did_shutdown = false;
         self.inner.with_callback(
