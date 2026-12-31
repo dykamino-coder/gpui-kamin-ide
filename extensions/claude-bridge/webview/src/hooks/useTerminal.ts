@@ -35,6 +35,12 @@ function terminalHasVisibleContent(term: Terminal): boolean {
   return false
 }
 
+/** A CLI draws its first screen for the width it was started with and again for
+ *  the width of this page; the server asks a running one to repaint, 150 ms apart.
+ *  Between the two the lines are torn. The screen is shown when it rests. */
+const RESTS_MS = 200
+const LONGEST_MS = 600
+
 export interface TerminalRefs {
   containerRef: { current: HTMLDivElement | null }
   terminalRef: { current: Terminal | null }
@@ -102,10 +108,17 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     // on a timer: an empty black console reads as "frozen", so the spinner must
     // stay up until something actually paints (a spinning overlay looks like
     // loading; a blank panel looks hung). onWriteParsed is a read-only observer.
+    let drawing: { since: number; timer: ReturnType<typeof setTimeout> } | undefined
     const firstOutput = terminal.onWriteParsed(() => {
       if (!terminalHasVisibleContent(terminal)) return
-      setHasOutput(true)
-      firstOutput.dispose()
+      const now = performance.now()
+      const since = drawing?.since ?? now
+      clearTimeout(drawing?.timer)
+      const show = (): void => { setHasOutput(true); firstOutput.dispose() }
+      const wait = Math.min(RESTS_MS, since + LONGEST_MS - now)
+      // A log is never drawn again, and a screen of this page was whole already.
+      if (logOnly || restored || wait <= 0) return show()
+      drawing = { since, timer: setTimeout(show, wait) }
     })
 
     // Output that arrived while this console had no live terminal (W12). Past
@@ -114,10 +127,11 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
 
     // Restore a prior mount in this document before attaching PTY output.
     // Document recreation/restart starts fresh; reconnect clears this cache.
+    let restored = false
     try {
       const stored = held?.lost ? undefined : terminalSnapshots.get(tabId)
       // Restore application mouse modes together with the screen contents.
-      if (stored) terminal.write(stored)
+      if (stored) { restored = true; terminal.write(stored) }
     } catch { /* malformed historical snapshot */ }
 
     // Все видимые чаты Zen вместе обходятся без контекстов WebGL.
@@ -195,6 +209,7 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
       snapshotDirty.dispose()
       snapshot?.detach() // close invalidates the owner before this cleanup
 
+      clearTimeout(drawing?.timer)
       try { firstOutput.dispose() } catch { /* already disposed */ }
       if (redrawTimer) clearTimeout(redrawTimer)
       // Output not handed to xterm yet waits for the next mount (W12).

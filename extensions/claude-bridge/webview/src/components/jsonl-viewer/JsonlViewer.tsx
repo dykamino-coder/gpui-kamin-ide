@@ -58,6 +58,7 @@ export function JsonlViewer(): JSX.Element {
   const currentTabId = activeTabId.value
   const missing = activeResumeMissing.value
   const edge = useMemo(archiveEdge, [currentTabId])
+  const openedAt = useMemo(() => Date.now(), [currentTabId])
   const rows = useRowWindow()
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
@@ -150,8 +151,10 @@ export function JsonlViewer(): JSX.Element {
   // operation). It is not empty while the older ones are still being read.
   const unread = !missing && timeline.rows.length === 0 && older.above()
   // A receipt arriving between two frames belongs with the finished
-  // history. It must not replace the old screen on its own.
-  const empty = opening || first.preparing || ((onScreen.length === 0 || unread) && !hasPending)
+  // history. It must not replace the old screen on its own. Neither may one
+  // from before this chat was opened stand for a history still being read.
+  const unsent = hasPending && (!loadingUnderway || !!missing || !!receipts?.some(item => Date.parse(item.timestamp) >= openedAt))
+  const empty = opening || first.preparing || ((onScreen.length === 0 || unread) && !unsent)
   // ONE loading rule: the cover shows only when there is NOTHING to paint. Rows
   // held here or in the disk mirror always win, and the network replay tops them
   // up silently: a painted conversation is never hidden behind a loader again.

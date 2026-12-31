@@ -7,6 +7,7 @@ import type { JSX } from 'preact'
 import { askHost } from '../../lib/page-shown'
 import { useEffect, useState } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
+import { initializing } from '../../signals/ui'
 import { toolUsageForTab, toolUsageScope, toolUsageVersion } from '../../signals/tool-usage'
 import { JsonlToolIcon } from '../jsonl-viewer/JsonlToolIcon'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
@@ -87,7 +88,7 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
     )
   }
 
-  if (!tabId) return <EmptyState title="No active session." />
+  if (!tabId) return <EmptyState title={initializing.value ? 'Loading tool history…' : 'No active session.'} />
   if (usage.length === 0) {
     if (scope === 'loading') return <EmptyState title="Loading tool history…" />
     if (scope === 'window') return <EmptyState title="No calls in the loaded window." />

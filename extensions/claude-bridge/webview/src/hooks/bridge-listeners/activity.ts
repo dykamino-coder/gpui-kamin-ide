@@ -49,6 +49,9 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
       next.delete(tabId)
       tabWaiting.value = next
     }
+    // The engine of a sleeping chat starts: nobody asked it anything yet, and a
+    // message on its way says so itself (submissionInFlight).
+    if (d.hibernation === 'waking') d = { ...d, isWorking: false, promptReady: d.promptReady ?? tabPromptReady.peek().get(tabId) ?? true }
     noteCliLink(tabId, d.cliLink)
     notePendingPlugins(tabId, d.pluginsPending)
 

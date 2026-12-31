@@ -9,6 +9,8 @@ vi.mock('../../hooks/useBridge', () => ({
 }))
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 't' }, tabs: { value: [] } }))
 import { ToolsUsagePanel } from './ToolsUsagePanel'
+import { activeTabId } from '../../signals/tabs'
+import { initializing } from '../../signals/ui'
 import { recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
 
 const root = document.createElement('div')
@@ -26,4 +28,18 @@ it('marks the tool whose call failed and counts failures in the header', () => {
   const rows = [...root.querySelectorAll('button')].map(b => b.textContent)
   expect(rows.find(t => t?.includes('Read'))).toContain('1')
   expect(root.querySelectorAll('button .tool-usage-failed')).toHaveLength(1)
+})
+
+it('does not deny the open chat before the chats are known', () => {
+  const chat = activeTabId.value
+  try {
+    activeTabId.value = null
+    initializing.value = true
+    act(() => render(<ToolsUsagePanel />, root))
+    expect(root.textContent).toBe('Loading tool history…')
+    act(() => { initializing.value = false })
+    expect(root.textContent).toBe('No active session.')
+  } finally {
+    activeTabId.value = chat
+  }
 })
