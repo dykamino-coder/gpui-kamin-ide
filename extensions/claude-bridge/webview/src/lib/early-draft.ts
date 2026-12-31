@@ -30,6 +30,10 @@ export function noteEarly(tabId: string, text: string): void {
  *  a change of the input would break the word off. */
 let composed: { tabId: string; next?: () => void } | undefined
 
+export function hasUnfinishedText(): boolean {
+  return !!composed || early.size > 0
+}
+
 export function composing(tabId: string, now: boolean): void {
   if (now) { composed = { tabId }; return }
   if (composed?.tabId !== tabId) return

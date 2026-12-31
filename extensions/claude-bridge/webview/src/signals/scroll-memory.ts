@@ -125,8 +125,9 @@ export function restorePlaces(saved: NonNullable<LayoutState['reading']>['places
   receivedPlaces(received)
 }
 
-export function save(): void {
-  if (saveTimer === undefined) return
+let placeSaved = true
+export function save(): boolean {
+  if (saveTimer === undefined && placeSaved) return true
   clearTimeout(saveTimer)
   saveTimer = undefined
   for (const [owner, tab] of dirty) {
@@ -141,10 +142,13 @@ export function save(): void {
   try {
     const state = (vscodeApi.getState() as Record<string, unknown> | null | undefined) ?? {}
     vscodeApi.setState({ ...state, [STATE_KEY]: keptPlaces() })
+    placeSaved = true
   } catch (error) {
     // A document already handing off its final state refuses new writes.
     console.warn('[bridge] reading place not saved', error)
+    placeSaved = false
   }
+  return placeSaved
 }
 
 /** Remember where the reader is in a tab; the newest place moves to the end. */

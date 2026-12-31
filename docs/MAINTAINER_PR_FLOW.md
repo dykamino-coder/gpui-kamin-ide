@@ -320,8 +320,8 @@ Change/Fix и применяет все gates раздела 5. Незареги
 Локальные материалы принимаются по
 [порядку приёма диагностики](../CONTRIBUTING.md#diagnostic-intake) с первого
 получения, включая новые файлы во время review. Maintainer не просит положить
-raw evidence в public checkout и не создаёт там extracts или полный analysis;
-использует внешнюю private inbox либо проверенный private evidence checkout.
+raw evidence рядом с кодом и не создаёт там extracts или полный analysis;
+использует `.work/diagnostics` либо проверенный private evidence checkout.
 
 До чтения реализации и merge агент проверяет public diff и PR body:
 

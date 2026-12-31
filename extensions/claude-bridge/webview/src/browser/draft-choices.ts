@@ -29,6 +29,8 @@ function failed(id: string, value: boolean) {
   failures.value = next
 }
 
+export const hasUnsavedChoice = (): boolean => failures.peek().size > 0
+
 export function choiceWarning(id: string): string {
   return failures.value.has(id) ? 'This page could not save its separate draft. Keep it open or copy your text. ' : ''
 }

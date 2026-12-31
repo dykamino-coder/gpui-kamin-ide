@@ -56,6 +56,9 @@ pub(super) fn place(value: &Value) -> Option<&'static str> {
     } else if value["__kaminShowConsoles"] == true && view.starts_with("claudeBridgeChat.") {
         ZenEvent::Console(true)
     } else if value["__kaminStands"] == true {
+        if !super::webview_state::accepts_document(view, value["document"].as_u64()?) {
+            return Some("cancelled");
+        }
         ZenEvent::Stands(view.to_owned())
     } else {
         return None;
