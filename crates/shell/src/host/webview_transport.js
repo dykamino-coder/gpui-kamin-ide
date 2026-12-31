@@ -220,15 +220,15 @@
   // Only a switch delivered to this document can lift the window's cover.
   // The extension matched the shell session to its (different) Bridge tab.
   var selected=null;
-  if(V==='claudeBridgeChat')window.__kaminShown=function(tab,seq,generation){
+  if(V==='claudeBridgeChat')window.__kaminShown=function(tab,seq,generation,rows){
     if(!selected||failed||sealed!==null||!target)return;
     if(tab!==selected[0]||seq!==selected[1]||generation!==selected[2])return;
     var choice=selected[3];selected=null;
-    window.__kaminPainted(choice.session,choice.choice,tab);
+    window.__kaminPainted(choice.session,choice.choice,tab,rows);
   };
-  if(V==='claudeBridgeChat')window.__kaminPainted=function(session,number,tab){
+  if(V==='claudeBridgeChat')window.__kaminPainted=function(session,number,tab,rows){
     if(!session||!number||failed||sealed!==null||!target)return;
-    var choice={session:session,choice:number,tab:tab};
+    var choice={session:session,choice:number,tab:tab,rows:rows===true||undefined};
     fetch('/__ipc',{method:'POST',body:JSON.stringify({__view:V,document:d,
       __kaminShown:choice,owner:target.owner,page:target.document})}).catch(function(){});
   };

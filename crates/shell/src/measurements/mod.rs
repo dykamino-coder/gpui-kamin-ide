@@ -1,6 +1,7 @@
 //! Manual testing on this computer. A UI-thread observer of actions already
 //! handled by the shell and frames already submitted to Windows. No polling.
 
+pub(crate) mod chat;
 mod opening;
 mod series;
 mod storage;
@@ -20,6 +21,8 @@ thread_local! {
 struct Session {
     series: Series,
     interval: u64,
+    chat: Option<chat::Choice>,
+    chat_visible: bool,
     stamp: Option<u64>,
     other: Book,
     cleared: bool,
@@ -49,13 +52,15 @@ impl Session {
     }
 
     fn begin(&mut self, kind: Action, at: Instant) {
-        let day = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
-            / 86400;
-        self.series.begin(kind, at, day as u32);
+        self.series.begin(kind, at, today());
     }
+}
+
+fn today() -> u32 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    (now.as_secs() / 86400) as u32
 }
 
 pub(crate) fn attach<V: 'static>(
@@ -72,6 +77,7 @@ pub(crate) fn attach<V: 'static>(
         };
         LOCAL.replace(Some(Session {
             pause,
+            chat_visible: crate::web::is_visible(crate::host::webview_documents::CHAT_VIEW_ID),
             ..Session::default()
         }));
         gpui_windows::observe_presentations(hwnd, submitted);
@@ -120,6 +126,7 @@ fn visibility(set: impl FnOnce(&mut Pause)) {
         if let Some(s) = slot {
             set(&mut s.pause);
             if s.pause.blocked() {
+                s.chat = None;
                 s.cancel();
             }
         }
@@ -136,6 +143,7 @@ fn submitted(status: gpui_windows::Presentation) {
         match status {
             Presentation::Occluded => {
                 s.pause.occluded = true;
+                s.chat = None;
                 s.cancel();
             }
             Presentation::Queued(marker) => {
@@ -215,6 +223,7 @@ pub(crate) fn clear() {
             s.snapshot = None;
             s.changed = false;
             s.cleared = true;
+            s.chat = None;
             storage::clear();
         }
     });

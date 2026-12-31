@@ -70,3 +70,14 @@ fn bounds_and_percentiles_survive_reload() {
         ((1, 128), 128, 65, Some(122))
     );
 }
+
+#[test]
+fn a_chat_receipt_has_no_drawn_steps_or_gaps() {
+    let mut book = Book::default();
+    book.chat_ready(1, Duration::from_millis(710));
+    assert!(book.valid());
+    let row = book.report().pop().unwrap();
+    assert_eq!((row.usual, row.gap, row.holds), (710, None, 1));
+    book.push(Action::ChatReady, Sample(1, 16, 0, 1));
+    assert!(!book.valid());
+}

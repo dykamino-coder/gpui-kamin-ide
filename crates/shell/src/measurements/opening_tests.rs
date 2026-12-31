@@ -9,7 +9,7 @@ use crate::ui::web_menu::WebMenuState;
 use gpui::prelude::*;
 
 fn pending(kind: Action) -> Option<u64> {
-    LOCAL.with_borrow(|s| s.as_ref()?.series.marker(kind.sheet()))
+    LOCAL.with_borrow(|s| s.as_ref()?.series.marker(kind.sheet()?))
 }
 
 fn ready(root: &mut RootView, cx: &mut gpui::Context<RootView>) {

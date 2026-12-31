@@ -1,4 +1,4 @@
-//! Bounded observations of native openings. No text, item identity or time of day.
+//! Bounded observations of native openings and chat readiness. No text, item identity or time of day.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -16,6 +16,7 @@ pub(crate) enum Action {
     ToolMenu,
     FileMenu,
     PageMenu,
+    ChatReady,
 }
 
 impl Action {
@@ -29,11 +30,13 @@ impl Action {
             Self::ToolMenu => "Tool tab context menu",
             Self::FileMenu => "File context menu",
             Self::PageMenu => "Page context menu",
+            Self::ChatReady => "Chat ready",
         }
     }
 
-    pub(super) fn sheet(self) -> &'static str {
-        match self {
+    pub(super) fn sheet(self) -> Option<&'static str> {
+        Some(match self {
+            Self::ChatReady => return None,
             Self::Tools => "tool-picker",
             Self::Command => "ov-palette",
             Self::Appearance => "style-window",
@@ -42,11 +45,12 @@ impl Action {
             Self::ToolMenu => "tool-tab-menu",
             Self::FileMenu => "file-menu",
             Self::PageMenu => "web-ctx-menu",
-        }
+        })
     }
 }
 
-/// UTC day, time to first marked submission, longest gap, distinct steps.
+/// UTC day, response time, longest gap, distinct submitted steps.
+/// A chat receipt has no presentation data, so both final fields are zero.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Sample(u32, u32, u32, u16);
 
@@ -81,7 +85,7 @@ impl Series {
     pub fn marker(&self, sheet: &str) -> Option<u64> {
         self.active
             .as_ref()
-            .filter(|p| p.kind.sheet() == sheet)
+            .filter(|p| p.kind.sheet() == Some(sheet))
             .map(|_| self.serial)
     }
 
@@ -147,6 +151,10 @@ pub(crate) struct Reading {
 }
 
 impl Book {
+    pub(super) fn chat_ready(&mut self, day: u32, elapsed: Duration) {
+        self.push(Action::ChatReady, Sample(day, ms(elapsed), 0, 0));
+    }
+
     fn push(&mut self, k: Action, sample: Sample) {
         let entries = self.0.entry(k).or_default();
         if entries.len() == LIMIT {
@@ -156,10 +164,13 @@ impl Book {
     }
 
     pub fn valid(&self) -> bool {
-        self.0.values().all(|v| {
+        self.0.iter().all(|(&kind, v)| {
             v.len() <= LIMIT
-                && v.iter()
-                    .all(|s| s.0 < 100_000 && s.3 > 0 && (s.3 > 1 || s.2 == 0))
+                && v.iter().all(|s| {
+                    s.0 < 100_000
+                        && (s.3 == 0) == (kind == Action::ChatReady)
+                        && (s.3 > 1 || s.2 == 0)
+                })
         })
     }
 

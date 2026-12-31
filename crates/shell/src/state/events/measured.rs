@@ -22,6 +22,7 @@ fn sheet(event: &ShellEvent) -> Option<Action> {
 fn is_open(kind: Action, root: &RootView) -> bool {
     match kind {
         Action::Command => root.palette_open,
+        Action::ChatReady => false,
         Action::Tools => root.tool_picker.is_some(),
         Action::Overflow => root.tabs_overflow_open.is_some(),
         Action::Appearance => root.style_window,

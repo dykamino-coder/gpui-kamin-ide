@@ -28,13 +28,9 @@ use std::sync::{LazyLock, Mutex};
 
 use cef::*;
 
-/// Состав видимых и состав усыплённых — ПОД ОДНИМ замком.
-///
-/// Раздельные мьютексы давали гонку: тик насоса успевал прочитать «вью скрыто»,
-/// UI-поток между этим и записью показывал вью (будить было нечего — усыпить
-/// ещё не успели), а тик следом усыплял уже видимое. Пробуждения больше не
-/// случалось — вью в составе видимых, менять нечего, — и панель оставалась
-/// застывшей до следующего скрытия.
+/// Один замок для видимых и усыплённых вью. Иначе окно может попытаться
+/// разбудить ещё активную страницу между проверкой и записью тика насоса.
+/// После записи страница навсегда останется видимой и спящей.
 #[derive(Default)]
 struct Views {
     /// На экране по решению раскладки.
@@ -60,6 +56,9 @@ pub fn mark_visible(ids: Vec<String>, retained: Vec<String>) {
     let appeared: Vec<String> = next.difference(&views.visible).cloned().collect();
     let retained = retained.into_iter().collect();
     if views.visible != next || views.retained != retained {
+        crate::measurements::chat::visible(
+            next.contains(crate::host::webview_documents::CHAT_VIEW_ID),
+        );
         super::respawn::VIEWS.changed();
     }
     views.visible = next;
