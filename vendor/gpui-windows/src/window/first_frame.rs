@@ -1,4 +1,4 @@
-//! KaminIDE patch: hand over from a launch window of a different size.
+//! KaminIDE patch: hand over from a launch window on another thread.
 //! Give the real window its final placement and let it draw, but keep its
 //! empty surface out of the compositor until the first picture is ready.
 
@@ -15,6 +15,40 @@ thread_local! {
 pub struct FirstFrame(Rc<Target>);
 
 impl FirstFrame {
+    /// Position a native launch window before GPUI starts. Read its actual
+    /// frame margins and apply the same monitor and DPI rules as WindowsWindow.
+    pub fn placement(
+        hwnd: HWND,
+        scale: Option<f32>,
+        choose: impl FnOnce(
+            &[Rc<dyn PlatformDisplay>],
+            Option<Bounds<Pixels>>,
+        ) -> (WindowBounds, Option<DisplayId>),
+    ) -> Result<WINDOWPLACEMENT> {
+        let primary = WindowsDisplay::primary_monitor(scale);
+        let (bounds, id) = choose(
+            &WindowsDisplay::displays(scale),
+            primary.map(|display| display.visible_bounds()),
+        );
+        let display = id
+            .and_then(|id| WindowsDisplay::new(id, scale))
+            .or(primary)
+            .context("failed to find any monitor")?;
+        // As in WM_CREATE for a GPUI window with a custom caption, recalculate
+        // the client area before measuring the invisible resize borders.
+        crate::events::notify_frame_changed(hwnd);
+        let border = WindowBorderOffset::default();
+        border.update(hwnd)?;
+        let mut place = retrieve_window_placement(hwnd, display, bounds.get_bounds(), &border)?;
+        place.showCmd = if matches!(bounds, WindowBounds::Maximized(_)) {
+            SW_SHOWMAXIMIZED
+        } else {
+            SW_SHOWNORMAL
+        }
+        .0 as u32;
+        Ok(place)
+    }
+
     /// Defer the next visible window on this UI thread only.
     pub fn defer() -> Self {
         let target = Rc::new(Target::new());
