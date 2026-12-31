@@ -1,7 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
-import { returnTarget } from '../../lib/chat-focus'
+import { menuReturn } from '../../lib/chat-focus'
 
 interface Props {
   open: boolean
@@ -38,7 +38,7 @@ export function MenuKeys({ open, label, expanded = false, onExpand, children }: 
 
   useLayoutEffect(() => {
     if (!open) return
-    const before = document.activeElement
+    const restore = menuReturn()
     const root = ref.current
     const first = root?.querySelector<HTMLElement>(ROW) ?? root?.querySelector<HTMLElement>(ITEM)
     first?.focus({ preventScroll: true })
@@ -47,7 +47,7 @@ export function MenuKeys({ open, label, expanded = false, onExpand, children }: 
       // that focused something else keeps it.
       const active = document.activeElement
       const held = !active || active === document.body || (root?.contains(active) ?? false)
-      if (held) returnTarget(before)?.focus({ preventScroll: true })
+      if (held) restore()
     }
   }, [open])
 

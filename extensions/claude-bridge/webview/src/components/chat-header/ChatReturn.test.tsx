@@ -13,6 +13,7 @@ const bridge = vi.hoisted(() => ({
   invoke: async () => ({ ok: true, pinned: false, hasFolder: true }),
   onCommandsSnapshot: () => () => {}, onJsonlDownloadProgress: () => () => {},
   commandAction() {}, requestEngineModels() {}, requestCodexModels() {},
+  changeModel: vi.fn(), changeEffort: vi.fn(), changePermissionMode: vi.fn(),
 }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
@@ -94,6 +95,45 @@ it.each([title, '#model button', '#permissions button', '.attach-btn'])(
     await act(async () => trigger.click())
     await press('Escape')
     expect(document.activeElement).toBe(trigger)
+  },
+)
+
+it.each([
+  ['#model', 'claude', bridge.changeModel],
+  ['#model', 'effort-level', bridge.changeEffort],
+  ['#permissions', 'console', bridge.changePermissionMode],
+] as const)('returns immediately after picking an item in %s / %s', async (menu, id, change) => {
+  const trigger = menu + ' button'
+  const row = menu + ' [data-menu-row="' + id + '"]'
+  for (const keyboard of [false, true]) {
+    seed(draft())
+    if (keyboard) {
+      button(trigger).focus()
+      await act(async () => button(trigger).click())
+    } else await click(trigger)
+    await click(row)
+    change.mockClear()
+    await click(row + ' + [role=menu] [data-menu-item][aria-checked=false]:not([aria-disabled=true])')
+    expect(change).toHaveBeenCalledOnce()
+    expect(button(trigger).getAttribute('aria-expanded')).toBe('false')
+    if (keyboard) expect(document.activeElement).toBe(button(trigger))
+    else check(draft())
+  }
+})
+
+it.each([title, '#model button', '#permissions button', '.attach-btn'])(
+  'remembers the keyboard opener %s even on a blank outside press', async selector => {
+    const opener = button(selector)
+    opener.focus()
+    await act(async () => opener.click())
+    await act(async () => {
+      for (const type of ['pointerdown', 'mousedown']) {
+        root.dispatchEvent(new MouseEvent(type, { bubbles: true }))
+      }
+    })
+    ;(document.activeElement as HTMLElement).blur()
+    await new Promise(resolve => setTimeout(resolve, 5))
+    expect(document.activeElement).toBe(opener)
   },
 )
 

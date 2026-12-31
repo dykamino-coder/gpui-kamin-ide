@@ -9,12 +9,11 @@ import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { useChatPopup } from '../../hooks/useChatPopup'
-import { afterChatDismiss } from '../../lib/chat-focus'
 
 interface Props {
   tabId: string
   onOpen?: () => void
-  returnFocus?: () => void
+  returnFocus?: (outside?: boolean) => void
 }
 
 export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Element {
@@ -78,7 +77,7 @@ export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Eleme
     const outside = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node)) {
         setOpen(false)
-        afterChatDismiss()
+        returnFocus?.(true)
       }
     }
     document.addEventListener('mousedown', outside)

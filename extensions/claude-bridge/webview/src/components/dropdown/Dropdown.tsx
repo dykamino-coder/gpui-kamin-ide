@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 import styles from './Dropdown.module.css'
 import { DropdownMenu } from './DropdownMenu'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
-import { afterChatDismiss, keepChatWriter } from '../../lib/chat-focus'
+import { keepChatWriter, menuReturn } from '../../lib/chat-focus'
 
 interface DropdownProps {
   trigger: ComponentChildren
@@ -26,6 +26,7 @@ let nextDropdownId = 0
 
 export function Dropdown({ trigger, open, onToggle, children, align = 'left', placement = 'above' }: DropdownProps): JSX.Element {
   const triggerRef = useRef<HTMLDivElement>(null)
+  const restore = useRef<ReturnType<typeof menuReturn> | null>(null)
   const onToggleRef = useRef(onToggle)
   onToggleRef.current = onToggle
   const idRef = useRef<number>(-1)
@@ -55,7 +56,7 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
       const target = e.target as Node | null
       if (!target) return
       if (triggerRef.current && !triggerRef.current.contains(target)) {
-        if (triggerRef.current.closest('.input-bar')) afterChatDismiss()
+        restore.current?.(true)
         onToggleRef.current()
       }
     }
@@ -68,6 +69,7 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
     document.addEventListener('mousedown', handleOutside, true)
     window.addEventListener('blur', handleBlur)
     return () => {
+      restore.current = null
       document.removeEventListener('mousedown', handleOutside, true)
       window.removeEventListener('blur', handleBlur)
       if (currentEntry?.id === idRef.current) currentEntry = null
@@ -77,7 +79,11 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
   return (
     <div class={`perm-dropdown ${styles.dropdown}`} ref={triggerRef}>
       <div onMouseDown={e => { if (e.currentTarget.closest('.input-bar')) keepChatWriter(e) }}
-        onClick={(e) => { e.stopPropagation(); onToggle() }}>
+        onClick={e => {
+          e.stopPropagation()
+          if (!open && e.currentTarget.closest('.input-bar')) restore.current = menuReturn()
+          onToggle()
+        }}>
         {trigger}
       </div>
       <DropdownMenu anchorRef={triggerRef as RefObject<HTMLElement>} open={open} align={align} placement={placement}>

@@ -2,7 +2,7 @@ import { Button } from '../ui/Button'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { useChatPopup } from '../../hooks/useChatPopup'
-import { afterChatDismiss, keepChatWriter, returnTarget } from '../../lib/chat-focus'
+import { keepChatWriter, menuReturn } from '../../lib/chat-focus'
 import { useBridge } from '../../hooks/useBridge'
 import { isBrowserHost } from '../../lib/webview-api'
 import { copyWithFeedback } from '../../lib/clipboard'
@@ -38,13 +38,9 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   const choices = useMenuSection(targets)
   const [state, setState] = useState<{ pinned?: boolean; hasFolder?: boolean }>({})
   const pinned = browser ? pinnedTabs.value.has(tabId) : state.pinned
-  const before = useRef<Element | null>(null)
-  const show = () => { before.current = document.activeElement; setOpen(true) }
-  const restore = () => {
-    if (activeTabId.peek() === tabId)
-      (returnTarget(before.current) ?? trigger.current)?.focus({ preventScroll: true })
-  }
-  const close = () => { setOpen(false); setTargets(false); restore() }
+  const restore = useRef<ReturnType<typeof menuReturn> | null>(null)
+  const show = () => { restore.current = menuReturn(trigger.current); setOpen(true) }
+  const close = () => { setOpen(false); setTargets(false); restore.current?.() }
   useChatPopup(open, panel, 'header')
   useEscapeLayer(open, escapePriority.menu, () => {
     if (targets) { setTargets(false); panel.current?.querySelector<HTMLButtonElement>('.open-project')?.focus() }
@@ -66,7 +62,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     const outside = (e: Event) => {
       const el = e.target as Element
       if (panel.current?.contains(el) || trigger.current?.contains(el)) return
-      if (e.type === 'pointerdown') afterChatDismiss()
+      if (e.type === 'pointerdown') restore.current?.(true)
       setOpen(false)
       setTargets(false)
     }
@@ -143,7 +139,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         </div>}
       </>}
       <hr />
-      <CommandsButton tabId={tabId} onOpen={close} returnFocus={restore} />
+      <CommandsButton tabId={tabId} onOpen={close} returnFocus={outside => restore.current?.(outside)} />
       {open && <MemoryInfoButton />}
       {open && <ChatStatistics key={tabId} tabId={tabId} />}
       <hr />

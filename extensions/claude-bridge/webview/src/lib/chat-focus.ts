@@ -55,14 +55,20 @@ export function focusUnclaimed(field: HTMLElement | null): void {
   if (!doc.activeElement || doc.activeElement === doc.body) field.focus({ preventScroll: true })
 }
 
-/** A press on the page can dismiss a menu before the browser has put the
- * caret at the point clicked. Only take a focus left on the document itself. */
-export function afterChatDismiss(): void {
+/** Remember the opener before the first item takes focus. A pick or Escape
+ * returns immediately. On a press outside, let the browser place the caret
+ * first, then fill only a focus left on the document. */
+export function menuReturn(trigger: HTMLElement | null = null): (outside?: boolean) => void {
+  const before = document.activeElement
   const tab = activeTabId.peek()
-  if (!tab) return
-  setTimeout(() => {
-    if (!document.hidden && activeTabId.peek() === tab) focusUnclaimed(chatWriter())
-  }, 0)
+  const target = () => returnTarget(before) ?? trigger
+  return outside => {
+    if (activeTabId.peek() !== tab) return
+    if (!outside) return target()?.focus({ preventScroll: true })
+    setTimeout(() => {
+      if (!document.hidden && activeTabId.peek() === tab) focusUnclaimed(target())
+    }, 0)
+  }
 }
 
 /** Call synchronously with the click, before an acknowledgement can arrive.
