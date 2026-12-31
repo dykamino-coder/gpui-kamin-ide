@@ -1,6 +1,7 @@
 //! Whose the keys are while the host says which chat is the active one.
 
 use crate::host::webview_documents::CHAT_VIEW_ID;
+use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::held;
 use gpui::{AppContext as _, Context, TestAppContext};
@@ -78,5 +79,46 @@ fn a_choice_that_fails_gives_the_keys_to_the_chat_before_and_keeps_the_text(
         assert_eq!(held::drafts(), ["b: for b"]);
         held::type_in(CHAT_VIEW_ID, "a");
         assert_eq!(held::waiting(), "a", "until its page says it is back");
+    });
+}
+
+/// `b` is open, the person chooses `a`, and its page is late.
+fn chooses_a(root: &mut RootView, cx: &mut Context<RootView>) {
+    active(root, "b", cx);
+    root.apply_sessions(ShellEvent::ActivateSession("a".into()), cx);
+    held::type_in(CHAT_VIEW_ID, "for a\r");
+}
+
+fn the_keys_are_for_b(root: &RootView) {
+    let snap = root.sessions.as_ref().unwrap();
+    assert_eq!(snap.active_session_id.as_deref(), Some("b"));
+    assert_eq!(held::drafts(), ["a: for a"]);
+    held::type_in(CHAT_VIEW_ID, "for b");
+    held::leave();
+    assert_eq!(held::drafts(), ["a: for a", "b: for b"]);
+}
+
+#[gpui::test]
+fn closing_the_chosen_chat_gives_the_keys_to_the_one_the_host_goes_to(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        chooses_a(root, cx);
+        active(root, "a", cx);
+        assert!(held::drafts().is_empty(), "the host took the choice");
+        snapshot(root, "b", &["b"], cx);
+        the_keys_are_for_b(root);
+    });
+}
+
+/// The list of the host is no choice: the one of the person stands until the
+/// host has answered it.
+#[gpui::test]
+fn the_chosen_chat_is_closed_before_the_host_answers(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        chooses_a(root, cx);
+        snapshot(root, "b", &["b"], cx);
+        assert_eq!(held::waiting(), "for a");
+        let answer = Ok(Some("b".to_owned()));
+        root.apply_sessions(ShellEvent::SessionSelectSettled(1, answer), cx);
+        the_keys_are_for_b(root);
     });
 }
