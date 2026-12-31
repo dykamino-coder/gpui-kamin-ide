@@ -11,6 +11,7 @@ export interface Persisted {
   sessions: KaminSession[]
   activeSessionId: string | null
   activeRevision?: number
+  stripReceipt?: import("./strip-action.js").Receipt
   /** One-shot marker: the Electron Bridge's saved sessions have been seeded. */
   bridgeImported?: boolean
 }

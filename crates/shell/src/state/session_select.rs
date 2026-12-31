@@ -27,6 +27,10 @@ pub(crate) struct SessionSelection {
 }
 
 impl SessionSelection {
+    pub(super) fn numbered(&self) -> bool {
+        self.revision.is_some()
+    }
+
     pub(super) fn reconnected(&mut self) {
         self.revision = None;
     }

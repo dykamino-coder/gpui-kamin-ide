@@ -13,7 +13,12 @@ impl RootView {
                     && let Some((generation, id)) = self.session_select.pending()
                 {
                     // Restore only an open selection. Never reopen a chat on recovery.
-                    crate::host::session_select::select(generation, id, Some("again"));
+                    crate::host::session_select::select(
+                        generation,
+                        id,
+                        Some("again"),
+                        self.session_select.numbered(),
+                    );
                 }
                 self.session_select.store.ready();
                 // Снапшот прежнего клика не возвращает к нему, пока

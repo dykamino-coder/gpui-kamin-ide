@@ -46,7 +46,7 @@ impl RootView {
         }
         if !self.session_select.store.waiting {
             let action = if is_closed { "open" } else { "again" };
-            session_select::select(generation, id, Some(action));
+            session_select::select(generation, id, Some(action), self.session_select.numbered());
         }
     }
 

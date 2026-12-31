@@ -309,3 +309,24 @@ it("leaves no selection without open pins and keeps an active pinned chat", () =
   sessions.setSessionPinned(row.id, false)
   expect(sessions.closeUnpinned().activeSessionId).toBeNull()
 })
+
+it("remembers a creation across a lost reply and a new host without opening a second tab", async () => {
+  const { JsonStore } = await import("../json-store.js")
+  const create = sessions.strip(sessions.newNoFolderSession)
+  const first = { strip: "one-window", order: 1 }
+  const reply = create(first)
+  const id = sessions.getActiveSession()!.id
+  expect(reply).toMatchObject({ activeSessionId: id })
+  await JsonStore.flushAll()
+  sessions.initSessions(dir, bc)
+  expect(create(first)).toEqual(reply)
+  expect(sessions.listSessions().sessions.map(s => s.id)).toEqual([id])
+  const close = sessions.strip(() => sessions.deactivateSession(id))
+  const second = { ...first, order: 2 }
+  const closed = close(second)
+  expect(closed).toMatchObject({ activeSessionId: null })
+  expect(close(second)).toEqual(closed)
+  expect(() => create(first)).toThrow(/superseded/)
+  expect(sessions.listSessions().sessions[0]?.open).toBe(false)
+  expect(create({ strip: "next-window", order: 1 })).not.toEqual(reply)
+})

@@ -2,10 +2,12 @@
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { JsonStore } from "../json-store.js"
 import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
-import { appendSession, projectFor } from "./session-records.js"
+import { ordered } from "./strip-action.js"
+import { appendSession, nextOpen, projectFor } from "./session-records.js"
 
 let store: JsonStore<Persisted>
 const state = (): Persisted => store.get()
+export const strip = ordered(() => store)
 export const sessionsAvailable = (): boolean => store.available
 let broadcast: (channel: string, payload: unknown) => void = () => { /* set in initSessions */ }
 
@@ -167,17 +169,6 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   patchSession(id, merged)
   emit(false)
   return state().sessions.find((s) => s.id === id) ?? null
-}
-
-/** Only an explicit selection can reopen a closed chat. */
-function nextOpen(rows: readonly KaminSession[], preferredProject?: string): string | null {
-  let first: string | null = null
-  for (const row of rows) {
-    if (!row.open) continue
-    if (preferredProject === undefined || row.projectId === preferredProject) return row.id
-    first ??= row.id
-  }
-  return first
 }
 
 export function deleteSession(id: string): SessionsSnapshot {

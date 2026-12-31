@@ -41,6 +41,12 @@ impl RootView {
                         completion,
                         seq,
                         recipient,
+                        self.session_select.numbered()
+                            && (recipient.is_some()
+                                || matches!(
+                                    method,
+                                    "kamin:sessions:deactivate" | "kamin:sessions:closeUnpinned"
+                                )),
                     );
                 }
             }

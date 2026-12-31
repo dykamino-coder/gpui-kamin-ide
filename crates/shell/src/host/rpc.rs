@@ -37,7 +37,7 @@ pub(crate) fn request_on(client: &kamin_ws::WsClient, method: &str, args: Vec<Va
     );
 }
 
-fn ask(method: &str, args: Vec<Value>) -> Result<Value, RequestError> {
+pub(super) fn ask(method: &str, args: Vec<Value>) -> Result<Value, RequestError> {
     host_link::client()
         .ok_or_else(|| RequestError::Unanswered("host is not connected".into()))
         .and_then(|client| client.request_classified(method, args))
@@ -85,10 +85,11 @@ pub(crate) fn fire_then(
     completion: Option<Box<ShellEvent>>,
     seq: u64,
     recipient: Option<u64>,
+    numbered: bool,
 ) {
     super::session_select::dispatch(method, move || {
         let id = args.first().and_then(Value::as_str).map(str::to_owned);
-        let result = ask(method, args);
+        let result = super::session_select::request(method, args, numbered);
         if let Some(number) = recipient {
             let chat = result
                 .as_ref()
@@ -182,6 +183,7 @@ mod tests {
             Some(Box::new(ShellEvent::CloseSessionMenu)),
             0,
             None,
+            false,
         );
         assert_eq!(
             received.recv_timeout(Duration::from_secs(5)).unwrap(),
