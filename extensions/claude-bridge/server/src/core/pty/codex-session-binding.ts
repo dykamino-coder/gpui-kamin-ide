@@ -4,11 +4,12 @@
 import type { ChatPermissionPolicy } from '@kamin/bridge-contracts/permission-policy'
 import type { CodexRuntime } from '../codex/codex-runtime'
 import type { CodexAgentSession } from '../codex/codex-session'
+import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
 import type { TurnContext } from '../codex/turn-sender'
 import { CodexConsoleRenderer } from '../codex/console-render'
 import type { CodexNavigation } from '../codex/navigation'
 import type { SwitchMarkerEntry } from '../conversation/switch-record'
-import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
+import { pendingStart, runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { SessionAgentInput } from '../types/session-agent-input'
 import type { PtySession } from '../types/pty'
@@ -201,8 +202,23 @@ export class CodexSessionBinding implements SessionAgentInput {
   }
 
   /** What the thread's next turn must carry of the chat's context. */
-  turnContext(): TurnContext | null {
-    return nextTurnContext(this.session, this.agent, this.runtime, this.hooks?.instructions)
+  async turnContext(): Promise<TurnContext | null> {
+    const start = await pendingStart(this.session)
+    const settings = nextTurnContext(this.session, this.agent, this.runtime, this.hooks?.instructions)
+    if (!start) return settings
+    if (!start.context.length) {
+      start.delivered()
+      return settings
+    }
+    return {
+      text: [settings?.text, SESSION_CONTEXT_OPEN, ...start.context, '</bridge_session_context>']
+        .filter(Boolean)
+        .join('\n\n'),
+      delivered() {
+        start.delivered()
+        settings?.delivered()
+      },
+    }
   }
 
   /** Restore live progress, including a retry that ended while detached. */

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { listSession, clearSession } from './registry'
-import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
+import { antigravityUserHooks, registerAntigravityHooks, restartAntigravityHooks } from './antigravity-hooks'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { applyBasePromptUpdate } from '../pty/instruction-note'
 import { hookOffer, noteClientRan } from './call-offer'
@@ -44,6 +44,32 @@ afterEach(() => {
   clearHookNotices('alice')
   clearHookNotices('bob')
   fs.rmSync(state.root, { recursive: true, force: true })
+})
+
+it('adds rules once on startup and after an observed reset with or without a native start', async () => {
+  write('user/settings.json', { hooks: { SessionStart: [{ hooks: [command('rules')] }] } })
+  const own = session()
+  registerAntigravityHooks(own)
+  state.dispatch.mockImplementation(async (_session, _hook, payload) => ({
+    exitCode: 0,
+    outcome: 'success',
+    stdout: '',
+    stderr: '',
+    jsonOutput: { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'rules-' + payload.source } },
+  }))
+  const prompt = { conversationId: 'native-a', lastUserInput: 'hello' }
+  const rules = (source: string) => ({ injectSteps: [{ systemMessage: { systemMessage: 'rules-' + source } }] })
+  expect(await antigravityUserHooks(own, 'SessionStart', prompt)).toEqual(rules('startup'))
+  restartAntigravityHooks(own, 'native-a', 'compact')
+  expect(await antigravityUserHooks(own, 'PreInvocation', { conversationId: 'child' })).toEqual({})
+  expect(await antigravityUserHooks(own, 'PreInvocation', prompt)).toEqual(rules('compact'))
+  expect(await antigravityUserHooks(own, 'PreInvocation', prompt)).toEqual({})
+  restartAntigravityHooks(own, 'native-a', 'resume')
+  expect(await antigravityUserHooks(own, 'SessionStart', prompt)).toEqual(rules('resume'))
+  expect(await antigravityUserHooks(own, 'PreInvocation', prompt)).toEqual({})
+  restartAntigravityHooks(own, 'native-b', 'clear')
+  expect(await antigravityUserHooks(own, 'PreInvocation', { conversationId: 'native-b' })).toEqual(rules('clear'))
+  expect(state.dispatch).toHaveBeenCalledTimes(4)
 })
 
 it('passes the final tool result to a relayed post hook', async () => {

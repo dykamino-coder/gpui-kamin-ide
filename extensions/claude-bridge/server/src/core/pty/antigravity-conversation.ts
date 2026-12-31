@@ -4,6 +4,7 @@ import { keepChoices } from './antigravity-keep-choices'
 import { registeredTimers } from '../utils/registered-timers'
 import path from 'node:path'
 import { nativeTranscriptPath } from '../conversation/native-paths'
+import { restartAntigravityHooks } from '../hooks/antigravity-hooks'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { warnLog } from '../logging'
 import type { AntigravityChat, AntigravityOwner } from './antigravity-chat'
@@ -79,7 +80,8 @@ export class AntigravityConversation {
     const { session } = chat
     if (!session) throw new Error('Session not registered')
     // /clear starts an independent history: no compaction link leads to it.
-    if (left && !this.ports.navigating()) leaveSharedConversation(session, id, true)
+    const navigating = this.ports.navigating()
+    if (left && !navigating) leaveSharedConversation(session, id, true)
     transcript.waits = this.waits ??= new PersonWaits(session)
     declareConversationIdentity(session, id, host.recordCompactLink, false)
     if (left && this.watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
@@ -100,7 +102,10 @@ export class AntigravityConversation {
     this.ports.adopted()
     // The new conversation is the receipt of a terminal-delivered /clear: without it
     // the chat's queue kept /clear pending (live 02.12, terminal-command-receipts.ts).
-    if (left) settleTerminalCommand(session, 'clear', id)
+    if (left) {
+      restartAntigravityHooks(session, id, navigating ? 'resume' : 'clear')
+      settleTerminalCommand(session, 'clear', id)
+    }
     keepChoices(this.chat, id)
   }
 
@@ -221,7 +226,12 @@ export class AntigravityConversation {
     transcript.compactTrigger = () => {
       const { session } = chat
       const trigger = session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto'
-      if (session) void runObservedLifecycle(session, { event: 'PostCompact', trigger })
+      if (session) {
+        void runObservedLifecycle(session, { event: 'PostCompact', trigger })
+        // The initial drain may be replaying old compactions from the journal.
+        if (!this.publishing && chat.conversation?.transcript === transcript)
+          restartAntigravityHooks(session, id, 'compact')
+      }
       return trigger
     }
     return transcript

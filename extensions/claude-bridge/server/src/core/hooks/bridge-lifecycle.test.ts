@@ -4,7 +4,7 @@ import type { AgentEngineId, AgentEvent } from '@kamin/bridge-contracts/agent-ev
 import { clearSession, registerSessionHooks } from './registry'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
-import { runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
+import { pendingStart, runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { codexSubagentHooks } from './codex-subagent-hooks'
 import * as wake from './hook-wake'
@@ -57,6 +57,32 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
     state.dispatch.mockClear()
     await runObservedLifecycle(session, { event: 'SessionStart', source: 'resume' })
     expect(ran()).toHaveLength(2)
+  })
+
+  it('waits for startup rules in declaration order and consumes only the accepted generation', async () => {
+    register('codex')
+    let finish!: (result: typeof ok) => void
+    state.dispatch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    state.dispatch.mockResolvedValueOnce({ ...ok, stdout: 'second' })
+    const start = runObservedLifecycle(session, { event: 'SessionStart', source: 'resume' })
+    const waiting = pendingStart(session)
+    finish({ ...ok, stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: 'first' } }) })
+    await start
+    const attempt = await waiting
+    expect(attempt?.context).toEqual(['first', 'second'])
+    expect((await pendingStart(session))?.context).toEqual(attempt?.context)
+    state.dispatch.mockResolvedValueOnce({ ...ok, stdout: 'new' })
+    await runObservedLifecycle(session, { event: 'SessionStart', source: 'clear' })
+    attempt!.delivered()
+    const next = await pendingStart(session)
+    expect(next?.context).toEqual(['new'])
+    next!.delivered()
+    expect(await pendingStart(session)).toBeUndefined()
   })
 
   it('ChatGPT: the Stop hooks of a turn a hook asked for are told so, once', async () => {

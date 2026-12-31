@@ -1,3 +1,4 @@
+import { SESSION_STARTUP_MS } from '../pty/session-startup'
 import { sessionOnce } from './session-once'
 import { callHook } from './background-hooks'
 import { takeWake } from './hook-wake'
@@ -147,12 +148,43 @@ function output(result: HookExecutionResult): Record<string, unknown> {
   }
 }
 
+// agy can keep the process alive across a change of conversation or a
+// compaction. Use its SessionStart when present, otherwise the next model call.
+type Restart = 'compact' | 'resume' | 'clear'
+const restarts = new WeakMap<PtySession, { conversation: string; source: Restart }>()
+
+export function restartAntigravityHooks(session: PtySession, conversation: string, source: Restart): void {
+  restarts.set(session, { conversation, source })
+}
+
 /** Aggregate all declarations once behind the fixed, session-authenticated relay.
  * No user command or hook id is ever written to the account's shared hooks.json. */
 export async function antigravityUserHooks(
   session: PtySession,
   nativeEvent: string,
   native: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const restart = restarts.get(session)
+  if (
+    restart &&
+    (nativeEvent === 'PreInvocation' || nativeEvent === 'SessionStart') &&
+    restart.conversation === (native.conversationId ?? native.conversation_id)
+  ) {
+    restarts.delete(session)
+    if (nativeEvent === 'SessionStart') return runHooks(session, nativeEvent, native, restart.source)
+    // Leave the context for the same conversation's PreInvocation, just
+    // like PostToolUse. Use the native adapter for matchers, once and policy.
+    await runHooks(session, 'SessionStart', native, restart.source, true)
+  }
+  return runHooks(session, nativeEvent, native)
+}
+
+async function runHooks(
+  session: PtySession,
+  nativeEvent: string,
+  native: Record<string, unknown>,
+  source?: Restart,
+  defer = false,
 ): Promise<Record<string, unknown>> {
   const configError = configurationErrors.get(session)
   if (pendingPolicies.has(session) && nativeEvent === 'PreToolUse')
@@ -208,7 +240,9 @@ export async function antigravityUserHooks(
     ...basePayload(session, event, native.conversationId),
     transcript_path: typeof transcript === 'string' ? transcript : undefined,
     permission_mode: session.launchConfig?.permissionMode ?? 'default',
-    ...(event === 'SessionStart' ? { source: session.launchConfig?.resumeConversationId ? 'resume' : 'startup' } : {}),
+    ...(event === 'SessionStart'
+      ? { source: source ?? (session.launchConfig?.resumeConversationId ? 'resume' : 'startup') }
+      : {}),
     ...(event === 'UserPromptSubmit' ? { prompt: typedPrompt(String(native.lastUserInput ?? '')) } : {}),
     ...(event === 'Stop' ? { stop_hook_active: woken || native.continuationActive === true } : {}),
     ...(event === 'PostToolUse' ? { tool_response: native.result } : {}),
@@ -224,6 +258,7 @@ export async function antigravityUserHooks(
   if (update) contexts.push(update.text) // Deliver updated instructions with the hook context.
   if (nativeEvent === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
     contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args, native.result))
+  const deadline = defer ? Date.now() + SESSION_STARTUP_MS : undefined
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
@@ -252,9 +287,19 @@ export async function antigravityUserHooks(
       if (version !== (policyVersions.get(session) ?? 0)) return stopped(event, 'Hook policy changed; retry the call')
       if (executedOnce.has(hook)) continue
     }
-    const execution = callHook(session.id, hook.id, payload, () => session.ws, session.tokenId, {
-      cwd: session.cwd,
-    })
+    const remaining = deadline === undefined ? undefined : deadline - Date.now()
+    if (remaining !== undefined && remaining <= 0) break
+    const execution = callHook(
+      session.id,
+      hook.id,
+      payload,
+      () => session.ws,
+      session.tokenId,
+      {
+        cwd: session.cwd,
+      },
+      { timeoutMs: remaining },
+    )
       .then((result) => {
         if (sessionOnce(hook) && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
           executedOnce.add(hook)
@@ -315,7 +360,7 @@ export async function antigravityUserHooks(
   if (end && answer.decision !== 'continue') prompts.delete(conversation)
   if (contexts.length) {
     const text = contexts.join('\n\n')
-    if (event === 'SessionStart' || event === 'UserPromptSubmit')
+    if (!defer && (event === 'SessionStart' || event === 'UserPromptSubmit'))
       answer.injectSteps = [{ systemMessage: { systemMessage: text } }]
     else pending.set(conversation, [...(pending.get(conversation) ?? []), text])
   }
