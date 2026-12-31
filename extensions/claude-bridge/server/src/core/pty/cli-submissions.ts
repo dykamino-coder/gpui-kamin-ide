@@ -67,12 +67,6 @@ export class CliSubmissions {
     return this.queue.pendingId(id)
   }
 
-  sent(text: string): boolean {
-    for (const item of this.queue.items.values())
-      if (!item.rejected && item.state !== 'queued' && item.userText.trim() === text) return true
-    return false
-  }
-
   /** Every id still tracked; a client drops pending receipts missing from it. */
   ids(): string[] {
     return [...this.queue.items.keys()]

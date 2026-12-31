@@ -72,19 +72,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('knows a command it gave to the CLI, not one that waits or came back', () => {
-  const f = fixture(false)
-  let waiting: string | undefined = 'CLI prompt has not come back yet.'
-  Object.assign(f.mod, { holdsWhileBusy: true, promptWait: () => waiting })
-  f.queue.submit('side', '/btw what is this')
-  expect(f.queue.sent('/btw what is this')).toBe(false)
-  waiting = undefined
-  f.queue.action('side', 'push')
-  expect(f.queue.sent('/btw what is this')).toBe(true)
-  expect(f.queue.sent('/btw what')).toBe(false)
-  f.queue.close()
-})
-
 describe('hybrid message receipts', () => {
   it('Send now retries a held prompt safely and Stop returns it without a CLI write', () => {
     const f = fixture(false)

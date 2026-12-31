@@ -87,9 +87,7 @@ export class EntrySynthesizer {
     /** What the request itself says; undefined: judged by the answer. */
     markSidechain?: boolean
     /** The CLI's `x-claude-code-agent-id` when this request is a subagent's —
-     *  makes `markSidechain` reliable (a teammate runs on a non-Haiku model that
-     *  the response-side heuristics can't tell from a main turn) and lets the
-     *  client route the stream to the owning agent. */
+     *  lets the client route the stream to the owning agent. */
     subagentId?: string
     /** Session-level model the user picked. Used to decide whether a
      *  Haiku-model response is a side-quest (default) or actually the
@@ -169,8 +167,8 @@ export class EntrySynthesizer {
 
   private onMessageStart(evt: Extract<AnthropicSseEvent, { type: 'message_start' }>): void {
     const msg = evt.message
-    // Side-quest detection for a CLI that does not name its requests. CLI side-quests (title generator, classifier,
-    // sideQuery) run on HAIKU with short prompts; a real main turn runs on the
+    // For a CLI that does not name its requests: its side-quests (title,
+    // classifier, sideQuery) run on HAIKU with short prompts, a main turn on the
     // user's chosen model. Signals:
     //   • Haiku response while the user picked something heavier → side-quest.
     //   • A SHORT Haiku input → side-quest (distinguishes a Haiku side-quest
@@ -180,8 +178,7 @@ export class EntrySynthesizer {
     // prompt was a cache hit and `cache_read_input_tokens` isn't yet counted at
     // message_start), so an un-gated `inputCtx < 3000` misfiled cached Opus/
     // Sonnet turns as side-quests and HID them from the chat entirely (they
-    // still streamed to the raw CLI terminal). A non-Haiku response is the
-    // user's own model → never a side-quest by input size.
+    // still streamed to the raw CLI terminal).
     const u = msg.usage
     const inputCtx = (u?.input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0)
     const respFam = (msg.model || '').toLowerCase()
