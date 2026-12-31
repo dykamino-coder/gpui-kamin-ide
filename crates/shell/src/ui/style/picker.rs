@@ -1,14 +1,12 @@
 //! The colours of a drawn background.
 
-use super::tiles::{RADIUS, ROOM};
+use super::choice::{self, RADIUS, ROOM};
 use super::{PAD, Pen, View};
 use crate::backdrop::Tint;
 use crate::colors::rgba;
 use crate::events::StyleEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
 use crate::ui::colour_field;
-use crate::ui::focus_ring::focusable;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 
@@ -67,38 +65,37 @@ fn well(
     pen: Pen,
 ) -> AnyElement {
     let g = &pen.p.glass;
-    let (fill, more) = (rgba(g.track), rgba(g.fill_2));
     let code = SharedString::from(String::from(tint).to_uppercase());
-    let button = div()
-        .id(id)
-        .relative()
-        .h(px(46.0))
-        .px(px(10.0))
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .rounded(px(RADIUS))
-        .bg(if on { more } else { fill })
-        .hover(move |s| s.bg(more))
-        .cursor_pointer()
-        .on_press(pen.styles(StyleEvent::ColourOf(number)))
-        .child(
-            div()
-                .flex_shrink_0()
-                .size(px(22.0))
-                .rounded(px(7.0))
-                .border_1()
-                .border_color(rgba(g.line))
-                .bg(tint.rgba()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .text_size(px(12.0))
-                .line_height(px(16.0))
-                .child(div().text_color(rgba(g.ink)).child(name))
-                .child(div().text_color(rgba(g.ink_3)).child(code)),
-        );
-    focusable(button, id, RADIUS, rgba(pen.p.accent_primary)).into_any_element()
+    choice::button(
+        id,
+        choice::Face::Colour(on),
+        RADIUS,
+        StyleEvent::ColourOf(number),
+        pen,
+        |button| {
+            button
+                .relative()
+                .h(px(46.0))
+                .px(px(10.0))
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .size(px(22.0))
+                        .rounded(px(7.0))
+                        .border_1()
+                        .border_color(rgba(g.line))
+                        .bg(tint.rgba()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(12.0))
+                        .line_height(px(16.0))
+                        .child(div().text_color(rgba(g.ink)).child(name))
+                        .child(div().text_color(rgba(g.ink_3)).child(code)),
+                )
+        },
+    )
 }

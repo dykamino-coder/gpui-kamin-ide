@@ -1,10 +1,9 @@
 //! Keep the way back to the Windows setting above the scrolling theme list.
 
-use super::{Pen, StyleEvent, View, background, word_button};
+use super::{Pen, StyleEvent, View, background, choice};
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::interface_size::{MAX, MIN};
-use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::slider::slider;
 use crate::ui::tooltip::tooltip;
@@ -28,20 +27,22 @@ pub(super) fn control(view: &View, pen: Pen) -> gpui::Div {
         move |v, done, _| slide(v.round() as u16, done),
     );
     let system = view.windows_size;
-    let reset = word_button("style-size-system", view.automatic, pen)
-        .rounded(px(m::RADIUS_SM))
-        .px(px(m::SPACE_2))
-        .h(px(m::SPACE_7))
-        .text_size(px(m::FS_XS))
-        .text_color(rgba(if view.automatic { g.ink } else { g.ink_2 }))
-        .tooltip(tooltip(format!("Use Windows text size ({system}%)")))
-        .child("Windows")
-        .on_press(pen.styles(StyleEvent::InterfaceSize(None, true)))
-        .focus_ring(
-            "style-size-system",
-            m::RADIUS_SM,
-            rgba(pen.p.accent_primary),
-        );
+    let reset = choice::button(
+        "style-size-system",
+        choice::Face::Text(view.automatic),
+        m::RADIUS_SM,
+        StyleEvent::InterfaceSize(None, true),
+        pen,
+        |b| {
+            b.flex_shrink_0()
+                .px(px(m::SPACE_2))
+                .h(px(m::SPACE_7))
+                .text_size(px(m::FS_XS))
+                .text_color(rgba(if view.automatic { g.ink } else { g.ink_2 }))
+                .tooltip(tooltip(format!("Use Windows text size ({system}%)")))
+                .child("Windows")
+        },
+    );
     let controls = div()
         .flex()
         .items_center()

@@ -11,7 +11,6 @@
   "crates/shell/src/ui/popover": {"item.rs":{"control .cursor_pointer(":1,"control .on_click(":1},"menu.rs":{"control .cursor_pointer(":1},"presets.rs":{"control .on_mouse_down(":1},"sheet.rs":{"control .on_mouse_down(":1}},
   "crates/shell/src/ui/sessions": {"header.rs":{"control .cursor_pointer(":1,"control .on_mouse_down(":2},"mark.rs":{"colour rgb(0x00_0000":1,"colour rgb(0xff_ffff":1},"pill.rs":{"control .cursor_pointer(":2,"control .on_mouse_down(":1},"pill_menu.rs":{"control .cursor_pointer(":1,"control .on_mouse_down(":1},"row.rs":{"control .cursor_pointer(":1,"control .on_mouse_down(":1}},
   "crates/shell/src/ui/status": {"contrib.rs":{"control .cursor_pointer(":1},"item.rs":{"control .cursor_pointer(":1}},
-  "crates/shell/src/ui/style": {"cards.rs":{"control .cursor_pointer(":1,"colour rgba(0xffff_ffe6":1},"mod.rs":{"control .cursor_pointer(":1},"packs.rs":{"control .cursor_pointer(":1},"picker.rs":{"control .cursor_pointer(":1},"tiles.rs":{"control .cursor_pointer(":2}},
   "crates/shell/src/ui/tabs": {"chip.rs":{"control .on_mouse_down(":2},"chip_action.rs":{"control .cursor_pointer(":1},"chip_leading.rs":{"control .cursor_pointer(":1,"control .on_mouse_down(":1},"chip_style.rs":{"control .cursor_pointer(":1},"overflow.rs":{"control .on_mouse_down(":1,"control .cursor_pointer(":1}},
   "crates/shell/src/ui/titlebar_buttons": {"action.rs":{"control .cursor_pointer(":1}},
   "extensions/claude-bridge/webview/src/browser": {"browser-effects.ts":{"control DOM dialog":1}},

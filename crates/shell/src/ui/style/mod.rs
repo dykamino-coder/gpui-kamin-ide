@@ -4,6 +4,7 @@
 mod all;
 mod background;
 mod cards;
+mod choice;
 mod packs;
 mod picker;
 mod size;
@@ -14,8 +15,6 @@ use crate::colors::rgba;
 use crate::events::{CzEvent, StyleEvent};
 use crate::host_link::ShellEvent;
 use crate::theme::catalog::{IconPack, Sample, Theme};
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::focusable;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::turn::turning;
 use crate::ui::popover::menu::{Menu, head, icon_button};
@@ -154,36 +153,28 @@ fn heading(text: &'static str, pen: Pen) -> gpui::Div {
         .child(text)
 }
 
-/// A button with a few words. `on`: what it switches is on.
-fn word_button(id: &'static str, on: bool, pen: Pen) -> gpui::Stateful<gpui::Div> {
-    let g = &pen.p.glass;
-    let fill = rgba(if on { g.fill_2 } else { g.fill });
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .cursor_pointer()
-        .when(on, |button| button.bg(fill))
-        .hover(move |s| s.bg(fill))
-}
-
 fn all_button(count: usize, pen: Pen) -> AnyElement {
-    let (ink, accent) = (rgba(pen.p.glass.ink_2), rgba(pen.p.accent_primary));
-    let button = word_button("style-all-themes", false, pen)
-        .h(px(26.0))
-        .pl(px(9.0))
-        .pr(px(5.0))
-        .mr(px(-6.0))
-        .gap(px(3.0))
-        .rounded(px(m::RADIUS_SM))
-        .text_size(px(m::FS_XS))
-        .letter_spacing(px(0.0))
-        .text_color(ink)
-        .on_press(pen.styles(StyleEvent::AllThemes(true)))
-        .child(SharedString::from(format!("All {count}")))
-        .child(ui_icon("chevron-right", 14.0).text_color(ink));
-    focusable(button, "style-all-themes", m::RADIUS_SM, accent).into_any_element()
+    let ink = rgba(pen.p.glass.ink_2);
+    choice::button(
+        "style-all-themes",
+        choice::Face::Text(false),
+        m::RADIUS_SM,
+        StyleEvent::AllThemes(true),
+        pen,
+        |b| {
+            b.flex_shrink_0()
+                .h(px(26.0))
+                .pl(px(9.0))
+                .pr(px(5.0))
+                .mr(px(-6.0))
+                .gap(px(3.0))
+                .text_size(px(m::FS_XS))
+                .letter_spacing(px(0.0))
+                .text_color(ink)
+                .child(SharedString::from(format!("All {count}")))
+                .child(ui_icon("chevron-right", 14.0).text_color(ink))
+        },
+    )
 }
 
 fn system_button(view: &View, pen: Pen) -> AnyElement {
@@ -195,19 +186,25 @@ fn system_button(view: &View, pen: Pen) -> AnyElement {
         (true, true) => "dark",
         (true, false) => "light",
     };
-    let button = word_button("style-system", on, pen)
-        .h(px(30.0))
-        .px(px(11.0))
-        .gap(px(7.0))
-        .rounded(px(9.0))
-        .text_color(ink)
-        .tooltip(crate::ui::tooltip::tooltip(
-            "Dark and light together with the system",
-        ))
-        .on_press(pen.styles(StyleEvent::Brightness(next)))
-        .child(ui_icon("contrast", 14.0).text_color(ink))
-        .child("System");
-    focusable(button, "style-system", 9.0, rgba(pen.p.accent_primary)).into_any_element()
+    choice::button(
+        "style-system",
+        choice::Face::Text(on),
+        m::controls::BUTTON_RADIUS,
+        StyleEvent::Brightness(next),
+        pen,
+        |b| {
+            b.flex_shrink_0()
+                .h(px(m::controls::BUTTON_HEIGHT))
+                .px(px(11.0))
+                .gap(px(7.0))
+                .text_color(ink)
+                .tooltip(crate::ui::tooltip::tooltip(
+                    "Dark and light together with the system",
+                ))
+                .child(ui_icon("contrast", 14.0).text_color(ink))
+                .child("System")
+        },
+    )
 }
 
 fn close(pen: Pen) -> AnyElement {
@@ -231,19 +228,4 @@ fn more(text: &'static str, pen: Pen) -> gpui::Div {
         .flex_shrink_0()
         .mx(px(8.0))
         .mt(px(8.0))
-}
-
-/// How far the line around what is chosen reaches out when it is `gap` away.
-const fn line_reach(gap: f32) -> f32 {
-    gap + 2.0
-}
-
-/// The line around what is chosen, `gap` away from it.
-fn chosen_line(radius: f32, gap: f32, pen: Pen) -> impl IntoElement {
-    div()
-        .absolute()
-        .inset(px(-line_reach(gap)))
-        .rounded(px(radius + line_reach(gap)))
-        .border_2()
-        .border_color(rgba(pen.p.glass.ink))
 }
