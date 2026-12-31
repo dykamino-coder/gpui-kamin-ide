@@ -1,7 +1,6 @@
-// Merge settings and plugin hooks from the server and the authenticated client.
-// Each side's merge order matches CLI's: user → project → plugins. Later
-// matchers append after earlier ones (same as CLI). Result is a combined
-// HookSettings ready to pass through proxy-rewriter.
+// Merge settings and plugin hooks from the server and the authenticated client
+// into one HookSettings for proxy-rewriter. The order of each side is the CLI's:
+// user → project → plugins, later matchers after earlier ones.
 
 import fs from 'fs'
 import os from 'os'

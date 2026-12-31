@@ -1,11 +1,9 @@
-// ============================================================================
 // Newline-delimited JSON-RPC over a pair of byte streams — the framing
 // `codex app-server` uses on stdio. Codex omits the `"jsonrpc": "2.0"` member,
 // so neither side sends it; incoming messages are classified by shape:
 // `{id, method}` server request, `{method}` notification, `{id, result|error}`
 // response. Every request has a deadline and every pending request is settled
 // when the connection closes, so a dead child can never strand a caller.
-// ============================================================================
 
 import { StringDecoder } from 'node:string_decoder'
 import type { Readable, Writable } from 'node:stream'
@@ -216,7 +214,7 @@ export class JsonRpcConnection {
     try {
       const parsed: unknown = JSON.parse(line)
       if (!isRecord(parsed)) throw new Error('not an object')
-      message = parsed as Record<string, unknown>
+      message = parsed
     } catch {
       this.protocolError(`unparseable line (${line.length} chars)`)
       return

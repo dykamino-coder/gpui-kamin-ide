@@ -1,5 +1,4 @@
-// One transcript pass for outline and brief (INC-2026-0072).
-// Bound maps and recent turns and keep only the latest compact summary.
+// One transcript pass for outline and brief: bounded maps and recent turns, only the latest compact summary (INC-2026-0072).
 import { bounds } from './tool-schemas'
 import { isEngineUsageLine, isUsagelessItemLine } from '@kamin/bridge-contracts/engine-accounting'
 import { logMap } from './log-map'

@@ -1,6 +1,4 @@
-// ============================================================================
 // DuckDB maintenance — diagnostics, retention, and safe in-process compaction.
-// ============================================================================
 //
 // The server holds an exclusive lock on proxy.duckdb, so maintenance CANNOT
 // run from a second process (verified: even a READ_ONLY attach fails with a
