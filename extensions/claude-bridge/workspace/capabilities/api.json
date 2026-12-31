@@ -2866,6 +2866,17 @@
     }
   },
   {
+    "id": "api:showConsole",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:pty-visible"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:showNotification",
     "status": "supported-in-browser-host",
     "provider": "routes",

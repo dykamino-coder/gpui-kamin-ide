@@ -55,6 +55,8 @@ impl RootView {
     fn mouse_pressed(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         crate::web::frame_rhythm::input("input/down");
         let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
+        self.before_session_press();
+        crate::web::blur_if_outside(x, y);
         self.last_mouse = (x, y);
         self.popovers.tooltip_blocked_at = Some((x, y));
         let hid_tooltip = self.tooltip_live.take().is_some();

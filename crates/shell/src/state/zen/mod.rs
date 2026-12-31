@@ -95,11 +95,13 @@ impl Zen {
         self.scroll.set_offset(point(px(0.), px(-y.max(0.0))));
     }
 
-    /// The wheel may turn past the end; the canvas is drawn from where it stops,
-    /// or the chats still in view there would count as gone.
+    /// GPUI clamps the wheel during layout. Use the same bounds before deciding
+    /// which chats to draw and which consoles may sleep.
     fn scroll_within(&self, most: f32) {
-        if self.scrolled() > most {
-            self.scroll_to(most);
+        let at = self.scrolled();
+        let bounded = at.clamp(0.0, most.max(0.0));
+        if bounded != at {
+            self.scroll_to(bounded);
         }
     }
 }
@@ -119,6 +121,9 @@ impl RootView {
             ZenEvent::Console(console) => {
                 if self.zen_shown() && self.zen.console != console {
                     self.zen.console = console;
+                    if let Some(chat) = self.active_session() {
+                        crate::web::page_head::switched_writer(&chat_view_of(chat), console);
+                    }
                     // The press on the switch took the keyboard from the chat
                     // the person writes in. A page that asks itself has it.
                     if held::nobody() {
@@ -216,7 +221,14 @@ impl RootView {
     /// Whether the chats stand where the panels are otherwise. Without an open
     /// chat there is nothing to put there.
     pub(crate) fn zen_shown(&self) -> bool {
-        self.zen.on && !self.cz.customize_open && self.has_open_chat()
+        self.zen.on && !self.cz.customize_open && (self.has_open_chat() || self.zen_awaits_chats())
+    }
+
+    /// The program has started in the mode and does not know the chats yet. It
+    /// does not show the panels until then; a wait that has to be told ends it,
+    /// the words for it stand in the list of the chats.
+    fn zen_awaits_chats(&self) -> bool {
+        self.sessions.is_none() && self.list_message().is_none()
     }
 
     fn has_open_chat(&self) -> bool {
@@ -226,18 +238,4 @@ impl RootView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wheel_turned_past_the_end_leaves_the_canvas_at_its_end() {
-        let zen = Zen::default();
-        zen.scroll_to(900.0);
-        zen.scroll_within(280.0);
-        assert_eq!(zen.scrolled(), 280.0);
-        zen.scroll_within(500.0);
-        assert_eq!(zen.scrolled(), 280.0, "within it stays where it is");
-        zen.scroll_within(0.0);
-        assert_eq!(zen.scrolled(), 0.0, "all chats fit");
-    }
-}
+mod tests;

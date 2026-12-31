@@ -30,13 +30,6 @@ pub(crate) fn recipient(number: u64, chat: Option<&str>) {
     errands::settle();
 }
 
-/// Recheck on the UI thread after the independent layout and file saves.
-pub(crate) fn unsaved() -> bool {
-    super::leave();
-    let state = state();
-    state.saving() || !state.uncopied.is_empty()
-}
-
 pub(crate) fn take_uncopied() -> Option<String> {
     let mut state = state();
     (!state.uncopied.is_empty()).then(|| std::mem::take(&mut state.uncopied))

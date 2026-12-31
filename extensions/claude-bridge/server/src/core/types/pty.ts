@@ -18,6 +18,7 @@ import type { SessionAgentInput } from './session-agent-input'
 import type { McpLogEntry } from './mcp-log'
 import type { NativeHooks } from './native-hooks'
 import type { TranscriptReader } from '../pty/transcript-reader'
+import type { SessionUse } from '../pty/session-use'
 export type { SessionAgentInput } from './session-agent-input'
 
 // ---------------------------------------------------------------------------
@@ -45,8 +46,7 @@ export interface ConversationBinding {
   dir: string
 }
 
-export interface PtySession {
-  id: string
+export interface PtySession extends SessionUse {
   generatingImage?: boolean
   /** Set during registration. Optional for test sessions. */
   engine?: AgentEngineId
@@ -62,8 +62,6 @@ export interface PtySession {
   /** User's working directory on their machine (from the client host) */
   cwd: string
   state: SessionState
-  createdAt: Date
-  lastActivityAt: Date
   /** Running count of MCP tool calls executed */
   mcpCallCount: number
   /** Running count of user inputs (Enter presses) */

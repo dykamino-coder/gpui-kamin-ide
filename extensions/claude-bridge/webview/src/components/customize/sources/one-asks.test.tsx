@@ -5,6 +5,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SourceOffer } from '@kamin/bridge-contracts/extension-source'
+import { postsFor } from '@kamin/bridge-contracts/message-parts'
 
 const skill = (name: string) => ({ key: `skill/${name}`, kind: 'skill' as const, name, state: 'new' as const })
 const offer: SourceOffer = { left: 2, list: { source: 'claude', items: [skill('a'), skill('b')], unreadable: [] } }
@@ -87,7 +88,13 @@ it('keeps the local dialog out of the tree until the shell declines a request', 
     expect(root.querySelector('[role=dialog]')).toBeNull()
     const frame = sent.mock.calls.map(([value]) => value as { programQuestion?: unknown; ticket: string }).find(item => item.programQuestion)
     expect(frame?.programQuestion).toEqual({ kind: 'source', id: 'claude', requested: false })
-    await act(() => { window.dispatchEvent(new MessageEvent('message', { data: { ticket: frame!.ticket, questionEnd: 'local' } })) })
+    const reply = { ticket: frame!.ticket, questionEnd: 'local' }
+    const posts = postsFor({ kind: 'event', channel: 'program:question-end', args: [reply] }, 32)
+    expect(posts.length).toBeGreaterThan(1)
+    const last = posts.pop()
+    await act(() => { for (const data of posts) window.dispatchEvent(new MessageEvent('message', { data })) })
+    expect(root.querySelector('[role=dialog]')).toBeNull()
+    await act(() => { window.dispatchEvent(new MessageEvent('message', { data: last })) })
     await settle()
     expect(root.textContent).toContain('Bring 2 items')
   } finally {

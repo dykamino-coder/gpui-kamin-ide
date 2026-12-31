@@ -59110,16 +59110,38 @@ var TabConsole = class {
   drawnRelay;
   /** The server of this connection answers `session:console-request`. */
   replays = false;
+  viewers = /* @__PURE__ */ new Set();
+  reportsVisibility = false;
+  process;
   /** Views the next answer goes to. */
   asking = [];
   /** A new connection: the server counts from zero and sends every view the console itself. */
   opened() {
     this.drawnRelay.reset();
     this.replays = false;
+    this.reportsVisibility = false;
+    this.process = void 0;
     this.asking = [];
   }
   started(frame) {
-    this.replays = frame.consoleReplay === 1;
+    if (frame.type !== "session:restarted") {
+      this.replays = frame.consoleReplay === 1;
+      this.reportsVisibility = frame.consoleVisibility === 1;
+    }
+    this.process = frame.sessionId;
+    if (this.viewers.size) this.report(true);
+  }
+  /** Only the first and last reader change the idle policy. A page can keep
+   * parsing a hidden terminal, or see a console before it prints a byte. */
+  show(view, visible) {
+    const seen = this.viewers.size > 0;
+    if (visible) this.viewers.add(view);
+    else this.viewers.delete(view);
+    if (seen !== this.viewers.size > 0) this.report(!seen);
+  }
+  report(visible) {
+    if (this.process && this.reportsVisibility)
+      this.port.send({ type: "session:console-visible", sessionId: this.process, visible });
   }
   /** The view behind `to` lacks the console. The first answer serves every view
    *  that waits; one that a sleeping chat never sent holds up no later request. */
@@ -64510,10 +64532,10 @@ var TabSession = class {
     if (this.start.hooks.receive(msg)) return;
     if (msg.type === "session:created" || msg.type === "session:started") {
       this.endsWithReceipt = msg.sessionEndProtocol === 1;
-      this.console.started(msg);
     }
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
       this.start.opened(msg);
+      this.console.started(msg);
       this.tools.mcp.owner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.start.sleepChanged(msg.hibernation);
@@ -75263,6 +75285,10 @@ function loadTabsState(token) {
 // ../packages/host/main/ipc/console.ts
 init_host_compat();
 function registerConsoleIpc(tabs2) {
+  ipcMain.on("pty-visible", (event, tabId, visible) => {
+    if (event.view && typeof tabId === "string" && typeof visible === "boolean")
+      tabs2()?.getConnection(tabId)?.console.show(event.view, visible);
+  });
   ipcMain.on("pty-drawn", (event, tabId, mark) => {
     if (typeof tabId === "string") tabs2()?.getConnection(tabId)?.terminalDrawn(event.view ?? event.sender, mark);
   });
@@ -75476,23 +75502,40 @@ function written2(before, keys) {
   }
   return line.join("");
 }
-var TypedText = class {
+var TypedText = class _TypedText {
   constructor(drafts) {
     this.drafts = drafts;
+    _TypedText.all.add(this);
   }
   drafts;
   running = /* @__PURE__ */ new Map();
+  /** By the chat, which outlives its tab. */
   unsent = /* @__PURE__ */ new Map();
-  /** True once it is in the draft. The same id is taken once, also after a new start. */
-  keep(tabId, id, text8) {
+  saving = /* @__PURE__ */ new Set();
+  static all = /* @__PURE__ */ new Set();
+  /** Keys that wait for an earlier message of their chat. */
+  static waiting = /* @__PURE__ */ new Set();
+  /** Nothing typed is only in memory: asked before the program closes. */
+  static async kept() {
+    const all2 = [..._TypedText.all];
+    const late = new Promise((resolve3) => setTimeout(resolve3, TOGETHER_MS));
+    await Promise.race([Promise.all(_TypedText.waiting), late]);
+    for (const typed of all2) for (const chat of [...typed.unsent.keys()]) typed.save(chat);
+    const saving = all2.flatMap((typed) => [...typed.saving]);
+    await Promise.race([Promise.all(saving), late]);
+    return !_TypedText.waiting.size && all2.every((typed) => !typed.saving.size && !typed.unsent.size);
+  }
+  /** `chat`: its tab, or the name its draft is filed under while it has none.
+   * True once it is in the draft. The same id is taken once, also after a new start. */
+  keep(chat, id, text8) {
     const running2 = this.running.get(id);
     if (running2) return running2;
     const drafts = this.drafts();
     if (!drafts) return Promise.resolve(false);
-    if (drafts.returned(tabId)?.lookup(id)) return Promise.resolve(true);
+    if (drafts.returned(chat)?.lookup(id)) return Promise.resolve(true);
     const put3 = (async () => {
       try {
-        return await drafts.returnQueue(tabId, [{ text: text8, attachments: [] }], [id], true, LATER);
+        return await drafts.returnQueue(chat, [{ text: text8, attachments: [] }], [id], true, LATER);
       } finally {
         this.running.delete(id);
       }
@@ -75500,20 +75543,38 @@ var TypedText = class {
     this.running.set(id, put3);
     return put3;
   }
-  /** The console of an open chat could not send these keys. */
-  notSent(tabId, keys, open2) {
-    const before = this.unsent.get(tabId);
+  /** Keys for the console of this tab. They may have to wait, and the tab may close
+   * or get another chat meanwhile: whose they are is known now. */
+  coming(tab, keys, go) {
+    const chat = this.drafts()?.typedFor(tab) ?? tab;
+    const going = go({ notSent: () => this.notSent(chat, keys) });
+    if (!going || !written2("", keys).trim()) return going;
+    const gone = going.catch(() => {
+    }).then(() => {
+      _TypedText.waiting.delete(gone);
+    });
+    _TypedText.waiting.add(gone);
+    return going;
+  }
+  /** The console of the chat could not send these keys. `of`: its tab, or itself. */
+  notSent(of, keys) {
+    const chat = this.drafts()?.typedFor(of) ?? of;
+    const before = this.unsent.get(chat);
     clearTimeout(before?.timer);
     const text8 = written2(before?.text ?? "", keys);
-    const timer = setTimeout(() => {
-      this.unsent.delete(tabId);
-      const line = text8.replace(/\n+$/, "");
-      if (line.trim()) void this.until(tabId, `console:${(0, import_node_crypto37.randomUUID)()}`, line, open2);
-    }, TOGETHER_MS);
-    this.unsent.set(tabId, { text: text8, timer });
+    this.unsent.set(chat, { chat, text: text8, timer: setTimeout(() => this.save(chat), TOGETHER_MS) });
   }
-  async until(tabId, id, text8, open2) {
-    while (open2() && !await this.keep(tabId, id, text8).catch(() => false))
+  save(chat) {
+    const unsent = this.unsent.get(chat);
+    this.unsent.delete(chat);
+    clearTimeout(unsent?.timer);
+    const line = unsent?.text.replace(/\n+$/, "");
+    if (!unsent || !line?.trim()) return;
+    const saving = this.until(unsent, `console:${(0, import_node_crypto37.randomUUID)()}`, line).finally(() => this.saving.delete(saving));
+    this.saving.add(saving);
+  }
+  async until({ chat }, id, text8) {
+    while (!await this.keep(this.drafts()?.shownBy(chat) ?? chat, id, text8).catch(() => false))
       await new Promise((resolve3) => setTimeout(resolve3, AGAIN_MS).unref?.());
   }
 };
@@ -75531,9 +75592,11 @@ function registerSessionInputIpc(ctx) {
   ipcMain.on("session:warm", (_event, tabId) => {
     tm()?.acts.warmSession(tabId);
   });
-  ipcMain.on("pty-input", (_event, tabId, data) => {
+  ipcMain.on("pty-input", (event, tabId, data) => {
     const tabs2 = tm();
-    if (tabs2 && !tabs2.acts.sendInput(tabId, data)) typed.notSent(tabId, data, () => !!tabs2.getConnection(tabId));
+    if (!tabs2 || tabs2.acts.sendInput(tabId, data)) return;
+    if (event.keys) event.keys.notSent();
+    else typed.notSent(tabId, data);
   });
   ipcMain.on(
     "pty-submit-text",
@@ -76538,6 +76601,7 @@ var OpenTabs = class {
     this.window = window12;
   }
   window;
+  nativeSessions;
   byId = /* @__PURE__ */ new Map();
   activeId = null;
   // Monotonic switch sequence. Every `tab:switched` carries the seq at which it
@@ -76629,7 +76693,12 @@ var OpenTabs = class {
     this.announce();
   }
   list() {
-    return Array.from(this.byId.values(), tabInfo);
+    return Array.from(this.byId.values(), (tab) => {
+      const info = tabInfo(tab);
+      const session = this.nativeSessions?.get(tab.id);
+      if (session) info.nativeSessionId = session;
+      return info;
+    });
   }
   /** The whole list with its revision (tab:list-snapshot). */
   snapshot() {
@@ -76814,8 +76883,11 @@ var TabActs = class {
     this.connection(tabId)?.resize(cols, rows3);
   }
   /** `view` draws no console any more (gone, hidden or refusing delivery). */
-  forgetTerminalView(view) {
-    for (const { connection } of this.open.byId.values()) connection.terminalDrawn(view, null);
+  forgetTerminalView(view, hidden = false) {
+    for (const { connection } of this.open.byId.values()) {
+      if (hidden) connection.console.show(view, false);
+      connection.terminalDrawn(view, null);
+    }
   }
 };
 
@@ -77057,6 +77129,9 @@ var TabManager = class {
   /** Every distinct cwd an open tab references. */
   getDistinctCwds() {
     return [...new Set([...this.open.byId.values()].flatMap((tab) => tab.config.cwd || []))];
+  }
+  set nativeSessions(sessions16) {
+    this.open.nativeSessions = sessions16;
   }
   listTabs() {
     return this.open.list();
@@ -78135,6 +78210,8 @@ function registerDraftsIPC(ctx) {
     returned: (tabId) => drafts().returned(chats3.key(tabId)),
     returnQueue: (...args) => refusals.returnQueue(...args),
     chat: (tabId) => chats3.key(tabId),
+    typedFor: (tabId) => chats3.showed?.(tabId) ?? chats3.key(tabId),
+    shownBy: (chat) => ctx.tabIds().find((id) => chats3.key(id) === chat) ?? chat,
     onBound: (listener) => {
       boundListeners.push(listener);
     },
@@ -79938,6 +80015,7 @@ var tabFirst = /* @__PURE__ */ new Set([
   "pty-resize",
   "pty-drawn",
   "pty-attach",
+  "pty-visible",
   "session:interrupt",
   "session:escape",
   "session:warm",
@@ -79986,11 +80064,13 @@ function frameTab(channel, args) {
   if (channel === "pty:spawn") return args[0]?.tabId;
 }
 var SubmissionOrder = class {
-  constructor(delivery) {
+  constructor(delivery, drafts = () => void 0) {
     this.delivery = delivery;
+    this.typed = new TypedText(drafts);
   }
   delivery;
   pending = /* @__PURE__ */ new Map();
+  typed;
   before(channel, args) {
     const tab = frameTab(channel, args);
     if (typeof tab !== "string") return;
@@ -80005,6 +80085,11 @@ var SubmissionOrder = class {
   send(channel, args, dispatch) {
     const tab = frameTab(channel, args);
     if (typeof tab !== "string") return dispatch();
+    if (channel === "pty-input" && typeof args[1] === "string")
+      return this.typed.coming(tab, args[1], (keys) => this.queue(tab, channel, args, () => dispatch(keys)));
+    return this.queue(tab, channel, args, dispatch);
+  }
+  queue(tab, channel, args, dispatch) {
     const previous = this.pending.get(tab);
     const delivery = this.delivery?.();
     const route = previous && delivery?.capture(tab);
@@ -80361,8 +80446,10 @@ var AttachedViews = class {
   /** Запоздалые команды после перепривязки не должны попасть в другой PTY. */
   acceptsTerminal(view, channel, args) {
     const page = this.attached.get(view);
-    if (!page?.one) return true;
     const [id, mark] = args;
+    if (channel === "pty-visible")
+      return mark === false || !!(page?.console || page?.shell || page?.one && page.one.chat() === id);
+    if (!page?.one) return true;
     if (channel === "pty-drawn" && mark === null) {
       if (page.terminal === id) page.terminal = void 0;
       return true;
@@ -81457,6 +81544,59 @@ var ViewFrames = class {
   }
 };
 
+// ../packages/host/view-consoles.ts
+init_page_events();
+var ViewConsoles = class {
+  constructor(transport, available2, forget) {
+    this.transport = transport;
+    this.available = available2;
+    this.forget = forget;
+  }
+  transport;
+  available;
+  forget;
+  refusing = /* @__PURE__ */ new WeakSet();
+  reported = /* @__PURE__ */ new WeakSet();
+  missed = /* @__PURE__ */ new WeakSet();
+  takesOutput(view) {
+    return this.available(view) && !this.refusing.has(view);
+  }
+  accepts(view, visible) {
+    if (visible !== true) return true;
+    this.reported.add(view);
+    return this.available(view);
+  }
+  delivered(view, accepted) {
+    if (accepted) {
+      this.refusing.delete(view);
+      if (this.missed.delete(view)) this.check(view);
+    } else {
+      this.refusing.add(view);
+      this.forget(view, false);
+    }
+  }
+  visibility(view, visible, revealing) {
+    if (!visible) this.gone(view);
+    else if (revealing) {
+      this.refusing.delete(view);
+      this.check(view);
+    }
+  }
+  gone(view) {
+    this.refusing.delete(view);
+    this.forget(view, true);
+  }
+  /** Never restore a stored vote. A surviving page can name its current chat
+   * once both sides have seen the reveal or the end of startup. */
+  check(view) {
+    if (!this.reported.has(view) || !this.available(view)) return;
+    this.missed.delete(view);
+    this.transport.stream(view, pageEventFrame("bridge:console-check"), (accepted) => {
+      if (!accepted) this.missed.add(view);
+    });
+  }
+};
+
 // ../packages/host/view-resyncs.ts
 var MAX_FAILURES = 6;
 var FIRST_PAUSE_MS = 2e3;
@@ -81692,11 +81832,14 @@ var ViewFeed = class {
   constructor(views, transport, consoleGone) {
     this.views = views;
     this.transport = transport;
-    this.consoleGone = consoleGone;
+    this.consoles = new ViewConsoles(
+      transport,
+      (view) => views.has(view) && this.isVisible(view) && !this.isStalled(view),
+      consoleGone
+    );
   }
   views;
   transport;
-  consoleGone;
   /** Which pages are hidden, and which of them has a gap: recorded at the
    *  dropped send (ResyncTracker). */
   resync = new ResyncTracker();
@@ -81710,6 +81853,7 @@ var ViewFeed = class {
     },
     (view) => {
       transportLog.warn("[bridge] a panel refused its catch-up repeatedly; it is reported as not responding");
+      this.consoles.gone(view);
       this.onStalled?.(view);
     }
   );
@@ -81718,8 +81862,7 @@ var ViewFeed = class {
   // Window-scoped pages outlive a switch of the open folder; each is told once,
   // when shown, to re-read what came from the folder (folder-change.ts).
   folders = new FolderChanges();
-  /** Pages whose last delivery was refused: they are sent no console output. */
-  refusing = /* @__PURE__ */ new Set();
+  consoles;
   /** Makes a catch-up for these pages, through `run`. */
   onNeeded;
   /** A page refused its catch-up MAX_FAILURES times. */
@@ -81730,17 +81873,12 @@ var ViewFeed = class {
     if (page?.role !== "customize" && !page?.loading) this.resync.markStale(view);
   }
   detach(view) {
-    this.refusing.delete(view);
     this.resync.forget(view);
     this.resyncs.forget(view);
-    this.consoleGone(view);
+    this.consoles.gone(view);
   }
   isVisible(view) {
     return !this.resync.isHidden(view);
-  }
-  /** Whether console output reaches this page now. */
-  takesOutput(view) {
-    return this.isVisible(view) && !this.refusing.has(view);
   }
   /** What the page did may have changed what it shows of a chat's state. */
   forgetShown(view) {
@@ -81749,19 +81887,21 @@ var ViewFeed = class {
   /** The page starts over: the resyncs of its previous document are done with. */
   restarted(view) {
     this.resyncs.reset(view);
+    this.consoles.gone(view);
+    this.consoles.check(view);
   }
   isStalled(view) {
     return this.resyncs.stalled(view);
   }
   setVisible(view, visible) {
-    this.refusing.delete(view);
     this.frames.forget(view);
-    if (!visible) this.consoleGone(view);
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view);
       if (visible ? this.frames.waits(view, this.views.get(view)?.one?.chat()) : gap) this.resync.markStale(view);
     }
+    const revealing = this.resync.isHidden(view) && visible;
     const due = this.resync.setVisible(view, visible);
+    this.consoles.visibility(view, visible, revealing);
     if (!visible) return;
     this.tellFolderChange(view);
     for (const frame of this.frames.takeStates(view, due)) void this.transport.send(view, frame).then((ok) => ok || this.frames.miss(view, frame));
@@ -81846,7 +81986,7 @@ var ViewFeed = class {
           this.transport.stream(view, this.views.shown(view, frame), (accepted) => {
             this.frames[accepted ? "took" : "miss"](view, frame);
             if (!run2.current()) return;
-            if (!accepted) this.consoleGone(view);
+            this.consoles.delivered(view, accepted);
             run2.settled(accepted);
           }, run2.current);
         }
@@ -81870,7 +82010,7 @@ var ViewFeed = class {
   delivered(view, resyncable, accepted, frame) {
     if (!this.views.has(view)) return;
     if (accepted) {
-      this.refusing.delete(view);
+      this.consoles.delivered(view, true);
       this.frames.took(view, frame);
       return;
     }
@@ -81880,9 +82020,8 @@ var ViewFeed = class {
       transportLog.warn("[bridge] one-shot webview delivery refused");
       return;
     }
-    this.refusing.add(view);
     this.missedBy(view, frame);
-    this.consoleGone(view);
+    this.consoles.delivered(view, false);
     if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return;
     this.resync.setVisible(view, true);
     this.resyncs.need(view);
@@ -81906,7 +82045,7 @@ var PageHost = class {
   views = new AttachedViews((id) => !!this.tabManager.getConnection(id));
   transport;
   feed;
-  order = new SubmissionOrder(() => this.submissions?.delivery);
+  order = new SubmissionOrder(() => this.submissions?.delivery, () => this.drafts);
   invokes;
   constructor(tabs2, options2 = {}) {
     const webContents = {
@@ -81918,7 +82057,7 @@ var PageHost = class {
     this.event = { sender: webContents };
     this.sink = { webContents, isDestroyed: () => this.disposed };
     this.transport = new ViewTransport(this.views, !!options2.partedPosts);
-    this.feed = new ViewFeed(this.views, this.transport, (view) => this.tabManager.acts.forgetTerminalView(view));
+    this.feed = new ViewFeed(this.views, this.transport, (view, hidden) => this.tabManager.acts.forgetTerminalView(view, hidden));
     this.invokes = new PageInvokes({
       send: (view, frame) => this.transport.send(view, frame),
       event: this.event,
@@ -82061,9 +82200,7 @@ var PageHost = class {
     if (msg.kind === "send" && refusedToChat(this.views.get(source), msg.channel)) return;
     const args = Array.isArray(msg.args) ? msg.args : [];
     if (msg.kind === "invoke") return this.invokes.run(msg, args, source, this.order.before(msg.channel, args));
-    if (msg.kind === "send") return this.order.send(msg.channel, args, () => {
-      if (!this.disposed) return this.onSend(msg, args, source);
-    });
+    if (msg.kind === "send") return this.order.send(msg.channel, args, (keys) => this.disposed ? keys?.notSent() : this.onSend(msg, args, source, keys));
   }
   /** A page's first message: it listens now. What it missed while loading and
    *  does not ask for itself (it asks for its transcripts) is caught up once. */
@@ -82073,20 +82210,21 @@ var PageHost = class {
     this.feed.tellFolderChange(view);
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true });
   }
-  onSend(msg, args, source) {
-    if (!this.views.acceptsTerminal(source, msg.channel, args)) return;
-    if (msg.channel === "pty-drawn" && args[1] !== null && !this.feed.takesOutput(source)) return;
+  onSend(msg, args, source, keys) {
+    if (!this.views.acceptsTerminal(source, msg.channel, args)) return keys?.notSent();
+    if (msg.channel === "pty-visible" && !this.feed.consoles.accepts(source, args[1])) return;
+    if (msg.channel === "pty-drawn" && args[1] !== null && !this.feed.consoles.takesOutput(source)) return;
     if (msg.channel === "jsonl:request-replay" && !this.needsTranscript(source)) {
-      if (this.views.get(source)?.console && this.feed.takesOutput(source))
+      if (this.views.get(source)?.console && this.feed.consoles.takesOutput(source))
         consoleTail(this.tabManager, args[0], (frame) => {
-          if (this.feed.takesOutput(source)) void this.sendTo(source, frame);
+          if (this.feed.consoles.takesOutput(source)) void this.sendTo(source, frame);
         });
       return;
     }
     const hasChat = (tabId) => !!this.tabManager.getConnection(tabId);
     const opening = msg.channel === "jsonl:request-replay" && args[1] === "open" && typeof args[0] === "string";
     const emit2 = () => {
-      ipcMain.emit(msg.channel, this.viewEvent(source, opening), ...args);
+      ipcMain.emit(msg.channel, { ...this.viewEvent(source, opening), keys }, ...args);
     };
     if (this.submissions) {
       const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args);
@@ -86260,8 +86398,13 @@ async function deleteNativeSession(host, kaminSessionId, tabId, forgetTab) {
 var import_crypto11 = require("crypto");
 var kaminide4 = __toESM(require("kaminide"), 1);
 var sessionDraftKey = (sessionId) => `session-${(0, import_crypto11.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
-function sessionDraftChats(tabToSession, tm) {
+function sessionDraftChats({ sessions: tabToSession, left }, tm) {
   return {
+    showed: (tabId) => {
+      const session = left.get(tabId);
+      if (tm.getTab(tabId) || !kaminide4.sessions.all.some(({ id }) => id === session)) return void 0;
+      return sessionDraftKey(session);
+    },
     key: (tabId) => {
       const session = tabToSession.get(tabId);
       return session === void 0 ? tabId : sessionDraftKey(session);
@@ -86617,17 +86760,44 @@ var SessionPairs = class {
   tabs = /* @__PURE__ */ new Map();
   /** The session of a tab. */
   sessions = /* @__PURE__ */ new Map();
+  /** The session a tab had last. The id of a closed tab is never given again. */
+  left = /* @__PURE__ */ new Map();
+  list;
+  telling = false;
+  /** The tab list names the session of each tab, and says so when it changes. */
+  tell(list2) {
+    this.list = list2;
+    list2.nativeSessions = this.sessions;
+    return { dispose: () => {
+      this.list = void 0;
+    } };
+  }
+  // Tab creation announces the tab before it is paired. Publish the final
+  // bindings once, even when a group of chats is restored together.
+  changed() {
+    if (this.telling) return;
+    this.telling = true;
+    queueMicrotask(() => {
+      this.telling = false;
+      this.list?.notifyTabListChanged?.();
+    });
+  }
   bind(sessionId, tabId) {
     const previous = this.tabs.get(sessionId);
     if (previous !== void 0) this.forget(previous);
     this.forget(tabId);
     this.tabs.set(sessionId, tabId);
     this.sessions.set(tabId, sessionId);
+    this.changed();
   }
   forget(tabId) {
     const sessionId = this.sessions.get(tabId);
     this.sessions.delete(tabId);
-    if (sessionId !== void 0) this.tabs.delete(sessionId);
+    if (sessionId !== void 0) {
+      this.tabs.delete(sessionId);
+      this.left.set(tabId, sessionId);
+    }
+    this.changed();
   }
 };
 
@@ -86906,6 +87076,7 @@ var SessionsBridge = class {
     this.subs.push({ dispose: () => ipcMain.removeListener(channel, listener) });
   }
   install() {
+    this.subs.push(this.pairs.tell(this.host.getTabManager()));
     this.followTabs();
     this.followSessions();
     this.onIpc("chat:resume", (event) => {
@@ -86921,7 +87092,7 @@ var SessionsBridge = class {
       this.onActive(kaminide11.sessions.active);
       this.warm.schedule();
     }) });
-    this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()));
+    this.drafts()?.useChats(sessionDraftChats(this.pairs, this.host.getTabManager()));
     const respawned = this.storageDir ? this.recover(this.storageDir) : false;
     if (!this.host.getTabManager().getActiveTabId()) this.onActive(kaminide11.sessions.active, respawned);
     this.recovery?.save();
@@ -86988,6 +87159,7 @@ var SessionsBridge = class {
       return tabs2.get(native2) ?? null;
     });
     const respawned = recovery.restore(kaminide11.sessions.all, kaminide11.sessions.active);
+    if (respawned) this.pairs.changed();
     this.subs.push({ dispose: tm.onDidChangeTabs(() => recovery.save()) });
     return respawned;
   }
@@ -87333,7 +87505,7 @@ var ProgramQuestions = class {
     const tickets = this.listening.get(page);
     while (tickets && this.listening.get(page) === tickets) {
       try {
-        if (await page.postMessage(result)) {
+        if (await this.host.sendTo(page, { kind: "event", channel: "program:question-end", args: [result] })) {
           tickets.delete(result.ticket);
           return;
         }
@@ -87545,19 +87717,19 @@ var vscode11 = __toESM(require("vscode"), 1);
 var kaminide14 = __toESM(require("kaminide"), 1);
 function typedCommands(host, sessions16) {
   const typed = new TypedText(() => host.getDrafts());
+  const place3 = (kaminId) => sessions16.chatOf(kaminId) ?? (kaminide14.sessions.all.some((session) => session.id === kaminId) ? sessionDraftKey(kaminId) : void 0);
   return [
     vscode11.commands.registerCommand("claude-bridge.showsSession", (kaminId, detail) => {
       if (typeof kaminId !== "string" || !sessions16.shown.shows(kaminId)) return false;
       return detail === "tab" ? sessions16.chatOf(kaminId) ?? false : true;
     }),
-    // A closed session still owns its draft. Do not wake it to store text.
-    vscode11.commands.registerCommand("claude-bridge.keepTyped", (kaminId, id, text8) => {
+    // False: the session is not known yet, or the disk refused. The program asks again.
+    vscode11.commands.registerCommand("claude-bridge.keepTyped", (kaminId, id, text8, detail) => {
       if (typeof kaminId !== "string" || typeof id !== "string" || typeof text8 !== "string" || !id || !text8) return false;
-      const tabId = sessions16.chatOf(kaminId);
-      if (tabId) return typed.keep(tabId, id, text8);
-      if (!kaminide14.sessions.all.some((s) => s.id === kaminId)) return "missing";
-      return typed.keep(sessionDraftKey(kaminId), id, text8);
-    })
+      const chat = place3(kaminId);
+      return chat ? typed.keep(chat, id, text8) : detail === "recipient" ? "missing" : false;
+    }),
+    vscode11.commands.registerCommand("claude-bridge.typedIsKept", () => TypedText.kept())
   ];
 }
 

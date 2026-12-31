@@ -1,13 +1,6 @@
 //! The keyboard follows the line the person sees: that of the console or the field.
 import { useLayoutEffect, useRef } from 'preact/hooks'
-
-/** Nothing of the page has the keyboard: a menu, a dialog or a name that is
- * being changed keeps it. What is inert only looks as if it had it. */
-function free(): boolean {
-  const at = document.activeElement
-  if (at && at !== document.body && !at.closest('[inert]')) return false
-  return ![...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(open => !open.closest('[inert]'))
-}
+import { chatWriter, writerFree } from '../../lib/chat-focus'
 
 function marked(): boolean {
   const marks = document.getSelection()
@@ -18,12 +11,12 @@ function marked(): boolean {
 const letter = (e: KeyboardEvent) =>
   (e.key.length === 1 || e.key === 'Unidentified') && !e.ctrlKey && !e.altKey && !e.metaKey
 
-/** `drawn`: the console of the engine is on the page. `full`: its line is the
- * only one, the field is away. `log`: it only shows, one writes in the field.
+/** `drawn`: the console of the engine is on the page. `ready`: its line is
+ * ready for input. `log`: it only shows, one writes in the field.
  *
  * In Zen every chat is a page of its own, and most of them do not have the
  * keyboard. Such a page takes nothing: it waits until it is given to it. */
-export function useKeysOfLine(body: { current: HTMLElement | null }, drawn: boolean, full: boolean, log: boolean): void {
+export function useKeysOfLine(drawn: boolean, ready: boolean, log: boolean): void {
   const left = useRef(false)
   const pressed = useRef(false)
   // The console may come in the middle of a selection.
@@ -43,12 +36,17 @@ export function useKeysOfLine(body: { current: HTMLElement | null }, drawn: bool
     const at = document.activeElement
     const back = !drawn && left.current && !(at?.id === 'prompt-input' && !at.closest('[inert]'))
     left.current = drawn
-    if (!full && !back && !(drawn && log)) return
+    const live = drawn && ready && !log
+    if (!live && !back && !(drawn && log)) return
 
+    let starting = live
     let timer: ReturnType<typeof setTimeout> | undefined
-    const line = () => body.current?.querySelector<HTMLElement>(full ? '.xterm-helper-textarea' : '#prompt-input')
     const give = () => {
-      if (!pressed.current && document.hasFocus() && free() && !marked()) line()?.focus({ preventScroll: true })
+      if (pressed.current || !document.hasFocus() || marked()) return
+      // The page may have focused the field while the console was starting.
+      const initialCaret = starting && document.activeElement?.id === 'prompt-input'
+      starting = false
+      if (writerFree() || initialCaret) chatWriter()?.focus({ preventScroll: true })
     }
     // What closes lets go of the keyboard before it gives it back.
     const soon = () => {
@@ -57,8 +55,10 @@ export function useKeysOfLine(body: { current: HTMLElement | null }, drawn: bool
     }
     // The letter itself comes after this, to the line that has the keyboard then.
     const key = (e: KeyboardEvent) => {
-      const lost = full ? free() : (e.target as Element).closest?.('.xterm')
-      if (lost && letter(e)) line()?.focus({ preventScroll: true })
+      if (!letter(e)) return
+      if (writerFree() || (log && (e.target as Element).closest?.('.xterm'))) {
+        chatWriter()?.focus({ preventScroll: true })
+      }
     }
     const stop = () => {
       clearTimeout(timer)
@@ -72,7 +72,7 @@ export function useKeysOfLine(body: { current: HTMLElement | null }, drawn: bool
     // Back in the chat: once, then it is a chat like any other.
     const taken = () => { if (back) stop() }
 
-    if (full || back) {
+    if (live || back) {
       window.addEventListener('focus', soon)
       document.addEventListener('focusin', taken)
       document.addEventListener('focusout', soon)
@@ -82,5 +82,5 @@ export function useKeysOfLine(body: { current: HTMLElement | null }, drawn: bool
     }
     if (!back) document.addEventListener('keydown', key, true)
     return stop
-  }, [drawn, full, log])
+  }, [drawn, ready, log])
 }

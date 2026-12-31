@@ -68,12 +68,12 @@ it('stops counting a view for console flow when it is hidden or refuses delivery
   const f = refusingPage('tools')
   const forget = f.tabs.acts.forgetTerminalView
   f.host.setWebviewVisible(f.view as never, false)
-  expect(forget).toHaveBeenCalledWith(f.view)
+  expect(forget).toHaveBeenCalledWith(f.view, true)
   f.host.setWebviewVisible(f.view as never, true)
   forget.mockClear()
   f.host.broadcast('pty-output', 'tab', 'data', 1)
   await settle()
-  expect(forget).toHaveBeenCalledWith(f.view)
+  expect(forget).toHaveBeenCalledWith(f.view, false)
 })
 
 it('sends the commands snapshot only to chat views and the diagnostic logs only to customize', async () => {

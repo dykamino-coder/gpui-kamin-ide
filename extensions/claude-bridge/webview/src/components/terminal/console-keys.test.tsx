@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import { tabs } from '../../signals/tabs'
+import { listenForChatReturn } from '../../lib/chat-focus'
+import { activeTabId, tabs } from '../../signals/tabs'
 import { onePage } from '../../signals/ui'
 import { ZenBody } from './ZenBody'
 
@@ -18,14 +19,21 @@ const root = document.createElement('div')
 const head = document.createElement('div')
 const page = window as Window & { __kaminZenConsole?: boolean }
 let keyboard = true
+let stop: () => void
 
 const field = () => root.querySelector<HTMLTextAreaElement>('#prompt-input')!
 const console_ = () => root.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')!
 const settle = () => act(() => { vi.runAllTimers() })
-const firstFrame = () => { act(() => root.querySelector('code')!.click()); settle() }
+const firstFrame = () => {
+  if (tabs.peek()[0]?.engine !== 'codex') console_().parentElement!.dataset.chatConsole = 'zen'
+  act(() => root.querySelector('code')!.click())
+  settle()
+}
 const tab = (state: object) => act(() => { tabs.value = [{ id: 'ours', status: 'connected', ...state } as never] })
 function flip(on: boolean) {
   act(() => {
+    const shell = page as Window & { __kaminWriterSwitch?: number }
+    shell.__kaminWriterSwitch = (Math.abs(shell.__kaminWriterSwitch ?? 0) + 1) * (on ? 1 : -1)
     page.__kaminZenConsole = on
     window.dispatchEvent(new Event('kamin-zen-console'))
   })
@@ -52,12 +60,17 @@ function start(state: object = {}) {
 }
 
 beforeEach(() => {
+  activeTabId.value = 'ours'
+  stop = listenForChatReturn()
   vi.useFakeTimers()
   keyboard = true
   vi.spyOn(document, 'hasFocus').mockImplementation(() => keyboard)
   document.body.append(head, root)
 })
 afterEach(() => {
+  stop()
+  localStorage.clear()
+  activeTabId.value = null
   act(() => render(null, root))
   head.replaceChildren()
   head.remove()
@@ -244,4 +257,35 @@ it('gives the field a letter typed into a console that only shows', () => {
   act(() => console_().focus())
   flip(false)
   expect(document.activeElement).toBe(field())
+})
+it('a deliberate switch supersedes a draft, including the next letter on an unfocused page', () => {
+  start()
+  type('still here')
+  flip(true)
+  firstFrame()
+  expect(field().closest('[inert]')).toBeNull()
+  expect(document.activeElement).toBe(console_())
+  act(() => console_().blur())
+  press(document.body, 'Unidentified')
+  expect(document.activeElement).toBe(console_())
+  type('edited again')
+  act(() => field().blur())
+  press(document.body, 'x')
+  expect(document.activeElement).toBe(field())
+  flip(false)
+  expect(document.activeElement).toBe(field())
+  expect(field().value).toBe('edited again')
+})
+
+it('returns to a field after Zen discards its page without a press on the switch', () => {
+  start()
+  flip(true)
+  type('half')
+  firstFrame()
+  act(() => render(null, root))
+  start()
+  field().value = 'half'
+  firstFrame()
+  expect(document.activeElement).toBe(field())
+  expect(field().closest('[inert]')).toBeNull()
 })

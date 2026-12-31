@@ -1,7 +1,7 @@
 //! Whose the keys are: the rules of `held.rs` without the pages.
 
 use super::line::{Line, Written};
-use super::owed::{Given, Owed, Page};
+use super::owed::Owed;
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of};
 
 /// The page a key is for while the page of the chosen chat does not exist yet.
@@ -11,42 +11,46 @@ fn is_chat(view: &str) -> bool {
     view == CHAT_VIEW_ID || view == TO_COME || chat_of(view).is_some()
 }
 
-/// Keys that wait: only for the page of the last choice.
-pub(super) struct Held<K> {
+/// What waits: only for the page of the last choice.
+pub(super) struct Held {
     pub(super) view: String,
     pub(super) chat: String,
-    pub(super) keys: Vec<K>,
+    pub(super) line: Line,
     /// Which choice it is.
     pub(super) number: u64,
     /// The Bridge may be asked about it, and has said that the page has the chat.
     asked: bool,
     pub(super) there: bool,
     pub(super) tab: Option<String>,
+    /// The part of the text its page has not said yet that it has, and how much
+    /// it has.
+    pub(super) given: Option<u64>,
+    pub(super) has: usize,
     /// Another chat stood under the pointer: a click is not for this one.
     clicks: bool,
 }
 
-pub(super) struct State<K> {
-    pub(super) held: Option<Held<K>>,
+pub(super) struct State {
+    pub(super) held: Option<Held>,
     pub(super) owed: Owed,
     pub(super) pending: Vec<(u64, String)>,
     pub(super) uncopied: String,
-    numbers: u64,
+    pub(super) numbers: u64,
     /// The chat of the page all chats share.
     usual: Option<String>,
     /// The page that has the keys of the last choice and not the keyboard yet:
     /// the letters that follow are for it.
     pub(super) handed: Option<String>,
     /// Presses that may choose a chat: made, and turned out to be something.
-    /// The keys since the last of them, each with its press and its page.
+    /// What was typed since the last of them, by press and page.
     presses: (u64, u64),
-    early: Vec<(u64, String, K)>,
+    early: Vec<(u64, String, Line)>,
     /// A button went down while the keys were held; its release is not for the
     /// page either.
     pressed: bool,
 }
 
-impl<K: Written> State<K> {
+impl State {
     pub(super) const fn new() -> Self {
         Self {
             held: None,
@@ -67,10 +71,15 @@ impl<K: Written> State<K> {
         self.numbers
     }
 
-    /// The page `view` is to show `chat`. Chosen again, it keeps its keys.
+    /// A word is being composed for the chosen chat: it goes there whole.
+    pub(super) fn composes(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.line.composes())
+    }
+
+    /// The page `view` is to show `chat`. Chosen again, it keeps its text.
     /// The number of a new choice.
     pub(super) fn begin(&mut self, view: &str, chat: &str, clicks: bool) -> Option<u64> {
-        let same = |held: &&Held<K>| held.chat == chat && held.view == view;
+        let same = |held: &&Held| held.chat == chat && held.view == view;
         if self.held.as_ref().filter(same).is_some() {
             return None;
         }
@@ -84,12 +93,14 @@ impl<K: Written> State<K> {
         self.held = Some(Held {
             view: view.to_owned(),
             chat: chat.to_owned(),
-            keys: Vec::new(),
+            line: Line::default(),
             number,
             asked: false,
             // Its own page shows no other chat.
             there: view != CHAT_VIEW_ID,
             tab: None,
+            given: None,
+            has: 0,
             clicks,
         });
         Some(number)
@@ -111,15 +122,20 @@ impl<K: Written> State<K> {
         self.waits() || self.handed.is_some()
     }
 
-    /// The press is handled: the keys since go to the chat it chose. The others
-    /// come back for the page they were meant for.
-    pub(super) fn decided(&mut self, press: u64) -> Vec<(String, K)> {
+    /// The press is handled: what was typed since is for the chat it chose. If it
+    /// chose none, the text comes back for the page it was meant for.
+    pub(super) fn decided(&mut self, press: u64) -> Vec<(String, Line)> {
         self.presses.1 = self.presses.1.max(press);
         let later = self.early.partition_point(|(of, ..)| *of <= press);
         let now: Vec<_> = self.early.drain(..later).collect();
-        now.into_iter()
-            .filter_map(|(_, view, key)| self.hold(&view, key).map(|key| (view, key)))
-            .collect()
+        let mut free = Vec::new();
+        for (_, view, line) in now {
+            match self.held.as_mut() {
+                Some(held) => held.line.join(line),
+                None => free.push((view, line)),
+            }
+        }
+        free
     }
 
     /// The choice the Bridge was not asked about yet.
@@ -130,27 +146,8 @@ impl<K: Written> State<K> {
         Some((held.number, held.chat.clone()))
     }
 
-    pub(super) fn waiting(&mut self, number: u64) -> Option<&mut Held<K>> {
+    pub(super) fn waiting(&mut self, number: u64) -> Option<&mut Held> {
         self.held.as_mut().filter(|held| held.number == number)
-    }
-
-    /// `page` takes the keys of this choice, if it still is the last one.
-    pub(super) fn released(&mut self, number: u64, page: Page) -> Option<Held<K>> {
-        let held = self.held.take_if(|held| held.number == number)?;
-        self.handed = Some(held.view.clone());
-        let text = Line::of(&held.keys);
-        if !text.is_empty() {
-            // Not the number of the choice: the page may have answered that twice.
-            let number = self.number();
-            self.owed.given.push(Given {
-                number,
-                view: held.view.clone(),
-                page,
-                chat: held.chat.clone(),
-                text,
-            });
-        }
-        Some(held)
     }
 
     /// The choice is over, or takes too long: nothing is pressed for it any more.
@@ -165,7 +162,7 @@ impl<K: Written> State<K> {
         let Some(held) = self.held.as_mut() else {
             return;
         };
-        let text = Line::of(&std::mem::take(&mut held.keys));
+        let text = held.line.take();
         if held.chat.is_empty() {
             if !text.is_empty() {
                 self.pending.push((held.number, text));
@@ -177,8 +174,8 @@ impl<K: Written> State<K> {
 
     /// A recipient reply can still turn a line into a draft. The draft worker
     /// alone cannot tell the window when it is safe to quit.
-    pub(super) fn saving(&self) -> bool {
-        !self.pending.is_empty() || !self.early.is_empty() || !self.owed.settled()
+    pub(super) fn unaddressed(&self) -> bool {
+        !self.pending.is_empty() || !self.early.is_empty()
     }
 
     pub(super) fn return_text(&mut self, text: &str) {
@@ -207,23 +204,30 @@ impl<K: Written> State<K> {
     }
 
     /// The key comes back when it can go to its page now.
-    pub(super) fn keep(&mut self, view: &str, key: K) -> Option<K> {
-        if self.presses.0 > self.presses.1 && is_chat(view) {
-            self.early.push((self.presses.0, view.to_owned(), key));
+    ///
+    /// No page of a chat gets a key while another chat is chosen and not there:
+    /// what it means for the text is written down, and the key is over.
+    pub(super) fn keep<K: Written>(&mut self, view: &str, key: K) -> Option<K> {
+        if !is_chat(view) {
+            return Some(key);
+        }
+        let press = self.presses.0;
+        if press > self.presses.1 {
+            let same = |(of, at, _): &&mut (u64, String, Line)| *of == press && at == view;
+            if let Some((.., line)) = self.early.last_mut().filter(same) {
+                key.write(line);
+            } else {
+                let mut line = Line::default();
+                key.write(&mut line);
+                self.early.push((press, view.to_owned(), line));
+            }
             return None;
         }
-        self.hold(view, key)
-    }
-
-    /// No page of a chat gets a key while another chat is chosen and not there.
-    pub(super) fn hold(&mut self, view: &str, key: K) -> Option<K> {
-        match self.held.as_mut().filter(|_| is_chat(view)) {
-            Some(held) => {
-                held.keys.push(key);
-                None
-            }
-            None => Some(key),
-        }
+        let Some(held) = self.held.as_mut() else {
+            return Some(key);
+        };
+        key.write(&mut held.line);
+        None
     }
 
     pub(super) fn drops_click(&mut self, view: &str, up: bool) -> bool {

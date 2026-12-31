@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import type { Modal } from 'kaminide'
 import type { Webview } from 'vscode'
+import type { QuestionReply } from '@kamin/bridge-contracts/program-question'
 
 vi.mock('vscode', () => ({ Uri: { joinPath: () => 'file:///pages' } }))
 vi.mock('./webview-html', () => ({ PAGES_DIR: 'pages', loadWebviewHtml: () => '<html lang="en">' }))
@@ -19,7 +20,7 @@ function wire<T>() {
 
 function page() {
   const port = wire<unknown>()
-  return { ...port, html: '', onDidReceiveMessage: port.listen, postMessage: vi.fn(async () => true), asWebviewUri: () => 'file:///pages' }
+  return { ...port, html: '', onDidReceiveMessage: port.listen, reply: vi.fn(async (_reply: QuestionReply) => true), asWebviewUri: () => 'file:///pages' }
 }
 
 function setup() {
@@ -29,7 +30,11 @@ function setup() {
   const createModal = vi.fn(() => modal as unknown as Modal)
   const detached = vi.fn()
   const deferQuestion = vi.fn(async () => {})
-  const questions = new ProgramQuestions({ createModal } as never, { deferQuestion, attach: () => ({ dispose: detached }) } as never, {} as never)
+  const sendTo = (view: ReturnType<typeof page>, frame: { kind: string; channel: string; args: [QuestionReply] }) => {
+    if (frame.kind !== 'event' || frame.channel !== 'program:question-end') throw new Error('Unexpected frame')
+    return view.reply(frame.args[0])
+  }
+  const questions = new ProgramQuestions({ createModal } as never, { sendTo, deferQuestion, attach: () => ({ dispose: detached }) } as never, {} as never)
   const chat = page()
   const zen = page()
   for (const view of [chat, zen]) questions.listen(view as unknown as Webview)
@@ -50,14 +55,14 @@ it('opens one review for two chats and waits for content before showing', () => 
   expect(modal.closable).toBe(false)
   webview.send({ programDialog: 'done' })
   expect(detached).toHaveBeenCalledTimes(1)
-  expect(chat.postMessage).toHaveBeenCalledWith({ ticket: 'a', questionEnd: 'answered' })
-  expect(zen.postMessage).toHaveBeenCalledWith({ ticket: 'b', questionEnd: 'answered' })
+  expect(chat.reply).toHaveBeenCalledWith({ ticket: 'a', questionEnd: 'answered' })
+  expect(zen.reply).toHaveBeenCalledWith({ ticket: 'b', questionEnd: 'answered' })
 })
 
 it.each([['closed', 'dismissed'], ['unshown', 'local']])('handles a dialog that ended as %s', (reason, questionEnd) => {
   const { chat, end } = setup()
   end.send(reason)
-  expect(chat.postMessage).toHaveBeenCalledWith({ ticket: 'a', questionEnd })
+  expect(chat.reply).toHaveBeenCalledWith({ ticket: 'a', questionEnd })
 })
 
 it('leaves older hosts on the embedded page', () => {
@@ -81,7 +86,7 @@ it('defers the displayed version once even when its page leaves and does not awa
   webview.send({ programDialog: 'review', review })
   end.send('closed')
   expect(deferQuestion).toHaveBeenCalledExactlyOnceWith(programQuestion, review)
-  expect(chat.postMessage).toHaveBeenCalledWith(expect.objectContaining({ questionEnd: 'dismissed', revision: '[["A"],["old"]]' }))
+  expect(chat.reply).toHaveBeenCalledWith(expect.objectContaining({ questionEnd: 'dismissed', revision: '[["A"],["old"]]' }))
   expect(detached).toHaveBeenCalledOnce()
 })
 
@@ -91,14 +96,14 @@ it('rejoins a dismissed review on reveal until that page accepts its reply', asy
     const { chat, zen, webview, programQuestion, createModal, questions } = setup()
     const request = { ticket: 'a', programQuestion }
     zen.send(request)
-    chat.postMessage.mockResolvedValueOnce(false)
+    chat.reply.mockResolvedValueOnce(false)
     webview.send({ programDialog: 'later' })
     await vi.advanceTimersByTimeAsync(20)
     chat.send(request)
     await vi.advanceTimersByTimeAsync(170)
     expect(createModal).toHaveBeenCalledOnce()
-    expect(chat.postMessage).toHaveBeenCalledTimes(2)
-    for (const view of [chat, zen]) expect(view.postMessage).toHaveBeenCalledWith({ ticket: 'a', questionEnd: 'dismissed' })
+    expect(chat.reply).toHaveBeenCalledTimes(2)
+    for (const view of [chat, zen]) expect(view.reply).toHaveBeenCalledWith({ ticket: 'a', questionEnd: 'dismissed' })
     questions.dispose()
   } finally { vi.useRealTimers() }
 })
@@ -108,10 +113,10 @@ it('acknowledges each ticket, retrying a refused end without asking twice', asyn
   try {
     const { chat, webview, programQuestion, createModal, questions } = setup()
     chat.send({ ticket: 'other', programQuestion: { ...programQuestion, requested: false } })
-    chat.postMessage.mockResolvedValueOnce(false)
+    chat.reply.mockResolvedValueOnce(false)
     webview.send({ programDialog: 'done' })
     await vi.advanceTimersByTimeAsync(150)
-    expect(chat.postMessage.mock.calls.map(call => (call as unknown as [{ticket: string}])[0].ticket)).toEqual(['a', 'other', 'a'])
+    expect(chat.reply.mock.calls.map(([reply]) => reply.ticket)).toEqual(['a', 'other', 'a'])
     expect(createModal).toHaveBeenCalledOnce()
     questions.dispose()
   } finally { vi.useRealTimers() }

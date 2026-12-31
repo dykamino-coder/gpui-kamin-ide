@@ -137,11 +137,12 @@ impl Render for RootView {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 }))
             })
-            // Клик мимо веб-вью гасит фокус страницы: без этого каретка в
-            // чате/консоли мигала и ловила ввод после ухода в наш интерфейс.
-            .child(before_all(|e: &gpui::MouseDownEvent| {
-                crate::web::blur_if_outside(e.position.x.into(), e.position.y.into());
-            }))
+            // A page dialog disables bind_mouse, including its normal blur.
+            .when(self.page_windows.open(), |root| {
+                root.child(before_all(|e: &gpui::MouseDownEvent| {
+                    crate::web::blur_if_outside(e.position.x.into(), e.position.y.into());
+                }))
+            })
             // ↑/↓ в инпут-оверлеях перехватываем в ФАЗЕ CAPTURE: фокус
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.

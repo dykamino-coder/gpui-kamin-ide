@@ -248,6 +248,10 @@ export class TabManager {
     return [...new Set([...this.open.byId.values()].flatMap((tab) => tab.config.cwd || []))]
   }
 
+  set nativeSessions(sessions: ReadonlyMap<string, string>) {
+    this.open.nativeSessions = sessions
+  }
+
   listTabs(): TabInfo[] {
     return this.open.list()
   }

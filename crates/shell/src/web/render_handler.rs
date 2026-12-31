@@ -162,7 +162,7 @@ cef::wrap_render_handler! {
                 content,
                 dirty_rects.and_then(super::shared_texture::bounding),
             ) {
-                Some(true) => super::browsers::proof(&self.id, self.incarnation, false, true),
+                Some(true) => super::browsers::painted(&self.id, self.incarnation, false),
                 Some(false) => super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::ForeignFrame),
                 None => {}
             }
@@ -247,10 +247,9 @@ cef::wrap_render_handler! {
             if let Some(old) = dropped {
                 super::frames::retire(old);
             }
-            super::repaint_requested();
             painted = true;
             });
-            if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
+            if painted { super::browsers::painted(&self.id, self.incarnation, true); }
         }
     }
 }

@@ -1,4 +1,5 @@
 import { Button } from '../ui/Button'
+import { keepChatWriter } from '../../lib/chat-focus'
 import { hasImageDataPrefix } from '@kamin/bridge-contracts/workspace-draft'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { createPortal } from 'preact/compat'
@@ -41,7 +42,7 @@ export function ChatImage({ src, alt, onOpen }: Picture & { onOpen?: (open: bool
   const [broken, setBroken] = useState<string>()
   if (!hasImageDataPrefix(src) || broken === src) return <span>{alt} (unavailable)</span>
   return <>
-    <Button size="bare" class="chat-image-thumb" aria-label={'Open image: ' + alt} aria-haspopup="dialog" onClick={e => { e.stopPropagation(); toggle(true) }}>
+    <Button size="bare" class="chat-image-thumb" aria-label={'Open image: ' + alt} aria-haspopup="dialog" onMouseDown={keepChatWriter} onClick={e => { e.stopPropagation(); toggle(true) }}>
       <img loading="lazy" decoding="async" src={src} alt={alt} onError={() => setBroken(src)} />
     </Button>
     {open && <ImageDialog src={src} alt={alt} close={() => toggle(false)} />}

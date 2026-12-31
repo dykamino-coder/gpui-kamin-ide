@@ -20,9 +20,11 @@ const { readFileSync } = require('node:fs');
   const api = window.acquireVsCodeApi();
   if (input.caret) {
     window.__kaminDisplayed = () => 'b';
-    context.document.getElementById = () => null;
-    context.document.activeElement = { tagName: 'TEXTAREA', closest: () => null };
-    context.document.querySelector = () => context.document.activeElement;
+    context.CustomEvent = CustomEvent;
+    window.dispatchEvent = event => {
+      if (event.type !== 'kamin-find-writer') throw new Error(event.type);
+      event.detail.line = true;
+    };
     window.__kaminTakes(11, 'a');
     window.__kaminTakes(12, 'b');
     delete window.__kaminDisplayed;

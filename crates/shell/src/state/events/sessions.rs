@@ -55,7 +55,7 @@ impl RootView {
             ShellEvent::OpenSessionMenu(data, x, y) => {
                 self.session_menu = Some(crate::ui::context_menu::SessionMenu { data, x, y });
             }
-            ShellEvent::CloseSessionMenu => self.session_menu = None,
+            ShellEvent::CloseSessionMenu => self.close_session_menu(),
             ShellEvent::OpenRenamePresetPrompt(old) => {
                 self.present_modal(crate::ui::modal::Modal {
                     title: "Rename layout".into(),

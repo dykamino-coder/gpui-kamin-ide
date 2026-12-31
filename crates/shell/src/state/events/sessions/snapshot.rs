@@ -69,6 +69,8 @@ impl RootView {
                 if self.sessions.as_ref() != Some(&snap) {
                     let before = self.sessions.replace(snap);
                     if starts {
+                        // The mode stands from the beginning, nobody has switched it.
+                        self.zen.switch = Default::default();
                         self.first_chat_takes_keys();
                     } else if let Some(before) = before {
                         self.keys_follow(before.active_session_id.as_deref(), cx);

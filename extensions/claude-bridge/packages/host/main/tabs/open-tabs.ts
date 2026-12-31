@@ -8,6 +8,7 @@ import { tabInfo, type Tab } from './tab'
 type Selection = { session: string; choice: number }
 
 export class OpenTabs {
+  nativeSessions?: ReadonlyMap<string, string>
   readonly byId = new Map<string, Tab>()
   activeId: string | null = null
   // Monotonic switch sequence. Every `tab:switched` carries the seq at which it
@@ -109,7 +110,12 @@ export class OpenTabs {
   }
 
   list(): TabInfo[] {
-    return Array.from(this.byId.values(), tabInfo)
+    return Array.from(this.byId.values(), tab => {
+      const info = tabInfo(tab)
+      const session = this.nativeSessions?.get(tab.id)
+      if (session) info.nativeSessionId = session
+      return info
+    })
   }
 
   /** The whole list with its revision (tab:list-snapshot). */

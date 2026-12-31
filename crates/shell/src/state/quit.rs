@@ -3,7 +3,7 @@ use super::model::RootView;
 use crate::host_link::{self, ShellEvent};
 use crate::ui::modal::ModalAction;
 use gpui::Context;
-use kamin_ws::{PendingRequest, WsClient};
+use kamin_ws::WsClient;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -13,38 +13,6 @@ const FLUSH: &str = "kamin:sessions:flush";
 
 fn params(id: &str, layout: Value) -> Vec<Value> {
     vec![json!(id), json!({"layout":layout})]
-}
-
-async fn reply(
-    request: PendingRequest,
-    deadline: Instant,
-    pause: &impl AsyncFn(Duration),
-) -> Option<Value> {
-    loop {
-        if let Some(result) = request.poll() {
-            return result.ok();
-        }
-        if Instant::now() >= deadline {
-            return None;
-        }
-        pause(Duration::from_millis(5)).await;
-    }
-}
-
-/// The answer of the editor journal, or `false` at the deadline.
-pub(super) async fn written(
-    journal: smol::channel::Receiver<bool>,
-    deadline: Instant,
-    pause: &impl AsyncFn(Duration),
-) -> bool {
-    loop {
-        match journal.try_recv() {
-            Ok(saved) => return saved,
-            Err(smol::channel::TryRecvError::Closed) => return false,
-            Err(_) if Instant::now() >= deadline => return false,
-            Err(_) => pause(Duration::from_millis(5)).await,
-        }
-    }
 }
 
 async fn save(
@@ -83,8 +51,12 @@ async fn save(
     false
 }
 
+mod answers;
+mod typed;
 mod warnings;
-use warnings::{save_warning, unsaved_warning};
+use answers::reply;
+pub(super) use answers::written;
+use warnings::{typed_warning, unsaved_warning};
 impl RootView {
     /// Файлы с несохранёнными правками: вкладки этой и остальных сессий.
     pub(crate) fn unsaved_files(&self) -> Vec<&str> {
@@ -171,15 +143,16 @@ impl RootView {
             // Every wait is on this executor: another thread aborts the test scheduler.
             let executor = cx.background_executor().clone();
             let pause = async |time| executor.timer(time).await;
-            let saved = match link {
+            let saved = match &link {
                 Some((_, client)) => {
-                    save(&client, active.as_deref(), json!(layout), deadline, &pause).await
+                    save(client, active.as_deref(), json!(layout), deadline, &pause).await
                 }
                 None => this
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
-            crate::web::held::put_away(deadline, &pause).await;
+            let host = link.as_ref().map(|(_, client)| &**client);
+            let typed = typed::unsaved(host, deadline, &pause).await;
             let local = crate::file_writer::flush_before(deadline, &pause).await
                 && written(journal, deadline, &pause).await;
             let _ = this.update(cx, |this, cx| {
@@ -191,10 +164,14 @@ impl RootView {
                     }
                     return;
                 }
-                let typed = crate::web::held::unsaved();
+                let mut typed = this.unsaved_chats(typed);
+                // The recipient or new text may have arrived during the independent saves.
+                if typed.is_empty() && !crate::web::held::unsaved().is_empty() {
+                    typed.push(String::new());
+                }
                 if saved
-                    && !typed
                     && local
+                    && typed.is_empty()
                     && current == generation
                     && active.as_deref() == this.quit_session()
                     && layout == this.layout
@@ -209,11 +186,12 @@ impl RootView {
                     return;
                 }
                 crate::web::startup_log(format!(
-                    "[quit] save not confirmed, host={saved} layout={local} handoff={handoff}"
+                    "[quit] save not confirmed, host={saved} layout={local} typed={} handoff={handoff}",
+                    typed.is_empty()
                 ));
                 if !this.abort_update() && this.modal.is_none() {
                     this.offer_unsent();
-                    let _ = this.tx.try_send(ShellEvent::OpenModal(save_warning(typed)));
+                    let _ = this.tx.try_send(ShellEvent::OpenModal(typed_warning(&typed)));
                 }
             });
         })

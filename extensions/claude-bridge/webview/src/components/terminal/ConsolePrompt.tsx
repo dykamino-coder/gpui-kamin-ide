@@ -33,7 +33,7 @@ export function ConsolePrompt({ tabId, blocked }: { tabId: string | null; blocke
   }
   return <>
     {error?.id === tabId && <div role="alert">{error.text}</div>}
-    <div class={styles.prompt}>
+    <div class={styles.prompt} data-chat-console="">
       <TextArea key={tabId} value={value} rows={2} aria-label="Console message" placeholder="Type a message…"
         onInput={event => update(event.currentTarget.value)}
         onKeyDown={event => {

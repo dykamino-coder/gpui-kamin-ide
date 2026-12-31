@@ -1,7 +1,8 @@
-//! What is left of keys that are not pressed any more: their text.
+//! What a person has typed for a chat that is not there yet: one line of text.
 
-/// A key is written down here once its chat was left. Nothing is sent, pasted
-/// or stopped later: a new line is all that is left of Enter.
+/// A key is written down here at once. Backspace takes back what stands here;
+/// a new line is all there is of Enter, and a paste, Tab or any other key leaves
+/// nothing. So nothing can be sent, pasted or stopped later.
 #[derive(Default)]
 pub(super) struct Line {
     text: String,
@@ -14,15 +15,40 @@ pub(super) trait Written {
 }
 
 impl Line {
-    pub(super) fn of<K: Written>(keys: &[K]) -> String {
-        let mut line = Self::default();
-        keys.iter().for_each(|key| key.write(&mut line));
-        line.keep();
-        let text = line.text.trim_end_matches('\n');
-        if text.trim().is_empty() {
-            return String::new();
+    /// The text, and the line is empty. An Enter at either end divides nothing.
+    pub(super) fn take(&mut self) -> String {
+        self.keep();
+        let text = std::mem::take(&mut self.text);
+        text.trim_matches('\n').to_owned()
+    }
+
+    /// The text for the page. An Enter at its end stays: it divides what is still
+    /// to come from it. `more`: something went there before.
+    pub(super) fn part(&mut self, more: bool) -> String {
+        let end = self.text.trim_end_matches('\n').len();
+        let rest = self.text.split_off(end);
+        let text = std::mem::replace(&mut self.text, rest);
+        if more {
+            return text;
         }
-        text.to_owned()
+        text.trim_start_matches('\n').to_owned()
+    }
+
+    /// It did not get there.
+    pub(super) fn back(&mut self, part: &str) {
+        self.text.insert_str(0, part);
+    }
+
+    /// A word is being composed: the rest of it is still to come.
+    pub(super) fn composes(&self) -> bool {
+        !self.marked.is_empty()
+    }
+
+    /// What was typed after this one.
+    pub(super) fn join(&mut self, next: Self) {
+        self.keep();
+        self.text.push_str(&next.text);
+        self.marked = next.marked;
     }
 
     pub(super) fn put(&mut self, text: &str) {
@@ -40,14 +66,17 @@ impl Line {
         self.text.push_str(&marked);
     }
 
-    /// Backspace: what was taken back while typing does not come back.
+    /// Backspace, or Ctrl+Backspace: the spaces at the end and the word before
+    /// them, but not the line before.
     pub(super) fn rub(&mut self, word: bool) {
-        self.text.pop();
-        if word {
-            let kept = self.text.trim_end();
-            let from = kept.rfind(char::is_whitespace).map_or(0, |at| at + 1);
-            self.text.truncate(from);
+        if !word || self.text.ends_with('\n') {
+            self.text.pop();
+            return;
         }
+        let space = |ch: char| ch.is_whitespace() && ch != '\n';
+        let kept = self.text.trim_end_matches(space);
+        let rest = kept.trim_end_matches(|ch: char| !ch.is_whitespace());
+        self.text.truncate(rest.len());
     }
 
     pub(super) fn char(&mut self, ch: char) {
@@ -58,7 +87,6 @@ impl Line {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,14 +109,20 @@ mod tests {
         }
     }
 
+    fn line(keys: &[Does]) -> String {
+        let mut line = Line::default();
+        keys.iter().for_each(|key| key.write(&mut line));
+        line.take()
+    }
+
     fn typed(text: &str) -> Vec<Does> {
         text.chars().map(Does::Char).collect()
     }
 
     #[test]
     fn enter_ends_the_line_and_a_last_one_leaves_nothing() {
-        assert_eq!(Line::of(&typed("one\rtwo\r\r")), "one\ntwo");
-        assert_eq!(Line::of(&typed("\r \t\u{1b}")), "");
+        assert_eq!(line(&typed("one\rtwo\r\r")), "one\ntwo");
+        assert_eq!(line(&typed("\r\t\u{1b}")), "");
     }
 
     #[test]
@@ -98,7 +132,25 @@ mod tests {
         keys.extend(typed("lo wrold"));
         keys.push(Does::Rub(true));
         keys.extend(typed("world"));
-        assert_eq!(Line::of(&keys), "hello world");
+        assert_eq!(line(&keys), "hello world");
+    }
+
+    #[test]
+    fn ctrl_backspace_takes_one_word_whatever_the_space_before_it() {
+        for (text, left) in [
+            ("keep x", "keep "),
+            ("keep xy  ", "keep "),
+            ("keep\u{a0}xy", "keep\u{a0}"),
+            ("привет мир", "привет "),
+            ("one\rtwo", "one"),
+            ("one\r", "one"),
+            ("x", ""),
+            ("", ""),
+        ] {
+            let mut keys = typed(text);
+            keys.push(Does::Rub(true));
+            assert_eq!(line(&keys), left, "{text:?}");
+        }
     }
 
     #[test]
@@ -109,6 +161,6 @@ mod tests {
             Does::Put("привет"),
             Does::Mark("!"),
         ];
-        assert_eq!(Line::of(&keys), "привет!");
+        assert_eq!(line(&keys), "привет!");
     }
 }

@@ -1,4 +1,5 @@
 import { Button } from '../../components/ui/Button'
+import { keepChatWriter } from '../../lib/chat-focus'
 import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ActionItem } from '../../components/dropdown/ActionMenu'
@@ -35,6 +36,7 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
         onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); const id = e.dataTransfer?.getData('application/x-workspace-session'); if (id) moveTopTab(id, tab.id) }}
         onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)}
+        onMouseDown={e => keepChatWriter(e, 2)}
         onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
         onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id); onOpen?.() } }}>
         <Button size="bare" class={'ws-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}

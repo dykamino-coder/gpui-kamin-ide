@@ -94,7 +94,7 @@ mod render_handler;
 #[cfg(feature = "probe")]
 pub(crate) mod resource_counts;
 mod resources;
-mod respawn;
+pub(crate) mod respawn;
 mod scheme;
 mod shared_texture;
 pub(crate) mod site_scheme;

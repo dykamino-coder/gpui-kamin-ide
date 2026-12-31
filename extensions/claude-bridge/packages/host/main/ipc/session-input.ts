@@ -1,6 +1,6 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { PermissionDecision } from '../../shared/types'
-import { TypedText } from '../typed-text'
+import { TypedText, type ConsoleKeys } from '../typed-text'
 import type { SessionsIpcContext } from './sessions'
 
 /** What a person sends into a chat: text, keys, a stop, and the answers to its cards. */
@@ -20,10 +20,12 @@ export function registerSessionInputIpc(ctx: Pick<SessionsIpcContext, 'getTabMan
     tm()?.acts.warmSession(tabId)
   })
 
-  ipcMain.on('pty-input', (_event: IpcMainEvent, tabId: string, data: string) => {
+  ipcMain.on('pty-input', (event: IpcMainEvent & { keys?: ConsoleKeys }, tabId: string, data: string) => {
     const tabs = tm()
     // The connection may go before the page hears of it.
-    if (tabs && !tabs.acts.sendInput(tabId, data)) typed.notSent(tabId, data, () => !!tabs.getConnection(tabId))
+    if (!tabs || tabs.acts.sendInput(tabId, data)) return
+    if (event.keys) event.keys.notSent()
+    else typed.notSent(tabId, data)
   })
 
   ipcMain.on(

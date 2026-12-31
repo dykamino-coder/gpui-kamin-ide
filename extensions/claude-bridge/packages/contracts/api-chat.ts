@@ -65,6 +65,8 @@ export interface ChatApi extends SubmissionApi {
   /** This view starts to draw the console of 	abId and does not have what it
    *  printed before: it comes as an onOutput with screen. */
   attachConsole(tabId: string): void
+  /** The person can see the console, independent of cached terminal output. */
+  showConsole(tabId: string, visible: boolean): void
   /** Console output of these chats did not reach this view (it was hidden, or
    *  refused it): what it draws of them is no longer the whole console. */
   onOutputMissed(callback: (tabIds: string[]) => void): () => void

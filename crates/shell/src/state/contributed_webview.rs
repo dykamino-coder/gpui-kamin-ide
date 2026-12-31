@@ -45,23 +45,31 @@ impl RootView {
                 .entry(owner.clone())
                 .or_insert_with(std::time::Instant::now);
             let tries = self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
-            if super::loader_schedule::should_retry(
-                tries,
-                self.view_resolve_at.get(&owner).map(|t| t.elapsed()),
-            ) {
+            let elapsed = self.view_resolve_at.get(&owner).map(|t| t.elapsed());
+            if visible && super::loader_schedule::should_retry(tries, elapsed) {
+                if tries >= 45 {
+                    host_link::view_resolution()
+                        .lock()
+                        .unwrap()
+                        .retry_missing(&owner);
+                }
                 self.view_resolve_at
                     .insert(owner.clone(), std::time::Instant::now());
-                self.view_resolve_tries.insert(owner.clone(), tries + 1);
+                self.view_resolve_tries
+                    .insert(owner.clone(), (tries + 1).min(45));
                 host_link::resolve_webview(d.id.clone());
+            }
+            if visible && let Some(at) = self.view_resolve_at.get(&owner) {
+                let tries = self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
+                crate::web::respawn::panel_at(*at + super::loader_schedule::interval(tries));
             }
         } else {
             self.view_resolve_tries.remove(&owner);
             self.view_resolve_start.remove(&owner);
         }
         // The wait of the panel is one: for its page, then for the first frame.
-        // CEF may still be recovering at 20s (12s per attempt, two retries).
         // Do not charge the deadline of a previous document to its replacement.
-        let (panel, waited) = if visible {
+        let (panel, waited, tick) = if visible {
             let now = std::time::Instant::now();
             let phase = if alive {
                 crate::web::panel_load(&d.id)
@@ -71,10 +79,10 @@ impl RootView {
             let cover = self.webview_cover.entry(owner.clone()).or_default();
             let panel = cover.frame(phase, now);
             crate::web::page_head::waits(&d.id, cover.waits_since());
-            (panel, cover.waited(now))
+            (panel, cover.waited(now), cover.needs_tick(panel, now))
         } else {
             self.webview_cover.remove(&owner);
-            (CoverFrame::Hidden, std::time::Duration::ZERO)
+            (CoverFrame::Hidden, std::time::Duration::ZERO, false)
         };
         // Состояние ожидания для скелета/ошибки: (сколько, попытка,
         // бюджет исчерпан). Пока вью жив — None, тело рисует вебвью.
@@ -100,15 +108,13 @@ impl RootView {
         let cover_hint = cover_failure_hint(self.cover_expect_fresh, self.cover_retries);
         #[cfg(debug_assertions)]
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
-        let pending = load.is_some_and(|(_, _, exhausted)| !exhausted)
-            || matches!(panel, CoverFrame::Quiet | CoverFrame::Shown)
-            || covers_chat
-                && matches!(self.chat_cover, Some((_, None)))
-                && chat_cover != CoverFrame::Failed;
-        if visible && pending {
+        let pending_chat = covers_chat
+            && matches!(self.chat_cover, Some((_, None)))
+            && chat_cover != CoverFrame::Failed;
+        if visible && (tick || pending_chat) {
             self.schedule_loader_tick(cx);
         }
-        let covered = !alive || pending || panel == CoverFrame::Failed;
+        let covered = !alive || pending_chat || panel != CoverFrame::Hidden;
         div()
             // Such a page reaches the top corners of its panel as well.
             .when(d.own_head && covered, |section| {
@@ -135,15 +141,7 @@ impl RootView {
                         p,
                     ))
                     .when(panel == CoverFrame::Failed, |c| {
-                        c.child(crate::ui::webview_skeleton::error_card(
-                            "This panel didn't start",
-                            "The page didn't become ready. Retry reloads this panel.",
-                            host_link::ShellEvent::Term(crate::events::TermEvent::RetryView(
-                                d.id.clone(),
-                            )),
-                            &self.tx,
-                            p,
-                        ))
+                        c.child(crate::ui::webview_skeleton::page_error(&d.id, &self.tx, p))
                     })
                     .when(
                         alive && matches!(panel, CoverFrame::Quiet | CoverFrame::Shown),
@@ -170,8 +168,6 @@ impl RootView {
     }
 }
 
-// Until the page has a frame its own wait or Retry must stand alone.
-// Asking for a tab again cannot repair a panel that failed to load.
 fn can_cover_chat(view: &str, alive: bool, panel: CoverFrame) -> bool {
     view == crate::host::webview_documents::CHAT_VIEW_ID && alive && panel == CoverFrame::Hidden
 }
