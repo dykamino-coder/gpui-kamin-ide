@@ -1,4 +1,4 @@
-import { upload, wire } from './interrupted-wire.test-support'
+import { note, placeholder, text, writeAnswer, upload, wire } from './interrupted-wire.test-support'
 import fs from 'node:fs'
 import { dirname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -18,32 +18,6 @@ import {
 import { repairJsonlTail } from './jsonl-repair'
 import { interruptedTurn } from './restart-notice'
 import { publishSubmission } from './submission-receipts'
-
-function placeholder(parent: string) {
-  const row = reply('service-' + parent, parent, 'No response requested.', 'end_turn', 'service_' + parent)
-  row.message.model = '<synthetic>'
-  return row
-}
-
-const text = (text: string) => ({ type: 'text', text })
-const note = text('<system-reminder>context</system-reminder>')
-
-function writeAnswer(reader: (typeof wire.readers)[number], n: number) {
-  const send = (type: string, event: object) =>
-    reader.write(Buffer.from('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...event }) + '\n\n'))
-  send('message_start', {
-    message: {
-      id: 'msg_' + n,
-      role: 'assistant',
-      model: 'haiku',
-      content: [],
-      usage: { input_tokens: 2, cache_read_input_tokens: 60000 },
-    },
-  })
-  send('content_block_start', { index: 0, content_block: text('') })
-  for (const word of ['part ', String(n)])
-    send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: word } })
-}
 
 // The request precedes the journal flush. In a resumed chat even api-request
 // can precede the user row in the very same write.
