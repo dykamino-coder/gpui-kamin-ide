@@ -20,7 +20,14 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
     let applying = false
     let loaded = false
     // The stored draft may take a moment. The input is the person's meanwhile.
+    const previous = el?.value
     if (el) el.value = earlyText(tabId)
+    // The field still has the height of the chat that stood here before.
+    let unfit = el?.value !== previous
+    const restored = (): void => {
+      unfit = false
+      el?.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { draftRestore: true }))
+    }
     pendingAttachments.value = []
     setHasText(!!el?.value.trim())
     const unbind = bindOwnedDraft(tabId, value => {
@@ -34,9 +41,10 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
       }
       pendingAttachments.value = value.attachments
       setHasText(!!value.text.trim())
-      if (textChanged) el?.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { draftRestore: true }))
+      if (textChanged || unfit) restored()
       applying = false
     })
+    if (unfit) restored()
     const flush = (): void => {
       if (loaded && !applying) writeDraft(draftOwner(owner.tabId),
         { text: el?.value ?? '', attachments: pendingAttachments.peek() })
