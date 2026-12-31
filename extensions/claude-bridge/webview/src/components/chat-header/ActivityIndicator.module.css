@@ -49,7 +49,7 @@
 
 .thinking {
   font-size: var(--fs-xs);
-  color: var(--text-dim, var(--text-muted));
+  color: var(--text-muted);
   font-style: italic;
   white-space: nowrap;
   overflow: hidden;
