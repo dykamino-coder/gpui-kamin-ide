@@ -125,6 +125,11 @@ pub fn configure(cx: &mut gpui::App) {
         };
         theme_sync::apply(kind, cx);
     }
+}
+
+/// Only the application owns the listener. Closing a test window must not
+/// retire the listener for other windows in the same process.
+pub fn on_exit(cx: &mut gpui::App) {
     // Закрытие главного окна закрывает и тосты: иначе цикл gpui ждал их.
     cx.on_window_closed(|cx, _| {
         if !cx

@@ -146,6 +146,7 @@ fn main() {
     native_acceptance::startup();
     startup::run(move |cx| {
         startup::configure(cx);
+        startup::on_exit(cx);
         web::diag_held::start();
 
         // Насос CEF: очередь событий и перерисовка по приходу кадра.
