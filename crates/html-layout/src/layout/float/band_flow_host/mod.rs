@@ -237,3 +237,13 @@ pub async fn band_flow_host(
         .child(flow)
         .into_any_element()
 }
+
+/// The single-float shortcut can only place a float at the flow cursor.
+fn margin_offset(e: &Element) -> f32 {
+    e.marks.lifted_margin
+        + e.style
+            .used()
+            .reset_context
+            .float_margin_offset
+            .unwrap_or(0.)
+}

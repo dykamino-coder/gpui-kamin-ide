@@ -22,7 +22,13 @@ pub(crate) fn static_overlay(
     rot_block: bool,
 ) -> Option<inline::Piece> {
     if let Some(child) = anchor::trials::inline::defer(e, inherited, opts) {
-        return Some(inline::Piece::Overlay(child, inline::OverlayAt::default()));
+        return Some(inline::Piece::Overlay(
+            child,
+            inline::OverlayAt {
+                lifted_margin: e.marks.lifted_margin,
+                ..Default::default()
+            },
+        ));
     }
     let (frame, vcx) = (opts.cx.frame(), opts.cx.vcx());
     let mut merged = box_style(inherited, &e.style, vcx);
@@ -48,7 +54,10 @@ pub(crate) fn static_overlay(
     // блоков давал пустую коробку, то есть абсолютная картинка без
     // краёв не рисовалась ВООБЩЕ (`clip-rect-v*`, проба
     // `probe/absimg2.html`).
-    let inner = if e.tag == "svg" {
+    let inner = if let Some(control) = crate::paint::controls::element(e, &merged, opts) {
+        // The overlay applies the transform after physical-axis conversion.
+        grouped(control, &group_style, frame)
+    } else if e.tag == "svg" {
         let mut copy = e.clone();
         copy.style.used_mut().inh.ui.image_orient_none = merged.inh.ui.image_orient_none;
         copy.style.used_mut().reset_positioned.position = None;
@@ -156,6 +165,7 @@ pub(crate) fn static_overlay(
     Some(inline::Piece::Overlay(
         inner,
         inline::OverlayAt {
+            lifted_margin: e.marks.lifted_margin,
             normal_probe,
             next_line: rot_block
                 || (inherited.reset_context.band_kid

@@ -60,6 +60,8 @@ pub struct Marks {
     pub inflow_height: bool,
     /// The band host's first child margin adjoins its container's top.
     pub adjoining_start: bool,
+    /// Preceding margins transferred to an ancestor outside this flow.
+    pub lifted_margin: f32,
     /// Anonymous run of inline content inside a band host.
     pub anon: bool,
     /// The anonymous run holds only atomic inlines.

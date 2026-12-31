@@ -3,7 +3,7 @@
 use crate::dom::whitespace::blank_text;
 use crate::dom::{Element, Node};
 use crate::layout::box_kind::{
-    holds_line_box, in_flow, inline_level_box, own_context, replaced_inline,
+    holds_line_box, in_flow, inline_level_box, own_context, phantom_inline,
 };
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::Len;
@@ -20,8 +20,13 @@ pub(super) use chains::leading_chain;
 pub use chains::margin_px;
 pub(crate) use chains::margin_px_in;
 pub(super) use chains::pin_inherited_margins;
-pub(super) use chains::trailing_chain;
 pub(super) use chains::{ZeroPaths, zero_paths};
+
+/// Keep the original indices for zeroing margins. Out-of-flow siblings
+/// cannot create an intervening line, regardless of their display.
+pub(super) fn flow_child((_, node): &(usize, &Node)) -> bool {
+    !matches!(node, Node::Element(e) if crate::style::flow::out_of_flow(&e.style.used()))
+}
 
 /// Первый (по направлению итератора) IN-FLOW блочный ребёнок: плавающие,
 /// абсолютные и пустые строчные пропускаются, непробельный текст и строчный
@@ -29,7 +34,7 @@ pub(super) use chains::{ZeroPaths, zero_paths};
 pub(super) fn first_in_flow<'a>(
     it: impl Iterator<Item = (usize, &'a Node)>,
 ) -> Option<(usize, &'a crate::dom::Element)> {
-    for (i, c) in it {
+    for (i, c) in it.filter(flow_child) {
         match c {
             Node::Text(t) if blank_text(t) => continue,
             Node::Text(_) => return None,
@@ -40,24 +45,7 @@ pub(super) fn first_in_flow<'a>(
             // прежнем пути: чистое `inline_level_box(ch)` ломает
             // `image-color-background-size`.
             Node::Element(ch) if ch.inline && inline_level_box(ch) => {
-                // Замещаемый атом (img и родня) — строчная КОРОБКА, а не
-                // пустой спан: он рождает line box и рвёт примыкание.
-                // Пропуск ронял отступ параграфа перед голым <img> в
-                // эталонах, рисующих голый `img`.
-                if ch.children.is_empty()
-                    && !matches!(
-                        ch.tag.as_str(),
-                        "img"
-                            | "svg"
-                            | "canvas"
-                            | "video"
-                            | "embed"
-                            | "object"
-                            | "iframe"
-                            | "input"
-                            | "br"
-                    )
-                {
+                if phantom_inline(c) {
                     continue;
                 }
                 return None;
@@ -83,7 +71,7 @@ pub(super) fn first_in_flow<'a>(
                 // блока протекает под анонимную коробку, и строка встаёт на
                 // него выше (`inline-formatting-context-002`).
                 if ch.style.used().reset_context.inline_display == Some(true) {
-                    if replaced_inline(&ch.tag) || holds_line_box(&ch.children) {
+                    if holds_line_box(std::slice::from_ref(c)) {
                         return None;
                     }
                     continue;

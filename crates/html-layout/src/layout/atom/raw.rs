@@ -3,6 +3,7 @@
 use super::replaced::{canvas_atom, container_atom, img_atom, svg_atom};
 use crate::defaults::MEDIUM_FONT_SIZE_PX;
 use crate::dom::Element;
+use crate::layout::atom::control::control_atom;
 use crate::layout::atom::own_box::own_box_atom;
 use crate::layout::atom::positioned::{absolute_atom, static_position_atom};
 use crate::layout::build_contracts::Effect;
@@ -45,21 +46,8 @@ pub(super) fn atom_element_raw(
     });
     let opts = &*atom_opts;
     let build = &opts.cx.contracts.build;
-    // Элементу формы нужен СЛИТЫЙ стиль: в своём у него единицы шрифта ещё не
-    // разрешены (`width: 3ch` считался бы по базовому кеглю, а не по своему),
-    // да и наследуемое до поля иначе не доходит.
-    if let Some(el) = build.control(e, &box_style(inherited, &e.style, vcx), opts) {
-        // Трансформы поля формы шли МИМО обёртки: инпуты стояли ровно, а
-        // эталон сдвигал (transform-input-001..019).
-        return Some(build.effects(
-            el,
-            Effect::transform(
-                &crate::style::computed::BoxStyle::shared(e.style.used()),
-                inherited,
-                frame,
-            ),
-        ));
-    }
+    // Positioning is decided BEFORE the form-control branch: an absolutely
+    // positioned control is out of flow like any other box (CSS 2.1 §9.3.1).
     // Абсолютный элемент без заданных краёв стоит на СТАТИЧЕСКОЙ позиции — там,
     // где он оказался бы в потоке. Внутри строки это место знает только сама
     // строка, поэтому в неё встаёт пустышка нулевого размера, а элемент висит
@@ -85,6 +73,9 @@ pub(super) fn atom_element_raw(
             | Some(crate::style::computed::Position::Fixed)
     ) {
         return absolute_atom(inherited, e, opts);
+    }
+    if let Some(el) = control_atom(e, &box_style(inherited, &e.style, vcx), inherited, opts) {
+        return Some(el);
     }
     if let Some(math) = crate::layout::mathml::element(e, inherited, opts) {
         return Some(build.effects(math, Effect::group(&e.style.used(), frame)));

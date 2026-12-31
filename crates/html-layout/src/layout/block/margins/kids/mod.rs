@@ -5,8 +5,7 @@ use crate::layout::block::containing::with_inner_dimensions;
 use crate::layout::block::inline_splits::split_block_in_inline;
 use crate::layout::block::sizing::BoxDimensions;
 use crate::layout::block::struts::{
-    ZeroPaths, first_in_flow, leading_chain, margin_px_in, pin_inherited_margins, trailing_chain,
-    zero_paths,
+    ZeroPaths, first_in_flow, leading_chain, margin_px_in, strut_of, zero_paths,
 };
 use crate::layout::block::{margin_edges, margin_height};
 use crate::layout::box_kind::{inline_level_box, own_context};
@@ -72,7 +71,14 @@ pub(super) fn collapse_kid_margins(
         }
         if e.style.used().reset_fragmentation.margin_trim & 2 != 0 {
             let mut eat = ZeroPaths::default();
-            if trailing_chain(&e.children, &mut eat, vcx).is_some() {
+            if with_inner_dimensions(
+                &e.style.used(),
+                &BoxDimensions::for_element(e, &e.style.used()),
+                vcx,
+                |inner| margin_edges::bottom_chain(&e.children, &mut eat, inner),
+            )
+            .is_some()
+            {
                 zero_paths(&mut e.children, &eat, false, vcx);
             }
         }
@@ -86,14 +92,6 @@ pub(super) fn collapse_kid_margins(
         // заданная высота. Иначе следующий за родителем блок отодвигался на
         // сумму двух отступов вместо большего из них
         // (`text-align-end-015`: вторая коробка стояла на 20 точек ниже).
-        // Не считать снизу ВСЮ хвостовую цепочку зеркально верхней
-        // (`trailing_chain` + `zero_at(.., false, ..)`): наверху цепочку
-        // ограничивает первый ребёнок с содержимым, а внизу ограничитель —
-        // ВЫСОТА родителя, которой на этом шаге ещё нет; подъём уходит вглубь
-        // и снимает поля там, где родитель уже кончился. Вернуть можно только
-        // с настоящей проверкой итоговой высоты (тот же блокер, что у
-        // `min-height` ниже; выигрыш — `margin-collapse-101/105`).
-        //
         // Не снимать отсюда `min-height` целиком, хотя по спеке подъём
         // закрывает не написанное свойство, а РАСХОЖДЕНИЕ итоговой высоты с
         // высотой по содержимому (CSS 2.1 §8.3.1, так же считает Blink):
@@ -128,22 +126,8 @@ pub(super) fn collapse_kid_margins(
         {
             continue;
         }
-        // Снизу плавающий ИЛИ АБСОЛЮТНЫЙ ребёнок ЗАКРЫВАЕТ подъём: float
-        // заякорен в потоке после последнего блока (box-shadow-overlapping-002),
-        // а статическая позиция абсолютного считается от места в потоке —
-        // утёкший отступ поднимал их обоих (z-index-015: квадрат вставал
-        // на отступ параграфа выше эталона).
         let child_bottom =
-            first_in_flow(e.children.iter().enumerate().rev().take_while(|(_, c)| {
-                !matches!(c, Node::Element(ch)
-                if ch.style.used().reset_box_layout.float.is_some()
-                    || matches!(
-                        ch.style.used().reset_positioned.position,
-                        Some(crate::style::computed::Position::Absolute)
-                            | Some(crate::style::computed::Position::Fixed)
-                    ))
-            }))
-            .and_then(|(i, ch)| {
+            first_in_flow(e.children.iter().enumerate().rev()).and_then(|(i, ch)| {
                 with_inner_dimensions(
                     &e.style.used(),
                     &BoxDimensions::for_element(e, &e.style.used()),
@@ -156,7 +140,7 @@ pub(super) fn collapse_kid_margins(
                         )
                     },
                 )
-                .map(|_| i)
+                .map(|margin| (i, margin))
             });
         // Проверено: запрет поглощения, когда в хвосте есть коробка с клиренсом
         // (CSS 2.1 §8.3.1, «does not collapse with a top margin that has
@@ -164,17 +148,16 @@ pub(super) fn collapse_kid_margins(
         // держит не это место: либо дело сюда не доходит (гейты выше), либо
         // `child_bottom` уже `None`; искать надо во втором проходе
         // (`cleared_run`).
-        if let Some(i) = child_bottom {
+        if let Some((i, margin)) = child_bottom {
             // Минимальная высота выше содержимого: поле последнего ребёнка
             // ПРИМЫКАЕТ к его нижнему краю (§8.3.1), но наружу не идёт и
             // родителя не растит — низ родителя решает `min-height` (§10.6.3).
             // Третьего исхода не было вовсе: поле оставалось внутри и место
             // занимало.
             if raises {
-                if let Node::Element(ch) = &mut e.children[i] {
-                    pin_inherited_margins(ch, false, true, vcx);
-                    ch.style.used_mut().reset_box_layout.margin.bottom = Some(Len::Px(0.0));
-                }
+                let mut eat = ZeroPaths::default();
+                eat.add_end(0, i, false, strut_of(margin));
+                eat.consume_bottom(&mut e.children, vcx);
                 continue;
             }
             margin_edges::collapse_bottom(e, vcx);
