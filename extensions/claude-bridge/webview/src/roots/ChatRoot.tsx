@@ -112,7 +112,7 @@ export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { 
 
   return (
     <Fragment>
-      <div style={COLUMN}>
+      <div data-chat-column="" style={COLUMN}>
         <ChatHeaderStrip />
         <ZenBody tabId={tabId} feed={
           <ContentArea navigation={<ConversationSegmentTabs />}>

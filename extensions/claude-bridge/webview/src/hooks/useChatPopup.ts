@@ -2,9 +2,15 @@
 import type { RefObject } from 'preact'
 import { useLayoutEffect } from 'preact/hooks'
 
+// In Zen the composer's immediate parent has display:contents and no bounds.
+function chatColumn(anchor: Element) {
+  return anchor.closest('[data-chat-column]') ?? anchor.parentElement
+}
+
 // Native tabs and window actions are composited above the page, even above a fixed menu.
 export function composerHeader(element: Element) {
-  return element.closest('.input-bar')?.parentElement?.querySelector(':scope > .chat-header')
+  const bar = element.closest('.input-bar')
+  return bar && chatColumn(bar)?.querySelector(':scope > .chat-header')
 }
 
 export function useChatPopup(open: boolean, popup: RefObject<HTMLElement | null>, edge: 'header' | 'composer') {
@@ -12,8 +18,9 @@ export function useChatPopup(open: boolean, popup: RefObject<HTMLElement | null>
     const element = popup.current
     if (!open || !element) return
     const anchor = element.closest(edge === 'header' ? '.chat-header' : '.input-bar')
-    const column = anchor?.parentElement
-    if (!anchor || !column) return
+    if (!anchor) return
+    const column = chatColumn(anchor)
+    if (!column) return
 
     const header = edge === 'composer' ? composerHeader(anchor) : null
     const input = edge === 'composer' ? anchor.querySelector('.input-wrapper') : null
