@@ -17,6 +17,11 @@ fn gestures(
     released: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let listen = move |window: &mut Window| {
+        window.on_mouse_event(|_: &gpui::ScrollWheelEvent, phase, _, _| {
+            if phase == DispatchPhase::Capture {
+                crate::measurements::begin(crate::measurements::Action::Scroll);
+            }
+        });
         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble {
                 moved(e, window, cx);
@@ -55,6 +60,9 @@ impl RootView {
 
     fn mouse_moved(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         crate::web::frame_rhythm::input("input/move");
+        if e.pressed_button == Some(MouseButton::Left) {
+            crate::measurements::begin(crate::measurements::Action::Drag);
+        }
         self.last_mouse = (f32::from(e.position.x), f32::from(e.position.y));
         if self
             .popovers

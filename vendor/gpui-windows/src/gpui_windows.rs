@@ -20,6 +20,9 @@ mod keyboard;
 #[cfg(test)]
 mod ligature_tests;
 mod platform;
+// KaminIDE patch: one observer of accepted presentations, without a timer.
+mod presentation;
+pub use presentation::{Presentation, observe_presentations};
 mod system_notifications;
 mod system_settings;
 mod util;

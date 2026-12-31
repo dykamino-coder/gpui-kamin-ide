@@ -63,6 +63,30 @@ pub(super) fn meter(part: f32, good: bool, p: &Palette) -> Div {
         )
 }
 
+/// Keep the baseline and the scale identical even with two or four digits.
+pub(super) fn column() -> Div {
+    stack().flex_grow(1.).flex_basis(px(m::SPACE_5 * 8.))
+}
+
+pub(super) fn latency(ms: f32, max: f32, goal: f32, p: &Palette) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(m::SPACE_2))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .child(meter(ms / max, ms <= goal, p)),
+        )
+        .child(
+            label(p)
+                .w(px(m::SPACE_4 * 4.))
+                .text_right()
+                .child(format!("{ms} ms")),
+        )
+}
+
 /// Only one technical fold is open. No profiler, polling or active timer.
 pub(super) fn proof(
     id: &'static str,
@@ -72,16 +96,18 @@ pub(super) fn proof(
     p: &Palette,
 ) -> AnyElement {
     let tx = tx.clone();
-    ds_btn(
-        DsBtn::Ghost,
-        id,
-        if open { "Hide details" } else { name },
-        p,
-    )
-    .on_press(move |_, _| {
-        let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Proof(
-            id,
-        ))));
-    })
-    .into_any_element()
+    let arrow = if open {
+        "chevron-down"
+    } else {
+        "chevron-right"
+    };
+    ds_btn(DsBtn::Ghost, id, name, p)
+        .gap(px(m::SPACE_1))
+        .child(crate::ui::icon::ui_icon(arrow, m::FS_MD).text_color(rgba(p.text_secondary)))
+        .on_press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Proof(
+                id,
+            ))));
+        })
+        .into_any_element()
 }

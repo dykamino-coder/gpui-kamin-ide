@@ -10,6 +10,7 @@ pub mod find_in_files;
 mod frame_need;
 pub mod layout_panels;
 pub mod layout_presets;
+mod measured;
 pub mod misc;
 #[cfg(debug_assertions)]
 mod native_acceptance;

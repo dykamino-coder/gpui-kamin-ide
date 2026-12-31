@@ -75,14 +75,14 @@ impl Strip {
                 let view = {
                     let mut state = hover.borrow_mut();
                     if *inside {
+                        crate::measurements::hover(self.name);
                         state.over = Some(hover_key.clone());
                     } else if state.over.as_ref() == Some(&hover_key) {
                         state.over = None;
                     }
                     state.view
                 };
-                // The listener may run while a frame is drawn: the layer is
-                // told when that frame is done.
+                // Notify after the current frame finishes drawing.
                 if let Some(view) = view {
                     cx.defer(move |cx| cx.notify(view));
                 }

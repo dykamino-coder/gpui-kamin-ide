@@ -59,6 +59,7 @@ impl RootView {
         // Contributed keybindings после action-биндингов и фокусных инпутов.
         .capture_key_down(cx.listener(|this, _, _, _| {
             this.forget_press();
+            crate::measurements::begin(crate::measurements::Action::Key);
             crate::web::frame_rhythm::input("input/key");
         }))
         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
