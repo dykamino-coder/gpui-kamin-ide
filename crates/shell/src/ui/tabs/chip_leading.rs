@@ -1,6 +1,7 @@
 //! The left end of a session tab: its mark, and the pin under the pointer.
 
 use crate::host_link::ShellEvent;
+use crate::ui::ds::buttons;
 use crate::ui::session_tabs::Tx;
 use crate::ui::sessions::status_dot::{Activity, activity};
 use gpui::prelude::*;
@@ -28,6 +29,28 @@ pub(crate) fn leading(
     let pin_id = s.id.clone();
     let pinned = s.pinned;
     let pin_tx = tx.clone();
+    let button = div()
+        .id(SharedString::from(format!("lead-pin-{}", s.id)))
+        .debug_selector(|| format!("tab-pin:{}", s.id))
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(m::RADIUS_XS))
+        .when(!pin_shown, |d| {
+            d.invisible().group_hover(group.clone(), |st| st.visible())
+        })
+        .tooltip(crate::ui::tooltip::tooltip(pin_tip))
+        .child(crate::ui::sessions::mark::pin(s, ink, p));
+    let pin = buttons::bind(crate::ui::sessions::row::shortcut(button), move |_, _| {
+        let _ = pin_tx.try_send(ShellEvent::LocalSessionPinned(pin_id.clone(), !pinned));
+        let _ = pin_tx.try_send(ShellEvent::HostRpc(
+            "kamin:sessions:setPinned",
+            vec![serde_json::json!(pin_id), serde_json::json!(!pinned)],
+            None,
+        ));
+    });
     div()
         .relative()
         .size_full()
@@ -50,33 +73,7 @@ pub(crate) fn leading(
                 dot.into_any_element()
             }
         })
-        .child(
-            div()
-                .id(SharedString::from(format!("lead-pin-{}", s.id)))
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(m::RADIUS_XS))
-                .cursor_pointer()
-                .when(!pin_shown, |d| {
-                    d.invisible().group_hover(group.clone(), |st| st.visible())
-                })
-                .tooltip(crate::ui::tooltip::tooltip(pin_tip))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _ =
-                        pin_tx.try_send(ShellEvent::LocalSessionPinned(pin_id.clone(), !pinned));
-                    let id = pin_id.clone();
-                    let _ = pin_tx.try_send(ShellEvent::HostRpc(
-                        "kamin:sessions:setPinned",
-                        vec![serde_json::json!(id), serde_json::json!(!pinned)],
-                        None,
-                    ));
-                })
-                .child(crate::ui::sessions::mark::pin(s, ink, p)),
-        )
+        .child(pin)
         .into_any_element()
 }
 

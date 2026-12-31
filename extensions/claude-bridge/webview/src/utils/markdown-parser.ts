@@ -16,6 +16,11 @@ const MAX_QUOTES = 64
 /** `[label](C:\path with spaces\a.ts:3)`: CommonMark takes no spaces in a bare address. */
 const DRIVE_LINK = /^\[([^\]\n]+)\]\(((?:file:\/\/\/|\/)?[a-z]:[\\/][^()<>\n]+)\)/i
 
+// The chat also accepts an unquoted drive path containing spaces.
+export function unfinishedDriveLink(source: string): boolean {
+  return DRIVE_LINK.exec(source + ')')?.[0].length === source.length + 1
+}
+
 function create(workspaceLinks: boolean): Marked {
   let quotes = 0
   let lists = 0

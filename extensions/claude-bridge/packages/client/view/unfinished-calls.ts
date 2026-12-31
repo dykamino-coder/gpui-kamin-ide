@@ -20,9 +20,21 @@ const LINES: readonly (readonly [start: string, line: string])[] = [
 ]
 const OPENING = '[Tool '
 
+const STOP_NOTICE = 'The tool was stopped while running, not refused before it ran. It may have run in part or in full, ' +
+  'and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote ' +
+  'command, a background process) may still be running, so check before starting the same work again. ' +
+  'The instruction to stop and wait still stands.'
+
+/** Some stopped calls carry the model's longer instructions outside the
+ * bracketed result. Only inspect service records and failed calls. */
+export function stoppedCallNotice(text: string): string | undefined {
+  if (text.trim() === STOP_NOTICE) return STOPPED
+}
+
 /** The words for the person in place of such a line; undefined: a real result. */
-export function unfinishedCall(content: string): string | undefined {
+export function unfinishedCall(content: string, failed = false): string | undefined {
   if (content === `Error: ${STOPPED_CALL}`) return STOPPED
-  if (!content.startsWith(OPENING) || !content.endsWith(']')) return undefined
-  return LINES.find(([start]) => content.startsWith(start, OPENING.length))?.[1]
+  if (content.startsWith(OPENING) && content.endsWith(']'))
+    return LINES.find(([start]) => content.startsWith(start, OPENING.length))?.[1]
+  if (failed) return stoppedCallNotice(content)
 }

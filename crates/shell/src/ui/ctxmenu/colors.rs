@@ -1,31 +1,60 @@
-//! Цвета сессии: пары и подбор ближайшего.
+//! Stored colour is the identity. Only the painted tone follows the theme.
 
-/// Палитра цветов сессии (`SESSION_COLORS`, `sessions.ts:21-30`): пара
-/// «тёмный вариант — светлый». В светлой теме пастель вымывается, поэтому
-/// оригинал подменяет цвет насыщенным (`resolveSessionColor`).
-pub const SESSION_COLOR_PAIRS: [(&str, &str); 8] = [
-    ("#89b4fa", "#1e66f5"), // blue
-    ("#a6e3a1", "#40a02b"), // green
-    ("#f9e2af", "#df8e1d"), // yellow
-    ("#fab387", "#fe640b"), // peach
-    ("#f38ba8", "#d20f39"), // red
-    ("#cba6f7", "#8839ef"), // mauve
-    ("#94e2d5", "#179299"), // teal
-    ("#f5c2e7", "#ea76cb"), // pink
-];
-/// Значения, которые ХРАНЯТСЯ у сессии (всегда dark-варианты).
-pub const SESSION_COLORS: [&str; 8] = [
-    "#89b4fa", "#a6e3a1", "#f9e2af", "#fab387", "#f38ba8", "#cba6f7", "#94e2d5", "#f5c2e7",
-];
-/// `resolveSessionColor`: в светлой теме — светлый вариант палитры, иначе
-/// (и для непалитровых значений) цвет проходит как есть.
+use kamin_model::SESSION_COLORS;
+use kamin_theme::chat::SWATCHES;
+
+pub(super) fn menu_colors() -> impl Iterator<Item = &'static str> {
+    SWATCHES.into_iter().map(|(index, _)| SESSION_COLORS[index])
+}
+
 pub fn resolve_session_color(hex: &str) -> &str {
-    if !kamin_theme::current_is_light() {
-        return hex;
+    tone(hex, kamin_theme::current_is_light())
+}
+
+pub(crate) fn tone(hex: &str, light: bool) -> &str {
+    if light {
+        for (index, variant) in SWATCHES {
+            if SESSION_COLORS[index].eq_ignore_ascii_case(hex) {
+                return variant;
+            }
+        }
     }
-    SESSION_COLOR_PAIRS
-        .iter()
-        .find(|(dark, _)| *dark == hex)
-        .map(|(_, light)| *light)
-        .unwrap_or(hex)
+    hex
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kamin_theme::{Color, DARK, LIGHT, chat::check_ink, palette::contrast};
+
+    #[test]
+    fn every_stored_colour_has_one_swatch_and_a_readable_check() {
+        let mut colors: Vec<_> = menu_colors().collect();
+        assert_eq!(colors.len(), SESSION_COLORS.len());
+        assert_eq!(colors[3], SESSION_COLORS[6]);
+        colors.sort_unstable();
+        let mut all = SESSION_COLORS;
+        all.sort_unstable();
+        assert_eq!(colors, all);
+        for stored in colors {
+            assert_eq!(tone(stored, false), stored);
+            assert_ne!(tone(stored, true), stored);
+            for (light, p) in [(false, DARK), (true, LIGHT)] {
+                let hex = tone(stored, light);
+                assert_eq!(tone(&stored.to_uppercase(), light).to_lowercase(), hex);
+                let fill = Color::hex(u32::from_str_radix(&hex[1..], 16).unwrap());
+                for theme in [
+                    p,
+                    kamin_theme::Palette {
+                        pill: fill,
+                        pill_ink: fill,
+                        ..p
+                    },
+                ] {
+                    assert!(contrast(check_ink(&theme, fill), fill) >= 3.0, "{hex}");
+                }
+            }
+        }
+        assert_eq!(tone("#123456", true), "#123456");
+    }
 }

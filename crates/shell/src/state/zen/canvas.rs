@@ -52,15 +52,20 @@ impl RootView {
         self.zen_keeps(order.iter().map(|id| chat_view_of(id)).collect());
         self.zen.stand = order.into_iter().zip(laid.chats).collect();
         self.zen_reveal(h, laid.height);
+        // He has typed already, before the canvas stood there.
+        let written = comes && crate::web::held::written();
+        if let Some(chat) = active.as_ref().filter(|_| written) {
+            self.zen_shows_line(chat, cx);
+        }
         self.zen.scroll_within(laid.height - h);
         let top = self.zen.scrolled();
         if comes {
             self.zen.resume_arrivals();
             let seen = |id: &String| {
                 let mut stand = self.zen.stand.iter();
-                stand.any(|(chat, place)| chat == id && place.seen(top, h))
+                stand.any(|(chat, place)| chat == id && (written || place.seen(top, h)))
             };
-            self.zen.typing = active.filter(seen);
+            self.zen.typing = active.clone().filter(seen);
             match &self.zen.typing {
                 Some(id) => crate::web::held::begin(&chat_view_of(id), id),
                 None => crate::web::held::leave(),
@@ -79,6 +84,7 @@ impl RootView {
             };
             let mut at = place;
             let view = chat_view_of(&id);
+            crate::web::page_head::mode(&view, self.zen.console);
             if let Some((_, spot)) = held.as_ref().filter(|(chat, _)| *chat == id) {
                 (at.x, at.y) = *spot;
                 crate::web::page_head::console(&view, self.zen.console);
@@ -88,12 +94,16 @@ impl RootView {
             }
             let off = self.zen.slides.off(&id, now);
             (at.x, at.y) = (at.x + off.0, at.y + off.1);
+            let within = |margin: f32| at.y + at.h > top - margin && at.y < top + h + margin;
             // Запас за краем нужен картинке чата, но не дорогой живой консоли.
-            crate::web::page_head::console(
-                &view,
-                self.zen.console && at.y + at.h > top && at.y < top + h,
-            );
-            if at.y + at.h < top - NEAR || at.y > top + h + NEAR {
+            // The active chat still hears the keys there: its line has to stay.
+            let margin = if active.as_ref() == Some(&id) {
+                NEAR
+            } else {
+                0.0
+            };
+            crate::web::page_head::console(&view, self.zen.console && within(margin));
+            if !within(NEAR) {
                 continue;
             }
             shown.push((view.clone(), session, at));
@@ -102,6 +112,8 @@ impl RootView {
         if self.zen.seen != seen {
             self.zen.scroll_pages(seen);
             self.sync_web_visibility();
+            // Whose the text is changes with the page that has left the screen.
+            window.request_animation_frame();
         }
         if let Some(view) = self.zen.advance_arrivals(now) {
             self.pending_keyboard_view = Some(view);

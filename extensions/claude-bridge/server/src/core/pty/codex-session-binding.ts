@@ -18,7 +18,7 @@ import { CodexInput } from './codex-input'
 import { CodexLiveStream } from './codex-live-stream'
 import { interruptCodexInput } from './codex-local-status'
 import { CodexPlanOffer } from './codex-plan-offer'
-import { nextTurnContext } from './codex-session-context'
+import { modelTurnContext } from './codex-session-context'
 import { CodexThread, type CodexThreadHooks } from './codex-thread'
 import { CodexThreadEvents } from './codex-thread-events'
 import { CodexTranscripts } from './codex-transcripts'
@@ -201,8 +201,8 @@ export class CodexSessionBinding implements SessionAgentInput {
   }
 
   /** What the thread's next turn must carry of the chat's context. */
-  turnContext(): TurnContext | null {
-    return nextTurnContext(this.session, this.agent, this.runtime, this.hooks?.instructions)
+  turnContext(): Promise<TurnContext | null> {
+    return modelTurnContext(this.session, this.agent, this.runtime, this.hooks?.instructions)
   }
 
   /** Restore live progress, including a retry that ended while detached. */

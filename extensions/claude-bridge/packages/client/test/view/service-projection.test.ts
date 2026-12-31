@@ -1,6 +1,6 @@
 //! Одинаковые решения для старых и новых форм записи без изменения оригинала.
 import { expect, it } from 'vitest'
-import { feedKind, hiddenContext, serviceLabel, plainNotice, RenderModels, type ChatRow } from '../../chat-view.js'
+import { displayRows, feedKind, hiddenContext, isTurnSteps, serviceLabel, plainNotice, RenderModels, type ChatRow } from '../../chat-view.js'
 
 const meta = (content: string): ChatRow => ({ type: 'user', isMeta: true, message: { content } })
 const restart = '[Notice] All your subagents and background tasks have been stopped due to server restart. Check running work.'
@@ -37,10 +37,19 @@ it.each([
   ['{"id":"secret"', 'System update'],
 ])('cleans unknown notices %s', (raw, expected) => expect(plainNotice(raw)).toBe(expected))
 
+it.each([['allow', 'Action allowed'], ['deny', 'Action denied'], [undefined, 'Permission request answered']] as const)(
+  'reports %s without guessing who answered the permission card', (decision, expected) => {
+    for (const toolName of ['Bash', 'ExitPlanMode']) {
+      const attachment = { type: 'hook_permission_decision', toolName, decision }
+      expect(serviceLabel({ type: 'attachment', attachment })).toBe(expected)
+    }
+  },
+)
+
 it('reads settings warnings, decisions and subagent outcomes without their transport data', () => {
   expect(serviceLabel({ type: 'system', subtype: 'configWarning', content: '{"message":"Rules were not applied"}' })).toBe('Rules were not applied')
   expect(serviceLabel({ type: 'system', subtype: 'deprecationNotice' })).toBe('A setting is being retired')
-  expect(serviceLabel({ type: 'attachment', attachment: { type: 'hook_permission_decision', decision: 'deny' } })).toBe('A hook denied the action')
+  expect(serviceLabel({ type: 'attachment', attachment: { type: 'hook_blocking_error' } })).toBe('A hook blocked the action')
   const row = { type: 'user', message: { content: '<subagent_notification>{"agent_id":"abc","status":{"failed":"bad"}}</subagent_notification>' } }
   expect(feedKind(row)).toBe('system')
   expect(serviceLabel(row)).toBe('Subagent failed')
@@ -58,6 +67,23 @@ it('distinguishes an omitted history range from compaction and a retry from an a
   expect(feedKind({ ...notice, message: { ...notice.message, model: 'answer' } })).toBe('assistant')
 })
 
+it('keeps the count of tokens the CLI tells the model after each call out of the feed', () => {
+  // It came between a finished call and the answer below it, and pushed that down.
+  expect(hiddenContext({ type: 'attachment', attachment: { type: 'total_tokens_reminder', text: '<total_tokens>14982544 tokens left</total_tokens>' } })).toBe(true)
+})
+it('counts only the system events that an opened fold can show', () => {
+  const rows = [
+    { type: 'user', uuid: 'q', message: { role: 'user', content: 'question' } },
+    { type: 'assistant', uuid: 'a', message: { role: 'assistant', id: 'm', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } },
+    ...['api-request', 'mode', 'last-prompt', 'a-new-kind-of-telemetry'].map((type) => ({ type })),
+    { type: 'user', uuid: 'r', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } },
+    { type: 'attachment', uuid: 'n', attachment: { type: 'total_tokens_reminder', text: '<total_tokens>9 tokens left</total_tokens>' } },
+    { type: 'attachment', uuid: 'h', attachment: { type: 'hook_cancelled' } },
+  ] as ChatRow[]
+  const model = new RenderModels().get('count', rows, [{ from: 0, to: rows.length }], 0, 1)
+  const fold = displayRows(model, rows, undefined, true, {}).rows.find(isTurnSteps)
+  expect(fold?._turnSteps).toMatchObject({ tools: 1, serviceEvents: 1, noticesOnly: false })
+})
 it('keeps an actionable app notice and hides the empty envelope', () => {
   const attachment = { type: 'claude_app_notice' }
   expect(hiddenContext({ type: 'attachment', attachment })).toBe(true)

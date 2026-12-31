@@ -6,7 +6,9 @@ const context = new Set((
   'deferred_tools_delta agent_listing_delta mcp_instructions_delta skill_listing deferred_tools_record silent_turn_reminder ' +
   'task_reminder todo todo_reminder hook_additional_context message_pdf_reads widget_context_hint ' +
   'file_unchanged linked_plugin_tools_note plugin_note tool_offer_record ' +
-  'memory_listing memory_context mcp_instructions tool_listing_delta nested_memory relevant_memories'
+  'memory_listing memory_context mcp_instructions tool_listing_delta nested_memory relevant_memories ' +
+  // Told to the model after every call; the person reads the context gauge.
+  'total_tokens_reminder'
 ).split(' '))
 
 export function contextOnly(type: string | undefined, text: string, attachment?: Record<string, unknown>) {
@@ -21,10 +23,11 @@ export function attachmentNotice(type: string, filename?: string, decision?: unk
     case 'edited_text_file': return plainNotice(typeof filename === 'string' && filename.split(/[\\/]/).pop(), 'A file') + ' changed outside the chat'
     case 'hook_blocking_error': return 'A hook blocked the action'
     case 'hook_non_blocking_error': return 'A hook failed'
+    // The same relay records replies from the permission card and automatic decisions.
     case 'hook_permission_decision':
-      if (decision === 'allow') return 'A hook allowed the action'
-      if (decision === 'deny') return 'A hook denied the action'
-      return 'A hook decided a permission request'
+      if (decision === 'allow') return 'Action allowed'
+      if (decision === 'deny') return 'Action denied'
+      return 'Permission request answered'
     case 'output_limit_note': return 'The reply reached its output limit'
     case 'tool_results_cut': return 'Tool output was shortened'
     case 'agent_ask_notice': return 'An agent has a question'

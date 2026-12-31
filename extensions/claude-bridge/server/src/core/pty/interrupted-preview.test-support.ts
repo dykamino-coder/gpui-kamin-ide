@@ -7,12 +7,11 @@ import { afterEach } from 'vitest'
 import { RenderModels, type ChatRow } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
-import { questionAtDispatch } from './interrupted-preview'
+import { bindRequest, questionAtDispatch } from './interrupted-preview'
 import { streamEntry as deliver } from './stream-delivery'
 import { withBridgeNotices } from './restart-notice'
 export function streamEntry<T extends Parameters<typeof deliver>[1]>(s: PtySession, entry: T, content: string) {
-  const origin = questionAtDispatch(s)
-  deliver(s, entry, false, origin?.matches({ role: 'user', content }) ? origin : undefined)
+  deliver(s, entry, false, bindRequest(questionAtDispatch(s), { role: 'user', content }))
 }
 export const prompt = (uuid: string, parentUuid: string | null, content: string) => ({
   type: 'user',

@@ -73,3 +73,30 @@ it('without a token the form for it is what every session shows', async () => {
   await expect(shown.shows('A')).resolves.toBe(true)
   shown.dispose()
 })
+
+it('answers both the keyboard and the cover when a replacement page catches up', async () => {
+  const { shown, choose } = setup()
+  const seq = choose('tab-b')
+  const keys = shown.shows('B')
+  await vi.advanceTimersByTimeAsync(400)
+  const cover = shown.shows('B')
+  clearDisplayedTab()
+  await vi.advanceTimersByTimeAsync(800)
+  reportDisplayedTab('tab-b', seq, 0)
+  await expect(Promise.all([keys, cover])).resolves.toEqual([true, true])
+  await expect(shown.shows('B')).resolves.toBe(true)
+  shown.dispose()
+})
+
+it('keeps the switch check when both callers see a legacy tab-only report', async () => {
+  const { shown, choose } = setup()
+  const seq = choose('tab-b')
+  const pending = [shown.shows('B'), shown.shows('B')]
+  reportDisplayedTab('tab-b')
+  await vi.advanceTimersByTimeAsync(5000)
+  await expect(Promise.all(pending)).resolves.toEqual([false, false])
+  const retry = shown.shows('B')
+  reportDisplayedTab('tab-b', seq, 0)
+  await expect(retry).resolves.toBe(true)
+  shown.dispose()
+})

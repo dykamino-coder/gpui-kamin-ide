@@ -1,0 +1,5 @@
+WindowFonts loads the DirectWrite text system while the shell starts CEF.
+WindowsPlatform::with_fonts takes that system on the UI thread, where the
+platform attaches its graphics device as usual. This avoids a second font
+enumeration during first paint. The ordinary constructor also handles a
+missing worker or failed preload.

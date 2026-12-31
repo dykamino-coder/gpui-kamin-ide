@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils'
 import { expect, it } from 'vitest'
 import { SlashAutocomplete } from './SlashAutocomplete'
 
-it('reserves the header and the input, accounts for notices and reopens at the first command', () => {
+it.each(['ordinary', 'Zen'])('%s: reserves the header and the input, accounts for notices and reopens at the first command', (layout) => {
   const column = document.createElement('div')
   const header = document.createElement('div')
   header.className = 'chat-header'
@@ -14,7 +14,16 @@ it('reserves the header and the input, accounts for notices and reopens at the f
   const input = document.createElement('div')
   input.className = 'input-wrapper'
   const root = document.createElement('div')
-  column.append(header, bar)
+  column.setAttribute('data-chat-column', '')
+  column.append(header)
+  if (layout === 'Zen') {
+    const body = document.createElement('div')
+    const controls = document.createElement('div')
+    controls.style.display = 'contents'
+    column.append(body)
+    body.append(controls)
+    controls.append(bar)
+  } else column.append(bar)
   bar.append(input, root)
   column.getBoundingClientRect = () => new DOMRect(0, 0, 661, 380)
   header.getBoundingClientRect = () => new DOMRect(0, 0, 661, 56)

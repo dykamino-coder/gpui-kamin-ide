@@ -7,16 +7,13 @@ import { withoutContextBlocks } from '../engine/context-block'
 import { engineDescriptor } from '../engine/engines'
 import type { HandoffSource } from '../engine/handoff-source'
 import { resolveAssistantAuthor, type AgentIdentity } from './switch-record'
-import { isTurnEntry } from './turn-entries'
+import { isCompactBoundary, isTurnEntry } from './turn-entries'
 
 export interface CompactionPlace {
   who: string
   at: string | null
   index: number
 }
-
-export const isCompactBoundary = (entry: JsonlEntry): boolean =>
-  entry.type === 'system' && (entry as { subtype?: string }).subtype === 'compact_boundary'
 
 /** The summary an engine wrote when it compacted; '' for any other entry. */
 export function compactionSummary(entry: JsonlEntry): string {

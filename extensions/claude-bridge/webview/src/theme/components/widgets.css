@@ -552,22 +552,6 @@ pre.hljs-block::-webkit-scrollbar-corner,
   z-index: 10;
 }
 
-/* Streaming skeleton — shown while a text-block has been opened but the
-   first delta hasn't arrived yet. Matches the bubble's natural padding so
-   the skeleton sits flush with the cursor that takes its place. */
-.block-text-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 0 8px;
-}
-.block-text-skeleton > span {
-  height: 12px;
-  border-radius: var(--radius-xs);
-}
-.block-text-skeleton > :nth-child(1) { width: 65% }
-.block-text-skeleton > :nth-child(2) { width: 90% }
-.block-text-skeleton > :nth-child(3) { width: 42% }
 
 /* Accessibility — honor the OS "reduce motion" setting (a11y + premium polish).
    Collapses the webview's transitions/keyframes to ~instant for users who opt

@@ -10,10 +10,16 @@
       window.dispatchEvent(new CustomEvent(name,{detail:detail}));
       return detail;
     };
-    window.__kaminTakes=function(n){
+    window.__kaminTakes=function(n,tab){
+      if(V==='claudeBridgeChat'&&(!tab||window.__kaminDisplayed?.()!==tab)){
+        say({__kaminTakes:n,line:false});
+        return;
+      }
       var line=page('kamin-find-writer',{}).line;
       if(typeof line==='boolean')say({__kaminTakes:n,line:line});
     };
+    // The answer may be another one now: ask again at once.
+    window.__kaminLine=function(){say({__kaminLine:true});};
     window.__kaminPut=function(n,chat,text){
       if(!(n in said)){
         var has=page('kamin-put-text',{chat:chat,text:text}).has;

@@ -67,6 +67,16 @@ fn get_clipboard_data(format: u32) -> Option<LockedGlobal> {
     LockedGlobal::lock(global)
 }
 
+/// KaminADE: a caller holding the only copy must know whether Windows took it.
+pub fn try_write_clipboard_text(text: &str) -> bool {
+    let owner = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() };
+    if owner.is_invalid() || text.contains('\0') || unsafe { OpenClipboard(Some(owner)) }.is_err() {
+        return false;
+    }
+    let _clip = ClipboardGuard;
+    unsafe { EmptyClipboard() }.is_ok() && write_text(text).is_ok()
+}
+
 pub(crate) fn write_to_clipboard(item: ClipboardItem) {
     let Some(_clip) = ClipboardGuard::open() else {
         return;
@@ -177,6 +187,11 @@ fn is_image_format(format: u32) -> bool {
     IMAGE_FORMATS_MAP.contains_key(&format) || format == CF_DIB.0 as u32
 }
 
+fn write_text(text: &str) -> Result<()> {
+    let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect_vec();
+    set_clipboard_bytes(&wide, CF_UNICODETEXT.0 as u32)
+}
+
 fn write_string(item: &ClipboardString) -> Result<()> {
     // CF_UNICODETEXT is null-terminated, so replace embedded NUL characters with spaces.
     let text = if item.text.contains('\0') {
@@ -184,8 +199,7 @@ fn write_string(item: &ClipboardString) -> Result<()> {
     } else {
         Cow::Borrowed(item.text.as_str())
     };
-    let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect_vec();
-    set_clipboard_bytes(&wide, CF_UNICODETEXT.0 as u32)?;
+    write_text(&text)?;
 
     if let Some(metadata) = item.metadata.as_ref() {
         let hash_bytes = ClipboardString::text_hash(&text).to_ne_bytes();

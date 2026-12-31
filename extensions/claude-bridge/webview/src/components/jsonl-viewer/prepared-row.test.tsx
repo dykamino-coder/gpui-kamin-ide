@@ -2,6 +2,8 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { expect, it, vi } from 'vitest'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { ChatRowCache, prepareChatWindow } from './prepare-chat-window'
 import { isSettledProse, prepareJsonlRow, PreparedJsonlRow } from './JsonlEntry'
 
 it('reuses an unchanged mounted row and draws a fresh tree after unmount', () => {
@@ -35,4 +37,22 @@ it('only reuses settled text without tool or delivery state across result revisi
     content: [...row.message.content, { type: 'tool_use', id: 'call', name: 'Read', input: {} }] } })).toBe(false)
   expect(isSettledProse({ type: 'user', message: { role: 'user',
     content: [{ type: 'tool_result', tool_use_id: 'call', content: 'ok' }] } })).toBe(false)
+})
+
+it('keeps a live caption for the same prose part and releases it on revision, replacement or activation', () => {
+  const cache = new ChatRowCache()
+  const uuid = 'a:part-0'
+  const part: JsonlEntryData = { type: 'assistant', uuid, __streaming: true,
+    message: { role: 'assistant', content: [{ type: 'text', text: 'first' }] } }
+  const draw = (row: JsonlEntryData, revision = '1') => {
+    prepareChatWindow(cache, [row], { limit: 1 }, revision, undefined, true)
+    return cache.get(uuid)?.draw
+  }
+  const first = draw(part)
+  expect(first).toBeTypeOf('function')
+  expect(draw(part)).toBe(first)
+  const revised = draw(part, '2')
+  expect(revised).not.toBe(first)
+  expect(draw({ ...part }, '2')).not.toBe(revised)
+  expect(draw({ ...part, __streamingActiveBlock: 0 })).toBeUndefined()
 })

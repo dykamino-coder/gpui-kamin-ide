@@ -6,9 +6,9 @@
 //! this chat (`errands.rs`). A click is not kept: it was meant for what stood
 //! there, and that is gone.
 //!
-//! Only text waits. Backspace takes back what waits; an Enter, a paste or any
-//! other key is never carried out later, not even in this very chat: an older
-//! draft may stand in its field. The person does it again, seeing the text.
+//! Only text waits, a pasted one as well. Backspace takes back what waits; an
+//! Enter or any other key is never carried out later, not even in this very chat:
+//! an older draft may stand in its field. The person does it again, seeing the text.
 //!
 //! If another chat is chosen first, or the page does not live to say that it has
 //! the text, it goes into the draft of the chat it was typed for.
@@ -26,8 +26,10 @@ mod key;
 mod line;
 mod owed;
 mod parts;
+mod recipient;
 mod rules;
 mod window;
+pub(crate) use recipient::{await_recipient, copy_uncopied, preview, recipient};
 
 pub(crate) use super::nobody;
 #[cfg(test)]
@@ -35,10 +37,14 @@ pub(crate) use in_tests::{drafts, type_in, waiting};
 use key::Key;
 pub(in crate::web) use key::Said;
 pub(crate) use owed::Page;
-use rules::{State, TO_COME};
+use rules::State;
+pub(crate) use rules::TO_COME;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-pub(in crate::web) use window::{drops_click, root_text};
-pub(crate) use window::{expect_first, first, root_key, unsaved};
+pub(crate) use window::{
+    call, expect_first, first, keeps, meant_for, paste, pressed_since, put_away, root_key, unsaved,
+    written,
+};
+pub(in crate::web) use window::{calls, drops_click, page_text, root_text};
 
 fn state() -> MutexGuard<'static, State> {
     #[cfg(not(test))]
@@ -83,6 +89,22 @@ fn choose(view: &str, chat: &str, clicks: bool) {
     }
 }
 
+/// The window accepted the current document. Only the caret remains.
+pub(crate) fn shown(chat: &str, tab: Option<String>) {
+    let mut state = state();
+    let Some(held) = state
+        .held
+        .as_mut()
+        .filter(|h| h.chat == chat && h.view == crate::host::webview_documents::CHAT_VIEW_ID)
+    else {
+        return;
+    };
+    held.there = tab.is_some();
+    held.tab = tab;
+    drop(state);
+    ask();
+}
+
 /// Every earlier choice has passed the Bridge: it may be asked about this one.
 pub(crate) fn ask() {
     let asked = state().to_ask();
@@ -108,7 +130,7 @@ pub(crate) fn nudge(view: &str) {
     let state = state();
     let held = state.held.as_ref();
     if let Some(held) = held.filter(|held| held.there && held.view == view) {
-        errands::ask_page(view, held.number);
+        errands::ask_page(view, held.number, held.tab.as_deref());
     }
 }
 
@@ -173,7 +195,9 @@ pub(crate) fn waits() -> bool {
     state().waits()
 }
 
-pub(crate) fn decided(number: u64) {
+/// The press `number` is handled. `active`: the chat of what was typed since,
+/// if it chose none. Nothing typed is thrown away.
+pub(crate) fn decided(number: u64, active: Option<&str>) {
     let free = state().decided(number);
     for (view, line) in free {
         // It goes there the same way as to a chosen chat: what follows waits for it.
@@ -181,9 +205,8 @@ pub(crate) fn decided(number: u64) {
         if let Some(chat) = chat {
             follow(&view, &chat);
         }
-        if let Some(held) = state().held.as_mut() {
-            held.line.join(line);
-        }
+        state().give(line, active);
+        errands::settle();
         ask();
     }
 }

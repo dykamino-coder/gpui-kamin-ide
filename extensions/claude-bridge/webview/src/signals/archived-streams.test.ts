@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
 import {
-  abortStreamingForTab, applyStreamingDelta, applyStreamingEntry, forgetJsonlTab,
+  abortStreamingForTab, appendJsonlEntries, applyStreamingDelta, applyStreamingEntry, forgetJsonlTab,
   getJsonlEntries, replaceWindowWithSegment, setArchivedView,
 } from './jsonl'
 import { pauseStreamingForTab } from './jsonl-streaming'
@@ -42,6 +42,7 @@ it('freezes the hidden live answer on interrupt without affecting a sibling or a
   delta('same', ' continued', other)
   setArchivedView(tab, null)
   expect(content('same')).toMatchObject([{ text: 'before' }, {}])
+  expect(getJsonlEntries(tab)[0]?.__streaming).toBe(false)
   expect(content('same', other)).toMatchObject([{ text: 'other continued' }, {}])
   forgetJsonlTab(tab)
   applyStreamingEntry(tab, stub('same', 'new'))
@@ -58,4 +59,22 @@ it.each(['live', 'stopped', 'finished'])('resumes only a paused live block behin
   expect(content('one')).toMatchObject([{ text: 'archive' }, {}])
   setArchivedView(tab, null)
   expect(content('one')).toMatchObject([{ text: state === 'live' ? 'AB' : 'A' }, {}])
+})
+
+it('publishes a pending delta on Stop, ignores even a late final snapshot and still accepts the journal', () => {
+  const text = 'Please see [ref](https://example.org/path'
+  applyStreamingEntry(tab, { ...stub('reply'), __streamingActiveBlock: 0 })
+  delta('reply', text)
+  abortStreamingForTab(tab)
+  const frozen = getJsonlEntries(tab)[0]
+  expect(frozen?.__streaming).toBe(false)
+  expect(frozen?.__streamingActiveBlock).toBeUndefined()
+  expect(content('reply')).toMatchObject([{ text }, {}])
+  delta('reply', ')')
+  applyStreamingEntry(tab, { ...stub('reply', 'late'), __streaming: false })
+  expect(getJsonlEntries(tab)[0]).toBe(frozen)
+  appendJsonlEntries(tab, [{ type: 'assistant', uuid: 'saved',
+    message: { id: 'reply', role: 'assistant', content: [{ type: 'text', text: 'saved words' }] } }])
+  expect(getJsonlEntries(tab)).toHaveLength(1)
+  expect(content('reply')).toEqual([{ type: 'text', text: 'saved words' }])
 })

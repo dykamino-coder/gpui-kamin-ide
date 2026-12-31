@@ -121,7 +121,7 @@ fn scroll_with_45_chats_cannot_bypass_the_three_start_limit() {
     zen.start_pages(now);
     assert!(!zen.waits_to_start(picked));
     assert!(zen.waits_to_start(&next[0]));
-    zen.there.extend(top.into_iter().map(|view| (view, (1, 1))));
+    zen.there.extend(top.into_iter().map(|v| (v, (1, 1))));
     zen.there.insert(picked.clone(), (1, 1));
     zen.start_pages(now);
     assert_eq!(next.iter().filter(|v| !zen.waits_to_start(v)).count(), 4);
@@ -133,7 +133,7 @@ fn returning_to_a_suspended_view_needs_a_fresh_start() {
     let now = Instant::now();
     zen.scroll_pages(at(1552.0));
     zen.there
-        .extend(zen.seen.iter().map(|view| (view.clone(), (1, 1))));
+        .extend(zen.seen.clone().into_iter().map(|v| (v, (1, 1))));
     let warm = zen.seen[7].clone();
     zen.queue_visible(now, |v| {
         if v == warm {

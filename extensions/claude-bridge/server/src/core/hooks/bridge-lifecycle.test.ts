@@ -4,7 +4,7 @@ import type { AgentEngineId, AgentEvent } from '@kamin/bridge-contracts/agent-ev
 import { clearSession, registerSessionHooks } from './registry'
 import { hookCapability, selectEngineHooks } from './hook-capabilities'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
-import { runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
+import { pendingStart, runObservedLifecycle, runPromptSubmit } from './bridge-lifecycle'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { codexSubagentHooks } from './codex-subagent-hooks'
 import * as wake from './hook-wake'
@@ -57,6 +57,59 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
     state.dispatch.mockClear()
     await runObservedLifecycle(session, { event: 'SessionStart', source: 'resume' })
     expect(ran()).toHaveLength(2)
+  })
+
+  it('waits for startup rules in declaration order and consumes only the accepted generation', async () => {
+    register('codex')
+    let finish!: (result: typeof ok) => void
+    state.dispatch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    state.dispatch.mockResolvedValueOnce({ ...ok, stdout: 'second' })
+    const start = runObservedLifecycle(session, { event: 'SessionStart', source: 'resume' })
+    const waiting = pendingStart(session)
+    finish({ ...ok, stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: 'first' } }) })
+    await start
+    const attempt = await waiting
+    expect(attempt?.context).toEqual(['first', 'second'])
+    expect((await pendingStart(session))?.context).toEqual(attempt?.context)
+    state.dispatch.mockResolvedValueOnce({ ...ok, stdout: 'new' })
+    await runObservedLifecycle(session, { event: 'SessionStart', source: 'clear' })
+    attempt!.delivered()
+    const next = await pendingStart(session)
+    expect(next?.context).toEqual(['new'])
+    next!.delivered()
+    expect(await pendingStart(session)).toBeUndefined()
+  })
+
+  it('uses just the time left since start and keeps late rules through an earlier receipt', async () => {
+    register('codex')
+    vi.useFakeTimers()
+    try {
+      const late = Promise.withResolvers<typeof ok>()
+      state.dispatch.mockReturnValueOnce(late.promise)
+      state.dispatch.mockResolvedValueOnce({ ...ok, stdout: 'ready' })
+      const work = runObservedLifecycle(session, { event: 'SessionStart', source: 'resume' })
+      await vi.advanceTimersByTimeAsync(4200)
+      const waiting = pendingStart(session)
+      await vi.advanceTimersByTimeAsync(799)
+      expect(vi.getTimerCount()).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      const first = await waiting
+      expect(first?.context).toEqual(['ready'])
+      late.resolve({ ...ok, stdout: 'late' })
+      await work
+      first!.delivered()
+      const next = await pendingStart(session)
+      expect(next?.context).toEqual(['late'])
+      next!.delivered()
+      expect(await pendingStart(session)).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('ChatGPT: the Stop hooks of a turn a hook asked for are told so, once', async () => {

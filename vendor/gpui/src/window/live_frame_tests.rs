@@ -55,6 +55,7 @@ impl Render for Host {
         let sheet = canvas(
             |_, _, _| {},
             move |bounds, (), window, _| {
+                window.mark_presentation(71);
                 window.paint_live_group(Rc::new(effect.clone()), |window| {
                     window.paint_quad(crate::fill(bounds, crate::blue()));
                 });
@@ -151,4 +152,18 @@ fn an_effect_changes_the_composite_and_keeps_the_image(cx: &mut crate::TestAppCo
         scene.surfaces.iter().find(|s| s.group == 2).unwrap().bounds.size.width.0
     });
     assert_eq!(label, 80.);
+}
+
+#[crate::test]
+fn a_presentation_marker_follows_live_steps_but_not_scene_reuse(cx: &mut crate::TestAppContext) {
+    let (shared, _host, vcx) = open(cx);
+    let marker = |vcx: &mut VisualTestContext| vcx.update(|window, _| window.rendered_frame.scene.presentation_marker());
+    assert_eq!(marker(vcx), 71);
+    shared.share.set(0.7);
+    step(vcx);
+    assert_eq!(marker(vcx), 71);
+    let mut scene = crate::Scene::default();
+    scene.book.presentation_marker = 71;
+    scene.clear();
+    assert_eq!(scene.presentation_marker(), 0);
 }

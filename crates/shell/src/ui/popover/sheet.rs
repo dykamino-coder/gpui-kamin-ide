@@ -1,7 +1,5 @@
-//! The body of every menu, popover and dialog: a piece of the picture under
-//! glass with round corners. It measures what it holds, finds its own place
-//! beside what opened it and scrolls what does not fit, so nobody has to guess
-//! the height of a list. It opens out of its opener (`motion::bloom`).
+//! A glass sheet measures and places itself, scrolls oversized content and
+//! opens from its anchor through `motion::bloom`.
 
 use super::glass;
 use super::place::{MARGIN, Place, Width};
@@ -251,6 +249,7 @@ impl gpui::Element for Sheet {
             super::shadow::paint(window, *at, px(RADIUS));
         });
         bloom.paint(Part::Content, window, |window| sheet.paint(window, cx));
+        crate::measurements::painted(&self.id, bloom, *at, window);
         if let Some(motor) = motor {
             motor.paint(window, cx);
         }

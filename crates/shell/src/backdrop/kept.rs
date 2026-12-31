@@ -21,8 +21,7 @@ fn path(dark: bool) -> PathBuf {
 }
 
 /// Everything the pixels depend on. The number is of the way of preparing.
-fn source(look: &Look, dark: bool) -> serde_json::Value {
-    let longest = look.recipe(dark).longest;
+fn source(look: &Look, longest: u32) -> serde_json::Value {
     if look.kind != Kind::Photo {
         let colours = look.colours();
         return serde_json::json!([3, look.kind, colours, look.reach, look.depth, longest]);
@@ -36,17 +35,26 @@ pub(super) fn picture(pixels: RgbaImage) -> Arc<RenderImage> {
 }
 
 pub(super) fn read(look: &Look, dark: bool) -> Option<Arc<RenderImage>> {
-    pixels(look, dark).map(picture)
+    let file = std::fs::read(path(dark)).ok()?;
+    unpack(&file, &source(look, look.recipe(dark).longest)).map(picture)
 }
 
 pub(super) fn pixels(look: &Look, dark: bool) -> Option<RgbaImage> {
     let file = std::fs::read(path(dark)).ok()?;
-    unpack(&file, &source(look, dark))
+    notice_pixels(&file, look, dark)
+}
+
+fn notice_pixels(file: &[u8], look: &Look, dark: bool) -> Option<RgbaImage> {
+    // The notice can stretch either cached resolution. Probing the GPU
+    // here competes with the window creating its DirectX device.
+    [false, true]
+        .into_iter()
+        .find_map(|software| unpack(file, &source(look, look.recipe_for(dark, software).longest)))
 }
 
 pub(super) fn write(look: &Look, dark: bool, pixels: &RgbaImage) {
     let path = path(dark);
-    let file = pack(&source(look, dark), pixels);
+    let file = pack(&source(look, look.recipe(dark).longest), pixels);
     if let Err(error) = crate::atomic_file::replace(&path, &file) {
         eprintln!("[backdrop] {}: {error}", path.display());
     }
@@ -74,6 +82,20 @@ fn unpack(file: &[u8], source: &serde_json::Value) -> Option<RgbaImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notice_accepts_either_resolution_only_for_the_current_picture() {
+        let look = Look::default();
+        let pixels = RgbaImage::new(3, 2);
+        for software in [false, true] {
+            let key = source(&look, look.recipe_for(true, software).longest);
+            let file = pack(&key, &pixels);
+            assert_eq!(notice_pixels(&file, &look, true).as_ref(), Some(&pixels));
+            let mut changed = look.clone();
+            changed.blur += 1.0;
+            assert!(notice_pixels(&file, &changed, true).is_none());
+        }
+    }
 
     #[test]
     fn a_kept_picture_comes_back_only_for_what_it_was_made_of() {

@@ -1,7 +1,9 @@
 //! How a moment of the opening shows a part of the window.
 
-use super::{Bloom, Part};
+use super::{Bloom, Opening, Part};
 use gpui::{App, Bounds, LiveEffect, LiveSample, ScaledPixels, TransformationMatrix, px};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 pub(super) struct Shown {
     pub(super) bloom: Bloom,
@@ -79,5 +81,26 @@ impl LiveEffect for Shown {
         let by = state.grown();
         let radius = px(self.bloom.radius * by).scale(state.scale);
         Some((state.placed(state.seen(), by), radius))
+    }
+}
+
+/// A read-only view of a live opening. Never keep its motor alive.
+pub(crate) struct Observation(std::rc::Weak<RefCell<Opening>>);
+
+impl Observation {
+    pub(crate) fn position(&self) -> Option<f32> {
+        let state = self.0.upgrade()?;
+        let opening = state.try_borrow().ok()?;
+        Some(if opening.open {
+            1.0
+        } else {
+            opening.x.at.clamp(0., 1.)
+        })
+    }
+}
+
+impl Bloom {
+    pub(crate) fn observation(&self) -> Observation {
+        Observation(Rc::downgrade(&self.state))
     }
 }

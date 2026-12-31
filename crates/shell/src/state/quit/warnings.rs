@@ -21,6 +21,13 @@ pub(super) fn typed_warning(chats: &[String]) -> Modal {
         (1, name) => format!("“{name}”"),
         (count, _) => format!("{count} chats"),
     };
+    if crate::web::held::preview().is_some() {
+        return Modal {
+            title: "Your typed text is not saved yet".into(),
+            body: "Closing now would lose text you typed. Keep the window open and copy the text from the notice.".into(),
+            ..save_warning()
+        };
+    }
     let body = format!(
         "What you typed for {of} is not in its draft yet and would be lost. Keep the window open and close it again to retry."
     );

@@ -21,6 +21,7 @@ export interface HeldNotice {
   timestamp: string
   role: 'user'
   meta: true
+  opaque?: true
   content: string
 }
 
@@ -43,10 +44,10 @@ export function readHeldNotices(transcript: string): HeldNotice[] {
 function decodeNotices(bytes: string): HeldNotice[] {
   const saved: unknown = JSON.parse(bytes)
   if (!Array.isArray(saved)) throw new Error('Invalid held notices')
-  return saved.map(({ uuid, timestamp, content }: Partial<HeldNotice>) => {
+  return saved.map(({ uuid, timestamp, content, opaque }: Partial<HeldNotice>) => {
     if (typeof uuid !== 'string' || typeof timestamp !== 'string' || typeof content !== 'string')
       throw new Error('Invalid held notice')
-    return { uuid, timestamp, role: 'user', meta: true, content }
+    return { uuid, timestamp, role: 'user', meta: true, content, ...(opaque === true ? { opaque: true as const } : {}) }
   })
 }
 
@@ -56,14 +57,26 @@ export function writeHeldNotices(transcript: string, notices: readonly HeldNotic
   replaceFile(file, JSON.stringify(notices))
 }
 
-/** The turns to write now, and the notices after the last of them. */
-export function splitHeldNotices<T extends { role: string; meta?: boolean; content: unknown }>(
-  turns: readonly T[],
-): { written: T[]; held: HeldNotice[] } {
-  const isNotice = (t: T) => t.role === 'user' && t.meta === true && typeof t.content === 'string'
+interface Candidate {
+  role: string
+  meta?: boolean
+  opaque?: true
+  content: unknown
+}
+
+export const isNotice = (t: Candidate) => t.role === 'user' && t.meta === true && typeof t.content === 'string'
+
+/** A seed needs at least one record to resume. Opaque compactions always
+ * travel with the next accepted prompt, even across intervening transfers.
+ * Only the last such boundary in log order describes the current state. */
+export function splitHeldNotices<T extends Candidate>(turns: readonly T[], seed = false) {
   let end = turns.length
   while (end > 0 && isNotice(turns[end - 1]!)) end--
-  return { written: turns.slice(0, end), held: turns.slice(end) as unknown as HeldNotice[] }
+  if (seed && !end) end = turns.length
+  let latest = turns.length - 1
+  while (latest >= 0 && !turns[latest]?.opaque) latest--
+  const held = turns.filter((t, i) => (t.opaque ? i === latest : i >= end))
+  return { written: turns.slice(0, end).filter((t) => !t.opaque), held: held as unknown as HeldNotice[] }
 }
 
 const bySession = new WeakMap<PtySession, { transcript: string; notices: HeldNotice[] }>()
@@ -82,8 +95,13 @@ export function heldNoticesOf(session: PtySession): { texts: string[]; accepted:
   return {
     texts: state.notices.map((n) => n.content),
     accepted: () => {
-      if (!bySession.delete(session)) return
-      writeHeldNotices(state.transcript, [])
+      if (bySession.get(session) !== state) return
+      bySession.delete(session)
+      const sent = new Set(state.notices.map((n) => n.uuid))
+      writeHeldNotices(
+        state.transcript,
+        readHeldNotices(state.transcript).filter((n) => !sent.has(n.uuid)),
+      )
     },
   }
 }

@@ -1,6 +1,7 @@
 //! kamin-theme: палитры + цветовые примитивы (plan/20).
 //! Чистый крейт (без gpui) — конверсия в gpui::Rgba живёт в shell.
 
+pub mod chat;
 pub mod color;
 pub mod palette;
 

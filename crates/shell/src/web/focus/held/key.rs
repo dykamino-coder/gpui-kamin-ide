@@ -10,6 +10,8 @@ pub(super) enum Key {
     Event(cef::KeyEvent),
     /// A composition: no key event carries its text.
     Text(Said, Put),
+    /// The clipboard, for a page that is not there yet.
+    Paste(String),
 }
 
 /// What a step of a composition leaves behind.
@@ -25,6 +27,10 @@ impl Key {
         match self {
             Self::Event(event) => host.send_key_event(Some(&event)),
             Self::Text(_, put) => put(host),
+            Self::Paste(text) => {
+                let text = cef::CefString::from(text.as_str());
+                host.ime_commit_text(Some(&text), Some(&crate::web::ime::AT_CARET), 0);
+            }
         }
     }
 }
@@ -40,6 +46,10 @@ impl Written for Key {
                 } else if event.type_ == cef::KeyEventType::RAWKEYDOWN && code == BACKSPACE {
                     line.rub(event.modifiers & crate::web::input::FLAG_CTRL != 0);
                 }
+            }
+            Self::Paste(text) => {
+                line.keep();
+                line.put(text);
             }
             Self::Text(Said::Shown(text), _) => line.mark(text),
             Self::Text(Said::Whole(text), _) => line.put(text),

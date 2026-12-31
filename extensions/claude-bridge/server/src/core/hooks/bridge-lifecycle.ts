@@ -1,3 +1,4 @@
+import { observeStart, startDeadline } from './start-context'
 import { sessionOnce } from './session-once'
 // Lifecycle events Bridge observes itself for an engine without the native
 // callback (hook-capabilities.ts: mode 'bridge'). The driver reports what it
@@ -103,10 +104,10 @@ function eventInput(observed: ObservedLifecycle, woken: boolean): Record<string,
 // Reserve once handlers before the first await, including simultaneous child notifications.
 const observedOnce = new WeakSet<RegisteredHook>()
 
-/** A user command must not hold the turn or the start: runs in background,
- * settles once, and reports only a failure (one notice per hook and kind).
- * `null` is an observation that runs no hook (an interrupted turn). Decisions
- * of these events are not applied: Bridge observes them after the engine. */
+export { pendingStart } from './start-context'
+
+/** Observations never block the event. SessionStart can add context to the
+ * next turn, MessageDisplay can replace the displayed text. */
 export function runObservedLifecycle(
   session: PtySession,
   observed: ObservedLifecycle | null,
@@ -115,28 +116,30 @@ export function runObservedLifecycle(
   if (!observed) return Promise.resolve()
   const woken = (observed.event === 'Stop' || observed.event === 'StopFailure') && takeWake(session)
   const hooks = bridgeHooks(session, observed.event, matchValue(observed))
-  if (!hooks.length) return Promise.resolve()
+  if (!hooks.length && observed.event !== 'SessionStart') return Promise.resolve()
+  const deadline = observed.event === 'SessionStart' ? startDeadline(hooks) : undefined
   const payload: HookInputPayload = { ...basePayload(session, observed.event), ...eventInput(observed, woken) }
-  return Promise.all(
-    hooks.map(async (hook) => {
-      if (sessionOnce(hook)) {
-        if (observedOnce.has(hook)) return
-        observedOnce.add(hook)
-      }
-      const result = await run(session, hook, payload)
-      if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
-      noticeFailure(session, hook, result)
-      if (observed.event !== 'MessageDisplay' || !display || result.outcome !== 'success' || result.exitCode !== 0)
-        return
-      const output = jsonOutput(result)?.hookSpecificOutput
-      if (!record(output) || (output.hookEventName && output.hookEventName !== observed.event)) return
-      const text = output.displayContent
-      if (typeof text === 'string' && text.length <= 256 * 1024) return text
-    }),
-  ).then((results) => {
+  const answers = hooks.map(async (hook) => {
+    if (sessionOnce(hook)) {
+      if (observedOnce.has(hook)) return
+      observedOnce.add(hook)
+    }
+    const result = await run(session, hook, payload)
+    if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
+    noticeFailure(session, hook, result)
+    if (result.outcome !== 'success' || result.exitCode !== 0) return
+    if (observed.event === 'SessionStart') return hookContext(result, hook)
+    if (observed.event !== 'MessageDisplay' || !display) return
+    const output = jsonOutput(result)?.hookSpecificOutput
+    if (!record(output) || (output.hookEventName && output.hookEventName !== observed.event)) return
+    const text = output.displayContent
+    if (typeof text === 'string' && text.length <= 256 * 1024) return text
+  })
+  if (deadline !== undefined) return observeStart(session, deadline, answers)
+  return Promise.all(answers).then((results) => {
     // Declaration order, regardless of the order in which handlers finish.
     const text = results.find((result) => result !== undefined)
-    if (text !== undefined) display?.(text)
+    if (observed.event === 'MessageDisplay' && text !== undefined) display?.(text)
   })
 }
 
@@ -189,17 +192,22 @@ async function runPromptHooks(
     const result = await run(session, hook, payload)
     if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
     const data = jsonOutput(result)
-    const specific = record(data?.hookSpecificOutput) ? data.hookSpecificOutput : {}
     if (result.exitCode === 2 || data?.decision === 'block' || data?.continue === false) {
       outcome.blocked = String(data?.reason || data?.stopReason || result.stderr.trim() || 'It gave no reason.')
       return outcome
     }
     noticeFailure(session, hook, result)
     if (result.outcome !== 'success' || result.exitCode !== 0) continue
-    const context = specific.additionalContext
-    if (typeof context === 'string' && context.trim()) outcome.context.push(context)
-    else if (hook.event === 'UserPromptSubmit' && !data && result.stdout.trim())
-      outcome.context.push(result.stdout.trim())
+    const context = hookContext(result, hook, data)
+    if (context) outcome.context.push(context)
   }
   return outcome
+}
+
+function hookContext(result: Awaited<ReturnType<typeof run>>, hook: RegisteredHook, data = jsonOutput(result)) {
+  const specific = record(data?.hookSpecificOutput) ? data.hookSpecificOutput : {}
+  if (hook.event === 'SessionStart' && specific.hookEventName && specific.hookEventName !== hook.event) return
+  const context = specific.additionalContext
+  if (typeof context === 'string' && context.trim()) return context
+  if (!data && (hook.event === 'SessionStart' || hook.event === 'UserPromptSubmit')) return result.stdout.trim()
 }

@@ -1,17 +1,14 @@
 //! The sets of file icons.
 
 use super::cards::names;
-use super::{PAD, Pen, View, chosen_line};
+use super::{PAD, Pen, View, choice};
 use crate::colors::rgba;
 use crate::events::StyleEvent;
 use crate::icon_theme::{path_img, sample_imgs};
 use crate::theme::catalog::IconPack;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::focusable;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 
-const RADIUS: f32 = 11.0;
 const ICON: f32 = 16.0;
 
 pub(super) fn packs(view: &View, pen: Pen) -> impl IntoElement {
@@ -44,29 +41,24 @@ fn card(pack: &IconPack, view: &View, pen: Pen) -> AnyElement {
         .flex()
         .gap(px(9.0))
         .children(icons.into_iter().map(|icon| icon.size(px(ICON))));
-    let ring = div()
-        .absolute()
-        .inset_0()
-        .rounded(px(RADIUS))
-        .border_1()
-        .border_color(rgba(pen.p.ring));
-    let card = div()
-        .id(id.clone())
-        .relative()
-        .min_w(px(0.0))
-        .pt(px(11.0))
-        .px(px(12.0))
-        .pb(px(9.0))
-        .flex()
-        .flex_col()
-        .rounded(px(RADIUS))
-        .bg(rgba(g.field))
-        .hover(move |s| s.bg(fill))
-        .cursor_pointer()
-        .on_press(pen.styles(StyleEvent::WearIcons(pack.id.clone())))
-        .child(row)
-        .children(names(&pack.name, &pack.from, pen))
-        .child(ring)
-        .when(on, |card| card.child(chosen_line(RADIUS, -1.0, pen)));
-    focusable(card, &id, RADIUS, rgba(pen.p.accent_primary)).into_any_element()
+    choice::preview(
+        id,
+        choice::Sample::Icons,
+        on,
+        StyleEvent::WearIcons(pack.id.clone()),
+        pen,
+        |card, ring, mark| {
+            card.pt(px(11.0))
+                .px(px(12.0))
+                .pb(px(9.0))
+                .flex()
+                .flex_col()
+                .bg(rgba(g.field))
+                .hover(move |s| s.bg(fill))
+                .child(row)
+                .children(names(&pack.name, &pack.from, pen))
+                .child(ring)
+                .children(mark)
+        },
+    )
 }

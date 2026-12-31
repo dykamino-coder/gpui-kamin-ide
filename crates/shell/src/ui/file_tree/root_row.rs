@@ -24,9 +24,6 @@ pub(crate) fn root_row(
     on_select: &(impl Fn(String, bool, bool) + Clone + 'static),
     panel_key: &'static str,
 ) -> AnyElement {
-    let cb = on_toggle.clone();
-    let sel_cb = on_select.clone();
-    let root_owned = root.to_string();
     let selected = tree.selected.iter().any(|x| same_path(x, root));
     let id = SharedString::from(format!("{panel_key}:root"));
     // Корень — обычный `FolderNode`: декорация, подсказка и бейдж у него те же
@@ -42,39 +39,17 @@ pub(crate) fn root_row(
         0.0,
         Selected::of(selected, tree.selected.len()),
         p,
-    )
-    // `onClick`, а не mouse-down: корень — тот же `FolderNode`
-    // (`FileTreeView.tsx:184`), и начало драга не должно его сворачивать.
-    .on_click(move |ev: &gpui::ClickEvent, _, _| {
-        let m = ev.modifiers();
-        // `applyClickSelection` вернул true (был Ctrl) → раскрытие
-        // НЕ трогаем
-        sel_cb(root_owned.clone(), m.control, m.shift);
-        if !m.control && !m.shift {
-            cb(root_owned.clone());
-        }
-    })
-    .on_mouse_down(gpui::MouseButton::Right, {
-        let cb = on_menu.clone();
-        let root = root.to_string();
-        move |ev: &gpui::MouseDownEvent, _, cx| {
-            cx.stop_propagation();
-            cb(
-                root.clone(),
-                true,
-                f32::from(ev.position.x),
-                f32::from(ev.position.y),
-            );
-        }
-    })
-    .child(pane::tree::lead(lead, p))
-    .child(
-        crate::icon_theme::folder_img(title, root_expanded, true, p)
-            .flex_shrink_0()
-            .size(px(pane::tree::ICON)),
-    )
-    .child(content::label(title, root, deco, id.clone(), p))
-    .children(content::badge(deco, id, p));
+        super::row::select_then_open(root.to_string(), on_select.clone(), on_toggle.clone()),
+    );
+    let row = super::row_menu::with_menu(row, root, true, on_menu)
+        .child(pane::tree::lead(lead, p))
+        .child(
+            crate::icon_theme::folder_img(title, root_expanded, true, p)
+                .flex_shrink_0()
+                .size(px(pane::tree::ICON)),
+        )
+        .child(content::label(title, root, deco, id.clone(), p))
+        .children(content::badge(deco, id, p));
     // `.dropTarget` корня: в оригинале его получает ЛЮБАЯ папка, включая
     // depth 0 (`FileTreeView.tsx:175`)
     let row = drop_target(row, root, rgba(p.accent_primary));

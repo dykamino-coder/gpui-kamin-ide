@@ -75,10 +75,111 @@ fn a_choice_that_fails_gives_the_keys_to_the_chat_before_and_keeps_the_text(
         active(root, "a", cx);
         root.chat_comes("b");
         held::type_in(CHAT_VIEW_ID, "for b\r");
-        root.chat_before_again();
+        root.chat_before_again(cx);
         assert_eq!(held::drafts(), ["b: for b"]);
         held::type_in(CHAT_VIEW_ID, "a");
         assert_eq!(held::waiting(), "a", "until its page says it is back");
+    });
+}
+
+#[gpui::test]
+fn close_after_acceptance_moves_cover_and_new_letters_together(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        active(root, "b", cx);
+        root.chat_comes("a");
+        root.cover_target = Some("a".into());
+        let n = root.session_select.begin("a");
+        root.sessions.as_mut().unwrap().active_session_id = Some("a".into());
+        root.session_select.settled(n, Some(Some("a".into())));
+        held::type_in(CHAT_VIEW_ID, "earlier");
+        snapshot(root, "b", &["b"], cx);
+        assert_eq!(root.cover_target.as_deref(), Some("b"));
+        held::type_in(CHAT_VIEW_ID, "later");
+        held::leave();
+        assert_eq!(held::drafts(), ["a: earlier", "b: later"]);
+    });
+}
+
+#[gpui::test]
+fn typing_across_a_close_follows_the_decision_even_after_a_later_click(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        active(root, "a", cx);
+        held::type_in(CHAT_VIEW_ID, "old");
+        assert!(
+            root.await_recipient("kamin:sessions:deactivate", &[json!("b")])
+                .is_none()
+        );
+        let close = root
+            .await_recipient("kamin:sessions:deactivate", &[json!("a")])
+            .unwrap();
+        held::type_in(CHAT_VIEW_ID, "between\r");
+        root.chat_comes("c");
+        held::type_in(CHAT_VIEW_ID, "new");
+        root.accept_recipient(close, Some("b"));
+        root.accept_recipient(close, Some("b"));
+        assert_eq!(held::waiting(), "new");
+        assert_eq!(held::drafts(), ["a: old", "b: between"]);
+    });
+}
+
+#[gpui::test]
+fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        active(root, "a", cx);
+        let close = root
+            .await_recipient("kamin:sessions:closeUnpinned", &[])
+            .unwrap();
+        held::type_in("", "private words\r");
+        root.accept_recipient(close, None);
+        assert!(!held::unsaved().is_empty());
+        let toast = root.toasts.last().unwrap();
+        assert!(toast.sticky && toast.message.contains("private words"));
+        assert!(toast.message.starts_with("No chat was open for this text."));
+        assert_eq!(toast.actions, ["Copy text"]);
+        assert!(
+            root.output
+                .channels
+                .iter()
+                .all(|log| !log.buffer.contains("private words"))
+        );
+        root.copy_unsent(|_| false);
+        let notice = root.toasts.last().unwrap();
+        assert!(notice.sticky && notice.message.contains("Could not copy"));
+        assert!(notice.message.contains("private words"));
+        assert_eq!(notice.actions, ["Copy text"]);
+        assert!(!held::unsaved().is_empty());
+        root.copy_unsent(|text| {
+            assert_eq!(text, "private words");
+            let next = held::await_recipient();
+            held::type_in("", "another line");
+            held::recipient(next, None);
+            true
+        });
+        let notice = root.toasts.last().unwrap();
+        assert!(notice.message.contains("another line"));
+        assert!(!notice.message.contains("private words"));
+        assert!(!held::unsaved().is_empty());
+        root.copy_unsent(|text| text == "another line");
+        assert!(held::unsaved().is_empty());
+        assert!(held::drafts().is_empty());
+    });
+}
+
+#[gpui::test]
+fn a_warm_tab_is_selectable_from_mouse_down_to_up_during_reconnect(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        active(root, "a", cx);
+        root.wait_for_session_list();
+        root.apply_sessions(ShellEvent::ChipPress("b".into(), 1., 1.), cx);
+        root.wait_for_session_list();
+        root.apply_sessions(ShellEvent::PressReleased, cx);
+        assert_eq!(
+            root.sessions.as_ref().unwrap().active_session_id.as_deref(),
+            Some("b")
+        );
+        assert_eq!(root.session_select.pending(), Some((1, "b".into())));
+        held::type_in(CHAT_VIEW_ID, "for b");
+        assert_eq!(held::waiting(), "for b");
     });
 }
 
@@ -102,7 +203,9 @@ fn the_keys_are_for_b(root: &RootView) {
 fn closing_the_chosen_chat_gives_the_keys_to_the_one_the_host_goes_to(cx: &mut TestAppContext) {
     with_root(cx, |root, cx| {
         chooses_a(root, cx);
-        active(root, "a", cx);
+        let mut snap = serde_json::to_value(root.sessions.as_ref().unwrap()).unwrap();
+        snap["shellChoice"] = json!(1);
+        root.session_snapshot(snap, cx);
         assert!(held::drafts().is_empty(), "the host took the choice");
         snapshot(root, "b", &["b"], cx);
         the_keys_are_for_b(root);
@@ -117,7 +220,7 @@ fn the_chosen_chat_is_closed_before_the_host_answers(cx: &mut TestAppContext) {
         chooses_a(root, cx);
         snapshot(root, "b", &["b"], cx);
         assert_eq!(held::waiting(), "for a");
-        let answer = Ok(Some("b".to_owned()));
+        let answer = Ok(json!({"activeSessionId":"b"}));
         root.apply_sessions(ShellEvent::SessionSelectSettled(1, answer), cx);
         the_keys_are_for_b(root);
     });

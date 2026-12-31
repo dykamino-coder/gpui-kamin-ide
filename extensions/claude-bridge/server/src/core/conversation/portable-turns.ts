@@ -18,8 +18,8 @@ import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-typ
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/context-block'
-import { compactionSummary, formatCompaction, isCompactBoundary, withoutSummary } from './compaction-notice'
-import { isTurnEntry } from './turn-entries'
+import { compactionSummary, formatCompaction, withoutSummary } from './compaction-notice'
+import { isCompactBoundary, isTurnEntry } from './turn-entries'
 import { formatSwitchNotice, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
 import type { LogItem } from './log-read'
 

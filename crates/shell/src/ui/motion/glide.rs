@@ -81,8 +81,7 @@ impl Strip {
                     }
                     state.view
                 };
-                // The listener may run while a frame is drawn: the layer is
-                // told when that frame is done.
+                // Notify after the current frame finishes drawing.
                 if let Some(view) = view {
                     cx.defer(move |cx| cx.notify(view));
                 }

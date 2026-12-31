@@ -635,6 +635,11 @@ test('the active tab follows the host: a switch waits for its confirmation, and 
     host.sockets[0].push(event('tab:switched', null, 2, 0))
     assert.equal(client.activeTabId(), null)
     assert.equal(seen.at(-1), null)
+    host.sockets[0].push(event('tab:switched', 'tab-2', 1, 0))
+    assert.equal(client.activeTabId(), null)
+    host.sockets[0].push(event('tab:switched', 'tab-3', 1, 1))
+    host.sockets[0].push(event('tab:switched', 'tab-1', 9, 0))
+    assert.equal(client.activeTabId(), 'tab-3')
   } finally {
     client.disconnect()
   }

@@ -8,3 +8,6 @@ pub(crate) mod names;
 pub mod overflow;
 pub(crate) mod room;
 pub(crate) mod widths;
+
+#[cfg(test)]
+mod activation_tests;

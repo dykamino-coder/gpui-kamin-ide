@@ -1,5 +1,5 @@
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
-import { type ToolResultMap, assistantHasVisibleContent, contentWithThinkingDuration } from '@kamin/bridge-client/chat-view'
+import { stoppedCallNotice, type ToolResultMap, assistantHasVisibleContent, contentWithThinkingDuration } from '@kamin/bridge-client/chat-view'
 import { hasCliXmlTags } from './cli-xml'
 import type { JSX } from 'preact'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
@@ -168,7 +168,7 @@ export function ToolResultUserEntry({ entry }: { entry: JsonlEntryData }): JSX.E
           if (block.text.trim()) {
             return (
               <div key={i} style="font-size:var(--fs-sm);color:var(--text-subtext);padding:2px 0;">
-                {block.text}
+                {stoppedCallNotice(block.text) ?? block.text}
               </div>
             )
           }

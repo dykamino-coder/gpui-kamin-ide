@@ -29,3 +29,22 @@ export async function openTab(
     throw error
   }
 }
+
+/** Ordered host decisions for one workspace or native view. Lists have their
+ * own revision and never change this cursor. Legacy switches lack a sequence. */
+export class TabSwitchOrder {
+  generation = 0
+  private seq = -1
+
+  take(seq: unknown, generation: unknown = 0): boolean {
+    if (typeof generation !== 'number' || generation < this.generation) return false
+    if (generation > this.generation) {
+      this.generation = generation
+      this.seq = -1
+    }
+    if (typeof seq !== 'number') return true
+    if (seq <= this.seq) return false
+    this.seq = seq
+    return true
+  }
+}

@@ -1,7 +1,6 @@
 //! The chats of the sidebar: two ways to start one, then the projects. A folded
 //! project shows its open chats, an unfolded one the closed ones below them.
 
-pub use crate::ui::sessions::actions::menu_data;
 pub use crate::ui::sessions::pill::{actions_width, anchor_for, overlay_pill};
 pub use crate::ui::sessions::pill_menu::{project_actions_pill, session_actions_pill};
 pub use crate::ui::sessions::rows::project_name;
@@ -195,8 +194,9 @@ pub fn sessions_sidebar(
     }
     let content = content.child(crate::ui::sessions::row::CHATS.layer());
     root.child(list.child(content))
-        .when(view.message.is_some(), |el| {
-            el.opacity(0.55).child(div().absolute().inset_0().occlude())
-        })
+        .when(
+            view.message.is_some() && !snap.sessions.iter().any(|s| s.open),
+            |el| el.opacity(0.55).child(div().absolute().inset_0().occlude()),
+        )
         .into_any_element()
 }

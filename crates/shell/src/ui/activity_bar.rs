@@ -1,12 +1,11 @@
 //! The strip at the left edge of the window: the logo, the tools of the
 //! sidebar, the brightness and the settings. It lies on the picture.
 
-use crate::ui::activate::Activate;
 pub use crate::ui::activity::glyphs::tool_glyph_split;
 use crate::ui::activity::tile::{LEFT_SIDE, strip, tile_button, tool_tiles};
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons;
 use gpui::prelude::*;
-use gpui::{AnyElement, MouseButton, div, px};
+use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
@@ -39,15 +38,9 @@ pub(crate) fn activity_bar(
         ("moon", "Light theme", "light")
     };
     let bottom = |id: &'static str, icon, label: &str, active, event: ShellEvent| {
-        let send = || {
-            let (tx, event) = (tx.clone(), event.clone());
-            move || {
-                let _ = tx.try_send(event.clone());
-            }
-        };
-        let (by_key, by_mouse) = (send(), send());
+        let tx = tx.clone();
         let strip = strip(PanelSlot::Sidebar);
-        tile_button(
+        let tile = tile_button(
             id.into(),
             icon,
             label.into(),
@@ -57,13 +50,15 @@ pub(crate) fn activity_bar(
             strip,
             p,
         )
-        .child(probe_area(id))
-        .on_keyboard_activate(move |_, _| by_key())
-        .on_mouse_down(MouseButton::Left, move |_, _, _| by_mouse())
-        .focus_ring(
+        .child(probe_area(id));
+        buttons::action(
+            tile,
             &format!("activity:{id}"),
             m::RADIUS_ITEM,
-            rgba(p.accent_primary),
+            p,
+            move |_, _| {
+                let _ = tx.try_send(event.clone());
+            },
         )
     };
     div()

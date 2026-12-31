@@ -16,7 +16,15 @@ export function isTurnEntry(e: JsonlEntry): boolean {
   return (e.type === 'user' || e.type === 'assistant') && !e.isSidechain
 }
 
-/** Whether the items hold anything a native session has to learn. */
+export const isCompactBoundary = (entry: JsonlEntry): boolean =>
+  entry.type === 'system' && !entry.isSidechain && entry.subtype === 'compact_boundary'
+
+export const isOpaqueCompaction = (entry: JsonlEntry): boolean =>
+  isCompactBoundary(entry) && entry.compactMetadata?.contextExport === 'unavailable'
+
+/** Whether the items hold anything a native session has to learn. A
+ * compaction can arrive alone after the last reply was already synced.
+ * Advancing the cursor without its notice would lose it on return. */
 export function hasTurns(items: readonly LogItem[]): boolean {
-  return items.some(({ entry }) => isTurnEntry(asTurnEntry(entry)) || isSwitchEntry(entry))
+  return items.some(({ entry }) => isTurnEntry(asTurnEntry(entry)) || isSwitchEntry(entry) || isOpaqueCompaction(entry))
 }

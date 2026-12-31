@@ -216,6 +216,7 @@ export interface SessionsSnapshot {
   projects: KaminProject[]
   sessions: KaminSession[]
   activeSessionId: string | null
+  activeRevision?: number
 }
 
 export interface Notification {

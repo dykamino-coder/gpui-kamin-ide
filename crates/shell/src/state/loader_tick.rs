@@ -156,7 +156,15 @@ mod tests {
 
     #[gpui::test]
     fn host_audit_bound_recipient_survives_page_to_state_routing(cx: &mut TestAppContext) {
+        use crate::host::webview_documents::CHAT_VIEW_ID as VIEW;
+        use crate::host::{
+            shown::Confirmation, view_resolution, webview_owner, webview_page, webview_state,
+        };
         use crate::host_link::ShellEvent;
+        let _serial = view_resolution::serial_test();
+        let owner = webview_owner::key(VIEW);
+        webview_state::bind(VIEW, "test");
+        webview_page::publish(&owner, "host-1", vec![]);
         let (tx, _rx) = smol::channel::unbounded();
         let (fixture, visual) =
             cx.add_window_view(|_, cx| Fixture(cx.new(|cx| RootView::initial_state(tx, cx))));
@@ -164,27 +172,38 @@ mod tests {
             let root = fixture.read(cx).0.clone();
             root.update(cx, |root, cx| {
                 ready(root, cx);
-                for engine in ["claude", "codex", "antigravity"] {
-                    let b = format!("{engine}-B");
-                    let c = format!("{engine}-C");
-                    root.chat_cover = Some((std::time::Instant::now(), None));
-                    root.apply(ShellEvent::ActivateSession(b.clone()), cx);
-                    root.apply(ShellEvent::ActivateSession(c.clone()), cx);
-                    let event = |id: &str| {
-                        crate::host::webview_documents::bound_event(
-                            crate::host::webview_documents::CHAT_VIEW_ID,
-                            &serde_json::json!({"channel": "chat:bound", "args": [id]}),
-                        )
-                        .expect("real Bridge message carries tab identity")
-                    };
-                    root.apply(event(&b), cx);
-                    assert!(root.cover_expect_fresh, "late B cannot reveal C");
-                    assert!(root.chat_cover.as_ref().unwrap().1.is_none());
-                    root.apply(event(&c), cx);
-                    assert!(!root.cover_expect_fresh);
-                    assert!(root.chat_cover.as_ref().unwrap().1.is_some());
-                }
+                let event = |id: &str, choice: u64| {
+                    let env = serde_json::json!({"owner":owner, "page":webview_page::document_of(&owner),
+                        "document": webview_state::document(VIEW)});
+                    let shown = serde_json::json!({"session":id,"choice":choice});
+                    assert!(Confirmation::from_page("other", &env, &shown).is_none());
+                    ShellEvent::ChatBound(Confirmation::from_page(VIEW,&env,&shown).unwrap())
+                };
+                root.apply(ShellEvent::ActivateSession("session-A".into()), cx);
+                let first = event("session-A", root.session_select.generation);
+                root.apply(ShellEvent::ActivateSession("session-B".into()), cx);
+                root.apply(ShellEvent::ActivateSession("session-A".into()), cx);
+                let latest = root.session_select.generation;
+                root.apply(first, cx);
+                root.apply(event("session-B", latest), cx);
+                let old_page = event("session-A", latest);
+                webview_state::begin_document(VIEW);
+                root.apply(old_page, cx);
+                let old_host = event("session-A", latest);
+                webview_page::publish(&owner, "host-2", vec![]);
+                root.apply(old_host, cx);
+                assert!(root.cover_expect_fresh);
+                assert!(root.chat_cover.as_ref().unwrap().1.is_none());
+                root.apply(event("session-A", latest), cx);
+                assert!(!root.cover_expect_fresh);
+                assert!(root.chat_cover.as_ref().unwrap().1.is_some());
+                // Coming back from Zen may start another wait for the same chat.
+                root.chat_comes("session-A");
+                root.apply(event("session-A", latest), cx);
+                assert!(root.chat_cover.as_ref().unwrap().1.is_none());
             });
         });
+        webview_page::forget(&owner);
+        webview_state::forget(VIEW);
     }
 }

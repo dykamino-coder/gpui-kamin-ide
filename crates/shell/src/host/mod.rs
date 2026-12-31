@@ -28,6 +28,7 @@ pub mod requests_tree;
 pub(crate) mod rpc;
 pub(crate) mod session_select;
 pub mod show_message;
+pub(crate) mod shown;
 pub mod status;
 mod status_refresh;
 pub(crate) mod view_resolution;

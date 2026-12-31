@@ -29,12 +29,13 @@ pub fn window_adapter_luid() -> Option<String> {
     Some(format!("{},{}", first.luid_high_part, first.luid_low_part))
 }
 
-pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
+pub fn run(ahead: super::ahead::Ahead, on_launch: impl FnOnce(&mut gpui::App) + 'static) {
     #[cfg(windows)]
     let (app, platform, requested) = {
         let requested = preference().unwrap_or_else(|error| fail(error));
+        let fonts = ahead.fonts.and_then(|worker| worker.join().ok()?.ok());
         let platform = std::rc::Rc::new(
-            gpui_windows::WindowsPlatform::with_gpu_adapter(false, requested.clone())
+            gpui_windows::WindowsPlatform::with_fonts(false, requested.clone(), fonts)
                 .unwrap_or_else(|error| fail(error)),
         );
         (
@@ -44,7 +45,10 @@ pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
         )
     };
     #[cfg(not(windows))]
-    let app = gpui_platform::application();
+    let app = {
+        let _ = ahead;
+        gpui_platform::application()
+    };
     app.with_instrumentation(super::instrumentation())
         .with_assets(super::assets::Assets)
         .run(move |cx| {

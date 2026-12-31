@@ -256,8 +256,7 @@ pub(crate) fn submit_copies(window: &gpui::Window) {
     }
 }
 
-/// Плитки атласа закрытых вью: выбрасывать можно только с потока отрисовки,
-/// поэтому копим и отдаём первому же кадру любого живого вью.
+/// Retired atlas entries must be released on the window thread.
 static DEAD_TILES: LazyLock<Mutex<Vec<gpui::ExternalTexture>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -280,7 +279,15 @@ pub(crate) fn retire_tile(tile: gpui::ExternalTexture) {
     }
 }
 
-/// Освободить плитки атласа закрытых вью (зовётся из отрисовки живого вью).
+/// A hidden page can expire while no other page paints. Check the device
+/// before releasing atlas indices, just as we do when painting a page.
+pub(super) fn drain_idle(window: &gpui::Window) {
+    if DEAD_TILES.lock().is_ok_and(|dead| !dead.is_empty()) {
+        remember_device(window);
+        drain_dead(window);
+    }
+}
+
 pub(crate) fn drain_dead(window: &gpui::Window) {
     let dead: Vec<_> = DEAD_TILES
         .lock()
@@ -293,12 +300,14 @@ pub(crate) fn drain_dead(window: &gpui::Window) {
 
 /// Забыть всё, что привязано к прежнему устройству D3D11.
 pub(super) fn forget_device_objects() {
-    if let Ok(mut dead) = DEAD_TILES.lock() {
-        dead.clear();
-    }
     super::popup::forget_device_objects();
     if let Ok(mut map) = SLOTS.lock() {
         map.clear();
+    }
+    // Both producers retire tiles under their slot locks. Clear old indices
+    // only once neither map can supply another one to the new atlas.
+    if let Ok(mut dead) = DEAD_TILES.lock() {
+        dead.clear();
     }
     super::open_shared::forget_all();
     incoming::forget(None);

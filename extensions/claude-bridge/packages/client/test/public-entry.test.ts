@@ -335,6 +335,7 @@ const PROTOCOL = [
 /** The ./chat-view entry: the rows a chat shows. */
 const CHAT_VIEW = [
   'joinStepPages', 'feedKind', 'hiddenContext', 'delivery', 'taskState', 'serviceLabel', 'plainNotice', 'serviceFailure', 'singleLineNotice',
+  'stoppedCallNotice', 'unfinishedCall',
   'ChatBlock', 'ChatRow', 'ChatRowMessage', 'MessageUsage', 'RenderModels',
   'archiveModel', 'RenderModel', 'displayRows', 'DisplayRows', 'TurnBoundaryContext',
   'buildToolResultMap', 'foldToolResultsInto', 'resultChars', 'ToolResults', 'PrependedSince',

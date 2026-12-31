@@ -39,6 +39,11 @@ impl Line {
         self.text.insert_str(0, part);
     }
 
+    /// There is more than an Enter.
+    pub(super) fn says(&self) -> bool {
+        self.composes() || self.text.contains(|ch| ch != '\n')
+    }
+
     /// A word is being composed: the rest of it is still to come.
     pub(super) fn composes(&self) -> bool {
         !self.marked.is_empty()

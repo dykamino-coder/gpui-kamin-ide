@@ -14,17 +14,21 @@ thread_local! {
 /// Handoff from a startup notice to a window on this UI thread.
 pub struct FirstFrame(Rc<Target>);
 
-impl FirstFrame {
-    /// Position a native launch window before GPUI starts. Read its actual
-    /// frame margins and apply the same monitor and DPI rules as WindowsWindow.
-    pub fn placement(
-        hwnd: HWND,
+/// Choose the monitor before creating a launch notice. SW_SHOWMAXIMIZED
+/// activates even a disabled window, so it must be born maximized there.
+pub struct LaunchPlacement {
+    display: WindowsDisplay,
+    bounds: WindowBounds,
+}
+
+impl LaunchPlacement {
+    pub fn choose(
         scale: Option<f32>,
         choose: impl FnOnce(
             &[Rc<dyn PlatformDisplay>],
             Option<Bounds<Pixels>>,
         ) -> (WindowBounds, Option<DisplayId>),
-    ) -> Result<WINDOWPLACEMENT> {
+    ) -> Option<Self> {
         let primary = WindowsDisplay::primary_monitor(scale);
         let (bounds, id) = choose(
             &WindowsDisplay::displays(scale),
@@ -32,23 +36,29 @@ impl FirstFrame {
         );
         let display = id
             .and_then(|id| WindowsDisplay::new(id, scale))
-            .or(primary)
-            .context("failed to find any monitor")?;
+            .or(primary)?;
+        Some(Self { display, bounds })
+    }
+
+    pub fn maximized_origin(&self) -> Option<(i32, i32)> {
+        let point = self.display.physical_bounds().origin;
+        matches!(self.bounds, WindowBounds::Maximized(_)).then_some((point.x.0, point.y.0))
+    }
+
+    pub fn placement(self, hwnd: HWND) -> Result<WINDOWPLACEMENT> {
         // As in WM_CREATE for a GPUI window with a custom caption, recalculate
         // the client area before measuring the invisible resize borders.
         crate::events::notify_frame_changed(hwnd);
         let border = WindowBorderOffset::default();
         border.update(hwnd)?;
-        let mut place = retrieve_window_placement(hwnd, display, bounds.get_bounds(), &border)?;
-        place.showCmd = if matches!(bounds, WindowBounds::Maximized(_)) {
-            SW_SHOWMAXIMIZED
-        } else {
-            SW_SHOWNORMAL
-        }
-        .0 as u32;
+        let mut place =
+            retrieve_window_placement(hwnd, self.display, self.bounds.get_bounds(), &border)?;
+        place.showCmd = SW_SHOWNA.0 as u32;
         Ok(place)
     }
+}
 
+impl FirstFrame {
     /// Defer the next visible window on this UI thread only.
     pub fn defer() -> Self {
         let target = Rc::new(Target::new());
@@ -63,7 +73,7 @@ impl FirstFrame {
 
     /// True only when a frame has retired and Windows shows the surface.
     /// The caller keeps its notice and retries on a failed handoff.
-    pub fn reveal(&self, focus: bool) -> bool {
+    pub fn reveal(&self, focus: bool, accept: impl FnOnce() -> bool) -> bool {
         let Some(window) = self.0.get().and_then(Weak::upgrade) else {
             return false;
         };
@@ -73,15 +83,18 @@ impl FirstFrame {
             .try_borrow()
             .is_ok_and(|renderer| renderer.frame_retired());
         let hwnd = window.hwnd;
-        if !ready || cloak(hwnd, false).is_err() || !visible(hwnd) {
+        if !ready || cloak(hwnd, false).is_err() || !visible(hwnd) || !accept() {
             return false;
         }
         // SAFETY: this thread owns the window. No renderer borrow crosses
         // these calls, which may deliver messages synchronously.
         unsafe {
             let _ = EnableWindow(hwnd, true);
-            if focus {
-                let _ = SetForegroundWindow(hwnd);
+            // Windows may leave another application in front. Give this
+            // thread its input target for when the person returns.
+            if focus && !SetForegroundWindow(hwnd).as_bool() {
+                let _ = SetActiveWindow(hwnd);
+                let _ = SetFocus(Some(hwnd));
             }
         }
         true

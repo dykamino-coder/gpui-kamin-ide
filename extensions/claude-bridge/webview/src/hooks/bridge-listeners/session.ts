@@ -1,3 +1,4 @@
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { rememberCost } from '../../lib/recent-cost'
 import { forgetModCapability } from '../../signals/submissions'
 import { dropQueueOnEngineSwitch } from '../../signals/queue'
@@ -34,8 +35,11 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
     // the field the sender is older, and that is a real restart.
     if (entry && data?.inPlace !== true) entry.needsClear = true
     else if (!entry && data?.inPlace !== true && consolesHosted()) restartColdOutput(tabId)
-    if (data?.inPlace !== true) forgetActivitySource(tabId)
-    if (data?.inPlace !== true) recordEngineSwitch(tabId, data?.engineSwitch)
+    if (data?.inPlace !== true) {
+      pauseStreamingForTab(tabId)
+      forgetActivitySource(tabId)
+      recordEngineSwitch(tabId, data?.engineSwitch)
+    }
     // Every panel hears this; only the chat panel tells the user once.
     const saidThere = data?.returns && activeTabId.peek() === tabId
     if (data?.engineNotice && role === 'chat' && !saidThere) showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })

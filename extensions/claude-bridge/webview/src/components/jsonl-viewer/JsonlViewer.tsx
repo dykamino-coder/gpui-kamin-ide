@@ -118,7 +118,7 @@ export function JsonlViewer(): JSX.Element {
   }, [rows.cap])
   useWindowOfTab(rows, currentTabId, held > 0)
   useEffect(() => rowCacheRef.current.clear(), [currentTabId])
-  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation, opening || first.preparing)
+  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation, rows.drawn, opening || first.preparing)
 
   // Keep live receipts and chain filtering scoped to their own segment.
   const segs = compactSegments.value

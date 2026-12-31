@@ -243,21 +243,11 @@ export class SessionsBridge {
   /** Only explicit open:false ends a live session. Metadata updates never do. */
   private onSessionsChanged(e: kaminide.SessionsChangeEvent): void {
     const tm = this.host.getTabManager()
-    // A project removal and a bulk close both end the active tab last:
-    // the tab manager must not switch to another tab being closed.
-    // Normal SessionEnd hands off queued messages before we forget the binding.
-    const close: string[] = []
+    // Only the host can choose the next session, including during a bulk close.
     for (const s of [...e.removed, ...e.changed.filter(row => row.open === false)]) {
       const tabId = this.pairs.tabs.get(s.id)
-      if (tabId && tm.getTab(tabId)) close.push(tabId)
-    }
-    if (close.length > 1) {
-      const active = tm.getActiveTabId()
-      const i = active ? close.indexOf(active) : -1
-      if (i >= 0) close.push(...close.splice(i, 1))
-    }
-    for (const tabId of close) {
-      tm.closeTab(tabId)
+      if (!tabId || !tm.getTab(tabId)) continue
+      tm.closeTab(tabId, 'native')
       this.forgetTab(tabId)
     }
     for (const s of e.removed) this.closedSessions.delete(s.id)
@@ -316,7 +306,14 @@ export class SessionsBridge {
   }
 
   private onActive(s: KaminSession | undefined, userOpened = false): void {
-    if (s && !this.adoption.deferSelection(() => this.show(s, userOpened))) this.show(s, userOpened)
+    if (!s) return
+    const show = () => {
+      const { shellChoice, shellThrough } = s as KaminSession & { shellChoice?: number; shellThrough?: number }
+      const choice = shellChoice ?? shellThrough
+      if (choice && userOpened) this.host.getTabManager().selecting(shellChoice ? s.id : undefined, choice, () => this.show(s, true))
+      else this.show(s, userOpened)
+    }
+    if (!this.adoption.deferSelection(show)) show()
   }
 
   private show(s: KaminSession, userOpened: boolean): void {

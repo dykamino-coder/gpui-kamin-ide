@@ -5,7 +5,7 @@ use super::owed::Owed;
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of};
 
 /// The page a key is for while the page of the chosen chat does not exist yet.
-pub(super) const TO_COME: &str = "";
+pub(crate) const TO_COME: &str = "";
 
 fn is_chat(view: &str) -> bool {
     view == CHAT_VIEW_ID || view == TO_COME || chat_of(view).is_some()
@@ -21,6 +21,7 @@ pub(super) struct Held {
     /// The Bridge may be asked about it, and has said that the page has the chat.
     asked: bool,
     pub(super) there: bool,
+    pub(super) tab: Option<String>,
     /// The part of the text its page has not said yet that it has, and how much
     /// it has.
     pub(super) given: Option<u64>,
@@ -32,6 +33,8 @@ pub(super) struct Held {
 pub(super) struct State {
     pub(super) held: Option<Held>,
     pub(super) owed: Owed,
+    pub(super) pending: Vec<(u64, String)>,
+    pub(super) uncopied: String,
     pub(super) numbers: u64,
     /// The chat of the page all chats share.
     usual: Option<String>,
@@ -40,8 +43,10 @@ pub(super) struct State {
     pub(super) handed: Option<String>,
     /// Presses that may choose a chat: made, and turned out to be something.
     /// What was typed since the last of them, by press and page.
-    presses: (u64, u64),
-    early: Vec<(u64, String, Line)>,
+    pub(super) presses: (u64, u64),
+    pub(super) early: Vec<(u64, String, Line)>,
+    /// Text without a key that nobody hears is for the active chat.
+    pub(super) calls: bool,
     /// A button went down while the keys were held; its release is not for the
     /// page either.
     pressed: bool,
@@ -52,11 +57,14 @@ impl State {
         Self {
             held: None,
             owed: Owed::new(),
+            pending: Vec::new(),
+            uncopied: String::new(),
             numbers: 0,
             usual: None,
             handed: None,
             presses: (0, 0),
             early: Vec::new(),
+            calls: false,
             pressed: false,
         }
     }
@@ -79,7 +87,9 @@ impl State {
             return None;
         }
         self.leave();
-        if view == CHAT_VIEW_ID {
+        if view == TO_COME {
+            self.usual = None;
+        } else if view == CHAT_VIEW_ID {
             self.usual = Some(chat.to_owned());
         }
         let number = self.number();
@@ -91,9 +101,11 @@ impl State {
             asked: false,
             // Its own page shows no other chat.
             there: view != CHAT_VIEW_ID,
+            tab: None,
             given: None,
             has: 0,
-            clicks,
+            // Its own page shows no other chat: a click there is for this one.
+            clicks: clicks && view == CHAT_VIEW_ID,
         });
         Some(number)
     }
@@ -114,6 +126,19 @@ impl State {
         self.waits() || self.handed.is_some()
     }
 
+    /// A turn for text that no page hears. A choice that is still to be handled
+    /// has one already. A page that only got the letters before does not count:
+    /// it may be off the screen.
+    pub(super) fn call(&mut self) -> Option<u64> {
+        if self.presses.0 > self.presses.1 {
+            return None;
+        }
+        if self.held.is_some() {
+            return Some(self.presses.0);
+        }
+        Some(self.expect())
+    }
+
     /// The press is handled: what was typed since is for the chat it chose. If it
     /// chose none, the text comes back for the page it was meant for.
     pub(super) fn decided(&mut self, press: u64) -> Vec<(String, Line)> {
@@ -128,6 +153,16 @@ impl State {
             }
         }
         free
+    }
+
+    /// Text whose press chose nothing.
+    pub(super) fn give(&mut self, mut line: Line, active: Option<&str>) {
+        match (self.held.as_mut(), active) {
+            (Some(held), _) => held.line.join(line),
+            (None, Some(chat)) => self.owed.write(chat.to_owned(), line.take()),
+            (None, None) if line.says() => self.return_text(&line.take()),
+            (None, None) => {}
+        }
     }
 
     /// The choice the Bridge was not asked about yet.
@@ -155,8 +190,26 @@ impl State {
             return;
         };
         let text = held.line.take();
-        let chat = held.chat.clone();
-        self.owed.write(chat, text);
+        if held.chat.is_empty() {
+            if !text.is_empty() {
+                self.pending.push((held.number, text));
+            }
+        } else {
+            self.owed.write(held.chat.clone(), text);
+        }
+    }
+
+    /// A recipient reply can still turn a line into a draft. The draft worker
+    /// alone cannot tell the window when it is safe to quit.
+    pub(super) fn unaddressed(&self) -> bool {
+        !self.pending.is_empty() || !self.early.is_empty()
+    }
+
+    pub(super) fn return_text(&mut self, text: &str) {
+        if !self.uncopied.is_empty() {
+            self.uncopied.push('\n');
+        }
+        self.uncopied.push_str(text);
     }
 
     /// Nothing is chosen: the chat this page shows.
@@ -175,6 +228,10 @@ impl State {
         }
         let handed = self.handed.as_ref().filter(|_| is_chat(view));
         handed.map_or_else(|| view.to_owned(), String::clone)
+    }
+
+    pub(super) fn keeps(&self, view: &str) -> bool {
+        is_chat(view) && self.waits()
     }
 
     /// The key comes back when it can go to its page now.

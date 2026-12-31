@@ -81,6 +81,18 @@ describe('useInputDraft', () => {
     useInputDraft({ tabId: 'tab-1', textareaRef: { current: textarea }, setHasText })
     expect(textarea.value).toBe('one\ntwo\nthree\nfour\nsecond refused message\nnew typing')
   })
+  it('tells the field once per chat that its text is another one, also when that is empty', () => {
+    mocked.values.set('input-draft:long', 'one\ntwo\nthree')
+    const textarea = textareaElement()
+    const seen: string[] = []
+    textarea.addEventListener('input', event => { if ('draftRestore' in event) seen.push(textarea.value) })
+    for (const tabId of ['long', 'empty', 'empty-too', 'long']) {
+      mocked.cleanup?.()
+      useInputDraft({ tabId, textareaRef: { current: textarea }, setHasText: vi.fn() })
+    }
+    // The height of the field follows this event.
+    expect(seen).toEqual(['one\ntwo\nthree', '', 'one\ntwo\nthree'])
+  })
   it('restores a per-tab draft without any PTY or bridge dependency', () => {
     mocked.values.set('input-draft:restore-tab', 'unsent chat draft')
     const textarea = textareaElement()

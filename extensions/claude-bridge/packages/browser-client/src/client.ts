@@ -14,7 +14,7 @@ import { sourcesApi } from './sources'
 import { mcpApi } from './mcp'
 import { monitorsApi } from './monitors'
 import { agentsApi, pluginsApi, skillsApi } from './plugins'
-import { mintTabId, openTab } from './tab-open'
+import { mintTabId, openTab, TabSwitchOrder } from './tab-open'
 import type { Dispose } from './transport'
 import type {
   CreatedDirectory,
@@ -50,6 +50,7 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
   })
   let tabs: Tab[] = []
   let active: TabId | null = null
+  let order = new TabSwitchOrder()
   let preview: PreviewState | null = null
 
   const connection = hostConnection({
@@ -61,6 +62,7 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     lost: () => snapshots.disconnect(),
     over() {
       tabs = []
+      order = new TabSwitchOrder()
       active = null
       preview = null
     },
@@ -79,8 +81,8 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     if (Array.isArray(list)) tabs = structuredClone(list as Tab[])
   })
   // The host owns the active tab: `null` is its "no tab" (the last one closed).
-  on('tab:switched', (id) => {
-    if (typeof id === 'string' || id === null) active = id
+  on('tab:switched', (id, seq, generation) => {
+    if ((typeof id === 'string' || id === null) && order.take(seq, generation)) active = id
   })
   on('workspace:preview-state', (state) => {
     if (state && typeof state === 'object') preview = structuredClone(state as PreviewState)

@@ -1,125 +1,133 @@
-//! One sender for `kamin:sessions:setActive`. Clicks used to send from a new
-//! OS thread each, so a request for an earlier click could reach the host
-//! last and leave it there. Here requests go out one at a time, and a click
-//! made while one is in flight replaces any click still waiting: the host
-//! always ends on the latest choice.
+//! Only the host commits a choice. Open, close and selection travel in the
+//! order in which the window saw them, without blocking its UI thread.
+use crate::host_link::{self, ShellEvent};
+use kamin_ws::RequestError;
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, mpsc};
 
-use std::sync::Mutex;
+type Work = Box<dyn FnOnce() + Send>;
 
-use serde_json::json;
-
-use crate::host_link::ShellEvent;
-
-#[derive(Debug, Default)]
-struct Queue {
-    /// The latest click not sent yet.
-    waiting: Option<Select>,
-    /// A sender thread is running.
-    sending: bool,
+fn sender() -> mpsc::Sender<Work> {
+    let (send, recv) = mpsc::channel::<Work>();
+    std::thread::spawn(move || {
+        for run in recv {
+            run();
+        }
+    });
+    send
 }
 
-impl Queue {
-    /// Record a click; true when a sender has to be started for it.
-    fn offer(&mut self, select: Select) -> bool {
-        self.waiting = Some(select);
-        !std::mem::replace(&mut self.sending, true)
-    }
-
-    /// The next click to send; None ends the sender.
-    fn next(&mut self) -> Option<Select> {
-        let next = self.waiting.take();
-        self.sending = next.is_some();
-        next
+pub(crate) fn dispatch(method: &str, work: impl FnOnce() + Send + 'static) {
+    static STRIP: LazyLock<mpsc::Sender<Work>> = LazyLock::new(sender);
+    if method.starts_with("kamin:sessions:") {
+        STRIP.send(Box::new(work)).expect("session sender stopped");
+    } else {
+        std::thread::spawn(work);
     }
 }
 
-/// (generation, session, announce it again although it is already active).
-type Select = (u64, String, bool);
+/// The order is assigned by the worker, never by a second thread at retry.
+pub(super) fn request(
+    method: &str,
+    mut args: Vec<Value>,
+    numbered: bool,
+) -> Result<Value, RequestError> {
+    static ORDER: AtomicU64 = AtomicU64::new(1);
+    static STRIP: LazyLock<String> = LazyLock::new(|| {
+        let start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        format!("{}-{}", std::process::id(), start.as_nanos())
+    });
+    if !numbered {
+        return super::rpc::ask(method, args);
+    }
+    args.push(json!({"strip":*STRIP,"order":ORDER.fetch_add(1,Ordering::Relaxed)}));
+    retry(
+        || super::rpc::ask(method, args.clone()),
+        || {
+            // A transport can fail before WsConnected reaches the window. Only
+            // this worker waits. Never resend a negative application reply.
+            for _ in 0..100 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if host_link::client().is_some() {
+                    return true;
+                }
+            }
+            false
+        },
+    )
+}
 
-static QUEUE: Mutex<Queue> = Mutex::new(Queue {
-    waiting: None,
-    sending: false,
-});
-
-/// Ask the host to make `id` active for selection `generation`; `again`
-/// announces it to its owner even when it is active already. The host's
-/// answer (its active session after the request), a refusal, or no host to
-/// ask comes back as `ShellEvent::SessionSelectSettled`.
-pub(crate) fn select(generation: u64, id: String, again: bool) {
-    let start = QUEUE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .offer((generation, id, again));
-    if start {
-        std::thread::spawn(send_all);
+fn retry(
+    mut ask: impl FnMut() -> Result<Value, RequestError>,
+    connected: impl FnOnce() -> bool,
+) -> Result<Value, RequestError> {
+    let answer = ask();
+    if matches!(answer, Err(RequestError::Unanswered(_))) && connected() {
+        ask()
+    } else {
+        answer
     }
 }
 
-fn send_all() {
-    loop {
-        let next = QUEUE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .next();
-        let Some((generation, id, again)) = next else {
-            return;
-        };
-        let answer = match crate::host_link::client() {
-            Some(client) => client
-                .request(
-                    "kamin:sessions:setActive",
-                    if again {
-                        vec![json!(id), json!("active-only"), json!("again")]
-                    } else {
-                        vec![json!(id), json!("active-only")]
-                    },
-                )
-                .map(|snapshot| active_of(&snapshot)),
-            None => Err("kamin-host is not connected".to_string()),
-        };
-        if let Some(tx) = crate::host_link::event_tx() {
+pub(crate) fn select(generation: u64, id: String, action: Option<&'static str>, numbered: bool) {
+    const METHOD: &str = "kamin:sessions:setActive";
+    dispatch(METHOD, move || {
+        let args = vec![
+            json!(id),
+            json!("active-only"),
+            json!(action),
+            json!(generation),
+        ];
+        let answer = request(METHOD, args, numbered).map_err(RequestError::message);
+        if let Some(tx) = host_link::event_tx() {
             let _ = tx.try_send(ShellEvent::SessionSelectSettled(generation, answer));
         }
-    }
-}
-
-/// The active session named by the host's answer to `setActive`.
-fn active_of(snapshot: &serde_json::Value) -> Option<String> {
-    snapshot
-        .get("activeSessionId")
-        .and_then(|id| id.as_str())
-        .map(str::to_string)
+    });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Queue;
-
     #[test]
-    fn the_answer_names_the_hosts_active_session() {
-        let answer = serde_json::json!({ "activeSessionId": "a", "sessions": [] });
-        assert_eq!(super::active_of(&answer), Some("a".to_string()));
-        let compact = serde_json::json!({ "activeSessionId": "b" });
-        assert_eq!(super::active_of(&compact), Some("b".to_string()));
-        let none = serde_json::json!({ "activeSessionId": null });
-        assert_eq!(super::active_of(&none), None);
+    fn only_an_unanswered_request_may_be_repeated() {
+        use super::*;
+        let mut first = true;
+        let answer = retry(
+            || {
+                if std::mem::take(&mut first) {
+                    Err(RequestError::Unanswered("link".into()))
+                } else {
+                    Ok(json!("same decision"))
+                }
+            },
+            || true,
+        );
+        assert_eq!(answer, Ok(json!("same decision")));
+        assert!(
+            retry(
+                || Err(RequestError::Rejected("no".into())),
+                || panic!("no retry")
+            )
+            .is_err()
+        );
     }
 
     #[test]
-    fn clicks_made_while_one_is_sent_collapse_into_the_latest() {
-        let mut queue = Queue::default();
-        assert!(
-            queue.offer((1, "b".into(), false)),
-            "the first click starts the sender"
-        );
-        assert_eq!(queue.next(), Some((1, "b".into(), false)));
-        assert!(!queue.offer((2, "c".into(), false)), "one sender at a time");
-        assert!(!queue.offer((3, "d".into(), true)));
-        assert_eq!(queue.next(), Some((3, "d".into(), true)));
-        assert_eq!(queue.next(), None);
-        assert!(
-            queue.offer((4, "e".into(), false)),
-            "an idle queue starts a new sender"
+    fn a_close_and_explicit_reopen_cannot_overtake_a_selection() {
+        let sender = super::sender();
+        let (send, recv) = std::sync::mpsc::channel();
+        for name in ["select", "close", "open"] {
+            let tx = send.clone();
+            sender
+                .send(Box::new(move || tx.send(name).unwrap()))
+                .unwrap();
+        }
+        drop(send);
+        assert_eq!(
+            recv.into_iter().collect::<Vec<_>>(),
+            ["select", "close", "open"]
         );
     }
 }

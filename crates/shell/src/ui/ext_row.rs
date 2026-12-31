@@ -1,10 +1,10 @@
 //! Строка расширения и заголовок группы.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::popover::button::{Kind, button};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -165,30 +165,17 @@ pub(crate) fn ext_row(
                     let ext_id = e.id.clone();
                     let ext_name = e.display_name.clone();
                     actions.child(
-                        // .uninstall: 24×22, hover red 16% + red
-                        div()
-                            .id(SharedString::from(format!("extu-{}", e.id)))
-                            .focus_ring(&format!("extu-{}", e.id), 4.0, rgba(p.accent_primary))
-                            .w(px(30.0))
-                            .h(px(30.0))
-                            .flex()
-                            .items_center()
+                        ds_btn(DsBtn::Danger, format!("extu-{}", e.id), "", p)
+                            .w(px(m::controls::BUTTON_HEIGHT))
+                            .px(px(0.))
                             .justify_center()
-                            .rounded(px(m::RADIUS_SM))
-                            .text_color(rgba(p.text_muted))
-                            .cursor_pointer()
-                            .hover({
-                                let hb = tint(rgba(p.accent_red), 0.16);
-                                move |s| s.bg(hb).text_color(rgba(p.accent_red))
-                            })
                             .tooltip(crate::ui::tooltip::tooltip("Uninstall"))
-                            .on_press(move |_, cx| {
-                                cx.stop_propagation();
+                            .on_press(move |_, _| {
                                 let _ = tx.try_send(ShellEvent::OpenModal(uninstall_question(
                                     &ext_id, &ext_name,
                                 )));
                             })
-                            .child(crate::ui::icon::codicon("\u{ea81}", 16.0)), // trash: своего кегля нет
+                            .child(crate::ui::icon::codicon("\u{ea81}", 16.0)),
                     )
                 }),
         );

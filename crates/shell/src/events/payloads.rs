@@ -52,6 +52,10 @@ pub enum ZenEvent {
     Pick(String),
     /// Points down for the canvas, from a chat with nothing to scroll.
     Wheel(f32),
+    /// Text came and no page has the keyboard. It waits under this number.
+    Writes(u64),
+    /// Text without a key went into this page, which may be past the edge.
+    WritesIn(String),
     /// The chat of this page is there: nothing on it is loading.
     /// Its page, and the document that says so.
     Stands(String, u64),

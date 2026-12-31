@@ -20,6 +20,9 @@ mod keyboard;
 #[cfg(test)]
 mod ligature_tests;
 mod platform;
+// KaminIDE patch: one observer of accepted presentations, without a timer.
+mod presentation;
+pub use presentation::{Presentation, observe_presentations, presentation_interval};
 mod system_notifications;
 mod system_settings;
 mod util;
@@ -27,6 +30,7 @@ mod vsync;
 mod window;
 mod wrapper;
 
+pub use clipboard::try_write_clipboard_text;
 pub(crate) use clipboard::*;
 pub(crate) use destination_list::*;
 pub(crate) use direct_write::*;
@@ -49,8 +53,8 @@ pub(crate) use wrapper::*;
 pub use events::RESIZE_PRESENTATION_BOOST;
 // KaminIDE patch: the UI scale changes the client, never desktop placement.
 pub use events::zoom::{initial_ui_scale, request_ui_scale, set_initial_ui_scale, system_text_scale};
-pub use platform::WindowsPlatform;
-pub use window::first_frame::FirstFrame;
+pub use platform::{WindowFonts, WindowsPlatform};
+pub use window::first_frame::{FirstFrame, LaunchPlacement};
 // KaminIDE patch: kept group images that differed from their redraw.
 pub use directx_renderer::group_scrub_mismatches;
 // KaminIDE patch: stand-only whole-frame check of damage redraw.

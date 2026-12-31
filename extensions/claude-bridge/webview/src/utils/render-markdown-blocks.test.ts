@@ -95,9 +95,90 @@ describe('an answer that is being written', () => {
     }
   })
 
+  it.each([F, '~~~'])('waits for indented fences, even within lists (%s)', fence => {
+    for (const start of ['', '- Nested\n  ']) {
+      const growing = new GrowingMarkdown()
+      const code = start + fence + 'text\n  line\n'
+      const before = growing.render(code)
+      for (const prefix of [' ', '  ', '  ' + fence[0], '  ' + fence.slice(0, 2)]) {
+        expect(growing.render(code + prefix)).toEqual(before)
+      }
+      const closed = code + '  ' + fence
+      expect(growing.render(closed).join('')).toBe(renderMarkdown(closed))
+    }
+  })
+
+  it('keeps a loose list together when the number arrives before the period', () => {
+    const growing = new GrowingMarkdown()
+    const first = '1. First\n\n'
+    expect(growing.render(first + '2').join('')).toBe(renderMarkdown(first))
+    const answer = first + '2. **Second**\n\n3. Third\n' + F + 'js\nlet a = 1\n' + F
+    for (let i = first.length + 1; i < answer.length; i++) growing.render(answer.slice(0, i))
+    expect(growing.render(answer).join('')).toBe(renderMarkdown(answer))
+    expect(growing.render(first + '2026 was a good year.').join('')).toBe(renderMarkdown(first + '2026 was a good year.'))
+  })
+
   it('highlights a block once, when it is whole', () => {
     const growing = new GrowingMarkdown()
     expect(growing.render(`${F}js\nconst a = 1\n`).join('')).not.toContain('hljs-keyword')
     expect(growing.render(`${F}js\nconst a = 1\n${F}\n`).join('')).toContain('hljs-keyword')
   })
+})
+
+describe('provisional Markdown stays out of the layout', () => {
+  it.each([
+    ['> ', F], ['> > ', F + '`'], ['', F + '`'], ['', '~~~~~'], ['  ', '~~~~'],
+  ])('waits for the entire closing line in "%s" with %s', (prefix, fence) => {
+    const growing = new GrowingMarkdown()
+    const code = prefix + fence + 'js\n' + prefix + 'const a = 1\n'
+    const before = growing.render(code)
+    for (let i = 0; i < fence.length; i++) expect(growing.render(code + prefix + fence.slice(0, i))).toEqual(before)
+    const closed = code + prefix + fence
+    expect(growing.render(closed).join('')).toBe(renderMarkdown(closed))
+  })
+
+  it('restores a literal on divergence and on stopping', () => {
+    const growing = new GrowingMarkdown()
+    const list = '1. First\n2. Second\n\n'
+    for (const dash of ['-', '--']) expect(growing.render(list + dash).join('')).toBe(renderMarkdown(list))
+    for (const end of ['---', '--flag', '- item']) {
+      expect(growing.render(list + end).join('')).toBe(renderMarkdown(list + end))
+    }
+    expect(renderMarkdown(list + '--')).toContain('--')
+  })
+
+  it('waits for the destination, keeping the label visible and code literal', () => {
+    const growing = new GrowingMarkdown()
+    const link = 'Please see [my source](https://example.org/' + 'abc/'.repeat(55) + '(source)'
+    const closed = link + ') for details.'
+    expect(growing.render(link).join('')).toBe(renderMarkdown('Please see my source'))
+    expect(growing.render(closed).join('')).toBe(renderMarkdown(closed))
+    expect(growing.render(link + '\n').join('')).toBe(renderMarkdown(link + '\n'))
+    expect(growing.render(F + 'text\n' + link).join('')).toContain('abc/')
+    expect(growing.render('`[a](b`').join('')).toBe(renderMarkdown('`[a](b`'))
+  })
+})
+
+describe('an unfinished link on a single line', () => {
+  it.each(['no l', 'no link here, this whole sentence must show up', 'ref "title" x', '<path with spaces>words'])(
+    'releases prose immediately at %s', tail => {
+      const growing = new GrowingMarkdown()
+      const start = 'Keep [x]('
+      expect(growing.render(start).join('')).toBe(renderMarkdown('Keep x'))
+      expect(growing.render(start + tail).join('')).toBe(renderMarkdown(start + tail))
+    },
+  )
+
+  it.each(['ref (title)', 'ref "a \\"quote\\""', "ref 'title'", '<a b>', 'abc/(part)', 'C:/My Files/a.ts'])(
+    'keeps the label through every valid prefix of %s', tail => {
+      const growing = new GrowingMarkdown()
+      const options = { workspaceLinks: true }
+      const start = 'Keep [x]('
+      for (let i = 0; i <= tail.length; i++) {
+        expect(growing.render(start + tail.slice(0, i), options).join('')).toBe(renderMarkdown('Keep x'))
+      }
+      const complete = start + tail + ')'
+      expect(growing.render(complete, options).join('')).toBe(renderMarkdown(complete, options))
+    },
+  )
 })

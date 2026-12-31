@@ -14,6 +14,8 @@ export interface TurnContext {
   delivered(): void
 }
 
+export type TurnContextSource = () => TurnContext | null | Promise<TurnContext | null>
+
 /** Hands the user's input to codex: into the running turn, or as a new one. */
 export class TurnSender {
   /** codex saves a thread with its first user message; before it there is none to list or copy. */
@@ -38,11 +40,14 @@ export class TurnSender {
   }
 
   /** A running turn is steered; otherwise a new turn starts. */
-  async deliver(input: UserInput[], submissionId?: string, context?: () => TurnContext | null): Promise<void> {
+  async deliver(input: UserInput[], submissionId?: string, context?: TurnContextSource): Promise<void> {
     if (this.turn.id) return this.steer(input, submissionId, context)
     const threadId = this.requireThread()
     // Only a new turn carries the context: a steer joins a turn that already has it.
-    const extra = context?.() ?? null
+    // A ready turn must reach turn/start before the next model choice.
+    const prepared = context?.()
+    const extra = prepared && 'then' in prepared ? await prepared : prepared
+    if (this.requireThread() !== threadId) throw new Error('Thread changed while preparing the turn')
     const { effort, model, params, taken } = this.settings.forTurn()
     // Counted from the attempt: a turn codex took before failing still saved it.
     this.begun = true
@@ -73,7 +78,7 @@ export class TurnSender {
     this.turn.accepted(turn)
   }
 
-  private async steer(input: UserInput[], submissionId?: string, context?: () => TurnContext | null): Promise<void> {
+  private async steer(input: UserInput[], submissionId?: string, context?: TurnContextSource): Promise<void> {
     const turnId = this.turn.id
     if (!turnId) return this.deliver(input, submissionId, context)
     const threadId = this.requireThread()

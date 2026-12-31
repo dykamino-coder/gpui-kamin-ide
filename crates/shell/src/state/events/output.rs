@@ -31,7 +31,10 @@ impl RootView {
             ShellEvent::Cz(CzEvent::DesignSample(action)) => {
                 use crate::ui::design_samples::DesignAction;
                 match action {
+                    DesignAction::RefreshMeasurements => crate::measurements::refresh(),
+                    DesignAction::ClearMeasurements => crate::measurements::clear(),
                     DesignAction::Group(name) => {
+                        crate::measurements::refresh();
                         self.design.group = name;
                         self.design.index_page = 0;
                         self.design.close_details();

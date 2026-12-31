@@ -103,12 +103,16 @@ export function PromptTextarea({
     // rather than getting stuck at ~8 lines with a tiny scrollbar. 180px
     // floor keeps the collapsed/empty state from snapping when the user
     // deletes content.
-    requestAnimationFrame(() => {
+    const fit = (): void => {
       const max = Math.max(180, Math.floor(window.innerHeight * 0.5))
       el.style.height = 'auto'
       el.style.height = Math.min(el.scrollHeight, max) + 'px'
-    })
-    onInput(el.value, 'draftRestore' in event)
+    }
+    // Another chat's draft has its height in the very frame that shows it.
+    const restored = 'draftRestore' in event
+    if (restored) fit()
+    else requestAnimationFrame(fit)
+    onInput(el.value, restored)
   }
 
   return (

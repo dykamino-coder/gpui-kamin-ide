@@ -15,9 +15,10 @@ mod rename;
 mod reveal;
 mod stay;
 mod wheel;
+mod writes;
 
 use crate::events::ZenEvent;
-use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
+use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::held;
@@ -55,6 +56,8 @@ pub(crate) struct Zen {
     reveal: Option<String>,
     /// The chat that gets the keyboard.
     typing: Option<String>,
+    /// This Enter has brought a chat on the screen, and is still down.
+    shown_by_enter: bool,
     /// Its page, and since when that is loaded.
     drawn: Option<(String, Instant)>,
     /// Only views still opening or fading into place.
@@ -80,6 +83,11 @@ impl Zen {
             order: crate::layout_store::load_string_list("zenOrder"),
             ..Default::default()
         }
+    }
+
+    fn stands(&self, view: &str) -> bool {
+        let page = self.there.get(view);
+        page.is_some() && page == held::page(view).as_ref()
     }
 
     fn scrolled(&self) -> f32 {
@@ -114,20 +122,32 @@ impl RootView {
                 self.set_zen(on, cx);
             }
             ZenEvent::Console(console) => {
-                if self.zen_shown() && self.zen.console != console {
-                    self.zen.console = console;
-                    if let Some(chat) = self.active_session() {
-                        crate::web::page_head::switched_writer(&chat_view_of(chat), console);
+                if !self.zen_shown() {
+                    return;
+                }
+                let new = self.zen.console != console;
+                self.zen.console = console;
+                if let Some(chat) = self.active_session().cloned() {
+                    let view = chat_view_of(&chat);
+                    if new {
+                        crate::web::page_head::mode(&view, console);
+                        crate::web::page_head::switched_writer(&view, console);
+                    }
+                    if self.zen_hides_line(&chat).is_none() {
+                        // The line of the new view is still to come. What is
+                        // typed meanwhile waits for it.
+                        held::follow(&view, &chat);
                     }
                     // The press on the switch took the keyboard from the chat
                     // the person writes in. A page that asks itself has it.
                     if held::nobody() {
-                        self.pending_keyboard_view =
-                            self.active_session().map(|id| chat_view_of(id));
+                        self.pending_keyboard_view = Some(view);
                     }
-                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
-                    cx.notify();
                 }
+                if new {
+                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
+                }
+                cx.notify();
             }
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {
@@ -146,9 +166,16 @@ impl RootView {
                 }
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
+            ZenEvent::Writes(press) => self.zen_written(press, cx),
+            ZenEvent::WritesIn(view) => {
+                if let Some(chat) = chat_of(&view).filter(|_| self.zen_free()) {
+                    self.zen_shows_line(chat, cx);
+                }
+            }
             ZenEvent::Stands(view, document) => {
-                let page = held::page(&view).filter(|page| page.1 == document);
-                if let Some(page) = page.filter(|_| self.zen.all.contains(&view)) {
+                if self.zen.all.contains(&view)
+                    && let Some(page) = held::page(&view).filter(|page| page.1 == document)
+                {
                     self.zen.there.insert(view, page);
                 }
             }
@@ -179,18 +206,6 @@ impl RootView {
         let _ = self.tx.try_send(ShellEvent::Chosen(press));
     }
 
-    /// Whether the page of the usual layout shows the active chat.
-    fn usual_page_follows(&self) -> bool {
-        let shows = self.sessions.as_ref().is_some_and(|snap| {
-            snap.sessions
-                .iter()
-                .find(|session| Some(&session.id) == snap.active_session_id.as_ref())
-                .and_then(|session| session.metadata.as_ref()?.get("bridgeShowing")?.as_bool())
-                .unwrap_or(false)
-        });
-        shows && !self.cover_expect_fresh
-    }
-
     fn set_zen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.zen.on == on {
             return;
@@ -212,14 +227,13 @@ impl RootView {
             if let Some(chat) = active {
                 held::begin(&chat_view_of(&chat), &chat);
             }
-        } else if let Some(chat) = active.as_ref().filter(|_| self.usual_page_follows()) {
-            held::begin(CHAT_VIEW_ID, chat);
         } else if let Some(chat) = active {
             // It is told already, and shows another chat until it has this one.
             self.chat_comes(&chat);
             self.reset_cover_retry();
             self.cover_target = Some(chat);
             self.schedule_loader_tick(cx);
+            self.watch_chat_cover(cx);
         }
         self.ask_for_chat();
         crate::layout_store::save_patch(serde_json::json!({ "zen": on }));

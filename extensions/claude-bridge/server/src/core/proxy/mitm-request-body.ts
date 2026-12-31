@@ -7,6 +7,7 @@ import type { RequestInit } from 'undici'
 import { warnLog } from '../logging'
 import { CompactionRequestScanner, isCompactionRequestBody } from './compaction-request'
 import { isMessagesPost } from './mitm-exchange'
+import { LastMessage } from './last-message'
 import { RuleMarks } from './rule-marks'
 
 export interface MitmRequestBody {
@@ -18,26 +19,8 @@ export interface MitmRequestBody {
   rules: Set<string>
 }
 
+/** Called once, and only for a whole body whose last message is known. */
 type Inspect = (lastMessage: unknown) => void
-const PREVIEW_LIMIT = 1024 * 1024
-
-// Only for a pending preview. Forward chunks immediately, release them on
-// upload, and decline a large or incomplete request instead of guessing.
-function inspectUpload(scan: CompactionRequestScanner, inspect: Inspect) {
-  let chunks: Buffer[] = []
-  let bytes = 0
-  scan.once('finish', () => {
-    if (!chunks.length) return
-    const messages = parsed(Buffer.concat(chunks))?.messages
-    chunks = []
-    if (Array.isArray(messages)) inspect(messages.at(-1))
-  })
-  return (chunk: Buffer) => {
-    bytes += chunk.length
-    if (bytes <= PREVIEW_LIMIT) chunks.push(chunk)
-    else if (chunks.length) chunks = []
-  }
-}
 
 export async function readRequestBody(
   req: http.IncomingMessage,
@@ -49,12 +32,12 @@ export async function readRequestBody(
   if (!isMessagesPost(req)) return { upstream: Readable.toWeb(req) as RequestInit['body'], ...none }
   if (process.env.KAMIN_MITM_REQDIAG) return bufferedBody(req, sessionId, inspect)
   const marks = new RuleMarks()
+  const last = inspect && new LastMessage()
   const scan = new CompactionRequestScanner((chunk) => {
     marks.push(chunk)
-    observe?.(chunk)
+    last?.push(chunk)
   })
-  const observe =
-    inspect && !(Number(req.headers['content-length']) > PREVIEW_LIMIT) ? inspectUpload(scan, inspect) : undefined
+  if (last) scan.once('finish', () => tell(last, inspect))
   return {
     upstream: Readable.toWeb(pipeline(req, scan, () => {})) as RequestInit['body'],
     compacts: () => scan.matched,
@@ -74,7 +57,11 @@ async function bufferedBody(req: http.IncomingMessage, sessionId: string, inspec
   marks.push(body)
   if (request) {
     const messages = Array.isArray(request.messages) ? request.messages : []
-    if (body.length <= PREVIEW_LIMIT) inspect?.(messages.at(-1))
+    if (inspect) {
+      const last = new LastMessage()
+      last.push(body)
+      tell(last, inspect)
+    }
     const first = messages[0] as { role?: unknown; content?: unknown } | undefined
     const head = typeof first?.content === 'string' ? first.content : first ? JSON.stringify(first.content) : ''
     warnLog('[mitm][reqdiag]', {
@@ -88,6 +75,11 @@ async function bufferedBody(req: http.IncomingMessage, sessionId: string, inspec
     })
   } else warnLog('[mitm][reqdiag] body parse failed', { session: sessionId, len: body.length })
   return { upstream: body, compacts: () => isCompactionRequestBody(body), rules: marks.ids }
+}
+
+function tell(last: LastMessage, inspect: Inspect): void {
+  const message = last.read()
+  if (message !== undefined) inspect(message)
 }
 
 type RequestJson = { model?: unknown; messages?: unknown }

@@ -42,8 +42,10 @@ function recordWriter(event: Event): void {
   const tab = activeTabId.peek()
   const at = event.target
   if (!tab || 'draftRestore' in event || !(at instanceof Element) || at.closest('[inert]')) return
+  const before = choseField(tab)
   if (at.id === 'prompt-input') rememberWriter(tab, true)
   else if (at.closest('[data-chat-console]')) rememberWriter(tab, false)
+  if (event.type === 'pointerdown' && choseField(tab) !== before) writerChanged()
 }
 
 export function chatWriter(): HTMLElement | null {
@@ -54,6 +56,23 @@ export function chatWriter(): HTMLElement | null {
   if (!available(consoleLine) || !consoleLine.closest('[data-chat-console="zen"]')) return input
   const tab = activeTabId.peek()
   return tab && choseField(tab) ? input : consoleLine
+}
+
+/** Zen shows the other line in a moment: the console is still starting, or the
+ * field is still behind it. The program says which one it is before the page
+ * draws it. A console that cannot come leaves the field. */
+function writerComes(writer: HTMLElement): boolean {
+  const mode = (window as Window & { __kaminConsoleMode?: boolean }).__kaminConsoleMode
+  const tab = activeTabId.peek()
+  if (mode === undefined || !tab) return false
+  const inConsole = !!writer.closest('[data-chat-console="zen"]')
+  if (!mode) return inConsole
+  return !inConsole && !choseField(tab) && !document.querySelector('[data-no-console]')
+}
+
+/** What decides about the line has changed: the program may ask again now. */
+export function writerChanged(): void {
+  (window as Window & { __kaminLine?: () => void }).__kaminLine?.()
 }
 
 export function writerFree(): boolean {
@@ -102,6 +121,8 @@ export function listenForChatReturn(): () => void {
     // A field can still have the page's initial caret as a console appears.
     // A name or search field may keep focus but cannot take the letters.
     if (writerFree() || title || active?.matches('#prompt-input,.xterm-helper-textarea,[data-chat-console] textarea')) {
+      // No answer: the program asks again, and the text waits there.
+      if (writerComes(writer)) return
       writer.focus({ preventScroll: true })
       if (document.activeElement !== writer) return
     }

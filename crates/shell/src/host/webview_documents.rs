@@ -5,8 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use serde_json::Value;
-
 pub const CHAT_VIEW_ID: &str = "claudeBridgeChat";
 
 /// The view that shows the chat of this session for good (the Zen mode).
@@ -167,25 +165,13 @@ pub fn stage_html(view_id: &str, html: String) -> String {
 }
 
 /// Сигнал активности остаётся UI-событием; доставка принадлежит host.
-pub(crate) fn inbound_activity(owner: &str, view_id: &str, msg: &Value) {
+pub(crate) fn inbound_activity(owner: &str, view_id: &str) {
     if let Some(tx) = crate::host_link::event_tx() {
         let _ = tx.try_send(crate::host_link::ShellEvent::Term(TermEvent::WebviewAlive(
             owner.into(),
         )));
-        if let Some(event) = bound_event(view_id, msg) {
-            let _ = tx.try_send(event);
-        }
     }
     eprintln!("[wv:inbound] {view_id}");
-}
-
-/// Keep the page's actual recipient across the IPC/UI boundary.
-pub(crate) fn bound_event(view_id: &str, msg: &Value) -> Option<crate::host_link::ShellEvent> {
-    if view_id != CHAT_VIEW_ID || msg.get("channel")?.as_str()? != "chat:bound" {
-        return None;
-    }
-    let tab = msg.get("args")?.get(0)?.as_str()?;
-    (!tab.is_empty()).then(|| crate::host_link::ShellEvent::ChatBound(tab.into()))
 }
 
 #[cfg(test)]

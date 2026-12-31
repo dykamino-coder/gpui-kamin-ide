@@ -109,12 +109,15 @@ export class TabManager {
   }
 
   /** Show a tab; one that was only warmed attaches to its session now. */
-  switchTab(tabId: string): void {
+  switchTab(tabId: string, request?: string): void {
     const tab = this.open.byId.get(tabId)
-    if (!tab) return
+    if (!tab) {
+      if (request) this.open.tellSwitched(this.open.activeId, request)
+      return
+    }
     this.open.show(tab)
     if (!tab.waits && tab.connection.getExtendedState().status === 'disconnected') tab.connection.connect()
-    this.open.tellSwitched(tabId)
+    this.open.tellSwitched(tabId, request)
   }
 
   /** A dormant tab attaches to its conversation without a user act (restored
@@ -165,7 +168,7 @@ export class TabManager {
   /** Close any tab, active or not. Idempotent: an id this host does not hold
    *  still gets `tab:closed`, so a view that kept a row the host had already
    *  dropped (a child respawn, a lost event) converges instead of keeping it. */
-  closeTab(tabId: string): void {
+  closeTab(tabId: string, owner: 'workspace' | 'native' = 'workspace'): void {
     const { byId, window } = this.open
     const tab = byId.get(tabId)
     if (!tab) {
@@ -184,7 +187,8 @@ export class TabManager {
     closeOwnedNotices(tabNoticeOwner(tabId))
     byId.delete(tabId)
     if (this.open.activeId === tabId) {
-      this.open.activeId = [...byId.keys()].at(-1) ?? null
+      // The native strip chooses once, even when the next session has no tab yet.
+      this.open.activeId = owner === 'native' ? null : [...byId.keys()].at(-1) ?? null
       if (this.open.activeId) this.switchTab(this.open.activeId)
       // The last tab closed: every view (webview, browser SDK, workspace)
       // learns it from the same sequenced switch, not by guessing.
@@ -213,8 +217,7 @@ export class TabManager {
       closeOwnedNotices(tabNoticeOwner(id))
       tab.connection.dispose({ leaving })
     }
-    byId.clear()
-    this.open.activeId = null
+    this.open.reset()
     if (leaving !== 'closed') closeSessionEndTransports()
   }
 
@@ -257,7 +260,11 @@ export class TabManager {
     return this.open.snapshot()
   }
 
-  activeSwitch(): { tabId: string | null; seq: number; generation: number } {
+  selecting(session: string | undefined, choice: number, show: () => void): void {
+    this.open.selecting({ session, choice }, show)
+  }
+
+  activeSwitch(): ReturnType<OpenTabs['lastSwitch']> {
     return this.open.lastSwitch()
   }
 

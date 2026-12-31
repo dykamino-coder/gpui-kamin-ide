@@ -32,6 +32,11 @@ vi.mock('./engine-drivers', () => ({
   }),
 }))
 
+import { CodexTranscriptProjector } from '../codex/transcript'
+import type { PtySession } from '../types/pty'
+import { carryHeldNotices } from './claude-held-notices'
+import { claudeContinuation } from './claude-journal'
+import { peekModelSwitchNote } from './model-switch-note'
 import { exceedsContext } from '../conversation/context-cost'
 import { commitSwitch } from '../conversation/switch-commit'
 import { deliverOpened } from '../conversation/switch-delivery'
@@ -149,6 +154,59 @@ function countReads(file: string) {
 }
 
 describe('background sync of the other engines', () => {
+  it.each(['background', 'immediate', 'fallback'])(
+    'carries an isolated compaction back to the same conversation exactly once (%s)',
+    async (route) => {
+      const { ref, settingsDir, manifest, log } = await codexRunning()
+      const idle = manifest.segments[0]!
+      idle.syncedTo = log.size()
+      saveManifest(manifest)
+      if (route === 'fallback') holder.sync.mockResolvedValue({ kind: 'fallback', reason: 'native_sync_failed' })
+      else
+        holder.sync.mockImplementation(claudeContinuation.sync as (...args: unknown[]) => Promise<ContinuationOutcome>)
+      // The preceding exchange is already synced. Only the opaque boundary arrived.
+      const projector = new CodexTranscriptProjector(settingsDir)
+      const threadId = 'thread-1'
+      projector.project({ kind: 'session.started', threadId, engine: 'codex', model: 'gpt-5.5', at: 0, resumed: false })
+      log.append(
+        projector.project({
+          kind: 'context.compaction',
+          threadId,
+          turnId: 'turn',
+          id: 'compact',
+          at: Date.parse('2026-12-28T10:02:03.000Z'),
+        }),
+      )
+      if (route === 'background') {
+        await syncConversation(ref)
+        await syncConversation(ref)
+        expect(idle.syncedTo).toBe(log.size())
+      }
+      const back = (await planSwitch({
+        manifest,
+        sessionsDir: path.dirname(manifest.dir),
+        from: { engine: 'codex', nativeId: threadId, settingsDir: activeSegment(manifest).settingsDir, model: null },
+        target: { engine: 'claude', model: null },
+        driver: { continuation: { sync: holder.sync } },
+      }))!
+      expect(back.segment.nativeId).toBe(NATIVE)
+      const note = 'ChatGPT compacted its context here at 2026-12-28T10:02:03.000Z'
+      expect(holder.sync).toHaveBeenCalledOnce()
+      if (route === 'fallback') {
+        expect(back.segment.pendingContext).toContain(note)
+        return
+      }
+      const session = { settingsDir, cliConversationId: NATIVE } as PtySession
+      carryHeldNotices(session, NATIVE)
+      const notice = peekModelSwitchNote(session, 'continue')
+      expect(notice).not.toBeNull()
+      expect(notice?.text).toContain(note)
+      expect(notice?.text).toContain('Its summary is not available')
+      notice!.accepted()
+      expect(peekModelSwitchNote(session, 'again')).toBeNull()
+    },
+  )
+
   async function backgroundCodex() {
     const state = await codexRunning()
     const idle = state.manifest.segments[0]!

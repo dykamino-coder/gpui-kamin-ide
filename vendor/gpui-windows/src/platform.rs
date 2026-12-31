@@ -57,6 +57,16 @@ impl TrackedWindow {
     }
 }
 
+/// The text system before it has a GPU. Loading the system font collection
+/// may run on a worker, without enumerating fonts again on the window thread.
+pub struct WindowFonts(DirectWriteTextSystem);
+
+impl WindowFonts {
+    pub fn load() -> Result<Self> {
+        DirectWriteTextSystem::new(None).map(Self)
+    }
+}
+
 pub struct WindowsPlatform {
     inner: Rc<WindowsPlatformInner>,
     raw_window_handles: Arc<RwLock<SmallVec<[TrackedWindow; 4]>>>,
@@ -200,15 +210,26 @@ impl WindowsPlatform {
 
     /// KaminIDE patch: choose a GPU for this platform and subsequent device recovery.
     pub fn with_gpu_adapter(headless: bool, preference: GpuAdapterPreference) -> Result<Self> {
+        Self::with_fonts(headless, preference, None)
+    }
+
+    /// Use the application's prepared fonts for the first text system.
+    pub fn with_fonts(
+        headless: bool,
+        preference: GpuAdapterPreference,
+        fonts: Option<WindowFonts>,
+    ) -> Result<Self> {
         unsafe {
             OleInitialize(None).context("unable to initialize Windows OLE")?;
         }
         // A platform that can become windowed needs the real text system from the start: the app
         // keeps the one it's created with. It gets DirectX devices when it becomes windowed.
         let (text_system, direct_write_text_system) = if !headless {
-            let dw_text_system = Arc::new(
-                DirectWriteTextSystem::new(None).context("Error creating DirectWriteTextSystem")?,
-            );
+            let WindowFonts(text) = match fonts {
+                Some(fonts) => fonts,
+                None => WindowFonts::load().context("Error creating DirectWriteTextSystem")?,
+            };
+            let dw_text_system = Arc::new(text);
             (
                 dw_text_system.clone() as Arc<dyn PlatformTextSystem>,
                 Some(dw_text_system),
@@ -1864,6 +1885,18 @@ mod tests {
     use windows::core::{PCWSTR, PWSTR};
 
     use super::{encode_restart_arguments, username_and_password};
+
+    #[test]
+    fn prepared_fonts_work_after_the_loading_thread_exits() -> anyhow::Result<()> {
+        use gpui::PlatformTextSystem as _;
+
+        let super::WindowFonts(system) = std::thread::spawn(super::WindowFonts::load)
+            .join()
+            .expect("loading thread panicked")?;
+        let id = system.font_id(&gpui::font("Segoe UI"))?;
+        assert!(system.glyph_for_char(id, 'A').is_some());
+        Ok(())
+    }
 
     #[test]
     fn test_read_credential_with_username() {

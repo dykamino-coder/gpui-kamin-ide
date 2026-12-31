@@ -29,3 +29,28 @@ export function bindField(id: string, options: {
   if (options.invalid) binding['aria-invalid'] = true
   return binding
 }
+
+// Keep the display label independent of the serialized value. An empty value
+// can mean either a real choice ("All") or a disabled prompt ("Select…").
+export interface SelectItem {
+  value: string
+  label: string
+  disabled?: boolean
+}
+
+export interface SelectList {
+  children?: never
+  options?: readonly (string | SelectItem)[]
+  compact?: boolean
+}
+
+// Both renderers use their own JSX runtime. Only the option node needs it.
+export function selectField<T>(
+  { options, compact }: SelectList,
+  render: (option: SelectItem) => T,
+) {
+  return {
+    class: compact ? `${styles.input} ${styles.compact}` : styles.input,
+    children: options?.map(item => render(typeof item === 'string' ? { value: item, label: item } : item)),
+  }
+}

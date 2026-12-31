@@ -13,13 +13,15 @@ export function typedCommands(host: Pick<BridgeHost, 'getDrafts'>, sessions: Pic
   const place = (kaminId: string) => sessions.chatOf(kaminId) ??
     (kaminide.sessions.all.some(session => session.id === kaminId) ? sessionDraftKey(kaminId) : undefined)
   return [
-    vscode.commands.registerCommand('claude-bridge.showsSession', (kaminId: unknown) =>
-      typeof kaminId === 'string' && sessions.shown.shows(kaminId)),
+    vscode.commands.registerCommand('claude-bridge.showsSession', (kaminId: unknown, detail?: unknown) => {
+      if (typeof kaminId !== 'string' || !sessions.shown.shows(kaminId)) return false
+      return detail === 'tab' ? sessions.chatOf(kaminId) ?? false : true
+    }),
     // False: the session is not known yet, or the disk refused. The program asks again.
-    vscode.commands.registerCommand('claude-bridge.keepTyped', (kaminId: unknown, id: unknown, text: unknown) => {
+    vscode.commands.registerCommand('claude-bridge.keepTyped', (kaminId: unknown, id: unknown, text: unknown, detail?: unknown) => {
       if (typeof kaminId !== 'string' || typeof id !== 'string' || typeof text !== 'string' || !id || !text) return false
       const chat = place(kaminId)
-      return chat ? typed.keep(chat, id, text) : false
+      return chat ? typed.keep(chat, id, text) : detail === 'recipient' ? 'missing' : false
     }),
     vscode.commands.registerCommand('claude-bridge.typedIsKept', () => TypedText.kept()),
   ]

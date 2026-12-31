@@ -91,7 +91,7 @@ impl RootView {
                     self.sessions.as_ref(),
                     &id,
                 );
-                std::thread::spawn(move || {
+                crate::host::session_select::dispatch("kamin:sessions:delete", move || {
                     crate::state::session_delete::delete_session(&id, bridge, &tx);
                 });
             }

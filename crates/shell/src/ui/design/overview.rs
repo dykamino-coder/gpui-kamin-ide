@@ -1,6 +1,6 @@
-//! Compare complete actions side by side. All numbers come from the
-//! reference export. Missing measurements stay distinct from zero.
-use super::{readout as view, results};
+//! Compare reference actions side by side. Local observations have their
+//! own column and never enter the reference counts or scores.
+use super::{local, readout as view, results};
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::design_samples::DesignState;
@@ -18,7 +18,7 @@ struct Action {
     extra: &'static str,
 }
 
-const TARGET: [f32; 2] = [20., 66.];
+pub(super) const TARGET: [f32; 2] = [20., 66.];
 
 impl Action {
     // Missing on either renderer can never claim a pass.
@@ -31,23 +31,9 @@ impl Action {
 
     fn device(&self, i: usize, max: f32, p: &Palette) -> Div {
         let cost = self.cost[i];
-        let mut col = view::stack()
-            .flex_grow(1.)
-            .flex_basis(px(m::SPACE_5 * 10.))
-            .child(view::note(p).child(["Graphics card", "Software"][i]));
+        let mut col = view::column().child(view::note(p).child(["Graphics card", "Software"][i]));
         if let Some(first) = self.times[i] {
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(m::SPACE_2))
-                    .child(div().flex_1().min_w(px(0.)).child(view::meter(
-                        first / max,
-                        first <= TARGET[i],
-                        p,
-                    )))
-                    .child(view::label(p).child(format!("{first} ms"))),
-            );
+            col = col.child(view::latency(first, max, TARGET[i], p));
         } else {
             col = col.child(view::note(p).child("Not measured yet"));
         }
@@ -57,28 +43,44 @@ impl Action {
         col
     }
 
-    fn render(&self, max: f32, design: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) -> Div {
+    fn render(
+        &self,
+        max: f32,
+        readings: &[crate::measurements::Reading],
+        design: &DesignState,
+        tx: &Sender<ShellEvent>,
+        p: &Palette,
+    ) -> Div {
         let open = design.proof == Some(self.title);
-        let body = view::line()
-            .items_start()
-            .gap(px(m::SPACE_5))
+        let here = readings.iter().find(|v| v.kind.title() == self.title);
+        let heading = view::line()
             .child(
                 view::stack()
-                    .flex_grow(1.)
-                    .flex_basis(px(m::SPACE_5 * 10.))
+                    .flex_1()
                     .child(view::label(p).child(self.title))
                     .child(view::note(p).child(self.hint)),
             )
+            .child(view::proof(self.title, "Details", open, tx, p));
+        let numbers = view::line()
+            .items_start()
+            .gap(px(m::SPACE_5))
             .child(self.device(0, max, p))
             .child(self.device(1, max, p))
-            .child(view::proof(self.title, "Details", open, tx, p));
+            .when(!readings.is_empty(), |line| {
+                line.child(match here {
+                    Some(r) => local::time(r, max, p),
+                    None => view::column().child(view::note(p).child("Reference only")),
+                })
+            });
         view::stack()
             .border_t_1()
             .border_color(rgba(p.line))
             .pt(px(m::SPACE_4))
-            .child(body)
+            .child(heading)
+            .child(numbers)
             .when(open, |row| {
-                let mut proof = view::panel(p);
+                let mut proof =
+                    view::panel(p).when_some(here, |el, r| el.child(local::detail(r, p)));
                 if !self.extra.is_empty() {
                     proof = proof.child(view::note(p).child(self.extra));
                 }
@@ -185,6 +187,12 @@ fn summary(counts: [usize; 3], rows: &[Action], p: &Palette) -> Div {
 
 pub(super) fn table(design: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     let rows: Vec<_> = actions().collect();
+    let report = crate::measurements::report();
+    let readings = report
+        .as_ref()
+        .map(|r| r.readings.as_slice())
+        .unwrap_or_default();
+    let reference = rows.iter().map(|a| a.title).collect::<Vec<_>>();
     let mut counts = [0; 3];
     for row in &rows {
         counts[row.status()] += 1;
@@ -193,13 +201,21 @@ pub(super) fn table(design: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
         .iter()
         .flat_map(|r| r.times)
         .flatten()
+        .chain(
+            readings
+                .iter()
+                .filter(|r| !local::chat(r))
+                .map(|r| r.usual as f32),
+        )
         .fold(1.0_f32, f32::max);
     view::stack().gap(px(m::SPACE_4))
-        .child(view::label(p).text_size(px(m::FS_XL)).child("Response time"))
+        .child(view::label(p).text_size(px(m::FS_XL)).child("Reference response time"))
         .child(summary(counts,&rows,p))
         .child(view::note(p).child("Shorter bars mean a quicker first response. Green means within 20 ms on the graphics card or 66 ms in software. A delay on either counts once."))
         .child(view::note(p).child("Compared with 1.1.10 on the graphics card and 1.1.11 in software. Each ratio shows the larger cost change."))
-        .children(rows.iter().map(|r| r.render(max,design,tx,p)))
+        .child(local::header(report.as_deref(),design.proof==Some("local-method"),tx,p))
+        .children(rows.iter().map(|r| r.render(max,readings,design,tx,p)))
+        .children(local::additional(readings,&reference,max,design.proof,tx,p))
         .into_any_element()
 }
 

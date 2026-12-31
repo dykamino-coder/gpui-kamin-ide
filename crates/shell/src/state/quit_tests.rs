@@ -16,6 +16,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Duration) -> bool {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let check_text = responses[0].0 == TYPED;
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
@@ -28,6 +29,8 @@ fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Dur
             assert_eq!(method, expected);
             if expected == SET_STATE {
                 assert_eq!(params, vec![json!("a"), json!({"layout":{"width":42}})]);
+            } else if expected == TYPED {
+                assert_eq!(params, vec![json!("claude-bridge.typedIsKept")]);
             } else {
                 assert!(params.is_empty());
             }
@@ -54,18 +57,34 @@ fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Dur
         Arc::new(|| {}),
     )
     .unwrap();
-    let result = smol::block_on(save(
-        &client,
-        active,
-        json!({"width":42}),
-        Instant::now() + timeout,
-        &async |time| {
-            smol::Timer::after(time).await;
-        },
-    ));
+    let deadline = Instant::now() + timeout;
+    let pause = async |time| {
+        smol::Timer::after(time).await;
+    };
+    let result = if check_text {
+        smol::block_on(typed::unsaved(Some(&client), deadline, &pause)).is_empty()
+    } else {
+        smol::block_on(save(&client, active, json!({"width":42}), deadline, &pause))
+    };
     client.disconnect();
     server.join().unwrap();
     result
+}
+
+const TYPED: &str = "kamin:command:execute";
+
+#[test]
+fn a_console_still_waiting_needs_confirmation_before_quit() {
+    assert!(run(
+        None,
+        vec![(TYPED, json!(false)), (TYPED, json!(true))],
+        PATIENCE
+    ));
+    assert!(!run(
+        None,
+        vec![(TYPED, json!(false)), (TYPED, json!("silent"))],
+        SAVE_TIMEOUT
+    ));
 }
 
 #[test]
@@ -100,6 +119,10 @@ fn missing_session_or_missing_ack_cannot_confirm_save() {
         PATIENCE
     ));
     assert_eq!(save_warning().default_button(), "modal-cancel");
+    assert_eq!(
+        typed_warning(&[String::new()]).default_button(),
+        "modal-cancel"
+    );
 }
 
 #[test]
@@ -117,6 +140,42 @@ fn unsaved_edits_ask_before_the_window_closes() {
     assert_eq!(one.default_button(), "modal-cancel");
     let two = unsaved_warning(&["C:/w/a.rs", "C:/w/b.rs"]).unwrap();
     assert!(two.body.contains("2 files"));
+}
+
+#[gpui::test]
+fn a_refused_recipient_during_quit_offers_copy_and_one_warning(cx: &mut gpui::TestAppContext) {
+    use crate::web::held;
+    use gpui::AppContext as _;
+    cx.update(gpui_component::init);
+    let (tx, rx) = smol::channel::unbounded();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    let n = held::await_recipient();
+    held::type_in("", "my last line");
+    view.update(cx, |root, cx| root.request_quit(false, cx));
+    cx.run_until_parked();
+    view.update(cx, |root, _| {
+        assert!(root.saving_for_quit.is_some());
+        root.accept_recipient(n, None);
+    });
+    // The writer answers on its own thread, the poll timer uses GPUI time.
+    let until = Instant::now() + PATIENCE;
+    while view.update(cx, |root, _| root.saving_for_quit.is_some()) {
+        assert!(Instant::now() < until);
+        cx.background_executor
+            .advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        std::thread::yield_now();
+    }
+    let mut warnings = vec![];
+    while let Ok(event) = rx.try_recv() {
+        if let ShellEvent::OpenModal(warning) = event {
+            warnings.push(warning);
+        }
+    }
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].body.contains("lose text"));
+    assert_eq!(warnings[0].default_button(), "modal-cancel");
+    assert!(held::copy_uncopied(|text| text == "my last line"));
 }
 
 #[gpui::test]

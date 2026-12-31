@@ -1,7 +1,6 @@
 import type { JSX } from 'preact'
 import { useRef } from 'preact/hooks'
 import { GrowingMarkdown, renderMarkdown } from '../../utils/render-markdown'
-import light from '../ui/WaitingLight.module.css'
 
 interface JsonlTextBlockProps {
   text: string
@@ -21,23 +20,13 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
       />
     )
   }
-  // Streaming but no text yet — model started a new text-block but the first
-  // delta hasn't landed (typical 200-2000ms gap between content_block_start
-  // and first content_block_delta). Show a shimmering skeleton so the bubble
-  // looks alive instead of a bare blinking cursor on empty space.
-  if (text.length === 0) {
-    return (
-      <div class="block-text block-text-skeleton" aria-hidden="true">
-        <span class={light.placeholder} />
-        <span class={light.placeholder} />
-        <span class={light.placeholder} />
-      </div>
-    )
-  }
+  // The turn already has a status row. A new, still empty text block
+  // between two others must not claim several lines for a waiting sign.
+  if (!text) return <div class="block-text" />
   // Delimiters can arrive with the first word of the next block. Rendering
   // those newlines as a plain tail for even one frame adds phantom lines.
   // Keep the token animation for a single prose paragraph.
-  const plain = !text.includes('\n') && !/^ {0,3}(?:[#>~`*+-]|\d+[.)])/.test(text)
+  const plain = !text.includes('\n') && !text.includes('](') && !/^ {0,3}(?:[#>~`*+-]|\d+[.)])/.test(text)
   growing.current ??= new GrowingMarkdown()
   return (
     <div class="block-text streaming-text">

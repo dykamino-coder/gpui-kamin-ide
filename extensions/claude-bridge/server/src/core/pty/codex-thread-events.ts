@@ -178,6 +178,7 @@ export class CodexThreadEvents {
         break
       case 'context.compaction':
         endCompaction(session)
+        void runObservedLifecycle(session, { event: 'SessionStart', source: 'compact' })
         void runObservedLifecycle(session, {
           event: 'PostCompact',
           trigger: event.trigger ?? 'auto',

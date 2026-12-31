@@ -17,15 +17,148 @@
 //! stretch, page popup), software rendering and views never painted.
 
 use super::shared_texture::FrameKey;
+use smol::channel::{Receiver, Sender};
 use std::collections::{HashMap, HashSet};
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::{LazyLock, Mutex};
+use std::task::Poll;
+use std::time::{Duration, Instant};
 
 /// What a web view painted last: the frame it sampled and the physical size
 /// it asked for. `None` means its paint depends on more than the frame.
 static PAINTED: LazyLock<Mutex<HashMap<String, Painted>>> = LazyLock::new(Default::default);
 
 /// Views that received a page frame since the pump last looked.
-static PENDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(Default::default);
+
+#[derive(Default)]
+struct Pending {
+    views: HashSet<String>,
+    typing: Option<Burst>,
+}
+
+// Chromium does not identify the frame containing a character. Only the
+// first frame from the keyboard owner after a pause in typing gets priority.
+// This is a scheduling hint, never an acknowledgement of input.
+struct Burst {
+    view: String,
+    last: Instant,
+    first: First,
+}
+
+#[derive(PartialEq)]
+enum First {
+    Waiting,
+    Ready,
+    Taken,
+}
+
+// A key repeat must never defeat the pause that gives Windows time to paint.
+const QUIET: Duration = Duration::from_millis(300);
+
+impl Pending {
+    fn typed(&mut self, id: &str, now: Instant) {
+        if let Some(burst) = &mut self.typing
+            && burst.view == id
+            && now.duration_since(burst.last) < QUIET
+        {
+            burst.last = now;
+            return;
+        }
+        self.typing = Some(Burst {
+            view: id.into(),
+            last: now,
+            first: First::Waiting,
+        });
+    }
+
+    fn arrive(&mut self, id: &str, now: Instant) -> bool {
+        self.views.insert(id.into());
+        let Some(burst) = &mut self.typing else {
+            return false;
+        };
+        if burst.first != First::Waiting
+            || burst.view != id
+            || now.duration_since(burst.last) >= QUIET
+        {
+            return false;
+        }
+        burst.first = First::Ready;
+        true
+    }
+
+    fn blur(&mut self, id: &str) {
+        if self.typing.as_ref().is_some_and(|burst| burst.view == id) {
+            self.typing = None;
+            let _ = FIRST.1.try_recv();
+        }
+    }
+
+    fn take(&mut self) -> (Vec<String>, bool) {
+        let first = self.typing.as_mut().is_some_and(|burst| {
+            if burst.first != First::Ready {
+                return false;
+            }
+            // The timer may have won the race with the frame.
+            let _ = FIRST.1.try_recv();
+            burst.first = First::Taken;
+            true
+        });
+        (self.views.drain().collect(), first)
+    }
+}
+
+// A bell for the pump only while it is delaying a batch. The pending frame
+// itself is the source of truth, even if it arrived before the wait started.
+static FIRST: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| smol::channel::bounded(1));
+
+pub(super) async fn pause(timer: impl Future<Output = ()>) {
+    smol::future::or(timer, async {
+        let _ = FIRST.1.recv().await;
+    })
+    .await;
+}
+
+pub(super) async fn after_batch(timer: impl Future<Output = ()>) {
+    rest(timer, &FIRST.1).await;
+}
+
+// A frame already waiting when the batch ends must not start another batch
+// in the same turn. Check on the first poll of recv itself: a separate
+// try_recv would leave a race before the pump actually goes to sleep.
+async fn rest(timer: impl Future<Output = ()>, bell: &Receiver<()>) {
+    let mut timer = pin!(timer);
+    let mut next = pin!(bell.recv());
+    let mut sleeping = false;
+    let buffered = poll_fn(|cx| {
+        if next.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(!sleeping);
+        }
+        sleeping = true;
+        timer.as_mut().poll(cx).map(|_| false)
+    })
+    .await;
+    if buffered {
+        // Only the bell was consumed. Ready still skips the next slot wait.
+        timer.await;
+    }
+}
+
+pub(super) fn typed(id: &str) {
+    if !super::gpu_mode::software_render()
+        && super::focus::owns_focus(id)
+        && let Ok(mut pending) = PENDING.lock()
+    {
+        pending.typed(id, Instant::now());
+    }
+}
+
+pub(super) fn blur(id: &str) {
+    if let Ok(mut pending) = PENDING.lock() {
+        pending.blur(id);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Painted {
@@ -35,8 +168,10 @@ struct Painted {
 
 /// CEF delivered a page frame of view `id` (any thread).
 pub(crate) fn arrived(id: &str) {
-    if let Ok(mut pending) = PENDING.lock() {
-        pending.insert(id.to_string());
+    if let Ok(mut pending) = PENDING.lock()
+        && pending.arrive(id, Instant::now())
+    {
+        let _ = FIRST.0.try_send(());
     }
     super::diag_why::tick("wake/page-frame");
     super::wake_pump();
@@ -63,15 +198,16 @@ pub(crate) fn forget(id: &str) {
         painted.remove(id);
     }
     if let Ok(mut pending) = PENDING.lock() {
-        pending.remove(id);
+        pending.views.remove(id);
+        pending.blur(id);
     }
 }
 
 /// Take the views with new page frames.
-pub(crate) fn take_pending() -> Vec<String> {
+pub(crate) fn take_pending() -> (Vec<String>, bool) {
     PENDING
         .lock()
-        .map(|mut pending| pending.drain().collect())
+        .map(|mut pending| pending.take())
         .unwrap_or_default()
 }
 
@@ -98,31 +234,4 @@ pub(crate) fn accept(ids: &[String], window: &gpui::Window) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pending_views_are_taken_once() {
-        arrived("page-frame-test-a");
-        arrived("page-frame-test-a");
-        let taken = take_pending();
-        assert_eq!(
-            taken
-                .iter()
-                .filter(|id| id.as_str() == "page-frame-test-a")
-                .count(),
-            1
-        );
-        assert!(!take_pending().iter().any(|id| id == "page-frame-test-a"));
-    }
-
-    #[test]
-    fn a_view_not_painted_one_to_one_is_forgotten() {
-        painted("page-frame-test-b", None, (10, 10));
-        assert!(
-            PAINTED
-                .lock()
-                .is_ok_and(|p| !p.contains_key("page-frame-test-b"))
-        );
-    }
-}
+mod tests;

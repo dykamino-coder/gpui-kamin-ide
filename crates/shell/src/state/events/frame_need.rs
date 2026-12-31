@@ -54,7 +54,7 @@ impl crate::root::RootView {
             // report that changes nothing would draw it again, without end.
             ShellEvent::TooltipShow(text, ..) => return self.shows_new_tooltip(text),
             ShellEvent::TooltipHide => return self.tooltip_live.is_some(),
-            ShellEvent::PressReleased => return self.pressed(),
+            ShellEvent::PressReleased | ShellEvent::GestureEnded => return self.pressed(),
             _ => {}
         }
         needs_frame(

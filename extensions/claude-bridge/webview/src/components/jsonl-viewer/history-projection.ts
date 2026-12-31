@@ -74,7 +74,9 @@ export function useHistoryProjection(
     retained.current = prefix.start
   }, [prefix])
   if (prefix.offset) {
-    for (const [, i] of live.streams) prefix.rows[prefix.offset + i] = live.rows[i]!
+    for (const [, start, count] of live.streams) {
+      for (let i = start; i < start + count; i++) prefix.rows[prefix.offset + i] = live.rows[i]!
+    }
   }
   const lastEnd = segs[selected]?.ts ?? archivedEnd ?? ''
   return {

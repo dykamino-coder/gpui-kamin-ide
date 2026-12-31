@@ -106,12 +106,13 @@ pub fn css_color(s: &str) -> Option<Rgba> {
 }
 
 pub fn parse_hex(s: &str, fallback: Rgba) -> Rgba {
+    hex_color(s).map_or(fallback, rgba)
+}
+
+pub(crate) fn hex_color(s: &str) -> Option<Color> {
     let hex = s.strip_prefix('#').unwrap_or(s);
     if hex.len() != 6 {
-        return fallback;
+        return None;
     }
-    match u32::from_str_radix(hex, 16) {
-        Ok(v) => rgba(Color::hex(v)),
-        Err(_) => fallback,
-    }
+    u32::from_str_radix(hex, 16).ok().map(Color::hex)
 }

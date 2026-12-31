@@ -1,9 +1,10 @@
+import { shownTabId } from '../../signals/session-binding'
 import { forgetSubmissions } from '../../signals/submissions'
 import { askHost } from '../../lib/page-shown'
 import { setGeneratingImage } from '../../signals/image-generation'
 import { forgetCompaction } from '../../signals/compaction'
 import { type TabInfo } from '@kamin/bridge-contracts/types'
-import { tabs, activeTabId, pinnedTabs, applyTabSwitch, switchTabLocal } from '../../signals/tabs'
+import { tabs, activeTabId, pendingPick, pinnedTabs, applyTabSwitch, switchTabLocal, previewChat } from '../../signals/tabs'
 import { scheduleSaveTabsState, ghostifyClosedPinned, reclaimGhostIfMatch } from '../../lib/tabs-persist'
 import { tabPromptReady } from '../../signals/connection'
 import { sidebarMode, activeCustomizePanel } from '../../signals/ui'
@@ -93,13 +94,14 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     }
     if (ownsPins) scheduleSaveTabsState()
     hasTabSnapshot = true
+    // A hidden page can receive the list before the current switch. Dropping
+    // a chat cannot manufacture a click on the last item in insertion order.
     if (activeTabId.value === tabId) {
-      if (remaining.length > 0) {
-        switchTabLocal(remaining[remaining.length - 1].id)
-      } else {
-        switchTabLocal(null)
-        sidebarMode.value = 'sessions'
-      }
+      // The visible tab can still be the previous preview while a cold click waits.
+      const pick = pendingPick.peek()
+      if (pick?.choice && pick.tab !== tabId) activeTabId.value = null
+      else switchTabLocal(null)
+      if (!remaining.length) sidebarMode.value = 'sessions'
     }
   }
 
@@ -135,11 +137,19 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     releaseTab(tabId, closedTab, remaining)
   })
 
-  const unsubTabSwitched = bridge.onTabSwitched((tabId: string | null, seq?: number, generation?: number) => {
+  const shell = typeof window === 'undefined' ? undefined : window as Window & {
+    __kaminPick?: typeof previewChat
+    __kaminDisplayed?: () => string | null
+  }
+  if (shell && ownsPins) {
+    shell.__kaminPick = previewChat
+    shell.__kaminDisplayed = () => shownTabId.peek()
+  }
+  const unsubTabSwitched = bridge.onTabSwitched((tabId, seq, generation, receipt) => {
     // Reject a switch the user has already moved past (see applyTabSwitch).
     // A stale one must not touch recency or trigger an eviction sweep either.
     if (tabId && isClosedTab(tabId)) return
-    if (!applyTabSwitch(tabId, seq, generation)) return
+    if (!applyTabSwitch(tabId, seq, generation, receipt)) return
     if (tabId === null) return // the host has no tab: nothing to reveal
     // The tab shown must be in the page's list (its title, state, commands).
     tabList.ensure(tabId)
@@ -210,6 +220,10 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     hasSnapshot: () => hasTabSnapshot,
     pull: () => tabList.pull(),
     dispose: () => {
+      if (shell?.__kaminPick === previewChat) {
+        delete shell.__kaminPick
+        delete shell.__kaminDisplayed
+      }
       tabList.dispose()
       unsubTabCreated()
       unsubTabClosed()

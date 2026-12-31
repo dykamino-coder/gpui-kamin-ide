@@ -1,7 +1,7 @@
 // A call the CLI has no result for is told to the person, not to the model; a
 // question or a plan that was answered after its call ended shows no failure.
 import { expect, it } from 'vitest'
-import { buildToolResultMap, RenderModels, type ChatRow } from '../../chat-view.js'
+import { buildToolResultMap, RenderModels, serviceLabel, type ChatRow } from '../../chat-view.js'
 import { planAnswerMessage, questionAnswerMessage, STOPPED_CALL } from '../../transcript.js'
 
 const INTERRUPTED = "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]"
@@ -31,6 +31,31 @@ it.each([['a line', `Error: ${STOPPED_CALL}`], ['blocks', [{ type: 'text', text:
   const results = buildToolResultMap([call('b', 'mcp__bridge__Bash'), result('b', text), call('q', 'mcp__bridge__AskUserQuestion', question), result('q', text)])
   expect(results.get('b')).toMatchObject({ content: 'Stopped while it ran. It may have run in part.', isError: true })
   expect(results.get('q')).toMatchObject({ content: 'Not answered before the chat stopped.', isError: true })
+})
+
+const stopped = 'The tool was stopped while running, not refused before it ran. It may have run in part or in full, ' +
+  'and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote ' +
+  'command, a background process) may still be running, so check before starting the same work again. ' +
+  'The instruction to stop and wait still stands.'
+
+it.each(engines)('%s: shows the outcome of a stopped command and question without the model instructions', (engine, server) => {
+  const entries = [call('cmd', server + 'Bash'), result('cmd', stopped),
+    call('q', server + 'AskUserQuestion', question), result('q', [{ type: 'text', text: stopped }]),
+    call('quoted', server + 'Read'), result('quoted', stopped, false)]
+  const original = JSON.stringify(entries)
+  const results = buildToolResultMap(entries)
+  expect(results.get('cmd')?.content).toBe('Stopped while it ran. It may have run in part.')
+  expect(results.get('q')?.content).toBe('Not answered before the chat stopped.')
+  expect(results.get('quoted')?.content).toBe(stopped)
+  expect(serviceLabel({ ...prompt(stopped), engine, isMeta: true })).toBe(results.get('cmd')?.content)
+  expect(JSON.stringify(entries)).toBe(original)
+})
+
+it('keeps a failed test that quotes the stop instructions', () => {
+  for (const text of [`Assertion failed: ${stopped}`, `${stopped}\nexpected false`, stopped.replace('It may', 'It might')]) {
+    const results = buildToolResultMap([call('test', 'Bash'), result('test', text)])
+    expect(results.get('test')?.content).toBe(text)
+  }
 })
 
 it('leaves what a tool printed alone', () => {

@@ -1,4 +1,5 @@
-import { action, field } from '../shared/controls'
+import { Select } from '../shared/FormField'
+import { action } from '../shared/controls'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
@@ -169,18 +170,13 @@ export function RightSidebar() {
         <div class={styles.sortBar}>
           <label class={styles.sortLabel}>
             Sort
-            <select
-              class={`${field.input} ${field.compact}`}
+            <Select
+              compact
               value={mode}
-              onChange={(e) => pickMode((e.currentTarget as HTMLSelectElement).value as SortMode)}
+              onChange={(e) => pickMode(e.currentTarget.value as SortMode)}
               aria-label="Sort users"
-            >
-              {(Object.keys(SORT_LABELS) as SortMode[]).map((m) => (
-                <option key={m} value={m}>
-                  {SORT_LABELS[m]}
-                </option>
-              ))}
-            </select>
+              options={(Object.keys(SORT_LABELS) as SortMode[]).map((key) => ({ value: key, label: SORT_LABELS[key] }))}
+            />
           </label>
           {building != null && (
             <span class={styles.sortLabel} role="status" title="Statistics are being prepared after an upgrade">

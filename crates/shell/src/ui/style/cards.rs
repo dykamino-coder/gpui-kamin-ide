@@ -1,16 +1,14 @@
 //! The card of a theme: a little window in its colours on the picture.
 
-use super::{PAD, Pen, View, chosen_line, tiles};
+use super::choice::{self, RADIUS};
+use super::{PAD, Pen, View, tiles};
 use crate::colors::{rgba, tint};
 use crate::events::StyleEvent;
 use crate::theme::catalog::Theme;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::focusable;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px, relative};
 
 const HEIGHT: f32 = 66.0;
-const RADIUS: f32 = 10.0;
 
 pub(super) fn grid() -> gpui::Div {
     div()
@@ -25,43 +23,29 @@ pub(super) fn grid() -> gpui::Div {
 pub(super) fn card(theme: &Theme, view: &View, pen: Pen) -> AnyElement {
     let on = view.worn == theme.id;
     let id = SharedString::from(format!("theme-{}", theme.id));
-    let line = rgba(pen.p.glass.ink_3);
-    let group = SharedString::from(format!("g-{id}"));
-    let ring = div()
-        .absolute()
-        .inset_0()
-        .rounded(px(RADIUS))
-        .border_1()
-        .border_color(rgba(pen.p.ring))
-        .group_hover(group.clone(), move |s| s.border_color(line));
-    let picture = div()
-        .relative()
-        .h(px(HEIGHT))
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(RADIUS))
-                .overflow_hidden()
-                .bg(rgba(pen.p.glass.ground))
-                .children(tiles::shown_photo(view, RADIUS))
-                .child(little_window(theme, view, pen)),
-        )
-        .child(ring)
-        .when(on, |picture| picture.child(chosen_line(RADIUS, 2.0, pen)));
-    let act = pen.styles(StyleEvent::Wear(theme.id.clone()));
-    let card = div()
-        .id(id.clone())
-        .group(group)
-        .relative()
-        .min_w(px(0.0))
-        .flex()
-        .flex_col()
-        .cursor_pointer()
-        .on_press(act)
-        .child(picture)
-        .children(names(&theme.name, &theme.from, pen));
-    focusable(card, &id, RADIUS, rgba(pen.p.accent_primary)).into_any_element()
+    let picture = div().relative().h(px(HEIGHT)).child(
+        div()
+            .absolute()
+            .inset_0()
+            .rounded(px(RADIUS))
+            .overflow_hidden()
+            .bg(rgba(pen.p.glass.ground))
+            .children(tiles::shown_photo(view, RADIUS))
+            .child(little_window(theme, view, pen)),
+    );
+    choice::preview(
+        id,
+        choice::Sample::Picture,
+        on,
+        StyleEvent::Wear(theme.id.clone()),
+        pen,
+        |card, ring, mark| {
+            card.flex()
+                .flex_col()
+                .child(picture.child(ring).children(mark))
+                .children(names(&theme.name, &theme.from, pen))
+        },
+    )
 }
 
 /// The name of a theme or a set and, quieter, where it comes from.
@@ -129,7 +113,7 @@ fn little_window(theme: &Theme, view: &View, pen: Pen) -> impl IntoElement {
                 .w(px(20.0))
                 .h(px(6.0))
                 .rounded(px(3.0))
-                .bg(gpui::rgba(0xffff_ffe6)),
+                .bg(tint(rgba(pen.p.glass.ink), 0.9)),
         )
         .child(panel)
 }

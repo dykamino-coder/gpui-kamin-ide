@@ -16,6 +16,7 @@ pub(crate) mod layout;
 pub(crate) mod mark;
 pub mod pill;
 pub mod pill_menu;
+pub(crate) mod press;
 mod questions;
 pub mod rename_row;
 pub mod row;

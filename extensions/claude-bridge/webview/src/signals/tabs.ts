@@ -1,3 +1,4 @@
+import { mintTabId, TabSwitchOrder } from '@kamin/bridge-browser-client/tab-open'
 import { computed, signal } from '@preact/signals'
 import type { KaminBridgeApi, TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 
@@ -23,65 +24,75 @@ export const activeSessionTitle = computed<string | undefined>(() => {
 // has already moved past — arriving late across the fork-IPC boundary — and is
 // dropped instead of clobbering activeTabId (the overtake bug: "went back to A,
 // the iframe finished loading B").
-let lastSwitchSeq = -1
-let lastSwitchGeneration = 0
+const order = new TabSwitchOrder()
+// The window numbers clicks across extension restarts, including those without a preview.
+let latestChoice = 0
 /** The switch of the host the page has applied last. What the page reports with
  *  it answers this switch and none before it. */
-export const appliedSwitch = signal<{ tabId: string | null; seq: number; generation: number } | null>(null)
-// The tab the user LOCALLY intends to be on (optimistic strip click, close
-// fallback, toast route) — set immediately, before the extension round-trips a
-// `tab:switched`. This is what closes the overtake race the seq alone couldn't:
-// the optimistic writes never carried a seq, so a stale `tab:switched(B)` for a
-// tab the user has since moved AWAY from was still accepted (5 > -1) and painted
-// B over the A they clicked. Now such a frame is rejected unless it matches (or
-// post-dates) the latest local intent. Cleared once the extension CONFIRMS the
-// intended tab, so ordinary extension-initiated switches keep working.
-let localIntentTab: string | null = null
-let localIntentAt = 0
-// The intent only SHIELDS against a stale frame for this long. Its confirming
-// `tab:switched` normally lands in well under a second; if it never arrives (a
-// dropped frame, or the host and webview disagreeing on the post-close tab), the
-// intent must EXPIRE — otherwise applyTabSwitch would reject every future switch
-// to a different tab forever and wedge tab switching until the user happens to
-// click the stuck tab. This bounds any such wedge to the TTL.
-const INTENT_TTL_MS = 4000
+export const appliedSwitch = signal<{ tabId: string | null; seq: number; generation: number; choice?: number } | null>(null)
+// A cold chat has a choice number too, even without a tab to paint.
+type Picked = { tab: string | null; request?: string; session?: string; choice?: number }
+export const pendingPick = signal<Picked | null>(null)
 
-/** The user picked this tab locally (optimistic) — record it as the intent AND
- *  move the view now, so a stale extension switch can't overtake it. */
-export function switchTabLocal(tabId: string | null): void {
-  localIntentTab = tabId
-  localIntentAt = Date.now()
-  activeTabId.value = tabId
+export function switchTabLocal(tab: string | null): void {
+  pendingPick.value = tab ? { tab } : null
+  activeTabId.value = tab
 }
 
-/** Keep local selection and the host's active session in sync for every explicit pick. */
+/** An open native chat already has a stable key in both the strip and the page.
+ *  Never guess by title or folder, or use a record with two possible owners. */
+export function previewChat(key: string | null, session: string | null, choice: number): void {
+  if (choice < latestChoice) return
+  if (choice === latestChoice && (session || pendingPick.peek()?.choice !== choice)) return
+  latestChoice = choice
+  if (!session) {
+    pendingPick.value = null
+    const confirmed = appliedSwitch.peek()?.tabId
+    activeTabId.value = confirmed && tabs.peek().some(t => t.id === confirmed) ? confirmed : null
+    return
+  }
+  const matches = key ? tabs.peek().filter(t => t.chatKey === key) : []
+  const tab = matches.length === 1 ? matches[0].id : null
+  pendingPick.value = { tab, session, choice }
+  if (tab) activeTabId.value = tab
+}
+
 export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: string): void {
-  switchTabLocal(id)
-  bridge.switchTab(id)
+  const request = mintTabId()
+  const previous = { tab: activeTabId.peek(), pick: pendingPick.peek() }
+  pendingPick.value = { tab: id, request }
+  activeTabId.value = id
+  try {
+    bridge.switchTab(id, request)
+  } catch (error) {
+    // A disconnected transport can reject the send before any reply is possible.
+    if (pendingPick.peek()?.request === request) {
+      pendingPick.value = previous.pick
+      activeTabId.value = previous.tab
+    }
+    throw error
+  }
 }
 
-/** Apply an extension-driven tab switch, rejecting one that a newer switch — or
- *  a FRESH LOCAL intent — has already superseded. Returns whether it was applied.
- *  `null` is the host's "no active tab". A switch without a sequence applies
- *  but leaves the high-water mark alone, so it cannot block later switches. */
-export function applyTabSwitch(tabId: string | null, seq?: number, generation = 0): boolean {
-  if (generation < lastSwitchGeneration) return false
-  if (generation > lastSwitchGeneration) {
-    lastSwitchGeneration = generation
-    lastSwitchSeq = -1
-    localIntentTab = null // intent belonged to the replaced child
-  }
-  if (typeof seq === 'number' && seq <= lastSwitchSeq) return false
-  // A pending local intent wins over a stale frame for a DIFFERENT tab (the
-  // overtake) — but only until it's confirmed or expires, so it can't wedge.
-  if (localIntentTab !== null && tabId !== localIntentTab && Date.now() - localIntentAt < INTENT_TTL_MS) {
-    return false
-  }
+type Receipt = { choice?: number; request?: string }
+/** Only the answer to this action settles it. Older peers echo only the tab. */
+export function applyTabSwitch(tabId: string | null, seq?: number, generation = 0, receipt?: Receipt): boolean {
+  const pick = generation > order.generation ? null : pendingPick.peek()
+  if (receipt?.choice) {
+    if (receipt.choice < latestChoice) return false
+  } else if (pick?.choice) {
+    // Older hosts only repeat a sequence. An unnumbered startup read (seq 0)
+    // or a switch missing a known host's receipt cannot override a click.
+    if ((!seq || appliedSwitch.peek()?.choice) && pick.tab !== tabId) return false
+  } else if (pick?.request && receipt?.request) {
+    if (receipt.request !== pick.request) return false
+  } else if (pick && pick.tab !== tabId) return false
+  if (!order.take(seq, generation)) return false
+  if (receipt?.choice) latestChoice = receipt.choice
+  pendingPick.value = null
   if (typeof seq === 'number') {
-    lastSwitchSeq = seq
-    appliedSwitch.value = { tabId, seq, generation }
+    appliedSwitch.value = { tabId, seq, generation, choice: receipt?.choice }
   }
-  if (tabId === localIntentTab || Date.now() - localIntentAt >= INTENT_TTL_MS) localIntentTab = null
   activeTabId.value = tabId
   return true
 }
