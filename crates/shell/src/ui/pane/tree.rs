@@ -48,13 +48,16 @@ impl Selected {
     }
 }
 
-/// A line with its ground; what it holds is added to it.
+/// Every tree commits on release, including the Design example. GPUI cancels
+/// the pending click on drag and invokes it for keyboard activation. A second
+/// click must still toggle a folder. The tree decides what modifiers mean.
 pub(crate) fn line(
     id: SharedString,
     strip: Strip,
     depth: f32,
     selected: Selected,
     p: &Palette,
+    activate: impl Fn(gpui::Modifiers) + 'static,
 ) -> Stateful<Div> {
     let (chosen, bright) = (rgba(p.bg_surface), rgba(p.text_primary));
     let ground = match selected {
@@ -80,6 +83,7 @@ pub(crate) fn line(
         .rounded(px(RADIUS))
         .text_size(px(m::FS_LINE))
         .cursor_pointer()
+        .on_click(move |event, _, _| activate(event.modifiers()))
         .when(selected == Selected::Among, |line| line.bg(chosen))
         .text_color(if selected == Selected::No {
             rgba(p.text_secondary)

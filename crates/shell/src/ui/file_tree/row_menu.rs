@@ -1,6 +1,6 @@
 //! Правый клик по строке дерева: открытие файлового меню.
 
-use gpui::prelude::*;
+use crate::ui::activate::Activate;
 
 pub(crate) fn with_menu(
     row: gpui::Stateful<gpui::Div>,
@@ -8,12 +8,10 @@ pub(crate) fn with_menu(
     is_dir: bool,
     on_menu: &(impl Fn(String, bool, f32, f32) + Clone + 'static),
 ) -> gpui::Stateful<gpui::Div> {
-    let mut row = row;
-    row = row.on_mouse_down(gpui::MouseButton::Right, {
+    row.on_pointer_press(gpui::MouseButton::Right, {
         let cb = on_menu.clone();
         let path = path.to_string();
-        move |ev: &gpui::MouseDownEvent, _, cx| {
-            cx.stop_propagation();
+        move |ev, _, _| {
             cb(
                 path.clone(),
                 is_dir,
@@ -21,6 +19,5 @@ pub(crate) fn with_menu(
                 f32::from(ev.position.y),
             );
         }
-    });
-    row
+    })
 }
