@@ -158,3 +158,27 @@ describe('provisional Markdown stays out of the layout', () => {
     expect(growing.render('`[a](b`').join('')).toBe(renderMarkdown('`[a](b`'))
   })
 })
+
+describe('an unfinished link on a single line', () => {
+  it.each(['no l', 'no link here, this whole sentence must show up', 'ref "title" x', '<path with spaces>words'])(
+    'releases prose immediately at %s', tail => {
+      const growing = new GrowingMarkdown()
+      const start = 'Keep [x]('
+      expect(growing.render(start).join('')).toBe(renderMarkdown('Keep x'))
+      expect(growing.render(start + tail).join('')).toBe(renderMarkdown(start + tail))
+    },
+  )
+
+  it.each(['ref (title)', 'ref "a \\"quote\\""', "ref 'title'", '<a b>', 'abc/(part)', 'C:/My Files/a.ts'])(
+    'keeps the label through every valid prefix of %s', tail => {
+      const growing = new GrowingMarkdown()
+      const options = { workspaceLinks: true }
+      const start = 'Keep [x]('
+      for (let i = 0; i <= tail.length; i++) {
+        expect(growing.render(start + tail.slice(0, i), options).join('')).toBe(renderMarkdown('Keep x'))
+      }
+      const complete = start + tail + ')'
+      expect(growing.render(complete, options).join('')).toBe(renderMarkdown(complete, options))
+    },
+  )
+})

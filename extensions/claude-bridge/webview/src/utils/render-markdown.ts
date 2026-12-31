@@ -75,7 +75,7 @@ export class GrowingMarkdown {
     let blocks: Token[]
     try {
       const lex = (text: string) => new Lexer(markdownParser(workspaceLinks).defaults).blockTokens(text, [])
-      blocks = lex(visibleTail(rest, lex))
+      blocks = lex(visibleTail(rest, lex, workspaceLinks))
     } catch {
       return [...this.done, plain(rest)]
     }

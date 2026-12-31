@@ -24,8 +24,11 @@ it('keeps a stalled answer on screen without a timer once its stream is over', (
   applyStreamingEntry(TAB, stub('a partial answer'))
   expect(vi.getTimerCount()).toBeGreaterThan(0)
   vi.advanceTimersByTime(60_000)
-  expect(streaming()).toHaveLength(1)
+  expect(streaming()[0]?.__streaming).toBe(false)
   expect(vi.getTimerCount(), 'no periodic walk while nothing streams').toBe(0)
+  applyStreamingDelta(TAB, { kind: 'text', msgId: 'm-stalled', blockIdx: 0, appendText: ' continued' })
+  expect(streaming()[0]).toMatchObject({ __streaming: true, message: { content: [{ text: 'a partial answer continued' }] } })
+  vi.advanceTimersByTime(60_000)
 })
 
 it('settles the stalled answer when the next turn arrives, without waiting for a timer', () => {

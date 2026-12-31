@@ -175,6 +175,19 @@ test('long assistant prose stays complete and readable across streaming and cano
       assert(opening.y >= panel.y && opening.y + opening.height <= panel.y + panel.height,
         `opening paragraph ${JSON.stringify(opening)} must be inside chat ${JSON.stringify(panel)}`)
       await checkGrowingReply(page, emit)
+      // No final snapshot or saved row follows either interruption.
+      for (const [id, text] of [['stop', 'Please see [ref](https://example.org/path'], ['escape', '`']]) {
+        await emit('session:activity', { hookDriven: true, isWorking: true, promptReady: false })
+        await emit('streaming-entry', { type: 'assistant', uuid: 'stream-' + id, __streaming: true,
+          __streamingActiveBlock: 0, message: { id, role: 'assistant', content: [{ type: 'text', text }] } })
+        const tail = page.locator('.assistant-message .block-text').last()
+        await page.waitForFunction(() => document.querySelector('.assistant-message .streaming-text'))
+        assert.equal(await tail.innerText(), id === 'stop' ? 'Please see ref' : '')
+        if (id === 'stop') await page.getByRole('button', { name: 'Stop', exact: true }).click()
+        else await page.locator('#prompt-input').press('Escape')
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        assert.equal(await tail.innerText(), text)
+      }
     } finally { await context.close() }
   })
 })
