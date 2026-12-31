@@ -9,6 +9,8 @@ export class SessionPairs {
   readonly tabs = new Map<string, string>()
   /** The session of a tab. */
   readonly sessions = new Map<string, string>()
+  /** The session a tab had last. The id of a closed tab is never given again. */
+  readonly left = new Map<string, string>()
   private list?: TabList
   private telling = false
 
@@ -42,7 +44,10 @@ export class SessionPairs {
   forget(tabId: string): void {
     const sessionId = this.sessions.get(tabId)
     this.sessions.delete(tabId)
-    if (sessionId !== undefined) this.tabs.delete(sessionId)
+    if (sessionId !== undefined) {
+      this.tabs.delete(sessionId)
+      this.left.set(tabId, sessionId)
+    }
     this.changed()
   }
 }

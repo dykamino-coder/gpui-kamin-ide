@@ -96,7 +96,7 @@ export class SessionsBridge {
       this.warm.schedule()
     }) })
     // A draft belongs to the chat (its session), which outlives the tab ids.
-    this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()))
+    this.drafts()?.useChats(sessionDraftChats(this.pairs, this.host.getTabManager()))
     const respawned = this.storageDir ? this.recover(this.storageDir) : false
     // The active-session event may not fire for the session already active at boot.
     // A restored Bridge selection can differ from the native session sidebar.

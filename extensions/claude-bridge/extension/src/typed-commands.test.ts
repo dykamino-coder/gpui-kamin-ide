@@ -56,7 +56,7 @@ vi.mock('vscode', () => ({ commands: { registerCommand: (name: string, fn: (...a
   return { dispose() {} }
 } } }))
 vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { removeListener: vi.fn(), on: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
+  ipcMain: { removeListener: vi.fn(), emit: (channel: string, ...args: unknown[]) => k.handlers.get(channel)?.(...args), on: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
 }))
 vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
@@ -78,11 +78,17 @@ import { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { SessionsBridge } from './sessions-bridge'
 import { registerDraftsIPC } from '@kamin/bridge-host/main/ipc/drafts'
 import { registerSessionInputIpc } from '@kamin/bridge-host/main/ipc/session-input'
+import { PageHost } from '@kamin/bridge-host/page-host'
+import { testPage } from '../../packages/host/bridge-host.test-support'
 import { typedCommands } from './typed-commands'
 
 const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 let dir: string
 let bridge: SessionsBridge | undefined
+let pages: PageHost
+/** The disk has the message a chat sent before; `false`: it goes no further. */
+let filed: (go: boolean) => void
+const published = vi.fn()
 /** One KaminIDE start: a fresh tab manager, drafts host and sessions bridge over the same disk. */
 function start() {
   bridge?.dispose()
@@ -90,7 +96,7 @@ function start() {
   const drafts = registerDraftsIPC({
     storageDir: () => dir,
     config: () => cfg,
-    published: vi.fn(),
+    published,
     tabIds: () => tm.listTabs().map((tab) => tab.id),
   })
   tm.onTabClosing = () => queueMicrotask(() => drafts.prune())
@@ -103,6 +109,9 @@ function start() {
   bridge.install()
   typedCommands(h as unknown as BridgeHost, bridge)
   registerSessionInputIpc(h as never)
+  pages = new PageHost(() => tm)
+  Object.assign(pages, { drafts, submissions: { observe: vi.fn(), accept: ({ channel }: { channel: string }) =>
+    channel !== 'pty-submit-text' || new Promise<boolean>(resolve => { filed = resolve }) } })
   return tm
 }
 const draft = (tab: string) => (k.handlers.get('workspace:draft:get')!({}, tab) as { value: { text: string } }).value.text
@@ -186,4 +195,48 @@ it.each([0, 450])('keys a console could not send stay with A, closed %d ms later
   await settle()
   expect(draft(tm.getActiveTabId()!)).toBe('')
   expect(later(a)).toBe('console note\nolder')
+})
+
+/** The page that shows all chats, or the one of A alone. */
+function page(only: boolean) {
+  const { view, say } = testPage()
+  pages.attach(view as never, 'chat', only ? { one: { chat: () => bridge!.chatOf('native-a') } } : undefined)
+  return (channel: string, ...args: unknown[]) => { void say({ kind: 'send', channel, args }) }
+}
+
+it.each([
+  [false, false], [false, true], [true, false], [true, true],
+])('keys that wait stay with A when it is closed (its own page: %s, opened again: %s)', async (only, again) => {
+  const tm = start(), [a, b] = k.sessions, tab = tm.getActiveTabId()!, send = page(only)
+  await type(tab, 'older')
+  const terminal = vi.spyOn(tm.acts, 'sendInput')
+  send('pty-submit-text', tab, 'a message', 'id-1')
+  for (const key of 'last') send('pty-input', tab, key)
+  expect(terminal).not.toHaveBeenCalled()
+  expect(await command('typedIsKept')).toBe(false)
+  show(b)
+  close(a)
+  if (again) {
+    a.open = true
+    show(a)
+  }
+  await settle()
+  filed(false)
+  await vi.waitFor(async () => expect(await command('typedIsKept')).toBe(true))
+  expect(terminal.mock.results.every(({ value }) => value === false)).toBe(true)
+  // Whoever shows A now hears of it.
+  expect(published.mock.lastCall![0]).toEqual(again ? tm.getActiveTabId() : expect.stringMatching(/^session-/))
+  if (!again) expect(draft(tm.getActiveTabId()!)).toBe('')
+  expect(later(a)).toBe('last\nolder')
+})
+
+it.each([false, true])('keys that come after A was closed find it (its own page: %s)', async only => {
+  const tm = start(), [a, b] = k.sessions, tab = tm.getActiveTabId()!, send = page(only)
+  show(b)
+  close(a)
+  await settle()
+  for (const key of 'last') send('pty-input', tab, key)
+  expect(await command('typedIsKept')).toBe(true)
+  expect(draft(tm.getActiveTabId()!)).toBe('')
+  expect(later(a)).toBe('last')
 })

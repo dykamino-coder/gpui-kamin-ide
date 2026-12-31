@@ -10,7 +10,13 @@ const LATER = 'What you typed for this chat could not be saved in its draft yet.
 const TOGETHER_MS = 300
 const AGAIN_MS = 2000
 
-type Drafts = Pick<NativeDrafts, 'returnQueue' | 'returned' | 'chat'>
+type Drafts = Pick<NativeDrafts, 'returnQueue' | 'returned' | 'typedFor' | 'shownBy'>
+
+/** Keys of a console on their way to its session. */
+export interface ConsoleKeys {
+  /** They did not get there. */
+  notSent(): void
+}
 
 /** What the keys of a terminal add to a line: `\x7f` rubs out, a sequence adds nothing. */
 export function written(before: string, keys: string): string {
@@ -23,7 +29,7 @@ export function written(before: string, keys: string): string {
   return line.join('')
 }
 
-interface Unsent { chat: string; tab: string; text: string; timer?: ReturnType<typeof setTimeout> }
+interface Unsent { chat: string; text: string; timer?: ReturnType<typeof setTimeout> }
 
 export class TypedText {
   private readonly running = new Map<string, Promise<boolean>>()
@@ -31,6 +37,8 @@ export class TypedText {
   private readonly unsent = new Map<string, Unsent>()
   private readonly saving = new Set<Promise<void>>()
   private static readonly all = new Set<TypedText>()
+  /** Keys that wait for an earlier message of their chat. */
+  private static readonly waiting = new Set<Promise<unknown>>()
 
   constructor(private readonly drafts: () => Drafts | undefined) {
     TypedText.all.add(this)
@@ -39,11 +47,13 @@ export class TypedText {
   /** Nothing typed is only in memory: asked before the program closes. */
   static async kept(): Promise<boolean> {
     const all = [...TypedText.all]
+    const late = new Promise(resolve => setTimeout(resolve, TOGETHER_MS))
+    await Promise.race([Promise.all(TypedText.waiting), late])
     for (const typed of all) for (const chat of [...typed.unsent.keys()]) typed.save(chat)
     const saving = all.flatMap(typed => [...typed.saving])
     // One try each. The one that fails goes on trying, and says no here.
-    await Promise.race([Promise.all(saving), new Promise(resolve => setTimeout(resolve, TOGETHER_MS))])
-    return all.every(typed => !typed.saving.size && !typed.unsent.size)
+    await Promise.race([Promise.all(saving), late])
+    return !TypedText.waiting.size && all.every(typed => !typed.saving.size && !typed.unsent.size)
   }
 
   /** `chat`: its tab, or the name its draft is filed under while it has none.
@@ -65,14 +75,24 @@ export class TypedText {
     return put
   }
 
-  /** The console of the chat in this tab could not send these keys. */
-  notSent(tab: string, keys: string): void {
-    // The tab may close at any time: whose keys they are is known only now.
-    const chat = this.drafts()?.chat(tab) ?? tab
+  /** Keys for the console of this tab. They may have to wait, and the tab may close
+   * or get another chat meanwhile: whose they are is known now. */
+  coming(tab: string, keys: string, go: (keys: ConsoleKeys) => void | Promise<void>): void | Promise<void> {
+    const chat = this.drafts()?.typedFor(tab) ?? tab
+    const going = go({ notSent: () => this.notSent(chat, keys) })
+    if (!going || !written('', keys).trim()) return going
+    const gone = going.catch(() => {}).then(() => { TypedText.waiting.delete(gone) })
+    TypedText.waiting.add(gone)
+    return going
+  }
+
+  /** The console of the chat could not send these keys. `of`: its tab, or itself. */
+  notSent(of: string, keys: string): void {
+    const chat = this.drafts()?.typedFor(of) ?? of
     const before = this.unsent.get(chat)
     clearTimeout(before?.timer)
     const text = written(before?.text ?? '', keys)
-    this.unsent.set(chat, { chat, tab, text, timer: setTimeout(() => this.save(chat), TOGETHER_MS) })
+    this.unsent.set(chat, { chat, text, timer: setTimeout(() => this.save(chat), TOGETHER_MS) })
   }
 
   private save(chat: string): void {
@@ -85,10 +105,9 @@ export class TypedText {
     this.saving.add(saving)
   }
 
-  private async until({ chat, tab }: Unsent, id: string, text: string): Promise<void> {
-    // Its page hears of it through the tab, as long as the tab is of this chat.
-    const at = () => this.drafts()?.chat(tab) === chat ? tab : chat
-    while (!await this.keep(at(), id, text).catch(() => false))
+  private async until({ chat }: Unsent, id: string, text: string): Promise<void> {
+    // The chat may have been opened again in another tab: its page hears of it.
+    while (!await this.keep(this.drafts()?.shownBy(chat) ?? chat, id, text).catch(() => false))
       await new Promise(resolve => setTimeout(resolve, AGAIN_MS).unref?.())
   }
 }

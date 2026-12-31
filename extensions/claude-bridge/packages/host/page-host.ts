@@ -15,6 +15,7 @@ import type { NativeSubmissions } from './main/native-submissions'
 import { answerOfChat, refusedToChat } from './one-chat'
 import { fileSend, SubmissionOrder } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
+import type { ConsoleKeys } from './main/typed-text'
 import { PageInvokes, type InboundMessage, type PageInvokesOptions } from './page-invokes'
 import { startReply } from './page-start'
 import type { StartState } from './shared/types'
@@ -46,7 +47,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   protected readonly views = new AttachedViews(id => !!this.tabManager.getConnection(id))
   private readonly transport: ViewTransport
   private readonly feed: ViewFeed
-  private readonly order = new SubmissionOrder(() => this.submissions?.delivery)
+  private readonly order = new SubmissionOrder(() => this.submissions?.delivery, () => this.drafts)
   private readonly invokes: PageInvokes
 
   constructor(tabs: (sink: BrowserWindow) => Tabs, options: PageHostOptions = {}) {
@@ -193,9 +194,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (msg.kind === 'send' && refusedToChat(this.views.get(source), msg.channel)) return
     const args = Array.isArray(msg.args) ? msg.args : []
     if (msg.kind === 'invoke') return this.invokes.run(msg, args, source, this.order.before(msg.channel, args))
-    if (msg.kind === 'send') return this.order.send(msg.channel, args, () => {
-      if (!this.disposed) return this.onSend(msg, args, source)
-    })
+    if (msg.kind === 'send') return this.order.send(msg.channel, args, keys =>
+      this.disposed ? keys?.notSent() : this.onSend(msg, args, source, keys))
   }
 
   /** A page's first message: it listens now. What it missed while loading and
@@ -207,8 +207,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true })
   }
 
-  private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void | Promise<void> {
-    if (!this.views.acceptsTerminal(source, msg.channel, args)) return
+  private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview, keys?: ConsoleKeys): void | Promise<void> {
+    if (!this.views.acceptsTerminal(source, msg.channel, args)) return keys?.notSent()
     if (msg.channel === 'pty-visible' && !this.feed.consoles.accepts(source, args[1])) return
     if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.consoles.takesOutput(source)) return
     if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) {
@@ -221,7 +221,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
     const hasChat = (tabId: string) => !!this.tabManager.getConnection(tabId)
     const opening = msg.channel === 'jsonl:request-replay' && args[1] === 'open' && typeof args[0] === 'string'
-    const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source, opening), ...args) }
+    const emit = () => { ipcMain.emit(msg.channel, { ...this.viewEvent(source, opening), keys }, ...args) }
     if (this.submissions) {
       const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)
       if (typeof result !== 'boolean') return result.then(ok => { if (ok && !this.disposed) emit() })

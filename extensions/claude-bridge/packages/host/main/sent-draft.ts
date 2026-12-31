@@ -8,6 +8,7 @@ import type { NativeDrafts } from './ipc/drafts'
 import { sentSource } from './ipc/sent-source'
 import type { Address } from '../submission-address'
 import type { NativeSubmissions } from './native-submissions'
+import { TypedText, type ConsoleKeys } from './typed-text'
 
 /** A delayed POST can still follow the query from a different view. Only
  * BridgeHost.inbound's own connection stamp can rule out that arrival. */
@@ -179,7 +180,11 @@ function frameTab(channel: string, args: unknown[]): unknown {
 export class SubmissionOrder {
   private readonly pending = new Map<string, Promise<void>>()
 
-  constructor(private delivery?: () => NativeSubmissions['delivery']) {}
+  private readonly typed: TypedText
+
+  constructor(private delivery?: () => NativeSubmissions['delivery'], drafts: () => NativeDrafts | undefined = () => undefined) {
+    this.typed = new TypedText(drafts)
+  }
 
   before(channel: string, args: unknown[]): Promise<void> | undefined {
     const tab = frameTab(channel, args)
@@ -193,9 +198,15 @@ export class SubmissionOrder {
     })
   }
 
-  send(channel: string, args: unknown[], dispatch: () => void | Promise<void>): void | Promise<void> {
+  send(channel: string, args: unknown[], dispatch: (keys?: ConsoleKeys) => void | Promise<void>): void | Promise<void> {
     const tab = frameTab(channel, args)
     if (typeof tab !== 'string') return dispatch()
+    if (channel === 'pty-input' && typeof args[1] === 'string')
+      return this.typed.coming(tab, args[1], keys => this.queue(tab, channel, args, () => dispatch(keys)))
+    return this.queue(tab, channel, args, dispatch)
+  }
+
+  private queue(tab: string, channel: string, args: unknown[], dispatch: () => void | Promise<void>): void | Promise<void> {
     const previous = this.pending.get(tab)
     // Native pages lack the browser outbox. Capture their address before
     // waiting behind another page's send, including for later controls.
