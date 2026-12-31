@@ -16044,7 +16044,13 @@ var init_hook_cells_codex = __esm({
         UNIT_PENDING,
         EXPANSION_LIMIT
       ),
-      SessionStart: bridge("codex thread started or resumed", "source (startup, resume or clear)", "no", UNIT, NOT_APPLIED),
+      SessionStart: bridge(
+        "thread start, resume, clear or completed compaction",
+        "source (startup, resume, clear or compact)",
+        "cannot block. Successful foreground hooks add additionalContext or plain stdout once to the next accepted turn in declaration order",
+        "unit and simulated app-server",
+        "the first turn waits up to 5 s from SessionStart. Hooks keep their own timeouts. Late rules accompany the next turn"
+      ),
       SessionEnd: bridge("Bridge's session teardown", "reason", "no", UNIT),
       Stop: bridge("codex turn/completed", "stop_hook_active (false)", "no", UNIT, "a block cannot continue the turn"),
       StopFailure: bridge("codex turn/completed, failed", "error, error_details, last_assistant_message", "no", UNIT),
@@ -16156,7 +16162,10 @@ var init_hook_cells_antigravity = __esm({
         UNIT_PENDING,
         EXPANSION_LIMIT
       ),
-      SessionStart: native("agy SessionStart", "conversationId as session_id, cwd"),
+      SessionStart: native(
+        "agy SessionStart or the next PreInvocation after an observed reset (additionalContext via injectSteps)",
+        "conversationId as session_id, cwd, source (startup, resume, clear or compact)"
+      ),
       SessionEnd: bridge("Bridge's session teardown", "reason", "no", UNIT),
       Stop: native("agy Stop", "terminationReason"),
       StopFailure: native("agy Stop with terminationReason ERROR", "error, error_details, last_assistant_message"),
@@ -64920,10 +64929,12 @@ init_mcp_tool_name();
 var import_node_fs18 = __toESM(require("node:fs"), 1);
 var import_node_path20 = __toESM(require("node:path"), 1);
 var PAGES_DIR = "pages";
-var ASSET_BASE = "%BRIDGE_ASSET_BASE%";
+var ASSET = /%BRIDGE_ASSET_BASE%\/([\w-]+\.(?:js|css))(?=["'])/g;
 function loadWebviewHtml(extensionPath, file, assetBase) {
   try {
-    return import_node_fs18.default.readFileSync(import_node_path20.default.join(extensionPath, file), "utf8").split(ASSET_BASE).join(assetBase);
+    const run2 = process.env.KAMIN_SHELL_RUN;
+    const stamp = run2 ? `?run=${encodeURIComponent(run2)}` : "";
+    return import_node_fs18.default.readFileSync(import_node_path20.default.join(extensionPath, file), "utf8").replace(ASSET, (_, name) => `${assetBase}/${name}${stamp}`);
   } catch {
     return `<html><body style='font-family:system-ui;padding:16px;color:#e1e4e8'><h2>KBridge</h2><p>${file} missing \u2014 run <code>npm run build</code> in extensions/claude-bridge/webview.</p></body></html>`;
   }
@@ -75686,9 +75697,10 @@ function registerSessionsIPC(ctx) {
     forgetDisplayedTab(tabId);
     tm()?.closeTab(tabId);
   });
-  ipcMain.on("tab:switch", (_event, tabId) => {
-    tm()?.switchTab(tabId);
-    activateSessionForTab(tabId);
+  ipcMain.on("tab:switch", (_event, tabId, request2) => {
+    const tabs2 = tm();
+    tabs2?.switchTab(tabId, typeof request2 === "string" && request2.length <= 64 ? request2 : void 0);
+    if (tabs2?.getTab(tabId)) activateSessionForTab(tabId);
   });
   ipcMain.on("chat:bound", (_event, tabId, seq, generation4) => {
     if (tabId === "") clearDisplayedTab();
@@ -75721,7 +75733,7 @@ function registerSessionsIPC(ctx) {
       tabs: tabs2,
       persisted,
       activeTabId: active4?.tabId ?? null,
-      ...active4 ? { activeSwitch: { seq: active4.seq, generation: active4.generation } } : {}
+      ...active4 ? { activeSwitch: { seq: active4.seq, generation: active4.generation, receipt: active4.receipt } } : {}
     };
   });
   ipcMain.on("connect", (_event, config) => {
@@ -76607,7 +76619,8 @@ var OpenTabs = class {
   // win across the fork-IPC boundary and render the wrong conversation. Assigned
   // here because the extension consumes host activeChange events in order, so seq
   // order == intent order regardless of how the IPC frames race downstream.
-  switchSeq = 0;
+  selection;
+  last = { tabId: null, seq: 0 };
   generation = hostOrder();
   /** Numbers every list a view is sent: a view takes the newest one, whether
    *  it came as a change event or as the snapshot it asked for. */
@@ -76662,13 +76675,32 @@ var OpenTabs = class {
     else this.beside.delete(tabId);
     if (drawn !== this.isDrawn(tabId)) this.byId.get(tabId)?.connection.setRendererMuted(drawn);
   }
-  /** The last switch every view has been told, to repeat it to a view that
-   *  missed it (same sequence number: nothing switches again). */
-  lastSwitch() {
-    return { tabId: this.activeId, seq: this.switchSeq, generation: this.generation };
+  reset() {
+    this.byId.clear();
+    this.activeId = null;
+    this.last = { tabId: null, seq: this.last.seq };
   }
-  tellSwitched(tabId) {
-    emitPageEvent(this.window.webContents, "tab:switched", tabId, ++this.switchSeq, this.generation);
+  /** One synchronous activation, including the first switch of a newly opened tab. */
+  selecting(selection2, show) {
+    const previous = this.selection;
+    this.selection = selection2;
+    try {
+      show();
+    } finally {
+      this.selection = previous;
+    }
+  }
+  /** A revealed page must learn the same choice as one that heard it live. */
+  lastSwitch() {
+    return { ...this.last, generation: this.generation };
+  }
+  tellSwitched(tabId, request2) {
+    const seq = this.last.seq + 1;
+    const through = this.last.receipt?.choice;
+    const settled3 = this.selection ?? (through ? { choice: through } : void 0);
+    this.last = { tabId, seq, ...settled3 && { receipt: settled3 } };
+    const receipt = request2 ? { request: request2 } : settled3;
+    emitPageEvent(this.window.webContents, "tab:switched", tabId, seq, this.generation, ...receipt ? [receipt] : []);
     this.announce();
   }
   list() {
@@ -76998,12 +77030,15 @@ var TabManager = class {
     return tabId;
   }
   /** Show a tab; one that was only warmed attaches to its session now. */
-  switchTab(tabId) {
+  switchTab(tabId, request2) {
     const tab = this.open.byId.get(tabId);
-    if (!tab) return;
+    if (!tab) {
+      if (request2) this.open.tellSwitched(this.open.activeId, request2);
+      return;
+    }
     this.open.show(tab);
     if (!tab.waits && tab.connection.getExtendedState().status === "disconnected") tab.connection.connect();
-    this.open.tellSwitched(tabId);
+    this.open.tellSwitched(tabId, request2);
   }
   /** A dormant tab attaches to its conversation without a user act (restored
    *  unconfirmed messages need the server's list); a live one is left alone.
@@ -77044,7 +77079,7 @@ var TabManager = class {
   /** Close any tab, active or not. Idempotent: an id this host does not hold
    *  still gets `tab:closed`, so a view that kept a row the host had already
    *  dropped (a child respawn, a lost event) converges instead of keeping it. */
-  closeTab(tabId) {
+  closeTab(tabId, owner3 = "workspace") {
     const { byId, window: window12 } = this.open;
     const tab = byId.get(tabId);
     if (!tab) {
@@ -77058,7 +77093,7 @@ var TabManager = class {
     closeOwnedNotices(tabNoticeOwner(tabId));
     byId.delete(tabId);
     if (this.open.activeId === tabId) {
-      this.open.activeId = [...byId.keys()].at(-1) ?? null;
+      this.open.activeId = owner3 === "native" ? null : [...byId.keys()].at(-1) ?? null;
       if (this.open.activeId) this.switchTab(this.open.activeId);
       else this.open.tellSwitched(null);
     }
@@ -77082,8 +77117,7 @@ var TabManager = class {
       closeOwnedNotices(tabNoticeOwner(id));
       tab.connection.dispose({ leaving: leaving2 });
     }
-    byId.clear();
-    this.open.activeId = null;
+    this.open.reset();
     if (leaving2 !== "closed") closeSessionEndTransports();
   }
   get size() {
@@ -77115,6 +77149,9 @@ var TabManager = class {
   }
   tabListSnapshot() {
     return this.open.snapshot();
+  }
+  selecting(session, choice, show) {
+    this.open.selecting({ session, choice }, show);
   }
   activeSwitch() {
     return this.open.lastSwitch();
@@ -80743,8 +80780,8 @@ function catchUp(host, views, parts, sink) {
   if (parts.bracket) send("workspace:snapshot-start", list2.tabs, tabs2.activeSwitch().tabId, parts.bracket.recovery);
   if (list2) send("tab:list-changed", list2.tabs, list2.revision, list2.generation);
   if (parts.switched) {
-    const { tabId, seq, generation: generation4 } = tabs2.activeSwitch();
-    send("tab:switched", tabId, seq, generation4);
+    const { tabId, seq, generation: generation4, receipt } = tabs2.activeSwitch();
+    send("tab:switched", tabId, seq, generation4, ...receipt ? [receipt] : []);
   }
   const missed = host.takeMissed?.(views);
   if (missed?.consoles.length) send("pty-missed", missed.consoles);
@@ -86829,18 +86866,22 @@ var ShownChat = class {
   /** Answers `true` once the page shows the chat of this session and nothing
    *  can take it to another one but a later choice. */
   shows(sessionId) {
+    if (this.asked?.sessionId === sessionId) return this.asked.result;
     this.asked?.answer(false);
-    return new Promise((resolve3) => {
-      const answer2 = (shown2) => {
-        clearTimeout(timer);
-        if (this.asked?.answer === answer2) this.asked = void 0;
-        resolve3(shown2);
-      };
-      const timer = setTimeout(answer2, ANSWER_MS2, false);
-      this.asked = { sessionId, answer: answer2 };
-      const now = this.now();
-      if (now.shown && now.sessionId === sessionId) answer2(true);
+    const now = this.now();
+    if (now.shown && now.sessionId === sessionId) return Promise.resolve(true);
+    let finish;
+    const result = new Promise((resolve3) => {
+      finish = resolve3;
     });
+    const answer2 = (shown2) => {
+      clearTimeout(timer);
+      if (this.asked?.answer === answer2) this.asked = void 0;
+      finish(shown2);
+    };
+    const timer = setTimeout(answer2, ANSWER_MS2, false);
+    this.asked = { sessionId, result, answer: answer2 };
+    return result;
   }
   now() {
     const active4 = kaminide9.sessions.active?.id;
@@ -87181,18 +87222,10 @@ var SessionsBridge = class {
   /** Only explicit open:false ends a live session. Metadata updates never do. */
   onSessionsChanged(e) {
     const tm = this.host.getTabManager();
-    const close = [];
     for (const s of [...e.removed, ...e.changed.filter((row2) => row2.open === false)]) {
       const tabId = this.pairs.tabs.get(s.id);
-      if (tabId && tm.getTab(tabId)) close.push(tabId);
-    }
-    if (close.length > 1) {
-      const active4 = tm.getActiveTabId();
-      const i = active4 ? close.indexOf(active4) : -1;
-      if (i >= 0) close.push(...close.splice(i, 1));
-    }
-    for (const tabId of close) {
-      tm.closeTab(tabId);
+      if (!tabId || !tm.getTab(tabId)) continue;
+      tm.closeTab(tabId, "native");
       this.forgetTab(tabId);
     }
     for (const s of e.removed) this.closedSessions.delete(s.id);
@@ -87243,7 +87276,14 @@ var SessionsBridge = class {
     else this.open(session, true, true);
   }
   onActive(s, userOpened = false) {
-    if (s && !this.adoption.deferSelection(() => this.show(s, userOpened))) this.show(s, userOpened);
+    if (!s) return;
+    const show = () => {
+      const { shellChoice, shellThrough } = s;
+      const choice = shellChoice ?? shellThrough;
+      if (choice && userOpened) this.host.getTabManager().selecting(shellChoice ? s.id : void 0, choice, () => this.show(s, true));
+      else this.show(s, userOpened);
+    };
+    if (!this.adoption.deferSelection(show)) show();
   }
   show(s, userOpened) {
     const tm = this.host.getTabManager();
@@ -87691,12 +87731,15 @@ function typedCommands(host, sessions16) {
   const typed = new TypedText(() => host.getDrafts());
   const place3 = (kaminId) => sessions16.chatOf(kaminId) ?? (kaminide14.sessions.all.some((session) => session.id === kaminId) ? sessionDraftKey(kaminId) : void 0);
   return [
-    vscode11.commands.registerCommand("claude-bridge.showsSession", (kaminId) => typeof kaminId === "string" && sessions16.shown.shows(kaminId)),
+    vscode11.commands.registerCommand("claude-bridge.showsSession", (kaminId, detail) => {
+      if (typeof kaminId !== "string" || !sessions16.shown.shows(kaminId)) return false;
+      return detail === "tab" ? sessions16.chatOf(kaminId) ?? false : true;
+    }),
     // False: the session is not known yet, or the disk refused. The program asks again.
-    vscode11.commands.registerCommand("claude-bridge.keepTyped", (kaminId, id, text8) => {
+    vscode11.commands.registerCommand("claude-bridge.keepTyped", (kaminId, id, text8, detail) => {
       if (typeof kaminId !== "string" || typeof id !== "string" || typeof text8 !== "string" || !id || !text8) return false;
       const chat = place3(kaminId);
-      return chat ? typed.keep(chat, id, text8) : false;
+      return chat ? typed.keep(chat, id, text8) : detail === "recipient" ? "missing" : false;
     }),
     vscode11.commands.registerCommand("claude-bridge.typedIsKept", () => TypedText.kept())
   ];
