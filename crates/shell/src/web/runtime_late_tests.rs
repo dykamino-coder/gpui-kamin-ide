@@ -94,3 +94,42 @@ fn navigation_after_a_recovery_does_not_revive_the_card() {
     r.navigating("a", token, "https://kamin.localhost/new", now);
     assert_eq!(r.panel_load("a"), PanelLoad::Loading);
 }
+
+#[test]
+fn one_root_draw_for_a_same_tile_frame_removing_a_sign_or_a_card() {
+    let mut r = Runtime::default();
+    let mut now = Instant::now();
+    for id in ["browser", "panel", "retry"] {
+        if id == "retry" {
+            for _ in 0..3 {
+                let token = start(&mut r, id, now);
+                r.failure(id, token, now);
+                now = r.entries[id].retry_at;
+            }
+        }
+        let token = start(&mut r, id, now);
+        let url = if id == "browser" {
+            "https://example.org/"
+        } else {
+            "https://kamin.localhost/view"
+        };
+        r.target(id, url);
+        assert!(!r.painted(id, token, now), "background");
+        r.navigating(id, token, url, now);
+        if id != "browser" {
+            r.proof(id, token, true, false, now);
+        }
+        assert_eq!(
+            r.panel_load(id),
+            if id == "retry" {
+                PanelLoad::Failed
+            } else {
+                PanelLoad::Loading
+            }
+        );
+        assert!(!r.painted(id, token + 1, now));
+        assert!(r.painted(id, token, now));
+        assert_eq!(r.panel_load(id), PanelLoad::Ready);
+        assert!(!r.painted(id, token, now));
+    }
+}

@@ -2,6 +2,21 @@
 use super::{Phase, Runtime};
 use std::time::Instant;
 impl<T> Runtime<T> {
+    /// Only the first frame after a navigation can change the panel cover.
+    /// Ordinary frames need one lookup and no window redraw for the cover.
+    pub fn painted(&mut self, id: &str, token: u64, now: Instant) -> bool {
+        if self
+            .entries
+            .get(id)
+            .is_none_or(|e| e.frame || e.incarnation != token)
+        {
+            return false;
+        }
+        let before = self.panel_load(id);
+        self.proof(id, token, false, true, now);
+        before != self.panel_load(id)
+    }
+
     pub fn loaded(&mut self, id: &str, token: u64, now: Instant) {
         if !self.current(id, token) {
             return;
