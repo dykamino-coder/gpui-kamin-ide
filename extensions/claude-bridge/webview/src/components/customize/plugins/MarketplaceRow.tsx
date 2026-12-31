@@ -1,3 +1,4 @@
+import { Choices } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import type { MarketplaceInfo } from '@kamin/bridge-contracts/types'
 import { MarketplaceChip } from './MarketplaceChip'
@@ -27,7 +28,7 @@ export function MarketplaceRow({
   allowAdd = true,
 }: Props): JSX.Element {
   return (
-    <div class={styles.row}>
+    <Choices class={styles.row} label="Marketplaces">
       {marketplaces.map((m) => (
         <MarketplaceChip
           key={m.name}
@@ -39,6 +40,6 @@ export function MarketplaceRow({
         />
       ))}
       {allowAdd && <MarketplaceAddButton onGithubOrUrl={onAddGithubOrUrl} onLocal={onAddLocal} />}
-    </div>
+    </Choices>
   )
 }

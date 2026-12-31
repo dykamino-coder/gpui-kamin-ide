@@ -13,7 +13,7 @@ import { taskDeadline, taskPending } from './mcp-task-store'
 import { sendToClient } from './session-io'
 
 export const LOST_RUN_REASON =
-  'The KaminIDE app that ran this call was closed or restarted before the call finished, so its result is lost. ' +
+  'The KaminADE app that ran this call was closed or restarted before the call finished, so its result is lost. ' +
   'Bridge does not run a call that can change something a second time; run it again if it is still needed.'
 
 export async function settleLostTask(

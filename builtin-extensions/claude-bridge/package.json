@@ -3,7 +3,7 @@
   "displayName": "KBridge",
   "publisher": "dykamino-studio",
   "version": "6.3.1",
-  "description": "KBridge as a KaminIDE extension — the client (UI + MCP tool execution) that talks to the Bridge server (container) over WS. Port of the Electron app; server is unchanged.",
+  "description": "KBridge as a KaminADE extension — the client (UI + MCP tool execution) that talks to the Bridge server (container) over WS. Port of the Electron app; server is unchanged.",
   "engines": { "vscode": "^1.95.0" },
   "main": "./extension.js",
   "activationEvents": ["onStartupFinished"],
@@ -11,14 +11,14 @@
   "contributes": {
     "viewsContainers": {
       "activitybar": [
-        { "id": "claudeBridge", "title": "KBridge", "icon": "comment-discussion" }
+        { "id": "claudeBridge", "title": "KBridge Chat", "icon": "comment-discussion" }
       ],
       "auxiliarybar": [
         { "id": "claudeBridgePlan", "title": "KBridge Plan", "icon": "list-tree" },
         { "id": "claudeBridgeTodos", "title": "KBridge Todos", "icon": "checklist" },
-        { "id": "claudeBridgeAgents", "title": "KBridge Agents", "icon": "organization" },
+        { "id": "claudeBridgeAgents", "title": "KBridge Agents", "icon": "hubot" },
         { "id": "claudeBridgeToolsUsage", "title": "KBridge Tools", "icon": "tools" },
-        { "id": "claudeBridgeConsole", "title": "KBridge Console", "icon": "terminal" }
+        { "id": "claudeBridgeConsole", "title": "KBridge Console", "icon": "debug-console" }
       ],
       "customize": [
         { "id": "claudeBridgeCustomize", "title": "KBridge", "icon": "comment-discussion" }
@@ -26,7 +26,7 @@
     },
     "views": {
       "claudeBridge": [
-        { "id": "claudeBridgeChat", "name": "Claude", "type": "webview", "kaminScope": "window" }
+        { "id": "claudeBridgeChat", "name": "Claude", "type": "webview", "kaminScope": "window", "kaminHead": "page" }
       ],
       "claudeBridgePlan": [
         { "id": "claudeBridgePlanView", "name": "Plan", "type": "webview", "kaminScope": "window" }
@@ -55,7 +55,8 @@
         { "id": "claudeBridgeCzMonitors", "name": "Monitors", "type": "webview", "icon": "pulse" },
         { "id": "claudeBridgeCzSync", "name": "Synced data", "type": "webview", "icon": "cloud" },
         { "id": "claudeBridgeCzLogs", "name": "Logs", "type": "webview", "icon": "output" },
-        { "id": "claudeBridgeCzStats", "name": "Stats", "type": "webview", "icon": "graph" }
+        { "id": "claudeBridgeCzStats", "name": "Stats", "type": "webview", "icon": "graph" },
+        { "id": "claudeBridgeCzDesign", "name": "Bridge components", "type": "webview", "icon": "symbol-color" }
       ]
     },
     "commands": [

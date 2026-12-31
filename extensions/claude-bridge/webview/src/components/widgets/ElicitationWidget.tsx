@@ -1,7 +1,7 @@
 import { questionTitle } from './question-title'
 import { formDraft } from './question-draft'
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
-import { submitQuestion } from '../../signals/widgets'
+import { answerCard } from './answer-card'
 import { returnTyped, useQuestionLeave } from '../../lib/question-leave'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
@@ -41,7 +41,7 @@ function useAnswer({ tabId, request, answered }: ElicitationWidgetProps): Answer
   const bridge = useBridge()
   return (action, content) => {
     if (answered) return
-    submitQuestion(tabId, 'elicitation', request.requestId, () =>
+    answerCard(tabId, 'elicitation', request.requestId, () =>
       bridge.respondElicitation(request.requestId, action, content, tabId))
   }
 }

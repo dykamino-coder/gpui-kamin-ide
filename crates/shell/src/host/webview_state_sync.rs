@@ -126,22 +126,24 @@ fn run_writer(rx: mpsc::Receiver<()>, retry: Duration, mut persist: impl FnMut()
 }
 
 /// Hand the last page states to the host before it stops; give up after `limit`.
-pub(crate) fn flush(limit: Duration) {
+pub(crate) fn flush(limit: Duration) -> bool {
     if !has_dirty() {
-        return;
+        return true;
     }
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        persist_dirty();
-        let _ = tx.send(());
+        let _ = tx.send(!persist_dirty());
     });
-    if rx.recv_timeout(limit).is_err() {
-        crate::web::startup_log(format!("[wv:state-flush] not finished in {limit:?}"));
+    if rx.recv_timeout(limit) == Ok(true) {
+        return true;
     }
+    crate::web::startup_log(format!("[wv:state-flush] not confirmed in {limit:?}"));
+    false
 }
 
 fn has_dirty() -> bool {
-    STATES.lock().unwrap().values().any(|s| s.dirty)
+    let states = STATES.lock().unwrap();
+    states.values().any(|s| s.dirty && !s.refused)
 }
 
 fn persist_dirty() -> bool {
@@ -152,7 +154,7 @@ fn persist_dirty() -> bool {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(_, s)| s.dirty)
+        .filter(|(_, s)| s.dirty && !s.refused)
         .map(|(id, s)| {
             (
                 id.clone(),
@@ -161,11 +163,25 @@ fn persist_dirty() -> bool {
                 s.sequence,
                 s.state.clone(),
                 s.project.clone(),
+                s.named,
             )
         })
         .collect();
-    for (id, provider, document, sequence, state, project) in dirty {
+    for (id, provider, document, sequence, state, project, named) in dirty {
+        let settle = |taken: bool| {
+            if let Some(s) = STATES.lock().unwrap().get_mut(&id)
+                && s.provider == provider
+                && s.document == document
+                && s.sequence == sequence
+                && s.project == project
+            {
+                s.dirty = !taken;
+                s.refused = !taken && s.named == named;
+            }
+        };
         if !crate::host::webview_owner::active(&id) {
+            // A page of another folder: it is named anew with its folder.
+            settle(false);
             continue;
         }
         let result = client.request(
@@ -180,19 +196,13 @@ fn persist_dirty() -> bool {
             ],
         );
         match result {
-            Ok(Value::Bool(true)) => {
-                if let Some(s) = STATES.lock().unwrap().get_mut(&id)
-                    && s.provider == provider
-                    && s.document == document
-                    && s.sequence == sequence
-                    && s.project == project
-                {
-                    s.dirty = false;
-                }
+            Ok(Value::Bool(true)) => settle(true),
+            Ok(_) => {
+                settle(false);
+                crate::web::startup_log(format!(
+                    "[wv:state-not-accepted] view={id:?} snapshot retained for resolve"
+                ));
             }
-            Ok(_) => crate::web::startup_log(format!(
-                "[wv:state-not-accepted] view={id:?} snapshot retained; retrying"
-            )),
             Err(error) => crate::web::startup_log(format!(
                 "[wv:state-persist-failed] view={id:?} retrying: {error}"
             )),

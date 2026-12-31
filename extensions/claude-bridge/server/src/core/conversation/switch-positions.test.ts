@@ -5,6 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { buildHandoff } from '../engine/handoff'
+import { handoffSource } from './switch-history'
+import { deliverSwitchTail } from './switch-tail'
 import { commitSwitch } from './switch-commit'
 import { planSwitch } from './switch-plan'
 import { unifiedLogPath } from './conversation-ref'
@@ -64,6 +67,29 @@ const plan = async () =>
     from: { engine: 'claude', nativeId, settingsDir, model: 'claude-opus-5-6' },
     target: { engine: 'codex', model: 'gpt-5.4' },
   }))!
+
+it('keeps the exact merged history when the last model mark becomes an interior row', async () => {
+  const first = mark(2, 'claude-opus-5-6')
+  const last = mark(8, 'claude-haiku-5-5')
+  const switching = await plan()
+  const source = {
+    ...handoffSource(switching.ref, null, switching.from, switching.segment.engine),
+    switchMarker: switching.switchMarker,
+  }
+  const merged = rows.map((line) => JSON.parse(line) as JsonlEntry)
+  merged.splice(2, 0, first)
+  merged.push(last)
+  const check = () => {
+    const expected = buildHandoff(merged, source)!.text
+    expect(switching.segment.pendingContext).toBe(expected)
+    expect(switching.segment.contextBytes).toBe(Buffer.byteLength(expected))
+  }
+  check()
+  fs.appendFileSync(native, row(8) + row(9))
+  merged.push(JSON.parse(row(8)), JSON.parse(row(9)))
+  await deliverSwitchTail(switching, undefined, null)
+  check()
+})
 
 it('keeps every saved position on its own row when the log takes the model marks', async () => {
   mark(2, 'claude-opus-5-6')

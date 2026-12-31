@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import { TextInput } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './MarketplaceCloneForm.module.css'
 import { ownErrors } from '../../../lib/own-errors'
@@ -53,9 +54,10 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
   return (
     <div class={styles.form}>
       <div class={styles.row}>
-        <input
+        <TextInput
           class={styles.input}
           type="text"
+          aria-label="Marketplace source"
           placeholder="owner/repo · https://github.com/user/repo.git · /absolute/local/path"
           value={url}
           disabled={busy}
@@ -67,8 +69,8 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
       </div>
       {asked && (
         <div class={styles.row}>
-          <input
-            ref={nameField}
+          <TextInput
+            inputRef={nameField}
             class={styles.input}
             type="text"
             aria-label="Marketplace name"
@@ -81,24 +83,26 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
         </div>
       )}
       {!showAuth && (
-        <button class={styles.toggleAuth} onClick={() => setShowAuth(true)}>
+        <Button variant="ghost" class={styles.toggleAuth} onClick={() => setShowAuth(true)}>
           + Add personal access token (for private repos)
-        </button>
+        </Button>
       )}
       {showAuth && (
         <>
           <div class={styles.row}>
-            <input
+            <TextInput
               class={`${styles.input} ${styles.inputNarrow}`}
               type="text"
+              aria-label="Username"
               placeholder="username (oauth2)"
               value={username}
               disabled={busy}
               onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
             />
-            <input
+            <TextInput
               class={styles.input}
               type="password"
+              aria-label="Personal access token"
               placeholder="personal access token (glpat-… / ghp_…)"
               value={token}
               disabled={busy}

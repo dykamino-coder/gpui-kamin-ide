@@ -6,7 +6,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { cachedMedia, mediaPage, saveMedia } from './media-sidecar'
 import { fileURLToPath } from 'node:url'
-import { READ_MEDIA, READ_MEDIA_BYTES, rangeError } from '@kamin/bridge-contracts/file-tool-contract'
+import { attachmentRange, MEDIA_URI } from '@kamin/bridge-contracts/file-tool-contract'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { ContinuationContext } from './continuation'
 import type { LogItem } from './log-read'
@@ -18,7 +18,7 @@ import { uploadFile, type Uploads } from './submission-attachments'
 
 type UploadCache = (file: Uploads[number]) => string[]
 
-export const MEDIA_URI = 'bridge-media://'
+export { MEDIA_URI }
 
 export type AttachmentData = { type: 'base64'; media_type: string; data: string }
 /** Workspace files need the workspace's reader, not the journal host's fs. */
@@ -219,12 +219,7 @@ export async function nativeMedia(
 export function readMedia(dir: string, uri: string, input: Record<string, unknown>) {
   const key = uri.slice(MEDIA_URI.length)
   if (!/^[a-f0-9]{64}$/.test(key)) throw new Error('Invalid Bridge media URI')
-  const invalid = rangeError(input, READ_MEDIA)
-  if (invalid) throw new Error('Invalid media byte range: ' + invalid)
-  if (input.offset !== undefined || input.limit !== undefined)
-    throw new Error('Use byte_offset and byte_limit for bridge-media:// attachments')
-  const offset = (input.byte_offset as number | undefined) ?? 0
-  const limit = (input.byte_limit as number | undefined) ?? READ_MEDIA_BYTES
+  const { offset, limit } = attachmentRange(input, MEDIA_URI)
   const page = mediaPage(path.join(dir, 'media', key + '.json'), offset, limit)
   return {
     content: [

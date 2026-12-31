@@ -25,7 +25,6 @@ impl Render for Keys {
         begin_frame(window, cx);
         let presses = self.presses.clone();
         self.root.update(cx, |root, cx| {
-            let p = kamin_theme::ThemeKind::Dark.palette();
             let mut content = div()
                 .size_full()
                 .track_focus(&root.focus_handle)
@@ -35,12 +34,9 @@ impl Render for Keys {
                 content = content.child(crate::ui::sessions::rename_row::rename_row(
                     input,
                     div().id("rename-row"),
-                    false,
-                    false,
-                    false,
                     gpui::Empty.into_any_element(),
                     &root.tx,
-                    p,
+                    false,
                 ));
             } else {
                 for id in [FIRST, SECOND] {

@@ -59,6 +59,7 @@ export const CODEX_DESCRIPTOR: EngineDescriptor & { readonly id: 'codex' } = {
   chat: {
     supportsUserCommands: true,
     hasConsole: true,
+    consoleLogOnly: true,
     icon: 'fa-robot',
     newChats: 'New chats run ChatGPT through Codex',
     cliName: 'Codex',

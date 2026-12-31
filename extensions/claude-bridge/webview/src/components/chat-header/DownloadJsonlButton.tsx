@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
@@ -75,10 +76,11 @@ export function DownloadJsonlButton({ onDownload, menu, label = 'Download sessio
         : label
 
   return (
-    <button
-      class="header-btn"
+    <Button
+      size={menu ? 'bare' : 'compact'}
+      variant="ghost"
       data-tooltip={tooltip}
-      type="button"
+      aria-label={tooltip}
       disabled={phase.k === 'busy'}
       style={phase.k === 'failed' ? 'color:var(--accent-red)' : undefined}
       onClick={() => { void run() }}
@@ -87,6 +89,6 @@ export function DownloadJsonlButton({ onDownload, menu, label = 'Download sessio
         ? <span class="download-pct">{phase.pct}%</span>
         : <i class={icon} />}
       {menu && <span>{tooltip}</span>}
-    </button>
+    </Button>
   )
 }

@@ -7,7 +7,7 @@ Credential storage, automatic loopback access and reset: [CREDENTIALS.md](CREDEN
 
 The workspace is a Node Bridge **client** whose local machine is a Linux
 container. Its executable composes the same BridgeHost, client tool handlers,
-plugin hooks, MCP/LSP and monitors used by KaminIDE. It serves the existing
+plugin hooks, MCP/LSP and monitors used by KaminADE. It serves the existing
 current ChatRoot, Console and Agents components inside a thin browser shell,
 through an authenticated HTTP/WebSocket adapter implementing KaminBridgeApi. There is one UI and one tool implementation.
 Claude CLI and its login remain on the Bridge server.
@@ -138,11 +138,11 @@ stored there. Synchronous snapshots can add latency for large retained prompt
 sets. Closing a session clears its identities. In-flight tools/PTY processes
 are not restored by this receipt recovery.
 
-Unsent composer text and attachment metadata are saved per session in
-`workspace-drafts.json` under `WORKSPACE_STORAGE`. Only **Draft saved** confirms
-the host has persisted that revision; keep a page open while it reports unsaved
-changes. Reopened pages and restarted hosts restore acknowledged drafts without
-submitting them. Preserve uploaded files at their existing workspace paths.
+The host saves unsent text and attachment metadata per session under
+`WORKSPACE_STORAGE` in `workspace-drafts` and `workspace-draft-manifests`.
+Normal saves are silent. If the host cannot save a draft, keep the page open
+while it retries or choose **Try now**. Reopened pages and restarted hosts
+restore acknowledged drafts without submitting them. Preserve uploaded files at their existing workspace paths.
 Clean pages follow changes from other pages. Conflicting edits stay local until
 you choose **Use workspace draft** or **Keep this draft**. Reconnect reads state
 without automatically replaying writes. Empty saved revisions prevent a stale
@@ -153,7 +153,7 @@ text. Closing a session removes its draft. Limits are 256 KiB text, 32 attachmen
 visible and preserve the last accepted revision.
 
 The browser shell retains session/project navigation, tabs and pins, and a
-resizable dock for KBridge, KBridge Console and Agents. Dock placement,
+resizable dock for KBridge Chat, KBridge Console and Agents. Dock placement,
 active panels, project expansion and sidebar dimensions live in the host and
 synchronize across pages; validated layout operations persist across restart.
 The owner removed FilePanel and the project explorer from browser scope. The
@@ -189,7 +189,7 @@ The current ChatRoot and terminal components render the shared host services. Br
 clipboard, downloads, uploads, path dialogs, notifications, links and audio use
 explicit environment adapters; missing services fail explicitly. Actual plugin
 LSP stays shared; unavailable native editor diagnostic commands reject. Native
-KaminIDE editor/reveal/openInVscode features are classified as native host
+KaminADE editor/reveal/openInVscode features are classified as native host
 operations in the matrix; browser attachments use the explicit environment adapter.
 
 PREVIEW/HMR adapters have their own behavioral coverage. The retired FilePanel

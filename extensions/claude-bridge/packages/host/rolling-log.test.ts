@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -16,12 +16,12 @@ afterEach(() => {
 })
 
 describe("RollingLogWriter", () => {
-  it("preserves the previous boot and caps every retained generation", () => {
+  it("preserves the previous boot and caps every retained generation", async () => {
     const path = tempPath()
     writeFileSync(path, "previous")
     const log = new RollingLogWriter(path, { maxBytes: 8, backups: 2, rotateOnOpen: true })
     log.write("abcdefghijkl")
-    log.close()
+    await log.close()
 
     expect(readFileSync(`${path}.2`, "utf8")).toBe("previous")
     expect(readFileSync(`${path}.1`, "utf8")).toBe("abcdefgh")
@@ -31,22 +31,32 @@ describe("RollingLogWriter", () => {
     }
   })
 
-  it("keeps only the configured number of backups", () => {
+  it("rotates before a raw write when an older build left an oversized file", async () => {
+    const path = tempPath()
+    writeFileSync(path, "old content")
+    const log = new RollingLogWriter(path, { maxBytes: 4, backups: 1 })
+    log.write("new")
+    await log.close()
+    expect(readFileSync(path, "utf8")).toBe("new")
+    expect(readFileSync(path + ".1", "utf8")).toBe("old content")
+  })
+
+  it("keeps only the configured number of backups", async () => {
     const path = tempPath()
     writeFileSync(path, "zero")
     writeFileSync(`${path}.1`, "one")
     writeFileSync(`${path}.2`, "two")
-    expect(rotateLogFiles(path, 2)).toBe(true)
+    expect(await rotateLogFiles(path, 2)).toBe(true)
 
     expect(readFileSync(`${path}.1`, "utf8")).toBe("zero")
     expect(readFileSync(`${path}.2`, "utf8")).toBe("one")
   })
 
-  it("does not reopen after permanent close", () => {
+  it("does not reopen after permanent close", async () => {
     const path = tempPath()
     const log = new RollingLogWriter(path, { maxBytes: 8, backups: 1 })
     log.write("before")
-    log.close()
+    await log.close()
     log.write("after")
 
     expect(readFileSync(path, "utf8")).toBe("before")
@@ -74,7 +84,7 @@ describe("RollingLogWriter.writeRecord", () => {
   const record = (event: string, extra: Record<string, unknown> = {}): string =>
     `${prefix}${JSON.stringify({ event, ...extra })}\n`
 
-  it("rotates before a record that does not fit the remainder instead of splitting it", () => {
+  it("rotates before a record that does not fit the remainder instead of splitting it", async () => {
     const path = tempPath()
     const first = record("a")
     const second = record("bb")
@@ -84,7 +94,7 @@ describe("RollingLogWriter.writeRecord", () => {
     const log = new RollingLogWriter(path, { maxBytes, backups: 2 })
     expect(log.writeRecord(first)).toBe(true)
     expect(log.writeRecord(second)).toBe(true)
-    log.close()
+    await log.close()
 
     expect(expectWholeRecords(`${path}.1`, prefix)).toEqual([first.trimEnd()])
     expect(expectWholeRecords(path, prefix)).toEqual([second.trimEnd()])
@@ -93,7 +103,7 @@ describe("RollingLogWriter.writeRecord", () => {
     }
   })
 
-  it("never places the rotation boundary inside a multibyte character", () => {
+  it("never places the rotation boundary inside a multibyte character", async () => {
     const path = tempPath()
     // Cyrillic payload: every character is 2 bytes, so a byte boundary that
     // is not record-aligned is very likely to land inside a code point.
@@ -101,7 +111,7 @@ describe("RollingLogWriter.writeRecord", () => {
     const maxBytes = Buffer.byteLength(records[0] ?? "") + 7
     const log = new RollingLogWriter(path, { maxBytes, backups: 12 })
     for (const line of records) expect(log.writeRecord(line)).toBe(true)
-    log.close()
+    await log.close()
 
     const kept: string[] = []
     for (const file of [path, ...Array.from({ length: 12 }, (_, i) => `${path}.${String(i + 1)}`)]) {
@@ -112,36 +122,50 @@ describe("RollingLogWriter.writeRecord", () => {
     expect(kept.sort()).toEqual(records.map((line) => line.trimEnd()).sort())
   })
 
-  it("keeps exactly-fitting records in one generation and a fresh file cannot be over-filled", () => {
+  it("keeps exactly-fitting records in one generation and a fresh file cannot be over-filled", async () => {
     const path = tempPath()
     const line = record("fit")
     const log = new RollingLogWriter(path, { maxBytes: Buffer.byteLength(line) * 2, backups: 1 })
     expect(log.writeRecord(line)).toBe(true)
     expect(log.writeRecord(line)).toBe(true)
     expect(log.writeRecord(line)).toBe(true)
-    log.close()
+    await log.close()
 
     expect(expectWholeRecords(`${path}.1`, prefix)).toHaveLength(2)
     expect(expectWholeRecords(path, prefix)).toHaveLength(1)
   })
 
-  it("refuses a record larger than the cap without touching the current generation", () => {
+  it("refuses a record larger than the cap without touching the current generation", async () => {
     const path = tempPath()
     const log = new RollingLogWriter(path, { maxBytes: 32, backups: 1 })
     expect(log.writeRecord(record("ok"))).toBe(true)
+    await log.drain()
     const before = readFileSync(path, "utf8")
     expect(log.writeRecord(record("x".repeat(64)))).toBe(false)
-    log.close()
+    await log.close()
 
     expect(readFileSync(path, "utf8")).toBe(before)
     expect(existsSync(`${path}.1`)).toBe(false)
   })
 
-  it("leaves the raw byte-filling write() unchanged", () => {
+  it("opens again on a later line after the log directory becomes available", async () => {
+    const obstacle = tempPath()
+    writeFileSync(obstacle, "not a directory")
+    const path = join(obstacle, "nested.log")
+    const log = new RollingLogWriter(path, { maxBytes: 200, backups: 1 })
+    log.write("during failure")
+    await log.drain()
+    unlinkSync(obstacle)
+    expect(log.writeRecord("later\n")).toBe(true)
+    await log.close()
+    expect(readFileSync(path, "utf8")).toBe("later\n")
+  })
+
+  it("leaves the raw byte-filling write() unchanged", async () => {
     const path = tempPath()
     const log = new RollingLogWriter(path, { maxBytes: 8, backups: 1 })
     log.write("abcdefghij")
-    log.close()
+    await log.close()
 
     expect(readFileSync(`${path}.1`, "utf8")).toBe("abcdefgh")
     expect(readFileSync(path, "utf8")).toBe("ij")

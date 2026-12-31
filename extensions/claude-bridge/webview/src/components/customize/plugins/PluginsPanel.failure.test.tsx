@@ -36,7 +36,7 @@ it('lists every installed plugin, those turned off after the rest and marked', a
   await act(async () => render(<PluginsPanel />, root))
   const tabs = root.querySelector('[aria-label="Plugin views"]')!
   expect(tabs.querySelector('[aria-pressed=true]')!.textContent).toBe('Installed')
-  const names = () => [...root.querySelectorAll('span')].map(span => span.textContent!).filter(text => /alpha|beta/i.test(text))
+  const names = () => [...root.querySelectorAll('h3')].map(span => span.textContent!).filter(text => /alpha|beta/i.test(text))
   await vi.waitFor(() => expect(names()).toEqual(['Beta', 'Gamma alpha', 'Alpha', 'Alpha two']))
   expect([...root.querySelectorAll('span')].filter(span => span.textContent === 'Disabled')).toHaveLength(2)
   const search = root.querySelector('input')!

@@ -135,7 +135,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         // reason on the tab instead of starting a session per retry.
         // So does this client, after several refused starts in a row.
         ctx.noteRefusal(refused.error, refused.retry)
-        ctx.terminateSessionWithError(refused.error, refused.awaitClosed)
+        ctx.terminateSessionWithError(refused.error, refused.awaitClosed, refused.engineRefusal)
         pickAfterEnd(ctx, refused.error)
       }
       break

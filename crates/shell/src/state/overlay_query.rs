@@ -80,6 +80,9 @@ impl RootView {
 
     /// Сброс состояния Go to Symbol.
     pub(crate) fn close_ws(&mut self) {
+        // Retire both the pending timer and any reply already on its way.
+        self.sov.ws_gen = self.sov.ws_gen.wrapping_add(1);
+        self.sov.ws_active = 0;
         self.sov.ws_input = None;
         self.sov.ws_sub = None;
         self.sov.ws_results.clear();

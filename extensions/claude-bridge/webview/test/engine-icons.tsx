@@ -20,7 +20,6 @@ import '../src/theme/components/jsonl.css'
 import '../src/theme/components/widgets.css'
 import '../src/theme/webview-overrides.css'
 import '../src/theme/kamin-bridge.css'
-import '../src/browser/shell/browser-theme.css'
 import '../src/browser/shell/workspace-shell.css'
 
 const now = new Date().toISOString()

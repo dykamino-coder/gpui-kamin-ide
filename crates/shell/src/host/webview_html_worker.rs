@@ -76,11 +76,11 @@ impl Queue {
         }
     }
 
-    pub(super) fn shutdown(&self) {
-        self.shutdown_with_timeout(Duration::from_secs(5));
+    pub(super) fn shutdown(&self) -> bool {
+        self.shutdown_with_timeout(Duration::from_secs(5))
     }
 
-    fn shutdown_with_timeout(&self, timeout: Duration) {
+    fn shutdown_with_timeout(&self, timeout: Duration) -> bool {
         // Приём и закрытие сериализованы: уже принятое задание попадёт в drain.
         let mut pending = self.pending.lock().unwrap();
         if !self.stopping.swap(true, Ordering::AcqRel) {
@@ -96,14 +96,16 @@ impl Queue {
                     "[wv:html-flush-timeout] worker detached; pending form state may not be saved"
                         .into(),
                 );
-                return;
+                return false;
             }
             if thread.join().is_err() {
                 crate::web::startup_log(
                     "[wv:html-worker-panicked] pending form state not flushed".to_owned(),
                 );
+                return false;
             }
         }
+        self.pending.lock().unwrap().is_empty()
     }
 }
 

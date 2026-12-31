@@ -1,10 +1,7 @@
 import { useRef, useCallback, useEffect } from 'preact/hooks'
 import type { JsonlEntryData } from '../types/jsonl'
-import { isMainChatUserEntry } from '../lib/transcript-roles'
-import { hasCliXmlTags } from '../components/jsonl-viewer/cli-xml'
-import { isSyntheticUserText } from '@kamin/bridge-client/chat-view'
-
-const LIMIT = 100
+import { inputPrompts, PROMPT_LIMIT as LIMIT } from '@kamin/bridge-client/transcript'
+import { earlierPrompts } from '../signals/tab-load'
 
 /**
  * Input history navigation (like shell history with arrow up/down).
@@ -31,40 +28,9 @@ export function useInputHistory(openTabs: readonly { id: string }[]) {
   // A keypress during replay must not mark an empty tab as permanently seeded.
   const seedFromEntries = useCallback((tabId: string, entries: readonly JsonlEntryData[]) => {
     if (!entries.length || seededTabs.current.has(tabId)) return
-    const history: string[] = []
-    let count = 0
-    let commandBody = false
-    for (const entry of entries) {
-      if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) continue
-      if (entry.isMeta) {
-        // A slash command's expansion can itself be a metadata row.
-        commandBody = false
-        continue
-      }
-      const content = entry.message?.content
-      let text = ''
-      if (typeof content === 'string') text = content
-      else if (Array.isArray(content)) {
-        if (content.some(b => b.type === 'tool_result')) continue
-        for (const b of content) if (b.type === 'text' && b.text) text += (text ? '\n' : '') + b.text
-      }
-      const clean = text.trim()
-      if (!clean || !isMainChatUserEntry(entry)) continue
-      if (clean.includes('<local-command-caveat>') && !clean.includes('<command-name>')) continue
-      if (commandBody) { commandBody = false; continue }
-      if (/<command-name>/i.test(clean)) { commandBody = true; continue }
-      if (hasCliXmlTags(clean) || isSyntheticUserText(clean) || /<file-history-snapshot[\s>]/i.test(clean) ||
-        clean.startsWith('[Request interrupted') || clean.startsWith('Unknown command:') ||
-        clean.startsWith('Base directory for this skill:')) continue
-      // Keep literal HTML, generics and comparisons intact. Bound temporary
-      // storage even when the transcript contains thousands of prompts.
-      if (count && history[(count - 1) % LIMIT] === clean) continue
-      history[count++ % LIMIT] = clean
-    }
-    if (!count) return
+    const { texts: ordered } = inputPrompts(entries, earlierPrompts.get(tabId))
+    if (!ordered.length) return
     seededTabs.current.add(tabId)
-    const head = count > LIMIT ? count % LIMIT : 0
-    const ordered = head ? history.slice(head).concat(history.slice(0, head)) : history
     const sent = historyMap.current.get(tabId) ?? []
     // The transcript may already contain some or all local sends.
     let overlap = Math.min(ordered.length, sent.length)

@@ -56,7 +56,7 @@ it('releases the effort control on reconnect when the switch reply was lost', ()
   expect(frames.at(-1)).toMatchObject({ type: 'session:change-effort', effort: 'high' })
 })
 
-it('retains an offline engine when the first create gets no reply, but drops it on fallback', async () => {
+it('retains an offline pick after both a missing reply and a server substitution', async () => {
   const { m, internal, socket, frames } = manager({ engine: 'claude', effort: 'high' })
   internal.session.identity.conversationId = null
   m.changeModel('selected', 'codex')
@@ -66,9 +66,13 @@ it('retains an offline engine when the first create gets no reply, but drops it 
   expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine: 'codex', model: 'selected' })
   expect(frames.at(-1)).not.toHaveProperty('effort')
   internal.session.dispatchMessage(ready)
+  expect(frames.at(-1)).toEqual({ type: 'session:end' })
+  expect(m.getState().status).toBe('error')
+  expect(m.canSubmit()).toBe(false)
+  internal.session.link.adopt(socket)
   await internal.session.start.begin(socket)
-  expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine: 'claude' })
-  expect(frames.at(-1)).not.toHaveProperty('model')
+  expect(frames.at(-1)).toMatchObject({ type: 'session:create', engine: 'codex', model: 'selected' })
+  expect(frames.at(-1)).not.toHaveProperty('effort')
 })
 
 it('does not mistake the original CLI finishing startup for a switch rejection', () => {

@@ -1,7 +1,8 @@
 //! Настоящие события GPUI: Root пропускает Enter к кнопке, и состояния кнопок.
 use super::*;
 use crate::actions::PressEnter;
-use crate::ui::{dialog_controls::*, focus_ring::*};
+use crate::ui::focus_ring::*;
+use crate::ui::popover::button::{Kind, button};
 use gpui::{
     Context, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, ParentElement, Render,
     Styled, TestAppContext, VisualTestContext, div,
@@ -22,6 +23,8 @@ impl Render for Buttons {
         let root = self.root.clone();
         div()
             .size_full()
+            .flex()
+            .flex_col()
             .key_context("Root")
             .on_action(move |_: &PressEnter, _, cx| {
                 root.set(root.get() + 1);
@@ -29,19 +32,25 @@ impl Render for Buttons {
             })
             .child(
                 div()
+                    .self_start()
                     .debug_selector(|| "button".to_string())
-                    .child(dialog_button_bg(
+                    .child(button(
                         "tested-button",
                         "Action",
-                        gpui::red().into(),
-                        gpui::blue().into(),
-                        gpui::white().into(),
+                        Kind::Main,
                         self.disabled,
-                        crate::colors::rgba(p.accent_primary),
+                        p,
                         move |_, _| calls.set(calls.get() + 1),
                     )),
             )
-            .child(dialog_button("next-button", "Next", p, |_, _| {}))
+            .child(button(
+                "next-button",
+                "Next",
+                Kind::Quiet,
+                false,
+                p,
+                |_, _| {},
+            ))
     }
 }
 
@@ -127,19 +136,25 @@ fn disabled_hover_does_not_paint_feedback(cx: &mut TestAppContext) {
 fn assert_hover_feedback(cx: &mut TestAppContext, disabled: bool) {
     let (_, _, cx) = fixture(cx, disabled);
     let bounds = cx.debug_bounds("button").unwrap();
-    cx.simulate_event(gpui::MouseMoveEvent {
-        position: bounds.center(),
-        ..Default::default()
-    });
-    draw(cx);
-    cx.update(|window, _| {
-        let blue = gpui::blue();
-        let hovered = window
-            .painted_quads()
-            .iter()
-            .any(|quad| quad.background.as_solid() == Some(blue));
-        assert_eq!(hovered, !disabled, "disabled={disabled}");
-    });
+    let grounds = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.update(|window, _| {
+            (window.painted_quads().iter())
+                .map(|quad| quad.background.as_solid())
+                .collect::<Vec<_>>()
+        })
+    };
+    let point_at = |cx: &mut VisualTestContext, position| {
+        cx.simulate_event(gpui::MouseMoveEvent {
+            position,
+            ..Default::default()
+        });
+    };
+    // The pointer of a new window stands at its corner, where the button is.
+    point_at(cx, bounds.bottom_right() * 4.0);
+    let before = grounds(cx);
+    point_at(cx, bounds.center());
+    assert_eq!(grounds(cx) != before, !disabled, "disabled={disabled}");
 }
 
 #[gpui::test]
@@ -153,25 +168,22 @@ fn live_review_dialog_buttons_share_vertical_metrics(cx: &mut TestAppContext) {
             div()
                 .flex()
                 .items_start()
-                .child(
-                    div()
-                        .debug_selector(|| "secondary".into())
-                        .child(dialog_button("secondary-control", "Cancel", p, |_, _| {})),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "primary".into())
-                        .child(dialog_button_bg(
-                            "primary-control",
-                            "Discard",
-                            gpui::red().into(),
-                            gpui::blue().into(),
-                            gpui::white().into(),
-                            false,
-                            crate::colors::rgba(p.accent_primary),
-                            |_, _| {},
-                        )),
-                )
+                .child(div().debug_selector(|| "secondary".into()).child(button(
+                    "secondary-control",
+                    "Cancel",
+                    Kind::Quiet,
+                    false,
+                    p,
+                    |_, _| {},
+                )))
+                .child(div().debug_selector(|| "primary".into()).child(button(
+                    "primary-control",
+                    "Discard",
+                    Kind::Red,
+                    false,
+                    p,
+                    |_, _| {},
+                )))
         }
     }
     cx.update(crate::startup::configure);

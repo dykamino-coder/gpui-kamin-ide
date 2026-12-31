@@ -1,227 +1,89 @@
 //! Семплы выпадающих меню и чекбокс-меню.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
-use crate::ui::design_samples::COLOR_MODE;
-use crate::ui::design_samples::DEVICE_DESKTOP;
-use crate::ui::design_samples::LIGHTBULB;
-use crate::ui::design_samples::{CHECK, CHEVRON_DOWN};
-use crate::ui::ds::buttons::menu_group_label;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::ds::state::DesignAction;
-use crate::ui::focus_ring::FocusRing;
-use crate::ui::icon::codicon;
-use crate::ui::popover::placement::{Side, fit};
+use crate::ui::ds::switch::Switch;
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-/// `DropdownRow` — форма ThemeQuickToggle: триггер `.btnSecondary`
-/// (glyph + «Theme» + chevron) и абсолютное меню под ним:
-/// min-w 220, bg-mantle, r-md, shadow-dropdown, padding 4, gap 1.
+/// A button and the menu under it.
 pub fn sample_dropdown(
     open: bool,
     picked: &str,
-    // Светлая тема: у выбранного пункта отдельное состояние
-    light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
-    viewport: [f32; 2],
 ) -> AnyElement {
-    let items: [(
-        &'static str,
-        &'static str,
-        &'static str,
-        Option<&'static str>,
-    ); 3] = [
-        ("dark", COLOR_MODE, "Dark", Some("default")),
-        ("light", LIGHTBULB, "Light", None),
-        ("system", DEVICE_DESKTOP, "System", None),
-    ];
-    let tx_t = tx.clone();
-    let trigger = ds_btn(DsBtn::Secondary, "ds-dropdown-trigger", "", p)
+    const TRIGGER: &str = "ds-dropdown-trigger";
+    let toggle = tx.clone();
+    let icon = |name| crate::ui::icon::ui_icon(name, 16.0).text_color(rgba(p.text_primary));
+    let trigger = ds_btn(DsBtn::Secondary, TRIGGER, "", p)
         .relative()
-        .child(crate::probe::registry::probe_area("ds-dropdown-trigger"))
+        .child(crate::probe::registry::probe_area(TRIGGER))
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
-        .child(codicon(COLOR_MODE, m::FS_MD))
+        .child(icon("contrast"))
         .child("Theme")
-        .child(codicon(CHEVRON_DOWN, m::FS_MD))
+        .child(icon("chevron-down"))
         .on_press(move |_, _| {
-            let _ = tx_t.try_send(ShellEvent::Cz(CzEvent::DesignSample(
-                DesignAction::ToggleDropdown,
-            )));
+            let action = CzEvent::DesignSample(DesignAction::ToggleDropdown);
+            let _ = toggle.try_send(ShellEvent::Cz(action));
         });
-
-    let mut anchor = div().relative().flex().child(trigger);
-    if open {
-        let bounds =
-            crate::probe::registry::bounds_of("ds-dropdown-trigger").unwrap_or([0., 0., 30., 30.]);
-        let frame = fit(bounds, [220., 150.], viewport, Side::Below, m::SPACE_1);
-        let mut menu = div()
-            .id("ds-dropdown-menu")
-            .map(|d| frame.apply(d, [0., 0.]))
-            .flex()
-            .flex_col()
-            .gap(px(1.0))
-            .p(px(m::SPACE_1))
-            .rounded(px(m::RADIUS_MD))
-            .bg(rgba(p.bg_mantle))
-            .shadow(crate::ui::shadows::dropdown())
-            .child(menu_group_label("Built-in", p));
-        for (id, glyph, label, hint) in items {
-            let is_picked = picked == id;
-            let tx_i = tx.clone();
-            let hover_bg = tint(rgba(p.bg_surface), 0.6);
-            let mut item = div()
-                .id(id)
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(m::SPACE_2))
-                .w_full()
-                .px(px(m::SPACE_3))
-                .py(px(m::SPACE_2))
-                .rounded(px(m::RADIUS_SM))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_primary))
-                .cursor_pointer()
-                // `.dropdownItem` кегль кодикона НЕ переопределяет → база
-                // `.codicon { font-size: 16px }` (skeleton.css), не 13
-                .child(codicon(glyph, 16.0))
-                .child(div().flex_1().child(label));
-            if let Some(h) = hint {
-                // `[data-theme=light] .dropdownItemPicked .dropdownItemHint`
-                // — hint выбранного тоже перекрашивается
-                let hint_color = if is_picked && light {
-                    rgba(p.accent_action_fg)
-                } else {
-                    rgba(p.text_muted)
-                };
-                item = item.child(
-                    div()
-                        .font_family(crate::ui::design_panel::MONO)
-                        .text_size(px(m::FS_XS))
-                        .text_color(hint_color)
-                        .child(h),
-                );
-            }
-            if is_picked && light {
-                // `[data-theme=light] .dropdownItemPicked` — сплошная заливка
-                // accent, а текст, глиф, hint и галка перекрашены в
-                // accent-action-fg; вес 600
-                item = item
-                    .bg(rgba(p.accent_primary))
-                    .text_color(rgba(p.accent_action_fg))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(codicon(CHECK, 16.0));
-            } else if is_picked {
-                item = item
-                    .bg(tint(rgba(p.accent_primary), 0.12))
-                    .text_color(rgba(p.accent_primary))
-                    .child(codicon(CHECK, 16.0));
-            }
-            // `.dropdownItem:hover` (0,2,0) перебивает `.dropdownItemPicked`
-            // (0,1,0) — ховер работает и на выбранном пункте
-            // `.dropdownItem:hover` (0,2,0) бьёт `.dropdownItemPicked`
-            // (0,1,0) — тёмный выбранный пункт на ховере серый. Но
-            // `[data-theme=light] .dropdownItemPicked` (`:356-360`) — тоже
-            // (0,2,0) и объявлен ПОЗЖЕ, значит в светлой теме выбранный
-            // пункт под курсором ОСТАЁТСЯ accent-заливкой
-            // (иначе подпись выцветала на сером фоне)
-            if !(is_picked && light) {
-                item = item.hover(move |s| s.bg(hover_bg));
-            }
-            let ev_id = id.to_string();
-            let item = item.on_press(move |_, _| {
-                let _ = tx_i.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Pick(
-                    ev_id.clone(),
-                ))));
-            });
-            // Пункты меню оригинала — `<button>`, значит таб-стопы с
-            // `button:focus-visible` (`theme/global.css:38-43`)
-            menu = menu.child(crate::ui::focus_ring::focusable(
-                item,
-                id,
-                m::RADIUS_SM,
-                rgba(p.accent_primary),
-            ));
-        }
-        // `z-index: var(--z-dropdown)` — в gpui порядок отрисовки задаётся
-        // deferred-приоритетом, иначе следующие блоки семплов рисуются ПОВЕРХ
-        anchor = anchor.child(crate::ui::overlay_cover::window_overlay(menu, 60));
+    let anchor = div().relative().flex().child(trigger);
+    if !open {
+        return anchor.into_any_element();
     }
-    anchor.into_any_element()
+    let list = Menu::new("ds-dropdown-menu");
+    let mut rows = vec![list.heading("Built-in").into_any_element()];
+    for (id, icon, label) in [
+        ("dark", "moon", "Dark"),
+        ("light", "sun", "Light"),
+        ("system", "contrast", "System"),
+    ] {
+        let tx = tx.clone();
+        let row = list.item(id, label).icon(icon).checked(picked == id);
+        rows.push(row.press(move |_, _| {
+            let action = CzEvent::DesignSample(DesignAction::Pick(id.to_string()));
+            let _ = tx.try_send(ShellEvent::Cz(action));
+        }));
+    }
+    let sheet = list.sheet(Place::below(TRIGGER, [0., 0., 30., 30.]), 220.0, rows);
+    anchor
+        .child(crate::ui::overlay_cover::window_overlay(sheet, 60))
+        .into_any_element()
 }
-/// `CheckboxDropdownRow` — рецепт LayoutToggles: статично встроенное меню
-/// (position static, без тени), клик по пункту НЕ закрывает меню.
-pub fn sample_checkbox_dropdown(
-    checks: [bool; 3],
-    tx: &Sender<ShellEvent>,
-    p: &Palette,
-) -> AnyElement {
-    let labels = ["Option A", "Option B", "Option C"];
-    let mut menu = div()
-        .min_w(px(220.0))
-        .flex()
-        .flex_col()
-        .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .child(menu_group_label("Sample", p));
-    for (i, label) in labels.iter().enumerate() {
-        let on = checks[i];
-        let tx_i = tx.clone();
-        let hover_bg = tint(rgba(p.text_primary), 0.1);
-        // `.check` 16×16, r 3, рамка bg-overlay; включённый — заливка accent
-        let mut check = div()
-            .w(px(16.0))
-            .h(px(16.0))
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .rounded(px(3.0))
-            .border_1()
-            .border_color(rgba(p.bg_overlay));
-        if on {
-            check = check
-                .bg(rgba(p.accent_primary))
-                .border_color(rgba(p.accent_primary))
-                .text_color(rgba(p.accent_action_fg))
-                .child(codicon(CHECK, m::FS_SM));
+
+/// A menu whose rows are switches: a press changes one and the menu stays.
+pub fn sample_checkbox_dropdown(checks: [bool; 3], tx: &Sender<ShellEvent>) -> AnyElement {
+    let list = Menu::new("ds-switches");
+    let rows = ["Option A", "Option B", "Option C"].into_iter().zip(checks);
+    let rows = rows.enumerate().map(|(i, (label, on))| {
+        let tx = tx.clone();
+        Switch {
+            id: label,
+            on,
+            disabled: false,
         }
-        menu = menu.child(
-            div()
-                .id(*label)
-                .focus_ring(label, 4.0, rgba(p.accent_primary))
-                .flex()
-                .items_center()
-                .gap(px(m::SPACE_2))
-                .w_full()
-                .px(px(m::SPACE_3))
-                .py(px(m::SPACE_2))
-                .rounded(px(m::RADIUS_SM))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_primary))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .child(check)
-                .child(div().flex_1().child(*label))
-                .on_press(move |_, _| {
-                    let _ = tx_i.try_send(ShellEvent::Cz(CzEvent::DesignSample(
-                        DesignAction::ToggleCheck(i),
-                    )));
-                }),
-        );
-    }
-    menu.into_any_element()
+        .menu(list.item(label, label), list.p, move |_, _| {
+            let action = CzEvent::DesignSample(DesignAction::ToggleCheck(i));
+            let _ = tx.try_send(ShellEvent::Cz(action));
+        })
+    });
+    div()
+        .w(px(230.0))
+        .rounded(px(16.0))
+        .border_1()
+        .border_color(rgba(list.p.line))
+        .text_size(px(m::FS_LINE))
+        .child(list.list(None, rows))
+        .into_any_element()
 }

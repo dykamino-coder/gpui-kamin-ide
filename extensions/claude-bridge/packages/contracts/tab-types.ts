@@ -1,3 +1,4 @@
+import type { FilePanelSelection } from './file-panel-state.js'
 import type { PermissionState } from '@kamin/bridge-client/protocol'
 import type { ConnectionState } from './connection-types.js'
 import type { ConnectionRefusal } from './connection-types.js'
@@ -9,9 +10,12 @@ import type { ConnectionConfig } from './connection-types.js'
 export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dontAsk' | 'bypassPermissions'
 
 export interface TabInfo extends PermissionState {
+  /** Session in the program's strip, independent of the tab and CLI session. */
+  nativeSessionId?: string
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
-  /** The chat waits for the person (a question, a plan, a permission), who does not see it. */
+  manuallyDisconnected?: boolean
+  /** The chat waits for the person (a question, a plan, a permission), including on screen. */
   asks?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
@@ -25,7 +29,10 @@ export interface TabInfo extends PermissionState {
   folderName: string // basename(cwd) for grouping
   createdAt: string // ISO timestamp
   status: ConnectionState['status']
+  /** Its own from the moment the chat is opened: another after a close or a restart. */
   connectionAuthority: string
+  /** A digest of the address and token the chat runs under. */
+  account?: string
   connectionAuthorityGeneration: number
   connectionAuthoritySequence: number
   connectionRevision: number
@@ -37,9 +44,11 @@ export interface TabInfo extends PermissionState {
    *  pending reconnect (see ConnectionStatusBadge). */
   nextRetryAt?: number
   retryAttempt?: number
+  engineRefusal?: ConnectionState['engineRefusal']
   transportFailure?: ConnectionState['transportFailure']
   refusal?: ConnectionRefusal
   workspaceSyncFailed?: boolean
+  workspaceSyncWait?: string
   effort?: string // current effort level (high, low, medium, default)
   model?: string // current model (opus, sonnet, haiku)
   /** The chat's agent (absent from older hosts → Claude). */
@@ -47,16 +56,19 @@ export interface TabInfo extends PermissionState {
   /** The person picked this engine, and the chat has not moved to it yet. */
   goesTo?: { engine: AgentEngine; model?: string }
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
+  name?: string // the chat's tab in the program, for the page that shows only this chat
   conversationId?: string // CLI conversation UUID (for resume dedup)
   /** Older ids the server has explicitly continued in this open chat. */
   chatKey?: string
   continuedFrom?: string[]
   sessionId?: string // server-side PTY session ID
   settingsDir?: string // server-side settings directory path
+  color?: string
   pinned?: boolean // user-pinned tab (persisted per-token)
 }
 
 export interface PersistedTabState {
+  color?: string
   engine?: AgentEngine
   id: string
   title: string
@@ -103,7 +115,14 @@ export interface LayoutState {
 }
 
 /** A page's start in one reply: the reads that gate its first screen. */
+/** What the page of one chat is for, also before the chat has a tab. `front`:
+ *  it is the chat the program is in. */
+export interface OnePage { name: string; front: boolean }
+
 export interface StartState {
+  one?: OnePage
+  /** Снимок для первого кадра Zen, до чтения истории и следующих событий. */
+  editor?: { tabId: string; selection: FilePanelSelection | null }
   layout?: LayoutState
   config: ConnectionConfig
   tabs: TabInfo[]

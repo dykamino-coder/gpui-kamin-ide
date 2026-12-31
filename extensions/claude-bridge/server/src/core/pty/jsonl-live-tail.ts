@@ -4,6 +4,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { noteAppended } from '../engine/transcript-digest'
 import { watchActivity, type ActivityWatch } from '../utils/file-activity'
 import { registeredTimers } from '../utils/registered-timers'
+import { fingerprintTranscript } from './jsonl-fingerprint'
 import { TranscriptTail } from './jsonl-tail'
 import type { LiveSegmentIndex } from './live-segment-index'
 import type { TranscriptOutput } from './transcript-output'
@@ -191,6 +192,11 @@ export class LiveTail {
     if (at.paged) await this.index.extend(entries, spans, passStart, endPos)
     if (!live()) return
 
+    // A transcript opened empty had no page to fingerprint. Its first live
+    // records must give the next watcher the same continuation as a page.
+    const first = at.paged && !at.pagedEnd?.pos ? await fingerprintTranscript(filePath) : null
+    if (!live()) return
+
     // Deliver BEFORE advancing the offset: if the socket cannot take the
     // frame, wait for it to drain (no re-read, no re-serialise); the offset
     // only moves past entries the client actually got, so a slow client can
@@ -201,6 +207,7 @@ export class LiveTail {
     if (!live()) return
     at.lastOffset = Math.max(at.lastOffset, endPos)
     this.behind = truncated
+    if (first) at.pagedEnd = { head: first.head, pos: at.lastOffset }
     let sawBoundary = false
     for (const parsed of entries) {
       if (parsed.type === 'user') this.host.userEntry?.(parsed)

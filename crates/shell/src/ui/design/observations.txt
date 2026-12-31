@@ -1,0 +1,19 @@
+# action | instruction | first on GPU and WARP | cost compared with releases | linked raw action names | additional evidence
+Tools menu|Move to the button and open it immediately|||9.05× GPU|2.67× CPU|Release · Open tools menu|This run measured cost only. The separate timing test starts after hovering on the button.
+Tools menu after hover|Open after hovering for 320 ms|104|61.0|3.58× GPU|1.76× CPU||GPU · 0858dcfc04dd · 5 accepted, 5 excluded · first 104 ms · 97 ms total · 8 frames · gap 15 ms · 0 at rest · WARP · 0858dcfc04dd · 4 accepted, 5 excluded · first 61.0 ms · 0.0 ms total · 1.0 frames · gap 0.0 ms · 0 at rest · GPU · 6 pairs, 1 excluded · CPU ×1.08 (0.57–2.20) · GPU ×3.58 (3.26–4.85) · WARP · 4 pairs, 0 excluded · CPU ×1.76 (1.47–2.00)
+Refresh hint|After the reading delay of 500 ms|92|152.0||||GPU · 0858dcfc04dd · 5 accepted, 5 excluded · first 92 ms · 92 ms total · 7 frames · gap 33 ms · 0 at rest · WARP · 0858dcfc04dd · 4 accepted, 5 excluded · first 152.0 ms · 0.0 ms total · 1.0 frames · gap 0.0 ms · 0 at rest
+Chat row|Move to the next chat|28|28.5|2.83× GPU|2.99× CPU|Glide with row actions · GPU;Glide with row actions · WARP;Release · Row with actions|
+Chat tab|Leave the selected tab|29|27|1.73× GPU|2.79× CPU|Hover from selection · GPU;Hover from selection · WARP;Release · Chat tabs with tooltip|
+Command window|Open the command palette|47.5||2.29× CPU||Open command window · GPU;Release · Open command window|
+Typing|Type four letters|29|28|1× CPU|1.33× CPU|Edit four letters · GPU;Edit four letters · WARP;Release · Edit four letters|
+Refresh button|Hover in Explorer and wait for the hint|34|41.5|1.03× GPU|2.17× CPU||GPU · 0858dcfc04dd · 5 accepted, 5 excluded · first 34 ms · 0 ms total · 1 frames · gap 0 ms · 0 at rest · WARP · 0858dcfc04dd · 4 accepted, 5 excluded · first 41.5 ms · 0.0 ms total · 1.0 frames · gap 0.0 ms · 0 at rest · GPU · 6 pairs, 1 excluded · CPU ×0.86 (0.64–1.64) · GPU ×1.03 (0.62–1.44) · WARP · 4 pairs, 0 excluded · CPU ×2.17 (0.67–2.20)
+Primary button|Move the pointer over the control|17|19||||GPU · 0858dcfc04dd · 3 of 10 used · 3 at full clock · first 17 ms · 1 frame · CPU 31.25 ms · GPU 0.986 ms · 0 at rest · WARP · 0858dcfc04dd · 3 of 4 used · 0 at full clock · first 19 ms · 1 frame · CPU 31.25 ms · 0 at rest
+Secondary button|Move the pointer over the control|15|27||||GPU · 0858dcfc04dd · 3 of 11 used · 3 at full clock · first 15 ms · 1 frame · CPU 15.62 ms · GPU 1.536 ms · 0 at rest · WARP · 0858dcfc04dd · 3 of 4 used · 0 at full clock · first 27 ms · 1 frame · CPU 46.88 ms · 0 at rest
+Destructive button|Move the pointer over the control|25|23.5||||GPU · 0858dcfc04dd · 9 of 11 used · 1 at full clock · first 25 ms · 1 frame · CPU 31.25 ms · GPU 0.669 ms · 0 at rest · WARP · 0858dcfc04dd · 4 of 4 used · 0 at full clock · first 23.5 ms · 1 frame · CPU 15.62 ms · 0 at rest
+Quiet button|Move the pointer over the control|31.0|22.0||||GPU · 0858dcfc04dd · 4 of 11 used · 4 at full clock · first 31.0 ms · 1 frame · CPU 31.25 ms · GPU 1.538 ms · 0 at rest · WARP · 0858dcfc04dd · 4 of 4 used · 0 at full clock · first 22.0 ms · 1 frame · CPU 46.88 ms · 0 at rest
+Dropdown|Move the pointer over the control|19|27.0||||GPU · 0858dcfc04dd · 7 of 7 used · 0 at full clock · first 19 ms · 1 frame · CPU 31.25 ms · GPU 0.622 ms · 0 at rest · WARP · 0858dcfc04dd · 4 of 4 used · 0 at full clock · first 27.0 ms · 1 frame · CPU 15.62 ms · 0 at rest
+Join panels|Choose Joined in Style|30.5|49|||Join panels|
+Float panels|Choose Islands in Style|40|32|||Float panels|
+Appearance window|Open Style|49|36|||Appearance window|
+Start rename|Edit a chat name|57|64|||Start rename|
+Overflow menu|See hidden tabs|49|29|||Overflow menu|

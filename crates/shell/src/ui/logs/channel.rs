@@ -1,4 +1,4 @@
-//! Правая колонка панели Logs: содержимое выбранного канала.
+//! What the shown output channel says.
 
 use crate::colors::rgba;
 use crate::events::CzEvent;
@@ -32,7 +32,6 @@ pub(crate) fn channel_body(
         let has_buffer = !c.buffer.is_empty();
         let copy_text = c.buffer.clone();
         right = right.child(
-            // .toolbar: search flex-1 + Copy + Clear (26×26)
             div()
                 .flex()
                 .items_center()
@@ -44,7 +43,7 @@ pub(crate) fn channel_body(
                 })
                 .child(tool_btn(
                     "log-copy",
-                    "\u{ebcc}", // codicon-copy
+                    "copy",
                     "Copy entire buffer",
                     has_buffer,
                     p,
@@ -56,7 +55,7 @@ pub(crate) fn channel_body(
                 ))
                 .child(tool_btn(
                     "log-clear",
-                    "\u{eabf}", // codicon-clear-all
+                    "list-x",
                     "Clear channel",
                     has_buffer,
                     p,
@@ -66,8 +65,6 @@ pub(crate) fn channel_body(
                     },
                 )),
         );
-        // .body: bg-base + border bg-surface, mono fs-xs, pre-wrap
-        // (хвост 400 строк — рендер безопасен)
         let mut body = div()
             .id("log-buffer")
             .flex()
@@ -75,14 +72,14 @@ pub(crate) fn channel_body(
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scrollbar_with(scroll)
-            .p(px(m::SPACE_3))
-            .rounded(px(m::RADIUS_SM))
-            .bg(rgba(p.bg_base))
+            .p(px(m::SPACE_4))
+            .rounded(px(m::RADIUS_MD))
+            .bg(rgba(p.bg_sidebar))
             .border_1()
-            .border_color(rgba(p.bg_surface))
-            .font_family("JetBrains Mono")
+            .border_color(rgba(p.line))
+            .font_family(crate::ui::design_panel::MONO)
             .text_size(px(m::FS_XS))
-            .line_height(px(m::FS_XS * 1.3))
+            .line_height(px(m::FS_XS * 1.5))
             .text_color(rgba(p.text_primary));
         let ftext = filter.as_ref().map(|(_, f)| f.as_str()).unwrap_or("");
         // From the end: a frame does not read the whole buffer for its last lines.
@@ -91,17 +88,11 @@ pub(crate) fn channel_body(
             .take(MAX_LINES)
             .collect();
         lines.reverse();
-        // Пустой буфер оригинал НЕ подписывает — `<pre>` просто пуст
-        // (`LogsPanel.tsx:96`); подставной текст был отсебятиной
         for line in lines {
-            // `white-space: pre-wrap; word-break: break-word`
-            // (`LogsPanel.module.css:109-110`): длинная строка ПЕРЕНОСИТСЯ, а
-            // не уезжает в горизонтальный скролл. По умолчанию gpui не
-            // переносит — включаем явно
+            // A long line wraps.
             body = body.child(div().w_full().child(SharedString::from(line.to_string())));
         }
-        // `stickToBottom` (`LogsPanel.tsx:51-70`): пока пользователь у дна
-        // (зазор ≤ 6 px), прирост буфера тянет вьюпорт вниз
+        // Who reads the end keeps seeing the end.
         const SCROLL_BOTTOM_SLACK_PX: f32 = 6.0;
         let off = f32::from(scroll.offset().y);
         let max = f32::from(scroll.max_offset().y);
@@ -109,24 +100,6 @@ pub(crate) fn channel_body(
             scroll.scroll_to_bottom();
         }
         right = right.child(body);
-    } else {
-        // Оригинал (`LogsPanel.tsx:98-134`) при отсутствии активного канала
-        // рисует ТОТ ЖЕ тулбар с disabled-кнопками и ПУСТОЙ `<pre>`, а не
-        // подпись по центру — «Select a channel» было отсебятиной
-        right = right.child(
-            div()
-                .flex_1()
-                .min_h(px(0.))
-                .p(px(m::SPACE_3))
-                .rounded(px(m::RADIUS_SM))
-                .bg(rgba(p.bg_base))
-                .border_1()
-                .border_color(rgba(p.bg_surface))
-                .font_family(crate::ui::design_panel::MONO)
-                .text_size(px(m::FS_XS))
-                .line_height(px(m::FS_XS * 1.3)),
-        );
     }
-
     right
 }

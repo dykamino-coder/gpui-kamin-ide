@@ -43,6 +43,13 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
     assert!(super::webview_state::receive(
         &serde_json::json!({"__view":view,"document":document,"sequence":1,"state":"offline"})
     ));
+    // The page of a closed chat: the host refuses it and nobody names it again.
+    let closed = "host-audit-closed-page";
+    super::webview_state::bind_project(closed, "audit-owner", serde_json::json!("project-A"));
+    let its_document = super::webview_state::document(closed).unwrap();
+    assert!(super::webview_state::receive(
+        &serde_json::json!({"__view":closed,"document":its_document,"sequence":1,"state":"closed"})
+    ));
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
     let (socket_tx, socket_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
@@ -79,6 +86,14 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
                 && params.first().and_then(Value::as_str) == Some(view);
             if is_state {
                 persisted += 1;
+                if persisted == 2 {
+                    // Resolved while the refusal is on its way: it is asked again.
+                    super::webview_state::bind_project(
+                        view,
+                        "audit-owner",
+                        serde_json::json!("project-A"),
+                    );
+                }
                 if persisted == 3 {
                     super::webview_state::receive(
                         &serde_json::json!({"__view":view,"document":document,"sequence":2,"state":"newer-than-ack"}),
@@ -172,6 +187,14 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
         &serde_json::json!({"__view":view,"document":document,"sequence":3,"state":"late A"})
     ));
     super::webview_state::forget(view);
+    super::webview_state::forget(closed);
+    let asked = |id: &str| {
+        let of = |(m, p): &&(String, Vec<Value>)| {
+            m == "kamin:webview:persistState" && p.first().and_then(Value::as_str) == Some(id)
+        };
+        requests.iter().filter(of).count()
+    };
+    assert_eq!(asked(closed), 1, "a refused page is asked for once");
     for method in ["kamin:sessions:list", "kamin:workspace:get"] {
         assert!(
             requests.iter().any(|(m, _)| m == method),

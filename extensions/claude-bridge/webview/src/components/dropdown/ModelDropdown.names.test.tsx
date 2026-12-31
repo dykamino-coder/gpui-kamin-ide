@@ -65,7 +65,7 @@ function trigger(engine: 'claude' | 'codex' | 'antigravity', model: string): { l
     if (!n || typeof n !== 'object') return
     const v = n as VNode<any>
     const own = KNOWN_ENGINES.find(info => info.id === engine)!.name
-    if (typeof v.type === 'function' && (v.type as { name?: string }).name === 'EngineRow' && v.props.name === own) row = v.props.current
+    if (typeof v.type === 'function' && (v.type as { name?: string }).name === 'SubmenuRow' && v.props.name === own) row = v.props.current
     walk(v.props?.children)
   }
   walk(node.props.children)

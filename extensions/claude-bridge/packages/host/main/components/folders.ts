@@ -2,6 +2,7 @@
 // exist holds none; one that cannot be read is an error, never an empty list.
 import fs from 'node:fs'
 import path from 'node:path'
+import { mayHaveIcon } from '../catalog-icons/local'
 
 export async function presentOr<T>(read: Promise<T>, missing: T): Promise<T> {
   try {
@@ -36,11 +37,13 @@ export async function markdownFiles(dir: string): Promise<string[]> {
 }
 
 /** Every `SKILL.md` below a folder. */
-export async function skillFilesBelow(dir: string): Promise<string[]> {
+export async function skillFilesBelow(dir: string, artwork?: Set<string>): Promise<string[]> {
+  const entries = await entriesOf(dir)
+  if (artwork && mayHaveIcon(entries)) artwork.add(dir)
   const nested = await Promise.all(
-    (await entriesOf(dir)).map((entry) => {
+    entries.map((entry) => {
       const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) return skillFilesBelow(full)
+      if (entry.isDirectory()) return skillFilesBelow(full, artwork)
       return entry.isFile() && isSkillFile(full) ? [full] : []
     }),
   )
@@ -50,7 +53,7 @@ export async function skillFilesBelow(dir: string): Promise<string[]> {
 export const isSkillFile = (file: string): boolean => path.basename(file).toLowerCase() === 'skill.md'
 
 /** The skills of a person or a project: one folder each, often a link to it. */
-export async function skillFolders(dir: string): Promise<string[]> {
+export async function skillFolders(dir: string, artwork?: Set<string>): Promise<string[]> {
   const files = await Promise.all(
     (await entriesOf(dir)).map(async (folder) => {
       if (!folder.isDirectory() && !folder.isSymbolicLink()) return []
@@ -59,6 +62,7 @@ export async function skillFolders(dir: string): Promise<string[]> {
         if (folder.isSymbolicLink()) return []
         throw error
       })
+      if (artwork && mayHaveIcon(inside)) artwork.add(path.join(dir, folder.name))
       const file = inside.find((entry) => !entry.isDirectory() && isSkillFile(entry.name))
       return file ? [path.join(dir, folder.name, file.name)] : []
     }),

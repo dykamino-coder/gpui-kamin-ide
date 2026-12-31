@@ -17,13 +17,17 @@ mod corner_clip;
 mod ellipse;
 mod ellipse_large;
 mod groups;
+// KaminIDE patch: a moving quad painted without a group image.
+mod lone_quad;
 // KaminIDE patch: a scroll step drawn as the canvas moved; path batches in a rectangle.
 mod moved;
 mod paths;
 // KaminIDE patch: a colour sprite reads the same pixels at any atlas place.
+mod keyed;
 mod sprites;
 // KaminIDE patch: output-merger blend series equal their formulas.
 mod tiles;
+mod washed;
 
 const W: u32 = 256;
 const H: u32 = 192;

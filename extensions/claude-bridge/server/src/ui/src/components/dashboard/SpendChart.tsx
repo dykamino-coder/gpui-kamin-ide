@@ -3,6 +3,8 @@
 // local day. Amounts are the server's (/api/dashboard/costs): an engine's own
 // reported figure where it sent one (agy), else its registry price table.
 
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -48,7 +50,8 @@ export function SpendChart() {
   }, [])
   const engines = dashboardEngines.value
   const filter = engineFilter.value
-  const { value: data, loading, failed } = spend.shown.value
+  const { value, loading, failed } = spend.shown.value
+  const data = loading ? null : value
   const cards = spendCards(data, engines, filter)
   const color = (id: string) => engines.find((e) => e.id === id)?.color ?? 'var(--accent-blue)'
   const name = (id: string) => engines.find((e) => e.id === id)?.displayName ?? id
@@ -75,11 +78,13 @@ export function SpendChart() {
           <i class={`fa-solid fa-sack-dollar ${chart.titleIcon}`} />
           <span class={chart.title}>Spend</span>
         </div>
-        <div class={chart.periodTabs}>
+        <div class={`${action.group} ${chart.periodTabs}`}>
+          <Strip />
           {PERIODS.map((p) => (
             <button
               key={p}
-              class={`${chart.periodTab} ${period.value === p ? chart.active : ''}`}
+              class={action.option}
+              aria-pressed={period.value === p}
               onClick={() => {
                 period.value = p
                 hoverDay.value = null
@@ -99,7 +104,7 @@ export function SpendChart() {
       )}
 
       <div class={styles.cards}>
-        {(failed ? [] : cards).map((c) => {
+        {(data ? cards : []).map((c) => {
           const engine = engines.find((e) => e.id === c.id)!
           return (
             <div
@@ -128,9 +133,10 @@ export function SpendChart() {
       </div>
 
       <div class={chart.chartArea} style={{ minHeight: 0 }} ref={wrap}>
-        {loading && !data ? (
-          <div class={chart.loading}>
+        {loading ? (
+          <div class={chart.loading} role="status">
             <i class="fa-solid fa-spinner fa-spin" />
+            Loading spend…
           </div>
         ) : failed ? (
           <LoadFailed what="the spend" retry={() => spend.ask(period.value)} />

@@ -1,4 +1,8 @@
+import { Button } from './Button'
+import { Strip } from './Strip'
 import type { JSX } from 'preact'
+import strip from '@kamin/bridge-ui/Strip.module.css'
+import styles from './PanelTabs.module.css'
 
 export interface PanelTab<T extends string> {
   key: T
@@ -9,35 +13,31 @@ export interface PanelTab<T extends string> {
 /** A compact 2–3 tab strip for a side panel (Plan, Agents): Active / Completed.
  *  Purely presentational — the parent owns the selected key and filters its own
  *  content. */
-export function PanelTabs<T extends string>({ tabs, active, onChange }: {
+export function PanelTabs<T extends string>({ tabs, active, onChange, disabled, label, wrap }: {
+  wrap?: boolean
+  disabled?: boolean
+  label: string
   tabs: PanelTab<T>[]
   active: T
   onChange: (key: T) => void
 }): JSX.Element {
   return (
-    <div role="tablist" style="display:flex;gap:4px;padding:6px 8px;flex-shrink:0;border-bottom:1px solid var(--divider-soft)">
-      {tabs.map((t) => {
-        const on = active === t.key
-        return (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            onClick={() => { onChange(t.key) }}
-            style={`display:inline-flex;align-items:center;gap:6px;padding:4px var(--panel-tab-padding, 10px);border:none;border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:600;letter-spacing:0.02em;`
-              + `background:${on ? 'color-mix(in srgb, var(--accent-primary) 14%, transparent)' : 'transparent'};`
-              + `color:${on ? 'var(--accent-primary)' : 'var(--text-secondary)'}`}
-          >
-            <span>{t.label}</span>
-            {t.count !== undefined && (
-              <span style={`font-size:var(--fs-xs);font-weight:700;padding:0 5px;border-radius:999px;`
-                + `background:${on ? 'color-mix(in srgb, var(--accent-primary) 22%, transparent)' : 'var(--tint-muted-medium)'};`
-                + `color:${on ? 'var(--accent-primary)' : 'var(--text-muted)'}`}>{t.count}</span>
-            )}
-          </button>
-        )
-      })}
+    <div role="tablist" aria-label={label} data-wrap={wrap || undefined} class={[strip.group, styles.strip].join(' ')}>
+      <Strip items='[role="tab"]' />
+      {tabs.map(t => (
+        <Button
+          key={t.key}
+          size="bare"
+          role="tab"
+          disabled={disabled}
+          class={[strip.item, styles.tab].join(' ')}
+          aria-selected={active === t.key}
+          onClick={() => { onChange(t.key) }}
+        >
+          <span>{t.label}</span>
+          {t.count !== undefined && <span class={styles.count}>{t.count}</span>}
+        </Button>
+      ))}
     </div>
   )
 }

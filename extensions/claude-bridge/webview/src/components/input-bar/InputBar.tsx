@@ -1,3 +1,5 @@
+import { DraftPreparation } from './DraftPreparation'
+import { Button } from '../ui/Button'
 import type { ComponentChildren, JSX } from 'preact'
 import { useRef, useState, useEffect, useMemo } from 'preact/hooks'
 import { hasPendingQuestion } from '../../signals/widgets'
@@ -11,12 +13,14 @@ import { tabHibernation, setTabHibernation } from '../../signals/ui'
 import { turnBusy } from '../../lib/turn-busy'
 import { jsonlEntriesByTab } from '../../signals/jsonl-store'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { returnToMessage } from '../../lib/chat-focus'
 import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
 import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
-import { PromptTextarea } from './PromptTextarea'
+import { ComposerPrompt } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
+import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
 import { KeptRefusalNotice } from './KeptRefusalNotice'
 import { sendHint, SendButton } from './SendButton'
@@ -25,7 +29,6 @@ import { AttachButton } from './AttachButton'
 import { VoiceButton } from './VoiceButton'
 import { InputControls } from './InputControls'
 import { SlashAutocomplete } from './SlashAutocomplete'
-import { ScrollDownPill } from './ScrollDownPill'
 import { ActiveFileStatusBar } from './ActiveFileStatusBar'
 import { RESUME_NOT_FOUND } from '@kamin/bridge-client/transcript'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
@@ -41,7 +44,6 @@ import { useInputDraft } from './useInputDraft'
 import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, draftSaveFailures, ownsDraft, retryDraftSave } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
-
 export function InputBar({ children }: { children?: ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -68,10 +70,11 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const tabId = activeTabId.value
   const tab = tabs.value.find((t) => t.id === tabId)
   const atSessionLimit = waitingForSessionSlot(tab)
-  const connStatus = tab?.status ?? 'disconnected'
+  const refusal = activeEngineRefusal.value
+  const connStatus = refusal ? 'error' : tab?.status ?? 'disconnected'
   // The same answer the Escape key uses (lib/turn-busy): a prompt not known to
   // be ready or an engine still reporting work keeps Stop in place.
-  const isBusy = turnBusy(tabId)
+  const isBusy = !refusal && turnBusy(tabId)
   const canSteer = isBusy && !!engineInfo(tab?.engine).immediateClarification
   // The chat still shows the PREVIOUS session while a big one replays, but
   // `activeTabId` already points at the new one. Sending in that window delivers
@@ -91,6 +94,8 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const isNotReady = isSwitching || isLoading || !draftReady
   // A restored chat that is not connected yet: its first keystroke wakes it.
   const waking = tab?.dormant === true
+  const manual = tab?.manuallyDisconnected === true
+  const gate = sendGate(connStatus, isNotReady, waking || manual)
   const wake = useMemo(() => ({ requested: false }), [tabId, waking])
   function wakeDormant() {
     if (!waking || !tabId || wake.requested) return
@@ -106,33 +111,18 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const currentOwner = tabId ? captureDraftOwner() : undefined
   const currentOperations = operations.filter((op) => op.owner === currentOwner)
   const sendMode: SendMode = isBusy && !(currentOperations.length === 0 && send.hasContent(textareaRef.current?.value ?? '')) ? 'stop' : 'send'
-  const preparationType =
-    currentOperations.find((op) => op.type !== 'file' && op.type !== 'file-picker')?.type ??
-    currentOperations[0]?.type ??
-    'file'
-  const preparationReason = currentOperations.some((op) => op.status === 'failed')
-    ? 'Resolve the failed attachment or transcription before sending.'
-    : {
-        file: 'Attaching file…',
-        'file-picker': 'Choosing file…',
-        microphone: 'Requesting microphone access…',
-        recording: 'Recording…',
-        transcribing: 'Transcribing…',
-      }[preparationType]
-
   const { held, hold, cancel, changed, matches } = useHeldSend(
-    tabId, sendGate(connStatus, isNotReady, waking), sendMode === 'stop', textareaRef, handleButtonClick,
+    tabId, gate, sendMode === 'stop', textareaRef, handleButtonClick,
   )
   function handleButtonClick(steer = false, original?: HeldSend): void {
     if (!tabId) return
-    // Stop must work even while the transcript is still downloading — a resumed
-    // session can be mid-generation during that 15-20s window, which is exactly
-    // when interrupting matters most. Only SEND is gated below.
+    // A resumed session can be mid-generation while its transcript downloads.
     if (sendMode === 'stop') {
       send.stop(tabId)
+      returnToMessage(tabId)
       return
     }
-    if (tab?.resumeNotFound || atSessionLimit) return
+    if (tab?.resumeNotFound || atSessionLimit || refusal) return
 
     // Never send into the gap between "session selected" and "session shown", or
     // while its transcript is still downloading. A reconnecting chat takes the
@@ -151,11 +141,11 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         showToast({ type: 'error', title: 'Message delivery', message: tooLarge })
         return
       }
-      const gate = sendGate(connStatus, isNotReady, waking)
       if (gate === 'wait') {
         // Not silently: the send is held and goes once the chat has loaded.
         // A restored chat is woken by it too (text set without typing).
-        wakeDormant()
+        if (manual) bridge.reconnectTab(tabId)
+        else wakeDormant()
         hold(tabId, message, steer)
         return
       }
@@ -260,7 +250,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
     const typed = !!value.trim()
     setHasText(typed)
     // A synchronized draft resizes the prompt but only its author wakes the CLI.
-    if (restored || !tabId || !typed) return
+    if (restored || !tabId || !typed || refusal || manual) return
     if (waking) wakeDormant()
     else if (tabHibernation.peek().get(tabId) === 'asleep') {
       setTabHibernation(tabId, 'waking')
@@ -279,7 +269,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
 
   return (
     <div
-      class={`input-bar${sendGate(connStatus, isNotReady, waking) !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
+      class={`input-bar${gate !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
       id="input-bar"
       title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
     >
@@ -296,82 +286,64 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         </div>
       )}
       {tabId && <KeptRefusalNotice bridge={bridge} tabId={tabId} input={() => textareaRef.current?.value ?? ''} />}
-      {connStatus === 'error' && tab?.error && !(tab.resumeNotFound && tab.error === RESUME_NOT_FOUND) && (
-        <ConnectionErrorNotice
-          error={tab.error}
-          onRetry={tabId && !tab.resumeNotFound ? () => bridge.retryStoredConversation(tabId) : undefined}
-        />
+      {tab && (refusal || (connStatus === 'error' && tab.error && !(tab.resumeNotFound && tab.error === RESUME_NOT_FOUND))) && (
+        <ConnectionErrorNotice error={tab.error ?? ''} refusal={refusal}
+          onRetry={tab.resumeNotFound ? undefined : () => waking ? wakeDormant() : bridge.retryStoredConversation(tab.id)} />
       )}
-      <ScrollDownPill />
+      {tab?.workspaceSyncWait && (connStatus === 'connected' || connStatus === 'connecting') && (
+        <div role="status" class="workspace-sync-notice">
+          <strong>{tab.workspaceSyncWait}</strong> New messages wait for workspace hooks.
+        </div>
+      )}
       <ActiveFileStatusBar />
       <div class="input-wrapper">
         <AttachmentsArea />
         {saveFailure && tabId && (
           <div role="alert" class="draft-operations">
             <span>{saveFailure.reason}</span>
-            <button type="button" onClick={() => retryDraftSave(tabId)}>
+            <Button size="compact" onClick={() => retryDraftSave(tabId)}>
               {saveFailure.kind === 'save' ? 'Retry' : 'Dismiss'}
-            </button>
+            </Button>
           </div>
         )}
         {held && held.tabId === tabId && (
           <div role="status" class="draft-operations held-send">
             <span>{HELD_SEND_NOTICE}</span>
-            <button type="button" onClick={() => cancel()}>
+            <Button size="compact" onClick={() => cancel()}>
               Cancel
-            </button>
+            </Button>
           </div>
         )}
-        {operations.length > 0 && (
-          <div role="status" class="draft-operations">
-            <span>{preparationReason}</span>
-            {operations.map((op) => (
-              <div key={op.id}>
-                <span>
-                  {op.label}
-                  {op.status === 'failed' ? `: ${op.error}` : ''}
-                </span>
-                {op.status === 'failed' && (
-                  <button type="button" onClick={op.retry}>
-                    Retry
-                  </button>
-                )}
-                <button type="button" onClick={op.discard}>
-                  Discard
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div class="input-textarea-row">
+        <DraftPreparation operations={operations} currentOperations={currentOperations} />
+        <ComposerPrompt textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
+        <div class="composer-actions">
           <AttachButton />
           <VoiceButton voiceState={voiceState} onToggle={voiceHandlers.toggle} />
-          <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
           {!atSessionLimit && (
-            <SendButton
-              mode={sendMode}
-              hint={sendHint(isBusy, canSteer)}
-              queueCount={qCount}
-              disabled={sendMode !== 'stop' && currentOperations.length > 0}
-              onClick={() => handleButtonClick()}
-            />
+            <>
+              <InputControls
+                steer={
+                  canSteer
+                    ? {
+                        ready: sendMode === 'send' && currentOperations.length === 0,
+                        run: () => {
+                          handleButtonClick(true)
+                          textareaRef.current?.focus()
+                        },
+                      }
+                    : undefined
+                }
+              />
+              <SendButton
+                mode={sendMode}
+                hint={manual ? 'Reconnect and send' : refusal?.message ?? sendHint(isBusy, canSteer)}
+                queueCount={qCount}
+                disabled={sendMode !== 'stop' && (!!refusal || currentOperations.length > 0)}
+                onClick={() => handleButtonClick()}
+              />
+            </>
           )}
         </div>
-        {!atSessionLimit && (
-          <InputControls
-            steer={
-              canSteer
-                ? {
-                    ready: sendMode === 'send' && currentOperations.length === 0,
-                    run: () => {
-                      handleButtonClick(true)
-                      textareaRef.current?.focus()
-                    },
-                  }
-                : undefined
-            }
-          />
-        )}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete

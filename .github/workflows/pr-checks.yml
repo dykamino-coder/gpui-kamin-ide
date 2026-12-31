@@ -763,7 +763,7 @@ jobs:
       # (`Dirty <package>: <reason>`); `--timings` records per-package build
       # time. Both only report: the build and the test set are unchanged.
       - name: Run cargo test --workspace
-        run: cargo test --workspace --timings -v
+        run: cargo test --workspace --no-fail-fast --timings -v
       - name: Upload Windows Rust build timings
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

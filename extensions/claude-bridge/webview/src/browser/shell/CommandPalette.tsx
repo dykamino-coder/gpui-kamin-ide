@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/ui/Field'
 import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -104,7 +105,7 @@ export function CommandPalette({ commands }: { commands: WorkspaceCommand[] }): 
       <div ref={panel} class="workspace-palette" role="dialog" aria-modal="true" aria-label="Command palette">
         <div class="workspace-palette-input-row">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
-          <input ref={input} role="combobox" aria-label="Type a command" aria-autocomplete="list"
+          <TextInput inputRef={input} role="combobox" aria-label="Type a command" aria-autocomplete="list"
             aria-expanded="true" aria-controls="workspace-command-list" aria-activedescendant={rows.length ? `workspace-command-${active}` : undefined}
             placeholder="Type a command..." value={query} onInput={event => { setQuery(event.currentTarget.value); setSelected(0); setError('') }} />
           <kbd>Esc</kbd>

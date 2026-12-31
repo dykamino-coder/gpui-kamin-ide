@@ -2,11 +2,13 @@ import { tabs, activeTabId, selectChatTab } from '../../signals/tabs'
 import { markOpen } from '../../signals/open-timeline'
 import { mcpLoading } from '../../signals/connection'
 import { mcpServers } from '../../signals/customize'
-import { applyEditorSelection } from '../../signals/file-viewer'
+import { onPageShown } from '../../lib/page-shown'
+import { applyEditorSelection, seedEditorSelection } from '../../signals/file-viewer'
+import { hasToken, onePage } from '../../signals/ui'
 import type { ListenerPage } from './page'
 
 /** MCP servers, the editor's selection and the host's own requests. */
-export function listenToHost({ bridge }: ListenerPage): () => void {
+export function listenToHost({ bridge, role }: ListenerPage): () => void {
   let disposed = false
   // MCP servers
   const unsubMcpServersChanged = bridge.onMcpServersChanged((servers) => {
@@ -34,10 +36,10 @@ export function listenToHost({ bridge }: ListenerPage): () => void {
 
   void bridge.getMcpStatus().then(initialStatus, () => initialStatus(null))
 
-  // Config ready — no-op. First-run UX is handled by NoTokenGateModal, not
-  // by auto-navigation. Jumping into Settings on every config-ready signal
-  // kicked the user out of the chat view.
-  const unsubConfigReady = bridge.onConfigReady((_hasConfig: boolean) => { /* intentionally blank */ })
+  // Another page has set the token up, or it is gone. It moves nobody: jumping
+  // into Settings here kicked the user out of the chat view.
+  const unsubConfigReady = bridge.onConfigReady((ready: boolean) => { hasToken.value = ready })
+  const unsubOnePage = bridge.onOnePage?.((one) => { onePage.value = one }) ?? (() => {})
 
   // CWD changed -- main process handles new tab creation
   const unsubCwdChanged = bridge.onCwdChanged((_cwd: string) => {
@@ -54,9 +56,10 @@ export function listenToHost({ bridge }: ListenerPage): () => void {
     }
   })
 
-  // KaminIDE's host Monaco editor active file + selection → drives the
-  // composer's "attach file" toggle (editor-context appended on send).
   const unsubEditorSel = bridge.onEditorSelection(applyEditorSelection)
+  const read = (id: string | null) => { void seedEditorSelection(id, tab => bridge.getEditorSelection(tab)) }
+  const selection = role === 'chat' ? activeTabId.subscribe(read) : undefined
+  const shown = role === 'chat' && typeof document !== 'undefined' ? onPageShown(() => read(activeTabId.peek())) : undefined
 
   // The Tools panel (another iframe) handles toolusage-open itself and shows the
   // uses inside; the chat does not need to subscribe.
@@ -67,8 +70,11 @@ export function listenToHost({ bridge }: ListenerPage): () => void {
     unsubMcpLoading()
     unsubMcpReady()
     unsubConfigReady()
+    unsubOnePage()
     unsubCwdChanged()
     unsubToastRoute()
     unsubEditorSel()
+    selection?.()
+    shown?.()
   }
 }

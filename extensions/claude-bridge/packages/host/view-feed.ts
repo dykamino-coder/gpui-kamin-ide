@@ -8,7 +8,8 @@ import type { AttachedViews } from './attached-views'
 import { FolderChanges } from './folder-change'
 import { ResyncTracker } from './resync-tracker'
 import { HEAVY_SESSION_CHANNELS, RESYNC_ON_REVEAL_CHANNELS } from './view-channels'
-import { CONSOLE_OUTPUT, ViewFrames } from './view-frames'
+import { CONSOLE_OUTPUT, ViewFrames, type Missed } from './view-frames'
+import { ViewConsoles } from './view-consoles'
 import { ViewResyncs } from './view-resyncs'
 import { transportLog, type ViewTransport } from './view-transport'
 
@@ -29,6 +30,7 @@ export class ViewFeed {
     },
     view => {
       transportLog.warn('[bridge] a panel refused its catch-up repeatedly; it is reported as not responding')
+      this.consoles.gone(view)
       this.onStalled?.(view)
     },
   )
@@ -37,8 +39,7 @@ export class ViewFeed {
   // Window-scoped pages outlive a switch of the open folder; each is told once,
   // when shown, to re-read what came from the folder (folder-change.ts).
   private readonly folders = new FolderChanges<vscode.Webview>()
-  /** Pages whose last delivery was refused: they are sent no console output. */
-  private readonly refusing = new Set<vscode.Webview>()
+  readonly consoles: ViewConsoles
 
   /** Makes a catch-up for these pages, through `run`. */
   onNeeded: ((views: Views) => void) | undefined
@@ -49,8 +50,11 @@ export class ViewFeed {
   constructor(
     private readonly views: AttachedViews,
     private readonly transport: ViewTransport,
-    private readonly consoleGone: (view: vscode.Webview) => void,
-  ) {}
+    consoleGone: (view: vscode.Webview, hidden: boolean) => void,
+  ) {
+    this.consoles = new ViewConsoles(transport,
+      view => views.has(view) && this.isVisible(view) && !this.isStalled(view), consoleGone)
+  }
 
   attach(view: vscode.Webview): void {
     this.folders.attach(view)
@@ -63,20 +67,14 @@ export class ViewFeed {
   }
 
   detach(view: vscode.Webview): void {
-    this.refusing.delete(view)
     // A torn-down page left behind as "hidden" would keep going stale forever.
     this.resync.forget(view)
     this.resyncs.forget(view)
-    this.consoleGone(view)
+    this.consoles.gone(view)
   }
 
   isVisible(view: vscode.Webview): boolean {
     return !this.resync.isHidden(view)
-  }
-
-  /** Whether console output reaches this page now. */
-  takesOutput(view: vscode.Webview): boolean {
-    return this.isVisible(view) && !this.refusing.has(view)
   }
 
   /** What the page did may have changed what it shows of a chat's state. */
@@ -87,6 +85,8 @@ export class ViewFeed {
   /** The page starts over: the resyncs of its previous document are done with. */
   restarted(view: vscode.Webview): void {
     this.resyncs.reset(view)
+    this.consoles.gone(view)
+    this.consoles.check(view)
   }
 
   isStalled(view: vscode.Webview): boolean {
@@ -94,18 +94,19 @@ export class ViewFeed {
   }
 
   setVisible(view: vscode.Webview, visible: boolean): void {
-    this.refusing.delete(view)
     this.frames.forget(view)
-    // A hidden page is sent no console output: no CLI waits for it to draw.
-    if (!visible) this.consoleGone(view)
-    // Showing or hiding a page starts its resync bookkeeping over: a panel
-    // reported as not responding is tried again when the user shows it.
+    // Its resync bookkeeping starts over: a panel reported as not responding is tried again.
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view)
-      if (!visible && gap) this.resync.markStale(view)
+      if (visible ? this.frames.waits(view, this.views.get(view)?.one?.chat()) : gap) this.resync.markStale(view)
     }
-    if (this.resync.setVisible(view, visible)) this.resyncs.need(view)
-    if (visible) this.tellFolderChange(view)
+    const revealing = this.resync.isHidden(view) && visible
+    const due = this.resync.setVisible(view, visible)
+    this.consoles.visibility(view, visible, revealing)
+    if (!visible) return
+    this.tellFolderChange(view)
+    for (const frame of this.frames.takeStates(view, due)) void this.transport.send(view, frame).then(ok => ok || this.frames.miss(view, frame))
+    if (due) this.resyncs.need(view)
   }
 
   /** The open folder changed: the pages re-read what came from it. */
@@ -116,13 +117,15 @@ export class ViewFeed {
 
   /** FolderChanges remembers the newest switch until the page is ready and shown. */
   tellFolderChange(view: vscode.Webview): void {
-    if (this.views.get(view)?.loading) return
+    const page = this.views.get(view)
+    // The page of one chat shows nothing of the folder that is open now.
+    if (page?.loading || page?.one) return
     // Through the page's ordered queue, so it never overtakes a catch-up.
     this.folders.deliver(view, this.resync.isHidden(view), frame => this.transport.send(view, frame as HostFrame))
   }
 
-  /** The chats `views` missed console output of since the last catch-up. */
-  takeMissedConsoles(views: readonly vscode.Webview[]): string[] {
+  /** The chats `views` missed something of since the last catch-up. */
+  takeMissed(views: readonly vscode.Webview[]): Missed {
     return this.frames.takeMissed(views)
   }
 
@@ -132,24 +135,23 @@ export class ViewFeed {
     for (const [tabId, id] of waiting) this.frames.waitsFor(view, tabId, id)
   }
 
-  /** Which messages that are over `views` still wait for, each asked once;
-   *  undefined: an older page is told of every one. */
+  /** Which messages that are over `views` still wait for; undefined: an older page is told of every one. */
   waitedFor(views: readonly vscode.Webview[]): ((tabId: string, id: string) => boolean) | undefined {
     if (!views.every(view => this.views.readsPacks(view))) return undefined
-    return (tabId, id) => views.filter(view => this.frames.takeWaiting(view, tabId, id)).length > 0
+    return (tabId, id) => views.some(view => this.frames.waits(view, tabId, id))
   }
 
   /** One frame to every page that draws it. */
-  post(frame: HostFrame): void {
-    const channel = typeof frame.channel === 'string' ? frame.channel : ''
+  post(sent: HostFrame): void {
+    const channel = typeof sent.channel === 'string' ? sent.channel : ''
     // A card a hidden page missed is caught up from the open questions.
-    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel)
-      || QUESTION_CHANNELS.has(channel)
-    const args = frame.kind === 'event' && Array.isArray(frame.args) ? frame.args as unknown[] : undefined
+    const resyncable = HEAVY_SESSION_CHANNELS.has(channel) || RESYNC_ON_REVEAL_CHANNELS.has(channel) || QUESTION_CHANNELS.has(channel)
+    const args = sent.kind === 'event' && Array.isArray(sent.args) ? sent.args as unknown[] : undefined
     if (args) this.frames.observe(channel, args)
     for (const view of this.views.all()) {
       if (args && channel === 'tab:closed') this.frames.forgetChat(view, args[0])
-      if (!this.views.renders(view, channel)) continue
+      const frame = this.views.renders(view, channel) && this.views.meant(view, sent)
+      if (!frame) continue
       // Without hooks, pages infer prompt state from the console output.
       if (args && channel === CONSOLE_OUTPUT && !this.views.drawsConsole(view) && !this.frames.outputNeeded(args[0])) continue
       if (this.views.withheld(view, resyncable)) continue
@@ -162,7 +164,7 @@ export class ViewFeed {
         continue
       }
       if (args && !this.frames.admit(view, channel, args)) continue
-      void this.transport.send(view, this.views.shown(view, frame)).then(
+      void this.transport.send(view, this.views.shown(view, this.frames.tells(view, frame))).then(
         accepted => this.delivered(view, resyncable, accepted, frame),
         () => this.delivered(view, resyncable, false, frame),
       )
@@ -175,10 +177,10 @@ export class ViewFeed {
   sink(views: Views, syncId?: number): Send {
     for (const view of views) this.frames.forget(view)
     return (channel, ...args) => {
-      const frame = { kind: 'event', channel, args, ...(syncId === undefined ? {} : { syncId }) } as HostFrame
+      const sent = { kind: 'event', channel, args, ...(syncId === undefined ? {} : { syncId }) } as HostFrame
       for (const view of views) {
-        if (!this.reachable(view, frame)) continue
-        this.transport.stream(view, this.views.shown(view, frame), accepted => this.delivered(view, true, accepted, frame))
+        const frame = this.reaching(view, sent)
+        if (frame) this.transport.stream(view, this.views.shown(view, frame), accepted => this.delivered(view, true, accepted, frame))
       }
     }
   }
@@ -194,14 +196,15 @@ export class ViewFeed {
     const runs = new Map(active.map(view => [view, this.resyncs.begin(view)] as const))
     try {
       produce((channel, ...args) => {
-        const frame = { kind: 'event', channel, args } as HostFrame
+        const sent = { kind: 'event', channel, args } as HostFrame
         for (const [view, run] of runs) {
-          if (!this.reachable(view, frame)) continue
+          const frame = this.reaching(view, sent)
+          if (!frame) continue
           run.sent()
           this.transport.stream(view, this.views.shown(view, frame), accepted => {
-            if (!accepted) this.frames.miss(view, frame)
+            this.frames[accepted ? 'took' : 'miss'](view, frame)
             if (!run.current()) return
-            if (!accepted) this.consoleGone(view)
+            this.consoles.delivered(view, accepted)
             run.settled(accepted)
           }, run.current)
         }
@@ -211,12 +214,12 @@ export class ViewFeed {
     }
   }
 
-  /** Whether a catch-up frame can go to the page now; a missed one is remembered. */
-  private reachable(view: vscode.Webview, frame: HostFrame): boolean {
-    if (!this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return false
-    if (!this.resync.isHidden(view)) return true
+  /** The catch-up frame as it can go to the page now; a missed one is remembered. */
+  private reaching(view: vscode.Webview, sent: HostFrame): HostFrame | undefined {
+    const frame = this.views.meant(view, sent)
+    if (!frame || !this.views.renders(view, String(frame.channel)) || this.views.withheld(view, true)) return
+    if (!this.resync.isHidden(view)) return this.frames.tells(view, frame)
     this.missedBy(view, frame)
-    return false
   }
 
   /** A resyncable frame did not reach the page: its next reveal catches it up. */
@@ -227,22 +230,19 @@ export class ViewFeed {
 
   private delivered(view: vscode.Webview, resyncable: boolean, accepted: boolean, frame: HostFrame): void {
     if (!this.views.has(view)) return
-    if (accepted) { this.refusing.delete(view); return }
+    if (accepted) { this.consoles.delivered(view, true); this.frames.took(view, frame); return }
     this.frames.forget(view)
     if (!resyncable) {
       this.frames.miss(view, frame)
       transportLog.warn('[bridge] one-shot webview delivery refused')
       return
     }
-    this.refusing.add(view)
     this.missedBy(view, frame)
-    // The page missed output: it draws nothing a CLI could wait for until it
-    // reports again.
-    this.consoleGone(view)
+    // The page missed output: no CLI waits for it until it reports again.
+    this.consoles.delivered(view, false)
     // A panel reported as not responding keeps the mark for its next reveal.
     if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return
-    // The stale mark is consumed by this resync (or by the one under way, which
-    // is told that the page missed more).
+    // This resync consumes the stale mark (or the one under way, told of more).
     this.resync.setVisible(view, true)
     this.resyncs.need(view)
   }

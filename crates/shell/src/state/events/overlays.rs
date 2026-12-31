@@ -26,11 +26,11 @@ impl RootView {
     /// Оверлеи: палитра, quick-open, quick-pick, модалки, тосты, тултипы.
     pub(crate) fn apply_overlays(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
-            ShellEvent::TooltipShow(text, x, y) => {
+            ShellEvent::TooltipShow(text, spot) => {
                 // Позиция фиксируется ПРИ ПОКАЗЕ (иначе бегает за мышью);
                 // повторные show того же текста позицию не двигают
                 if self.shows_new_tooltip(&text) {
-                    self.tooltip_live = Some((text.into(), (x, y)));
+                    self.tooltip_live = Some((text.into(), spot));
                 }
             }
             ShellEvent::TooltipHide => {
@@ -170,8 +170,11 @@ impl RootView {
             ShellEvent::ToggleLayoutPopover => {
                 self.layout_popover = self.toggles_open("layout_popover");
             }
-            ShellEvent::ToggleAppearancePopover => {
-                self.appearance_popover = self.toggles_open("appearance_popover");
+            ShellEvent::ToggleStyleWindow => {
+                self.style_window = self.toggles_open("style_window");
+                if self.style_window {
+                    self.open_style_window();
+                }
             }
             ShellEvent::OverlayRowHover(kind, idx) => match kind {
                 "qo" => self.sov.qo_active = idx,

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createSkillFile, deleteSkillFile, skillSlug, withSkillFrontmatter, type SkillRoots } from './skill-files'
+import { createSkillFile, skillTrashTarget, skillSlug, withSkillFrontmatter, type SkillRoots } from './skill-files'
 
 describe('skill files', () => {
   let root: string
@@ -21,7 +21,7 @@ describe('skill files', () => {
     const dir = path.join(roots.projectClaudeDir!, 'skills', 'repurposed')
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'notes.txt'), 'keep')
-    expect(() => deleteSkillFile(roots, path.join(dir, 'SKILL.md'))).toThrow()
+    expect(() => skillTrashTarget(roots, path.join(dir, 'SKILL.md'))).toThrow()
     expect(fs.readFileSync(path.join(dir, 'notes.txt'), 'utf8')).toBe('keep')
   })
 
@@ -31,8 +31,7 @@ describe('skill files', () => {
     const file = path.join(dir, 'diff.md')
     fs.writeFileSync(file, 'review')
     fs.writeFileSync(path.join(dir, 'sibling.md'), 'keep')
-    deleteSkillFile(roots, file)
-    expect(fs.existsSync(file)).toBe(false)
+    expect(skillTrashTarget(roots, file)).toEqual({ path: file, recursive: false })
     expect(fs.existsSync(path.join(dir, 'sibling.md'))).toBe(true)
   })
 
@@ -61,14 +60,13 @@ describe('skill files', () => {
   it('deletes the whole skill directory but refuses paths outside managed roots', () => {
     const { path: skillMd } = createSkillFile(roots, 'gone', 'x')
     fs.writeFileSync(path.join(path.dirname(skillMd), 'helper.sh'), '')
-    deleteSkillFile(roots, skillMd)
-    expect(fs.existsSync(path.dirname(skillMd))).toBe(false)
+    expect(skillTrashTarget(roots, skillMd)).toEqual({ path: path.dirname(skillMd), recursive: true })
 
     const pluginSkill = path.join(root, 'plugins', 'p', 'skills', 's', 'SKILL.md')
     fs.mkdirSync(path.dirname(pluginSkill), { recursive: true })
     fs.writeFileSync(pluginSkill, 'x')
-    expect(() => deleteSkillFile(roots, pluginSkill)).toThrow()
-    expect(() => deleteSkillFile(roots, path.join(roots.projectClaudeDir!, 'settings.json'))).toThrow()
+    expect(() => skillTrashTarget(roots, pluginSkill)).toThrow()
+    expect(() => skillTrashTarget(roots, path.join(roots.projectClaudeDir!, 'settings.json'))).toThrow()
     expect(fs.existsSync(pluginSkill)).toBe(true)
   })
 
@@ -82,22 +80,22 @@ describe('skill files', () => {
     fs.mkdirSync(claudeDir, { recursive: true })
     fs.symlinkSync(pluginSkills, path.join(claudeDir, 'skills'), 'junction')
     const effectiveRoots = scope === 'user' ? { ...roots, projectClaudeDir: null } : roots
-    expect(() => deleteSkillFile(effectiveRoots, path.join(claudeDir, 'skills', 'victim', 'SKILL.md'))).toThrow('Linked')
+    expect(() => skillTrashTarget(effectiveRoots, path.join(claudeDir, 'skills', 'victim', 'SKILL.md'))).toThrow('Linked')
     expect(() => createSkillFile(effectiveRoots, 'new', 'x')).toThrow('Linked')
     expect(fs.readFileSync(path.join(victim, 'helper.txt'), 'utf8')).toBe('keep')
     expect(fs.readFileSync(path.join(victim, 'SKILL.md'), 'utf8')).toBe('plugin')
     expect(fs.existsSync(path.join(pluginSkills, 'new'))).toBe(false)
   })
 
-  it('unlinks a skill junction and preserves its external target', () => {
+  it('leaves a linked skill alone when it cannot be recycled safely', () => {
     const external = path.join(root, 'external')
     fs.mkdirSync(external)
     fs.writeFileSync(path.join(external, 'SKILL.md'), 'keep')
     const skills = path.join(roots.projectClaudeDir!, 'skills')
     fs.mkdirSync(skills, { recursive: true })
     fs.symlinkSync(external, path.join(skills, 'linked'), 'junction')
-    deleteSkillFile(roots, path.join(skills, 'linked', 'SKILL.md'))
-    expect(fs.existsSync(path.join(skills, 'linked'))).toBe(false)
+    expect(() => skillTrashTarget(roots, path.join(skills, 'linked', 'SKILL.md'))).toThrow('Linked')
+    expect(fs.existsSync(path.join(skills, 'linked'))).toBe(true)
     expect(fs.readFileSync(path.join(external, 'SKILL.md'), 'utf8')).toBe('keep')
   })
 
@@ -107,7 +105,7 @@ describe('skill files', () => {
     fs.mkdirSync(plugin)
     fs.writeFileSync(path.join(plugin, 'helper.txt'), 'keep')
     fs.symlinkSync(plugin, path.join(path.dirname(skillMd), 'helpers'), 'junction')
-    deleteSkillFile(roots, skillMd)
+    expect(skillTrashTarget(roots, skillMd).path).toBe(path.dirname(skillMd))
     expect(fs.readFileSync(path.join(plugin, 'helper.txt'), 'utf8')).toBe('keep')
   })
 
@@ -117,7 +115,7 @@ describe('skill files', () => {
     fs.writeFileSync(path.join(plugin, 'legacy.md'), 'keep')
     fs.mkdirSync(roots.projectClaudeDir!, { recursive: true })
     fs.symlinkSync(plugin, path.join(roots.projectClaudeDir!, 'commands'), 'junction')
-    expect(() => deleteSkillFile(roots, path.join(roots.projectClaudeDir!, 'commands', 'legacy.md'))).toThrow('Linked')
+    expect(() => skillTrashTarget(roots, path.join(roots.projectClaudeDir!, 'commands', 'legacy.md'))).toThrow('Linked')
     expect(fs.readFileSync(path.join(plugin, 'legacy.md'), 'utf8')).toBe('keep')
   })
 })

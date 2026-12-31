@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
@@ -32,16 +33,14 @@ export function TurnStepsButton(): JSX.Element {
   useEffect(() => holdShortcut(bridge), [bridge])
 
   return (
-    <button
-      type="button"
-      class={['header-btn', styles.button, expanded ? styles.active : ''].filter(Boolean).join(' ')}
-      data-tooltip={label}
-      aria-label={label}
+    <Button
+      class={[styles.button, expanded ? styles.active : ''].filter(Boolean).join(' ')}
+      headerLabel={label}
       aria-pressed={expanded}
       onClick={toggle}
     >
       <i class={`fas ${expanded ? 'fa-compress' : 'fa-list-check'}`} aria-hidden="true" />
       {expanded ? 'Collapse all steps' : 'Expand all steps'}<kbd>Ctrl+Shift+E</kbd>
-    </button>
+    </Button>
   )
 }

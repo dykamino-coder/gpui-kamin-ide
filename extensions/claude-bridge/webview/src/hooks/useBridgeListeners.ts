@@ -1,9 +1,9 @@
 import { useEffect } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { reconnectNonce } from '../signals/connection'
-import { seedEditorSelection } from '../signals/file-viewer'
 import { createActivity, listenToActivity } from './bridge-listeners/activity'
 import { listenToHost } from './bridge-listeners/host'
+import { listenToMissedRows } from './bridge-listeners/missed-rows'
 import type { ListenerPage } from './bridge-listeners/page'
 import { listenToQuestions } from './bridge-listeners/questions'
 import { listenToSession } from './bridge-listeners/session'
@@ -35,11 +35,6 @@ export function useBridgeListeners(
     bridge.isVscodeAvailable().then(available => {
       vscodeAvailable.value = available
     }, () => { /* The transport has shown the failure; the page has no host editor until it is read again. */ })
-    // Seed the composer's "attach file" context with the host editor's CURRENT
-    // selection (live updates arrive via onEditorSelection; this covers the
-    // window before the first change fires + after a reconnect-reload).
-    void seedEditorSelection(() => bridge.getEditorSelection())
-
     const activity = createActivity(page)
     const replays = createReplays()
     // The tab list comes first: later listeners of the same event expect it applied.
@@ -49,6 +44,7 @@ export function useBridgeListeners(
       listenToTerminal(page, activity),
       listenToSession(page, activity),
       listenToTranscript(page, replays),
+      listenToMissedRows(page),
       listenToStreaming(page),
       listenToQuestions(page),
       listenToSubmissions(page),

@@ -16,6 +16,7 @@ import { closeToolNotificationStream } from './mcp-tool-notify'
 import { rememberModelSelection, prepareModelSelection } from './model-selection'
 import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
 import { sessionCliControl } from './session-cli-control'
+import { withConversationHandover } from './session-conversation-owner'
 import { createSession } from './session-create'
 import { retireSessionQueues, type RetiredSubmissions } from './session-exit-queue'
 import { closeTerminalQueue } from './session-io'
@@ -59,6 +60,17 @@ export async function restartWithSettings(
   if (!sessions.get(sessionId)?.cliConversationId) await sessions.get(sessionId)?.jsonlWatcher?.poke?.()
   const session = sessions.get(sessionId)
   if (!session) throw new Error('Session not found')
+  return withConversationHandover(session, () => replaceSession(session, settings, ws, userName, tokenId))
+}
+
+async function replaceSession(
+  session: PtySession,
+  settings: RestartSettings,
+  ws: WS,
+  userName: string,
+  tokenId: string,
+): Promise<PtySession> {
+  const sessionId = session.id
   const driver = engineDriver(engineOrLegacy(session.engine))
   const id = session.cliConversationId
   if (id && (session.conversation || (await driver.hasNativeConversation?.(session.settingsDir, id)) !== false))
@@ -154,7 +166,7 @@ async function restartResumed(
   session.segmentPump?.stop()
 
   // Reject the OLD session's in-flight MCP calls before we drop it — the restart
-  // path skips cleanupSession() (isRestarting suppresses onExit), so without this
+  // path skips cleanupSession() (isRestarting suppresses finalization), so without this
   // an interactive tool call pending at model/effort-change time would leak in the
   // shared pendingMcpCalls map forever.
   rejectPendingForSession(sessionId, 'Session restarting')

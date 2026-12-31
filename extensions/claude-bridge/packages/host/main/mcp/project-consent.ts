@@ -20,7 +20,7 @@ const startsWhat = (config: ExternalMcpServerConfig): string =>
 export class ProjectConsent {
   private readonly allowed = new SavedKeys('mcp-project-allowed.json')
   /** The question last shown for a folder: a closed one is not shown again. */
-  private readonly asked = new Map<string, string>()
+  private readonly asked = new Map<string, { key: string }>()
 
   /** The connector as found, with the agreement given earlier in Bridge. */
   resolve(config: ExternalMcpServerConfig): ExternalMcpServerConfig {
@@ -46,9 +46,10 @@ export class ProjectConsent {
     for (const folder of [...this.asked.keys()]) if (!byFolder.has(folder)) this.forget(folder)
     for (const [folder, configs] of byFolder) {
       const question = configs.map(config => config.consent?.key).sort().join()
-      if (this.asked.get(folder) === question) continue
+      if (this.asked.get(folder)?.key === question) continue
       if (this.asked.has(folder)) this.forget(folder)
-      this.asked.set(folder, question)
+      const pending = { key: question }
+      this.asked.set(folder, pending)
       const list = configs.map(config => `${config.name} (${startsWhat(config)})`).join('; ')
       const project = `The project ${path.basename(folder) || folder}`
       const text = `${project} wants to start ${configs.length === 1 ? 'an MCP server' : `${configs.length} MCP servers`}: ${list}`
@@ -57,6 +58,8 @@ export class ProjectConsent {
         whole ? text : `${project} wants to start ${configs.length} MCP servers. Review them in Customize → MCP Servers.`,
         whole ? [ALLOW, REFUSE] : [])
       void shown.then(choice => {
+        // A rescan can keep the server id but replace the command behind the question.
+        if (this.asked.get(folder) !== pending) return
         if (choice !== ALLOW && choice !== REFUSE) return
         for (const config of configs) decide(config.id, choice === ALLOW)
       }, () => { /* the notice was closed */ })

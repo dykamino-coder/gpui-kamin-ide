@@ -1,4 +1,4 @@
-# Карточки runtime-инцидентов Claude Bridge
+# Карточки runtime-инцидентов KBridge
 
 Новые Diagnostic PR добавляют один файл `INC-YYYY-NNNN.md` на одну проблему.
 Сырые материалы находятся в private evidence repository; здесь остаются только

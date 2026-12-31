@@ -1,0 +1,1 @@
+Clear editor ground: the text of a code editor is clipped at the gutter instead of being covered by an opaque one, so an editor can stand on a ground that is seen through it. A theme with a gutter colour still gets it painted. The active line is marked once, in one piece from side to side: a translucent colour painted a second time under the number would show.

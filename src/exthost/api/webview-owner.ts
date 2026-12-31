@@ -52,8 +52,8 @@ export function resolveMountedProvider(provider: WebviewViewProvider, view: unkn
 }
 
 /** Provider replacement preserves the renderer's mounted lifetime. */
-export function registerMountedProvider(route: MessageOwner, owners: Map<string, { extensionId: string; providerPath: string | undefined }>, mounted: Map<string, boolean>, resolve: (id: string) => void, viewId: string, provider: WebviewViewProvider, extensionRoot: string | undefined, extensionId: string): { dispose: () => void } {
-  const registration = { provider, extensionRoot, extensionId, generation: randomUUID() }
+export function registerMountedProvider(route: MessageOwner, owners: Map<string, { extensionId: string; providerPath: string | undefined }>, mounted: Map<string, boolean>, resolve: (id: string) => void, viewId: string, provider: WebviewViewProvider, extensionRoot: string | undefined, extensionId: string, retained: boolean): { dispose: () => void } {
+  const registration = { provider, extensionRoot, extensionId, retained, generation: randomUUID() }
   owners.set(viewId, { extensionId, providerPath: extensionRoot })
   if (route.views.has(viewId)) disposeOwnedMessage(route, viewId)
   route.views.set(viewId, registration)
@@ -154,4 +154,17 @@ export function forgetExtensionViews(
     states.forgetOwner(extensionId, owner, id)
     forget(id)
   }
+}
+
+/** A page's queued frames, in order, in one call. A frame whose delivery threw
+ *  ends the answer: it and the rest stay unanswered (sent again). */
+export function deliverInOrder(msgs: readonly unknown[], deliver: (msg: unknown) => boolean): boolean[] {
+  const answers: boolean[] = []
+  for (const msg of msgs) {
+    try { answers.push(deliver(msg)) } catch (error) {
+      console.error("[webview] delivery of a queued frame failed", error)
+      break
+    }
+  }
+  return answers
 }

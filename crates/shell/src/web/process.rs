@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod browser_process;
-pub(super) mod exit;
+pub(crate) mod exit;
 
 use cef::rc::*;
 use cef::*;
@@ -156,10 +156,8 @@ pub fn init() {
         // ввод — «анимация идёт, только когда двигаю мышью», «текстура
         // застыла на ресайзе».
         //
-        // Взамен: все вызовы в CEF — только через `input::on_browser`
-        // (`post_task` на его поток), а браузер создаём АСИНХРОННО
-        // (`browser_host_create_browser`): синхронное создание разрешено лишь
-        // с потока CEF, которого у нас теперь нет.
+        // Post browser creation to CEF's UI thread. Its synchronous result
+        // belongs to that task, never to the application window thread.
         multi_threaded_message_loop: 1,
         no_sandbox: 1,
         // Постоянный кэш: БЕЗ него профиль CEF жил in-memory — GPU-шейдеры
@@ -236,8 +234,10 @@ pub(crate) fn is_live() -> bool {
 }
 
 /// Погасить CEF при выходе.
-pub fn shutdown() {
-    if LIVE.swap(false, Ordering::Relaxed) {
-        exit::stop_cef();
+pub(crate) fn shutdown(save_and_stop_host: impl FnOnce(bool) -> bool) {
+    if LIVE.swap(false, Ordering::SeqCst) {
+        exit::stop_cef(save_and_stop_host);
+    } else {
+        save_and_stop_host(true);
     }
 }

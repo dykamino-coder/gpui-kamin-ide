@@ -38,6 +38,28 @@ afterEach(() => {
 })
 
 describe('a chat with service records only', () => {
+  it('keeps six automatic skill reloads out of both views and shows a manual one', () => {
+    tabs.value = [{ id: 'tab-empty', label: 'Empty', status: 'connected' } as never]
+    activeTabId.value = 'tab-empty'
+    const pair = (n: number, bridgeMaintenance: boolean) => [
+      '<command-name>/reload-skills</command-name>',
+      '<local-command-stdout>Reloaded skills: 8 skills available</local-command-stdout>',
+    ].map((content, i) => ({
+      type: 'system', subtype: 'local_command', uuid: 'row-' + (2 * n + i), _ord: 2 * n + i,
+      content, bridgeMaintenance, timestamp: new Date(1000 * n).toISOString(),
+    } as JsonlEntryData))
+    appendJsonlEntries('tab-empty', Array.from({ length: 6 }, (_, i) => pair(i + 1, true)).flat())
+    act(() => render(<JsonlViewer />, root))
+    expect(root.textContent).toBe('No messages yet.')
+    act(() => { showSystemLines.value = true })
+    expect(root.textContent).toBe('No messages yet.')
+    act(() => { appendJsonlEntries('tab-empty', pair(7, false)) })
+    expect(root.textContent).toMatch(/skills/i)
+    act(() => { showSystemLines.value = false })
+    expect(root.textContent).toContain('Skills reloaded')
+    expect(root.textContent).not.toContain('notices')
+  })
+
   it('keeps service-only history in one expandable step block', () => {
     const hookRow = (uuid: string, ord: number): JsonlEntryData =>
       ({
@@ -56,7 +78,7 @@ describe('a chat with service records only', () => {
 
     act(() => render(<JsonlViewer />, root))
 
-    expect(root.textContent).toContain('2 system events')
+    expect(root.textContent).toContain('2 notices')
     expect(root.textContent).not.toContain('No messages yet.')
 
     act(() => { showSystemLines.value = true })

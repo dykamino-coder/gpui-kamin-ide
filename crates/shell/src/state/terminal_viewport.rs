@@ -13,17 +13,20 @@ use std::sync::{Arc, Mutex};
 pub(super) fn updated(
     id: u64,
     root: gpui::WeakEntity<RootView>,
+    size: (u16, u16),
 ) -> impl Fn(u16, u16, &mut gpui::App) {
     move |cols, rows, cx| {
+        if (cols, rows) == size {
+            return;
+        }
         let _ = root.update(cx, |root, cx| {
-            let Some(tab) = root
-                .term
-                .terminals
-                .iter_mut()
-                .find(|t| t.id == id && t.exit.is_some())
-            else {
+            let Some(tab) = root.term.terminals.iter_mut().find(|t| t.id == id) else {
                 return;
             };
+            if tab.exit.is_none() {
+                tab.resize(cols, rows);
+                return;
+            }
             tab.cols = cols;
             tab.rows = rows;
             tab.invalidate();
@@ -37,6 +40,7 @@ pub(super) fn slot<T: EventListener + 'static>(
     finished: Option<Arc<Mutex<Term<T>>>>,
     updated: impl Fn(u16, u16, &mut gpui::App) + 'static,
 ) -> gpui::Div {
+    let updated = std::rc::Rc::new(updated);
     div()
         .relative()
         .flex_1()
@@ -44,19 +48,21 @@ pub(super) fn slot<T: EventListener + 'static>(
         .flex()
         .flex_col()
         .child(grid)
-        .when_some(finished, |slot, term| {
-            // The PTY is gone. Use the measured grid child after all banners
-            // have taken their actual height, including any line wrapping.
-            let updated = std::rc::Rc::new(updated);
-            slot.on_children_prepainted(move |children, window, cx| {
-                let Some(grid) = children.first() else {
-                    return;
-                };
-                let cols = (f32::from(grid.size.width) / TERM_CELL_W).floor() as u16;
-                let rows = (f32::from(grid.size.height) / TERM_CELL_H).floor() as u16;
-                if cols < 4 || rows == 0 {
-                    return;
-                }
+        // Use this frame's grid after toolbars and banners. Only a settled
+        // layout can resize a live PTY or reflow the history of a closed one.
+        .on_children_prepainted(move |children, window, cx| {
+            if kamin_metrics::layout_moving() {
+                return;
+            }
+            let Some(grid) = children.first() else {
+                return;
+            };
+            let cols = (f32::from(grid.size.width) / TERM_CELL_W).floor() as u16;
+            let rows = (f32::from(grid.size.height) / TERM_CELL_H).floor() as u16;
+            if cols < 4 || rows == 0 {
+                return;
+            }
+            if let Some(term) = &finished {
                 let Ok(mut terminal) = term.try_lock() else {
                     window.on_next_frame(|window, _| window.refresh());
                     return;
@@ -71,10 +77,9 @@ pub(super) fn slot<T: EventListener + 'static>(
                     rows: usize::from(rows),
                 });
                 terminal.scroll_display(alacritty_terminal::grid::Scroll::Bottom);
-                drop(terminal);
-                let notify = updated.clone();
-                window.defer(cx, move |_, cx| notify(cols, rows, cx));
-            })
+            }
+            let notify = updated.clone();
+            window.defer(cx, move |_, cx| notify(cols, rows, cx));
         })
 }
 

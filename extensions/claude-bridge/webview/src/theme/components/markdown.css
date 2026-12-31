@@ -5,13 +5,8 @@
 }
 
 :root {
-  --markdown-link: var(--accent-action);
-  --markdown-inline-code: var(--accent-yellow);
-}
-
-[data-theme='light'] {
-  --markdown-link: var(--accent-blue);
-  --markdown-inline-code: var(--accent-yellow-dark);
+  --markdown-link: var(--accent-primary);
+  --markdown-inline-code: var(--text-primary);
 }
 
 .block-text a.workspace-location {

@@ -1,22 +1,18 @@
-.label {
-  display: block;
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-  margin-bottom: 2px;
+/* The shared input owns its size, surface and focus line. */
+.setting { margin-bottom: var(--space-3); min-width: 0; }
+.control { position: relative; }
+.control .clearable { padding-inline-end: var(--button-submit-height); }
+.clear {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-1);
+  margin-block: auto;
 }
-
-.input {
-  background: var(--bg-surface);
-  border: 1px solid var(--control-border);
-  color: var(--text-primary);
-  padding: 6px 10px;
+.badge {
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-1);
   border-radius: var(--radius-xs);
-  width: 100%;
-  margin: 4px 0 10px 0;
-  font-size: var(--fs-sm);
-  outline: none;
-}
-
-.input:focus {
-  border-color: var(--accent-primary);
+  background: var(--bg-surface);
+  color: var(--accent-green-soft);
+  font-size: var(--fs-xs);
 }

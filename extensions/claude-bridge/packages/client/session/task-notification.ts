@@ -90,9 +90,10 @@ export function taskNotificationContent(content: unknown): string | null {
   const text = typeof content === 'string' ? content : Array.isArray(content)
     ? content.map(b => b.text || '').join('\n') : ''
   const clean = text.replace(/\x1b\[[0-9;]*m/g, '').trim()
-  if (parseMcpTaskNotification(clean) || parseHookWake(clean)) return clean
-  return clean.startsWith('<task-notification>')
-    && (!clean.includes('</task-notification>') || clean.endsWith('</task-notification>')) ? clean : null
+  if (clean.startsWith('MCP task ')) return parseMcpTaskNotification(clean) ? clean : null
+  if (!clean.startsWith('<task-notification>')) return null
+  if (parseHookWake(clean)) return clean
+  return !clean.includes('</task-notification>') || clean.endsWith('</task-notification>') ? clean : null
 }
 
 /** The text of a record that is a notice, an unknown or damaged one included.

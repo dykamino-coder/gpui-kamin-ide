@@ -1,51 +1,22 @@
 .actions {
   display: flex;
   gap: 6px;
-  margin-top: 8px;
   flex-wrap: wrap;
-  border-top: 1px solid color-mix(in srgb, var(--bg-surface) 13%, transparent);
-  padding-top: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
-.btn {
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-  border: 1px solid var(--control-border);
-  background: transparent;
-  color: var(--text-secondary);
-  transition: all 0.15s;
-  white-space: nowrap;
-}
+.actions > button:first-child { min-width: 7em; }
+.actions > button:nth-child(2) { min-width: 5em; }
+.settings { width: var(--space-7); height: var(--space-7); }
 
-.btn:hover {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.outcome:not(:empty) {
-  margin-top: 6px;
+.outcome {
   color: var(--text-secondary);
   font-size: var(--fs-xs);
   line-height: var(--lh-base);
 }
 
-.btn i {
-  margin-right: 4px;
-}
-
-.cacheBtn {
-  color: var(--accent-primary);
-  border-color: color-mix(in srgb, var(--accent-primary) 27%, transparent);
-}
-
-.cacheBtn:hover {
-  background: color-mix(in srgb, var(--accent-primary) 13%, transparent);
+@media (max-width: 520px) {
+  .actions { gap: 4px; }
 }

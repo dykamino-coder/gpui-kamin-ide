@@ -1,5 +1,6 @@
 //! Редактор: части панели табов.
 
+pub(crate) mod crumb;
 pub mod scrollbar;
 pub(crate) mod tab_chrome;
 pub mod tab_item;

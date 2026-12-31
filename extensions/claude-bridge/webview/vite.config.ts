@@ -49,6 +49,8 @@ export default defineConfig(({ mode }) => ({
       '@kamin/bridge-client': fileURLToPath(new URL('../packages/client/index.ts', import.meta.url)),
     },
   },
+  // The development server also reads what the packages beside the page hold.
+  server: { fs: { allow: ['..'] } },
   build: {
     ...(mode === 'engine-icons-fixture' ? { rollupOptions: { input: fileURLToPath(new URL('./test/engine-icons.html', import.meta.url)) } } : {}),
     target: "es2022",

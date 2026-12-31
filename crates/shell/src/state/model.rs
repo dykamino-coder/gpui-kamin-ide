@@ -4,7 +4,6 @@ use crate::host_link::ShellEvent;
 use crate::state::drag::{ChipDrag, DragState, ToolDrag};
 use crate::ui::file_list::TreeState;
 use crate::ui::modal::Modal;
-use crate::ui::radial_bg::RadialBg;
 use gpui::{Entity, FocusHandle};
 use gpui_component::input::InputState;
 use kamin_model::{LayoutSnapshot, SessionsSnapshot};
@@ -12,12 +11,8 @@ use kamin_theme::ThemeKind;
 
 pub struct RootView {
     pub theme: ThemeKind,
-    /// Выбор темы: "dark" | "light" | "system" (follow OS). Persist themeChoice.
-    pub theme_choice: &'static str,
-    /// Contributed iconThemes из registry: (id, label, path).
-    pub icon_themes: Vec<(String, String, String)>,
-    /// Активная contributed icon-тема (None = Catppuccin). Persist iconThemeId.
-    pub icon_theme_id: Option<String>,
+    /// What the program looks like: themes, file icons, the picture.
+    pub(crate) style: crate::state::style::Style,
     pub sessions: Option<SessionsSnapshot>,
     pub ws_connected: bool,
     pub host_port: Option<u16>,
@@ -49,11 +44,8 @@ pub struct RootView {
     pub expanded_projects: std::collections::HashSet<String>,
     /// Скролл списка сессий: клавиатурный фокус прокручивает его к строке.
     pub sessions_scroll: gpui::ScrollHandle,
-    /// Contributed-вебвью по viewId (main/plan/console).
-    /// Скрим-затемнение продублировано ВНУТРЬ вебвью: текущее состояние.
-    pub webview_scrim: bool,
     /// Live-тултип main-окна (текст, позиция снапшотом) — рисует overlay.
-    pub tooltip_live: Option<(gpui::SharedString, (f32, f32))>,
+    pub tooltip_live: Option<(gpui::SharedString, crate::ui::tooltip::Spot)>,
     pub cz: crate::state::model_customize::CustomizeState,
     /// Одноразовая авто-диагностика composition-чата отправлена.
     /// Bounds видимых вебвью (логические px main) — угловые маски в overlay.
@@ -67,14 +59,11 @@ pub struct RootView {
     /// HTML, пришедший до создания вебвью (гонка): viewId → html.
     pub pending_html: std::collections::HashMap<String, String>,
     /// Активная модалка-оверлей (confirm/prompt), None = закрыта.
+    pub(super) page_windows: super::page_windows::PageWindows,
     pub modal: Option<Modal>,
     /// Инпут prompt-модалки.
     pub modal_input: Option<gpui::Entity<gpui_component::input::InputState>>,
     pub(crate) modal_input_sub: Option<gpui::Subscription>,
-    /// Момент открытия модалки — `fadeIn 0.12s ease-out`
-    /// (`ConfirmModal.module.css:9,12-15`); прозрачность анимируется в этом же
-    /// коде.
-    pub modal_at: Option<std::time::Instant>,
     /// Кому вернуть фокус после закрытия модалки (`ConfirmModal.tsx:46-56`
     /// запоминает `document.activeElement` и восстанавливает его на unmount).
     pub(crate) modal_focus_return: Option<String>,
@@ -97,7 +86,7 @@ pub struct RootView {
     pub ed: crate::state::model_editor::EditorState,
     pub(crate) popovers: crate::state::popovers::PopoverTrack,
     pub layout_popover: bool,
-    pub appearance_popover: bool,
+    pub style_window: bool,
     pub term: crate::state::model_term::TerminalState,
     /// Фокус ввода терминала (FocusHandle не имеет Default — живёт в корне).
     pub terminal_focus: FocusHandle,
@@ -108,7 +97,7 @@ pub struct RootView {
     /// (persist в layout.json ключ sessionOrder).
     pub chip_drag: Option<ChipDrag>,
     pub chip_order: Vec<String>,
-    /// Дропдаун «+» титлбара (folder/no-folder).
+    pub(crate) zen: crate::state::zen::Zen,
     /// «+»-меню (folder/empty): Some((x,y)) = открыт (рисуется в overlay).
     pub new_session_menu: Option<(f32, f32)>,
     /// RMB-меню таба тула: (слот, id, x, y).
@@ -131,12 +120,6 @@ pub struct RootView {
     pub diags: std::collections::HashMap<(String, String), Vec<crate::ui::problems::Diag>>,
     /// Contributed explorer/context пункты меню дерева (registry:snapshot).
     pub explorer_menu: Vec<crate::ui::file_menu::ContribMenuItem>,
-    /// Contributed темы (id, label, path, dark_ui) + активная.
-    pub contrib_themes: Vec<(String, String, String, bool)>,
-    pub contrib_theme_id: Option<String>,
-    /// Тема, которую последней попросили у хоста: ответ на прежний выбор
-    /// не перебивает новый.
-    pub contrib_theme_asked: Option<String>,
     /// Contributed keybindings: нормализованный key → command.
     pub contrib_keys: crate::contrib_keys::Bindings,
     /// Доступное обновление (version, url) — пилюля в статус-баре.
@@ -204,8 +187,8 @@ pub struct RootView {
     pub answered_toasts: std::collections::HashSet<String>,
     /// Владельцы тостов хоста: закрытие владельца снимает его тосты.
     pub toast_owners: crate::state::toast_owners::ToastOwners,
-    pub toast_timers:
-        std::collections::HashMap<String, std::sync::Arc<crate::ui::toasts::ToastTimer>>,
+    pub toast_timers: crate::ui::toasts::ToastTimers,
+    pub toast_stand: crate::ui::toasts::stand::Stand,
     /// Открытое контекст-меню веб-страницы (в теме, слой оверлеев).
     pub web_menu: Option<crate::ui::web_menu::WebMenuState>,
     /// Id строки/группы, для которой открыт hover-поповер действий. Anchor и
@@ -215,8 +198,6 @@ pub struct RootView {
     pub hover_pill_anchor: Option<String>,
     pub hover_pill_panel: Option<String>,
     pub hover_pill_gen: u64,
-    /// Запечённый glow-спрайт под лого Welcome.
-    pub(crate) welcome_glow: std::sync::Arc<gpui::Image>,
     /// Веб-страница Web-режима пер-сессии: id → последний URL.
     pub(crate) browser_url_stash: std::collections::HashMap<String, String>,
     /// ЖИВАЯ ширина file-панели в px (оригинал: `filePanelWidth`-сигнал).
@@ -226,6 +207,7 @@ pub struct RootView {
     pub(crate) file_w_live: Option<f32>,
     /// Reference size for legacy layouts and the last settled window width.
     pub(crate) panel_scale: super::metrics::PanelScale,
+    pub(crate) right_aside: super::right_aside::RightAside,
     /// Дебаунс адаптера (`RESIZE_SETTLE_MS`): свёртывание/восстановление
     /// сыплют очередью промежуточных размеров, реагировать надо на
     /// УСТОЯВШИЙСЯ — иначе накопительный фактор уезжает.
@@ -279,6 +261,5 @@ pub struct RootView {
     /// Когда началось ожидание вью — секундомер подписи скелета
     /// (`setInterval 1000` оригинала; у нас перерисовка идёт кадрами).
     pub(crate) view_resolve_start: std::collections::HashMap<String, std::time::Instant>,
-    pub(crate) radial_bg: RadialBg,
     pub(crate) tx: smol::channel::Sender<ShellEvent>,
 }

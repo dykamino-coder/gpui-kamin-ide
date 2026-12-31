@@ -102,3 +102,17 @@ it('lists output styles from the folder and from the manifest', async () => {
     ['plain', 'Stated'],
   ])
 })
+
+it('reserves artwork discovery for settings, even with a logo for every command', async () => {
+  plugin({ 'icon.svg': '<svg/>', 'skills/run/SKILL.md': 'Run', 'skills/run/icon.svg': '<svg/>' })
+  const roots = { userDir: path.join(root, '.kbridge'), projectClaudeDir: null }
+  const lookup = vi.spyOn(fs.promises, 'realpath')
+  const rows = await scanSkills(null, roots)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).not.toHaveProperty('pluginIconKey')
+  expect(rows[0]).not.toHaveProperty('iconKey')
+  expect(lookup).not.toHaveBeenCalled()
+  expect(await scanSkills(null, roots, 'settings')).toMatchObject([
+    { name: 'run', pluginIconKey: expect.any(String), iconKey: expect.any(String) },
+  ])
+})

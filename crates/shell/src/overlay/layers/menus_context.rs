@@ -9,69 +9,63 @@ use crate::ui::overlay_cover::OverlayLayer;
 pub(crate) fn add_menus_context(
     mut layer: OverlayLayer,
     r: &RootView,
-    p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
-    vw: f32,
-    vh: f32,
-    window: &mut gpui::Window,
 ) -> OverlayLayer {
-    if let Some(menu) = r.web_menu.as_ref() {
-        layer = layer.child(crate::ui::web_menu::web_menu(menu, tx, vw, vh, p));
+    if let Some(menu) = r.web_menu.as_ref()
+        && !crate::host::webview_page::is_modal(&menu.view)
+    {
+        layer = layer.child(crate::ui::web_menu::web_menu(menu, tx));
     }
 
     if let Some(menu) = r.session_menu.clone() {
         // Скрим-закрытие делает main, ховеры соседних элементов живут.
-        layer = layer.child(crate::ui::context_menu::session_menu(&menu, tx, vw, vh, p));
+        let sessions = r.sessions.as_ref().map(|snap| &snap.sessions[..]);
+        let closes = crate::ui::context_menu::Unpinned::of(sessions.unwrap_or_default());
+        layer = layer.child(crate::ui::context_menu::session_menu(&menu, closes, tx));
     }
 
     if let Some(menu) = r.file_menu.clone() {
-        layer = layer.child(crate::ui::file_menu::file_menu(
-            &menu,
-            &r.explorer_menu,
-            tx,
-            vw,
-            vh,
-            p,
-        ));
+        layer = layer.child(crate::ui::file_menu::file_menu(&menu, &r.explorer_menu, tx));
     }
 
     if let Some(menu) = r.ed.editor_tab_menu.as_ref() {
-        layer = layer.child(crate::ui::editor_tabs::editor_tab_menu(menu, tx, vw, vh, p));
+        layer = layer.child(crate::ui::editor_tabs::editor_tab_menu(menu, tx));
     }
 
     if r.layout_popover {
         layer = layer.child(crate::ui::layout_popover::layout_popover(
-            &r.layout, vw, vh, tx, p,
+            &r.layout_on_screen(),
+            tx,
         ));
     }
-    if r.appearance_popover {
-        layer = layer.child(crate::ui::layout_popover::appearance_popover(
-            r.theme,
-            r.theme_choice,
-            &r.contrib_themes,
-            r.contrib_theme_id.as_deref(),
-            &r.icon_themes,
-            r.icon_theme_id.as_deref(),
-            vw,
-            vh,
-            window,
-            tx,
-            p,
-        ));
+    if r.style_window {
+        let style = &r.style;
+        let view = crate::ui::style::View {
+            from_strip: r.zen_shown(),
+            themes: &style.themes,
+            recent: &style.wardrobe.recent,
+            worn: style.worn(),
+            follows_system: style.choice == "system",
+            size: style.size.value(),
+            windows_size: style.size.system(),
+            automatic: style.size.automatic(),
+            dark: r.theme == kamin_theme::ThemeKind::Dark,
+            samples: &style.samples,
+            packs: &style.packs,
+            icons: &style.icons,
+            pack_samples: &style.pack_samples,
+            look: &style.look,
+            picked: style.picked,
+            own_photo: style.own_photo.as_ref(),
+            all: style.all,
+            find: style.find.as_ref(),
+            query: &style.query,
+        };
+        layer = layer.child(crate::ui::style::style_window(&view, tx));
     }
 
     if let Some((slot, id, x, y)) = r.tool_tab_menu.clone() {
-        layer = layer.child(tool_tab_menu(
-            slot,
-            id,
-            x,
-            y,
-            r.tool_menu_sub,
-            vw,
-            vh,
-            tx,
-            p,
-        ));
+        layer = layer.child(tool_tab_menu(slot, id, (x, y), r.tool_menu_sub, tx));
     }
     layer
 }

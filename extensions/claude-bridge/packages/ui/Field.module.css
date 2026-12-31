@@ -1,0 +1,77 @@
+/* Field wrapper — one label/required/hint/error scaffold so every form stops
+   redefining its own `.label` + help-text markup. Wraps any input as children. */
+.field { overflow-wrap: anywhere; display: flex; flex-direction: column; min-width: 0; gap: var(--space-1); }
+
+.label {
+  font-size: var(--fs-tab);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.required { color: var(--accent-red); margin-left: var(--space-1); }
+
+.hint { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
+.error { font-size: var(--fs-xs); color: var(--accent-red); line-height: 1.45; }
+
+.input {
+  box-sizing: border-box;
+  height: var(--button-submit-height);
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-raised, var(--bg-input));
+  border: 1px solid var(--control-border, var(--border-secondary));
+  border-radius: var(--button-radius);
+  padding: 0 var(--space-3);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+/* Focus takes precedence over an unsaved edit. Never add an outer ring. */
+.input[data-dirty]:not(:focus) { border-color: var(--accent-yellow); }
+.input[aria-invalid="true"]:not(:focus) { border-color: var(--accent-red); }
+/* The border is already part of the field. Focusing it never changes its size. */
+button.input:focus, .input:focus {
+  outline: none;
+  border-color: var(--accent-primary, var(--border-focus));
+}
+
+@media (forced-colors: active) {
+  button.input:focus, .input:focus { border-color: Highlight; }
+}
+
+.input.compact {
+  height: var(--button-height);
+  padding-inline: var(--space-2);
+  font-size: var(--fs-tab);
+  border-radius: var(--radius-sm);
+}
+
+textarea.input { height: auto; resize: vertical; padding-block: var(--space-2); }
+
+select.input { cursor: pointer; }
+.input:disabled { opacity: var(--disabled-opacity); cursor: default; }
+
+/* Preserve the browser's selected, mixed and forced-colour glyphs. */
+.checkbox {
+  flex: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  margin: 0;
+  accent-color: var(--accent-primary, var(--accent-blue));
+  cursor: pointer;
+  transition: opacity var(--transition-fast);
+}
+/* A compact glyph inside a full-size clickable label. */
+.checkbox.compact {
+  inline-size: var(--fs-sm);
+  block-size: var(--fs-sm);
+}
+/* A dark native box is a filled grey square and reads as one that cannot be ticked: an empty one is an outline. */
+.checkbox:not(:checked, :indeterminate) {
+  appearance: none;
+  border: 1px solid var(--text-muted);
+  border-radius: 2.5px;
+}
+.checkbox:not(:checked, :indeterminate, :disabled):hover { border-color: var(--text-secondary); }
+.checkbox:disabled { cursor: default; opacity: var(--disabled-opacity); }
+.checkbox:focus-visible { outline: 2px solid var(--accent-primary, var(--accent-blue)); outline-offset: 2px; }

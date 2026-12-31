@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
-import { endedPromptLine, systemEntryDraws } from '@kamin/bridge-client/chat-view'
+import { NoticeLine, warningLine } from './NoticeLine'
+import { plainNotice, serviceLabel, singleLineNotice, endedPromptLine, systemEntryDraws } from '@kamin/bridge-client/chat-view'
 import { hasCliXmlTags } from './cli-xml'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { CliXmlContent } from './CliXmlContent'
@@ -45,7 +46,7 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
     <div
       class="jsonl-entry system-divider"
     >
-      <i class="fas fa-compress" style="font-size:10px;color:var(--text-secondary)" />
+      <i class="fas fa-compress" style="font-size:13px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary);font-weight:600">Conversation compacted</span>
       {parts.length > 0 && (
         <span class="system-divider-metrics">
@@ -61,7 +62,7 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
 
 /** Where the chat moved to the other agent (server: conversation/unified-log.ts
  *  writes `→ <model>`). The model's selector name when known. */
-function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
+export function switchName(entry: JsonlEntryData): string {
   const model = (entry as { model?: unknown }).model
   const engine = (entry as { engine?: unknown }).engine
   // The model's entry in the list of the engine the chat moved to, or in the
@@ -71,7 +72,12 @@ function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const known = listed ? modelOption(listed, info) : undefined
   const fallback = typeof entry.content === 'string' ? entry.content.replace(/^→\s*/, '') : ''
   const cold = typeof model === 'string' && (!fallback || fallback === model) ? bundledModelName(info.id, model) : undefined
-  const label = known?.name ?? cold ?? (fallback || engineName(engine))
+  return known?.name ?? cold ?? plainNotice(fallback, engineName(engine))
+}
+
+function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
+  const label = switchName(entry)
+  const engine = entry.engine
   return (
     <div
       class="jsonl-entry system-divider"
@@ -86,89 +92,31 @@ function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
   )
 }
 
-function ApiErrorBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
-  const retryIn = typeof entry.retryInMs === 'number' ? Math.round(entry.retryInMs) : null
-  const attempt = entry.retryAttempt
-  const maxRetries = entry.maxRetries
-  const error = entry.error
-  const cause = entry.cause ?? (typeof error === 'string' ? undefined : error?.cause) ?? {}
-  const code = cause.code ?? (typeof error === 'string' ? error : error?.type) ?? 'error'
-  const path = cause.path
-  return (
-    <div class="jsonl-entry jsonl-entry-system">
-      <div class="entry-role">
-        <i class="fas fa-triangle-exclamation" style="font-size:10px;color:var(--accent-red)" />
-        {' '}
-        <span style="color:var(--accent-red);font-weight:600">API error</span>
-        {' '}
-        {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
-      </div>
-      <div style="padding:6px 12px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace;line-height:1.55">
-        <span style="color:var(--accent-red)">{code}</span>
-        {path && <span style="color:var(--text-muted)"> · {path}</span>}
-        {retryIn !== null && (
-          <span style="color:var(--text-secondary)"> · retry in {retryIn}ms{attempt ? ` (attempt ${attempt}${maxRetries ? `/${maxRetries}` : ''})` : ''}</span>
-        )}
-      </div>
-    </div>
-  )
-}
-
 function AwaySummaryBlock({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
-  const content = entry.content ?? ''
+  const content = plainNotice(entry.content)
   if (!content.trim()) return null
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-moon" style="font-size:10px;color:var(--accent-primary)" />
+        <i class="fas fa-moon" style="font-size:13px;color:var(--accent-primary)" />
         {' '}
         <span style="color:var(--accent-primary);font-weight:600">Away summary</span>
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap">{content}</div>
+      <div style="padding:8px 12px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap">{content}</div>
     </div>
   )
 }
 
-function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
-  // The CLI dropped to a lighter model mid-session (load/quota). `content` is
-  // already a human line ("Switched to Sonnet 5 due to high demand …"); the two
-  // ids give the exact transition. A dedicated warning strip so it reads as "the
-  // model changed under you", not lost in the grey system-line noise.
-  const from = entry.originalModel
-  const to = entry.fallbackModel
-  const content = entry.content ?? ''
-  return (
-    <div class="jsonl-entry jsonl-entry-system">
-      <div class="entry-role">
-        <EngineIcon engine={entry.engine} size={10} />
-        {' '}
-        <span style="color:var(--accent-yellow);font-weight:600">Model fallback</span>
-        {' '}
-        {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
-      </div>
-      <div style="padding:6px 12px;background:var(--tint-yellow-soft-2, var(--bg-primary));border:1px solid var(--tint-yellow-border, var(--bg-surface));border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-xs);line-height:1.55">
-        {content && <div style="color:var(--text-primary)">{content}</div>}
-        {(from || to) && (
-          <div style="margin-top:2px;font-family:ui-monospace,Consolas,monospace;color:var(--text-muted)">
-            {from ?? '?'} <span style="color:var(--accent-yellow)">→</span> {to ?? '?'}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** Status divider for one-time permission policy reset (never a raw SYSTEM card). */
 function PermissionsResetLine({ entry }: { entry: JsonlEntryData }): JSX.Element {
   return (
     <div
       class="jsonl-entry system-divider"
       data-permissions-reset=""
     >
-      <i class="fas fa-shield-halved" style="font-size:10px;color:var(--text-secondary)" />
-      <span style="color:var(--text-secondary)">{entry.content}</span>
+      <i class="fas fa-shield-halved" style="font-size:13px;color:var(--text-secondary)" />
+      <span style="color:var(--text-secondary)">{plainNotice(entry.content, 'Chat permissions were reset')}</span>
       {entry.timestamp && (
         <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
@@ -182,49 +130,30 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   if (!systemEntryDraws(entry)) return null
   if (entry.subtype === 'compact_boundary') return <CompactBoundary entry={entry} />
   if (entry.subtype === 'engine_switch') return <EngineSwitch entry={entry} />
-  if (entry.subtype === 'api_error') return <ApiErrorBlock entry={entry} />
   if (entry.subtype === 'away_summary') return <AwaySummaryBlock entry={entry} />
-  if (entry.subtype === 'model_fallback') return <ModelFallbackBlock entry={entry} />
   if (entry.subtype === 'hook_summary') return <HookSummary entry={entry} />
   if (entry.subtype === 'permissions_reset') return <PermissionsResetLine entry={entry} />
   // turn_duration / other meta subtypes are CLI timing bookkeeping — hide.
   if (entry.subtype === 'turn_duration') return null
-  // CLI ≥2.1.219: the init event carries mcp_server_errors, the configured MCP
-  // servers that did NOT start. The chat shows these errors: without them the
-  // server just seems not to answer.
-  if (entry.subtype === 'init') {
-    const errs = (entry as { mcp_server_errors?: { name?: string; error?: string }[] }).mcp_server_errors
-    if (!errs || errs.length === 0) return null
-    return (
-      <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border:1px solid var(--tint-red-border);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:var(--fs-sm)">
-        <div style="color:var(--accent-red);font-weight:600;margin-bottom:4px">MCP servers did not start</div>
-        {errs.map((e, i) => (
-          <div key={i} style="color:var(--text-secondary)">
-            {e.name || '?'}: {e.error || 'unknown error'}
-          </div>
-        ))}
-      </div>
-    )
-  }
-
   const ended = endedPromptLine(entry)
-  const content = ended ?? entry.content ?? ''
-  if (!content.trim()) return null
+  if (entry.level === 'warning') return warningLine(ended ?? serviceLabel(entry), ended ? undefined : entry.content)
+  if (entry.subtype === 'api_error' || entry.subtype === 'task_notification' || singleLineNotice(entry)) return <NoticeLine entry={entry} />
+  const command = typeof entry.content === 'string' && hasCliXmlTags(entry.content) && /<(?:command-name|bash-input|(?:local-command|bash)-std)/.test(entry.content)
+  if (!ended && !command && entry.level !== 'error') return <NoticeLine entry={entry} />
+  const content = ended ?? (command ? entry.content! : serviceLabel(entry))
   if (entry.level === 'error') return <TurnErrorNotice entry={entry} text={content.trim()} />
 
   // The muted row already reads as a status line: no "System" caption over it.
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        {entry.level === 'warning'
-          ? <i class="fas fa-triangle-exclamation" style="font-size:10px;color:var(--accent-yellow)" role="img" aria-label="Warning" />
-          : <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />}
+        <i class="fas fa-gear" style="font-size:13px;color:var(--text-disabled)" aria-hidden="true" />
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      {ended === undefined && hasCliXmlTags(content)
+      {ended === undefined && command
         ? <CliXmlContent text={content} />
-        : <div class="entry-text" style={{ color: entry.level === 'warning' ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{content}</div>
+        : <div class="entry-text" style="color:var(--text-muted)">{content}</div>
       }
     </div>
   )

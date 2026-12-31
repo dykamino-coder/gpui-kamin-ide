@@ -96,6 +96,7 @@ describe('BR-24 host invoke boundaries', () => {
       for (let i = 0; i < 14000; i++) observer.renderer(view, { stage: 'renderer-unknown',
         id: i, channel: 'synthetic-private-channel', generation: 'synthetic-private-document',
         args: 'synthetic-private-payload', result: 'synthetic-private-result' })
+      await log.drainIncidentLog()
       const files = readdirSync(root).filter(name => name.startsWith('incident.log'))
       expect(files.length).toBeGreaterThan(1)
       expect(files.length).toBeLessThanOrEqual(4)

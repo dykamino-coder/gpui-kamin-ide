@@ -20,6 +20,13 @@ describe('background task reaper ownership', () => {
     createdAt: new Date(now - 60 * 60_000),
     lastActivityAt: new Date(now - 40 * 60_000),
   }
+  it('a visible console prevents idle timeout but retains the lifetime limit', () => {
+    const visible = { ...session, consoleVisible: true }
+    expect(decideReap(visible, now)).toBeNull()
+    expect(decideReap(visible, now + 24 * 60 * 60_000)).toBe('max_lifetime')
+    expect(decideReap(session, now)).toBe('idle_timeout')
+  })
+
   it('keeps an idle-looking session while its task executes, then releases it', () => {
     state.working = true
     expect(decideReap(session, now)).toBeNull()

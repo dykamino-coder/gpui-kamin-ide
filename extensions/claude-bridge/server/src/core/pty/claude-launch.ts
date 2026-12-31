@@ -195,7 +195,7 @@ export async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     attachOutputDebounce(session)
     watchTranscript(launch, session, usage)
     session.statusLineWatcher = watchSessionStatusLine(session, path.join(settingsDir, '.claude'))
-    wireInteractiveLifecycle(launch, session)
+    wireInteractiveLifecycle(session, host)
     logCreated(launch, session)
     debugLog('PTY session created', { sessionId, pid: pty.pid })
     return session

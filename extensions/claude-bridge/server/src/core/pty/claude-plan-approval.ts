@@ -3,6 +3,7 @@
 // for that tool puts the plan card into the chat as well; the CLI keeps its own
 // dialog, so the plan can be approved in either place. A chat approval leaves
 // Plan for the mode the chat had before it (or the mode picked in the menu).
+import { forgetWrittenPlan, writtenPlan } from './claude-plan-file'
 import { engineOrLegacy } from '../engine/engines'
 import type { PtySession } from '../types/pty'
 import type { HookInputPayload } from '../hooks/types'
@@ -25,10 +26,13 @@ export async function answerNativePlanApproval(
 ): Promise<object | undefined> {
   if (engineOrLegacy(session.engine) !== 'claude') return undefined
   if (payload.tool_name !== PLAN_APPROVAL_TOOL || payload.agent_id || session.isSubAgent) return undefined
+  const input = payload.tool_input as { plan?: unknown } | undefined
+  const plan =
+    typeof input?.plan === 'string' && input.plan.trim()
+      ? input.plan
+      : (writtenPlan(session) ?? 'Claude wants to exit plan mode.')
   // A new plan replaces one the CLI no longer waits for (refused in its Console).
   endNativePlanApproval(session)
-  const input = payload.tool_input as { plan?: unknown } | undefined
-  const plan = typeof input?.plan === 'string' && input.plan.trim() ? input.plan : 'Claude wants to exit plan mode.'
   let answer
   try {
     answer = await askPlanApproval(session, plan, signal)
@@ -64,5 +68,7 @@ export async function answerNativePlanApproval(
 /** The turn ended: no plan of it waits for approval any more. */
 export function endNativePlanApproval(session: PtySession): void {
   // A delayed Claude Stop can arrive while another engine owns the plan card.
-  if (engineOrLegacy(session.engine) === 'claude') settlePlanApproval(session, { action: 'dismiss' })
+  if (engineOrLegacy(session.engine) !== 'claude') return
+  forgetWrittenPlan(session)
+  settlePlanApproval(session, { action: 'dismiss' })
 }

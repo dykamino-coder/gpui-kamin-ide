@@ -3,8 +3,8 @@ import path from 'node:path'
 import { expect, it } from 'vitest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import { loadPluginOptions } from '../plugins/options'
-import { testHome } from './home.test-support'
-import { listSource, takeFromSource } from './transfer'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
+import { listSource } from './transfer'
 
 const { at, put, json, text, states } = testHome()
 const cache = (id: string, version: string) => {
@@ -49,10 +49,24 @@ it('brings a plugin with its marketplace, switch, options, secrets and data', as
   expect(json('.kbridge/credentials.json')).toEqual({ sourcesSalt: expect.any(String), pluginSecrets: { 'lint@shop': { key: 'hush' } } })
   expect(text('.kbridge/plugins/data/lint-shop/state.json')).toBe('{"seen":1}')
   expect(json('.kbridge/plugins/known_marketplaces.json').shop.installLocation).toBe(at('.kbridge/plugins/marketplaces/shop'))
-  expect(text('.kbridge/plugins/marketplaces/shop/.git/HEAD')).toBe('ref: refs/heads/main')
+  expect(fs.existsSync(at('.kbridge/plugins/marketplaces/shop/.git'))).toBe(false)
+  expect(json('.kbridge/plugins/marketplaces/shop/.claude-plugin/marketplace.json').plugins).toHaveLength(2)
+  fs.renameSync(at('.claude/plugins/marketplaces/shop'), at('offline'))
   expect(loadPluginOptions('lint@shop')).toEqual({ level: 'high', key: 'hush' })
   expect((await listEnabledInstalledPlugins()).map(({ key, installPath }) => [key, installPath])).toEqual([['lint@shop', own]])
   expect(await states()).toEqual({ 'marketplace shop': 'same', 'plugin lint': 'same', 'plugin base': 'new' })
+})
+
+it('includes dependencies and hooks declared only by the original marketplace', async () => {
+  market()
+  installed({ 'lint@shop': '1.0.0', 'base@shop': '1.0.0' })
+  put('.claude/plugins/marketplaces/shop/.claude-plugin/marketplace.json', { plugins: [
+    { name: 'lint', dependencies: ['base'], hooks: { Stop: [{ hooks: [] }] } },
+  ] })
+  const { items } = await listSource('claude')
+  expect(items.find(item => item.key === 'plugin/lint@shop')).toMatchObject({
+    needs: ['marketplace/shop', 'plugin/base@shop'], hooks: ['Stop'],
+  })
 })
 
 it('brings a new version beside the used one and keeps the options and the switch of Bridge', async () => {
@@ -114,4 +128,21 @@ it('copies links inside a plugin as links, even in a circle, and follows one tha
   expect(fs.realpathSync(path.join(own, 'node_modules/lint'))).toBe(fs.realpathSync(own))
   expect(fs.lstatSync(path.join(own, 'tool')).isSymbolicLink()).toBe(false)
   expect(fs.readFileSync(path.join(own, 'tool/run.js'), 'utf8')).toBe('run')
+})
+
+it('shows a plugin command and refuses a changed implementation at the same version', async () => {
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'sample' }] }] }
+  installed({ 'lint@shop': '1' }, { 'lint@shop': { hooks } })
+  const file = `${cache('lint@shop', '1')}/scripts/sample`
+  put(file, 'original')
+  const { items, revisions } = await listSource('claude')
+  const plugin = items.find(item => item.kind === 'plugin')!
+  expect(plugin.notes).toContain('sample')
+  const { takeFromSource: bring } = await import('./transfer')
+  put(file, 'replacement')
+  expect((await bring('claude', [plugin.key], undefined, revisions)).review).toEqual([plugin.key])
+  put(file, 'original')
+  const result = await bring('claude', [plugin.key], at => { if (!at.done) put(file, 'during copy') }, revisions)
+  expect(result.review).toEqual([plugin.key])
+  expect(await listEnabledInstalledPlugins()).toEqual([])
 })

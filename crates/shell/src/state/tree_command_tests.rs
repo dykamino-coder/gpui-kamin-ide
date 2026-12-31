@@ -104,7 +104,10 @@ fn tree_delete_only_acts_on_focused_rows_without_overlays(cx: &mut TestAppContex
 
 fn show(root: &Entity<RootView>, cx: &mut VisualTestContext, x: f32) -> bool {
     root.update(cx, |view, cx| {
-        view.apply(ShellEvent::TooltipShow(PATH.into(), x, 10.), cx);
+        view.apply(
+            ShellEvent::TooltipShow(PATH.into(), crate::ui::tooltip::Spot::pointer(x, 10.)),
+            cx,
+        );
         view.tooltip_live.is_some()
     })
 }

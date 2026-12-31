@@ -7,7 +7,7 @@ use gpui::App;
 use gpui_component::theme::{Theme, ThemeMode};
 use kamin_theme::ThemeKind;
 
-use super::syntax::contrib_syntax;
+use super::syntax::{contrib_syntax, own_syntax};
 use crate::colors;
 
 /// Полный переклад темы компонентов под ThemeKind.
@@ -45,52 +45,34 @@ pub fn apply(kind: ThemeKind, cx: &mut App) {
         // default_dark чужая — перекладываем токены палитры IDE
         {
             let mut ht = (*theme.highlight_theme).clone();
-            ht.style.editor_background = Some(colors::rgba(p.editor_bg).into());
+            // The panel is the ground of the editor.
+            ht.style.editor_background = Some(gpui::transparent_black());
             ht.style.editor_foreground = Some(colors::rgba(p.editor_fg).into());
-            ht.style.editor_line_number = Some(colors::rgba(p.text_muted).into());
+            ht.style.editor_line_number =
+                Some(colors::tint(colors::rgba(p.text_muted), 0.75).into());
             ht.style.editor_active_line_number = Some(colors::rgba(p.text_primary).into());
-            ht.style.editor_active_line = Some({
-                let mut c = colors::rgba(p.bg_surface);
-                c.a = 0.35;
-                c.into()
-            });
-            // tokenColors contributed-темы поверх builtin-подсветки (#71):
-            // merge через serde-roundtrip — SyntaxColors ~30 полей, пополе
-            // мержить руками = дрейф при апгрейде вендора.
-            if let Some(over) = contrib_syntax()
-                && let Ok(mut base_v) = serde_json::to_value(&ht.style.syntax)
-            {
-                if let (Some(bo), Some(oo)) = (base_v.as_object_mut(), over.as_object()) {
-                    for (k, val) in oo {
-                        bo.insert(k.clone(), val.clone());
-                    }
+            ht.style.editor_active_line = Some(colors::rgba(kind.on_panel().raise).into());
+            ht.style.editor_indent_guide = Some(colors::rgba(p.line).into());
+            // The colours of the look, then those of a theme of an extension;
+            // through JSON, so a new name of the highlighter is not forgotten.
+            if let Ok(mut syntax) = serde_json::to_value(&ht.style.syntax) {
+                for over in [Some(own_syntax(kind)), contrib_syntax()]
+                    .into_iter()
+                    .flatten()
+                {
+                    kamin_model::merge_shallow(&mut syntax, &over);
                 }
-                match serde_json::from_value(base_v) {
+                match serde_json::from_value(syntax) {
                     Ok(s) => ht.style.syntax = s,
-                    Err(e) => eprintln!("[theme] contributed syntax merge failed: {e}"),
+                    Err(e) => eprintln!("[theme] syntax colours were not merged: {e}"),
                 }
             }
             theme.highlight_theme = std::sync::Arc::new(ht);
         }
-        // Скроллбары (global.css 1:1): постоянный сплошной thumb bg-overlay,
-        // hover text-disabled, трек прозрачный. В СВЕТЛОЙ палки вдвое светлее
-        // (полу-альфа над светлым фоном) — сплошной bg-overlay читался слишком
-        // тёмным (запрос юзера).
+        theme.colors.selection = colors::tint(colors::rgba(p.accent_primary), 0.22).into();
         theme.colors.scrollbar = gpui::transparent_black();
-        theme.colors.scrollbar_thumb = {
-            let mut c = colors::rgba(p.bg_overlay);
-            if kind == ThemeKind::Light {
-                c.a = 0.5;
-            }
-            c.into()
-        };
-        theme.colors.scrollbar_thumb_hover = {
-            let mut c = colors::rgba(p.text_disabled);
-            if kind == ThemeKind::Light {
-                c.a = 0.5;
-            }
-            c.into()
-        };
+        theme.colors.scrollbar_thumb = colors::rgba(p.bg_surface).into();
+        theme.colors.scrollbar_thumb_hover = colors::tint(colors::rgba(p.text_muted), 0.55).into();
         theme.scrollbar_mode = gpui_component::scroll::ScrollbarMode::Always;
         theme.scrollbar_style = Some(super::scrollbar::styles);
         // Панель поиска редактора (`input/search.rs`) рисует себя как

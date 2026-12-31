@@ -16,12 +16,16 @@ import { pendingMcpCalls } from './session-mcp-call'
 
 type Span = [from: number, to: number]
 
-function asksPerson(session: PtySession): boolean {
+// Keep a queued question across a disconnect. Only count time with its
+// card delivered. A reported permission card is already open in either case.
+type Stage = 'pending' | 'delivered'
+export function asksPerson(call: PendingMcpCall, stage: Stage): boolean {
+  return !!call.asked || ((stage === 'pending' || !!call.delivered) && INTERACTIVE_TOOLS.has(call.toolName))
+}
+
+export function hasQuestion(session: PtySession, stage: Stage): boolean {
   if (session.pendingElicitations?.size) return true
-  for (const call of pendingMcpCalls.values()) {
-    if (call.sessionId === session.id && (call.asked || (call.delivered && INTERACTIVE_TOOLS.has(call.toolName))))
-      return true
-  }
+  for (const call of pendingMcpCalls.values()) if (call.sessionId === session.id && asksPerson(call, stage)) return true
   return false
 }
 
@@ -45,7 +49,7 @@ export class PersonWaits {
 
   /** A card opened or closed: the wait lasts while any card is open. */
   changed(now = Date.now()): void {
-    const open = asksPerson(this.session)
+    const open = hasQuestion(this.session, 'delivered')
     if (open) this.since ??= now
     else if (this.since !== undefined) {
       if (now > this.since) this.closed.push([this.since, now])

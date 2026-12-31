@@ -7,16 +7,14 @@ use gpui_component::input::EditorState as CodeEditorState;
 pub(crate) const MM_FONT: f32 = 2.0;
 /// Кегль редактора: `Input` при `Size::Medium` даёт `text_sm` = 0.875rem = 14px.
 const ED_FONT: f32 = kamin_metrics::EDITOR_FONT_SIZE;
-/// Высота строки редактора: `Input` ставит `LINE_HEIGHT = Rems(1.25)` = 20px
-/// при rem 16 (`input.rs:256`).
-pub(crate) const ED_LINE_H: f32 = 20.0;
+pub(crate) const ED_LINE_H: f32 = kamin_metrics::EDITOR_LINE_HEIGHT;
 /// Высота строки минимапы — НЕ на глаз, а формула Zed
 /// `get_minimap_line_height`: берётся тот же `text_style` редактора, в нём
 /// подменяется только `font_size` на `MINIMAP_FONT_SIZE`, и line-height
 /// пересчитывается из него. То есть отношение «строка/кегль» сохраняется:
-/// `mm_line = MM_FONT × (ED_LINE_H / ED_FONT)` = 2 × 20/13 ≈ 3.08px.
+/// `mm_line = MM_FONT × (ED_LINE_H / ED_FONT)`.
 pub(crate) const MM_LINE_H: f32 = MM_FONT * (ED_LINE_H / ED_FONT);
-pub(crate) const MM_WIDTH: f32 = 67.0;
+pub(crate) const MM_WIDTH: f32 = 74.0;
 pub(crate) const MIN_THUMB: f32 = 25.0;
 pub(crate) struct Geom {
     pub total: f32,
@@ -28,7 +26,7 @@ pub(crate) struct Geom {
 }
 pub(crate) fn geom(st: &CodeEditorState, height: f32) -> Geom {
     let (total, lh) = st.minimap_metrics();
-    let line_h = lh.map(f32::from).unwrap_or(20.0).max(1.0);
+    let line_h = lh.map(f32::from).unwrap_or(ED_LINE_H).max(1.0);
     let total = total as f32;
     let vis_ed = height / line_h;
     let vis_mm = height / MM_LINE_H;

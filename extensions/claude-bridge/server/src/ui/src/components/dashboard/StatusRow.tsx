@@ -59,12 +59,12 @@ export function StatusRow({ status: statusPoll, sessions: sessionsPoll }: Props)
     {
       label: 'Active Sessions',
       value: known ? engineBreakdown(sessions) : '—',
-      color: sessions.length > 0 ? 'var(--accent-green)' : 'var(--text-muted)',
+      color: sessions.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
     },
     {
       label: 'Active Users',
       value: known ? engineBreakdown(sessions, true) : '—',
-      color: distinctUsers > 0 ? 'var(--accent-blue)' : 'var(--text-muted)',
+      color: distinctUsers > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
     },
     { label: 'User msg', value: known ? String(totalInputs) : '—', color: 'var(--text-secondary)' },
     { label: 'MCP Calls', value: known ? String(totalMcpCalls) : '—', color: 'var(--text-secondary)' },
@@ -83,14 +83,14 @@ export function StatusRow({ status: statusPoll, sessions: sessionsPoll }: Props)
     <div class={styles.statusRow}>
       <StatusCard
         icon="fa-solid fa-terminal"
-        iconColor="var(--accent-blue)"
+        iconColor="var(--text-secondary)"
         title="Sessions"
         status={sessionsStatus}
         items={sessionsItems}
       />
       <StatusCard
         icon="fa-solid fa-server"
-        iconColor="var(--accent-green)"
+        iconColor="var(--text-secondary)"
         title="Server"
         status={connected ? 'ok' : 'error'}
         items={(() => {
@@ -101,14 +101,14 @@ export function StatusRow({ status: statusPoll, sessions: sessionsPoll }: Props)
             : '—'
           const startedStr = startedAt ? new Date(startedAt).toLocaleString() : '—'
           return [
-            { label: 'Version', value: status?.version || '—', color: 'var(--accent-purple)' },
+            { label: 'Version', value: status?.version || '—' },
             {
               label: 'WebSocket',
               value: feedWireRefusal.value?.message ?? (connected ? 'Connected' : 'Disconnected'),
               color: connected ? 'var(--accent-green)' : 'var(--accent-red)',
             },
             { label: 'Started / Uptime', value: `${startedStr} / ${liveUptime}` },
-            { label: 'DB', value: dbValue, color: 'var(--accent-blue)' },
+            { label: 'DB', value: dbValue },
             ...storageItems(serverStatus.value?.chatDisk),
             {
               label: 'OS',

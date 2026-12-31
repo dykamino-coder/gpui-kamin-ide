@@ -7,8 +7,8 @@
 //! само запущено из этой папки. Дев/портативный/тестовый запуск меню не
 //! трогает (раньше каждый тестовый экземпляр уводил меню владельца на себя).
 //!
-//! Single-instance: вместо мьютекса — probe-порт 9333. Живой инстанс отвечает
-//! на TCP; второй запуск шлёт `{"cmd":"openFolder","path":…}` и выходит.
+//! Single-instance: программа этого профиля записывает рядом с ним, где её
+//! слышно (`instance.rs`); второй запуск отдаёт ей папку или фокус и выходит.
 
 use std::path::{Path, PathBuf};
 
@@ -76,6 +76,9 @@ fn flush_icon_cache() {
 /// изолирован. Зовётся из фонового потока — reg.exe небыстрый.
 #[cfg(windows)]
 pub fn register_context_menu() {
+    if cfg!(test) {
+        return;
+    }
     #[cfg(debug_assertions)]
     if crate::native_acceptance::config::Config::from_env().no_host {
         return;
@@ -120,7 +123,7 @@ pub fn register_context_menu() {
     };
     for key in MENU_KEYS {
         let hk = format!("HKCU\\{key}");
-        reg(&["add", &hk, "/ve", "/d", "Open with KaminIDE", "/f"]);
+        reg(&["add", &hk, "/ve", "/d", "Open with KaminADE", "/f"]);
         reg(&["add", &hk, "/v", "Icon", "/d", &exe_str, "/f"]);
         reg(&[
             "add",
@@ -216,16 +219,30 @@ pub fn reduce_motion() -> bool {
 
 /// Offer the launch only to a window that is staying open.
 pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
-    let port: u16 = crate::environment::var("KAMIN_PROBE_PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(9333);
-    crate::shutdown::forward(|| {
-        forward_to(std::net::SocketAddr::from(([127, 0, 0, 1], port)), folder)
+    let mut sent = None;
+    crate::shutdown::forward(probe_port(), || {
+        let Some(to) = instance::last() else {
+            return false;
+        };
+        // A lost reply must not enqueue the folder twice in one instance.
+        if sent.as_ref() == Some(&to.key) {
+            return false;
+        }
+        forward::offer(&to, folder, &mut sent)
     })
 }
 
+pub(crate) fn probe_port() -> u16 {
+    crate::environment::var("KAMIN_PROBE_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(9333)
+}
 mod forward;
+pub(crate) mod instance;
+#[cfg(windows)]
+pub(crate) mod legacy;
+#[cfg(test)]
 pub(crate) use forward::forward_to;
 
 #[cfg(test)]

@@ -5,6 +5,8 @@ import {
 import { mainPromptText, promptEnding, type QueueEntry } from '@kamin/bridge-submissions'
 import { transcriptStorage } from './transcript-storage.js'
 import { SOCKET_OPEN } from '../transport/socket.js'
+import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
+import { heldPage } from './opening-history.js'
 import type { SentRecord } from '../session/sent-record.js'
 import { isChatStoredEntry } from '../session/chat-stored-entries.js'
 import type { ChatHistoryStore, HistoryRange } from './chat-history-store.js'
@@ -70,7 +72,14 @@ export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, c
     this.host.sendRaw(olderPageRequest(beforePos, range))
     return
   }
-  if (!range) this.ensureMirror()
+  if (!range) {
+    const records = heldPage(this.getChatEntries(REPLAY_TAIL_MAX), beforePos, count)
+    if (records) {
+      emitPageEvent(this.window.webContents, 'jsonl:older-page', this.tabId, { beforePos, records, fromTs, toTs })
+      return
+    }
+    this.ensureMirror()
+  }
   const mirror = this.mirror, conversation = this.conversationId
   // Offline, an empty page is not the start of the history: the mirror may
   // not hold that range, or cannot be read. Say so, and the chat asks again.

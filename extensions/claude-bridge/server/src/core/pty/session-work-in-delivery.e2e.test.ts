@@ -1,10 +1,9 @@
 // A message is on its way until the CLI has it. Nothing may stop the CLI before
 // that: the message would come back to its sender as not sent (INC-2026-0203).
-import './session-switch-fixture.test-support'
+import { createChat, port } from './session-enabled-engines.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import { Client, type Frame, text } from '../../../test-support/session-client'
 import { expect, it } from 'vitest'
-import { createChat, port } from './session-codex-fixture.test-support'
 
 const messages = {
   'an @-mention': 'read @README.md and remember the harbour',
@@ -15,13 +14,21 @@ const effort: Frame = { type: 'session:change-effort', effort: 'low' }
 const cases = (['claude', 'antigravity'] as const).flatMap((engine) =>
   Object.keys(messages).flatMap((message) => [
     { engine, message, setting: 'effort', change: effort },
-    { engine, message, setting: 'model', change: { type: 'session:change-model', model: 'claude-opus-5-5' } },
+    {
+      engine,
+      message,
+      setting: 'model',
+      change: {
+        type: 'session:change-model',
+        model: engine === 'antigravity' ? 'gemini-4-carbon-high' : 'claude-opus-5-5',
+      },
+    },
   ]),
 )
 
 async function sendsThenChanges(engine: string, message: string, change: Frame): Promise<Client> {
   const client = await Client.open(port)
-  await createChat(client, { engine })
+  await createChat(client, { engine, ...(engine === 'antigravity' && { model: 'gemini-4-neon-high' }) })
   client.send({ type: 'session:submitText', data: messages[message as keyof typeof messages], submissionId: 'first' })
   client.send(change)
   const left = await client.next(
@@ -33,12 +40,17 @@ async function sendsThenChanges(engine: string, message: string, change: Frame):
 }
 
 it.each(cases)(
-  '$engine: $message is answered before a change of $setting restarts the chat',
-  async ({ engine, message, change }) => {
+  '$engine: $message is answered before the change of $setting takes effect',
+  async ({ engine, message, setting, change }) => {
     const client = await sendsThenChanges(engine, message, change)
-    // The restart that applies the setting goes on with the same conversation.
-    const restarted = await client.next((f) => f.type === 'session:restarted', 30_000)
-    await client.next((f) => f.type === 'session:conversation-id' && f.sessionId === restarted.sessionId, 30_000)
+    const applied = await client.next(
+      (f) => f.type === 'session:restarted' || (f.type === 'session:model-changed' && f.inPlace),
+      30_000,
+    )
+    if (setting === 'effort') expect(applied.effort).toBe(change.effort)
+    else expect(applied.model).toBe(change.model)
+    if (applied.type === 'session:restarted')
+      await client.next((f) => f.type === 'session:conversation-id' && f.sessionId === applied.sessionId, 30_000)
     expect(text(await client.entry((e) => e.type === 'assistant', 30_000))).not.toBe('')
     const chats = client.frames.filter((f) => f.type === 'session:conversation-id').map((f) => f.conversationId)
     expect(new Set(chats).size).toBe(1)

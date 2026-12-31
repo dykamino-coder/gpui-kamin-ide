@@ -54,7 +54,8 @@ impl RootView {
                 .owners
                 .layouts
                 .remove(&id)
-                .or_else(|| session.and_then(|s| s.layout.clone()));
+                .or_else(|| session.and_then(|s| s.layout.clone()))
+                .map(kamin_model::LayoutSnapshot::in_this_look);
             if !self.layout_booted {
                 self.layout_booted = true;
                 self.layout = crate::layout_store::select_startup_layout(

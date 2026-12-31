@@ -7,12 +7,20 @@
 
 #[derive(Debug, Default)]
 pub(crate) struct SessionSelection {
+    pub(super) keys: super::session_keys::SessionKeys,
     pub(super) store: super::session_store::Store,
     generation: u64,
+    /// The last one the host has answered.
+    answered: u64,
     /// The latest click the host has not confirmed yet.
     intent: Option<(u64, String)>,
     /// The active session of the last host snapshot.
     host_active: Option<String>,
+    /// The program has just started: the keyboard is for the open chat.
+    pub(super) opening: bool,
+    /// The page that was not there when it was to have the keyboard, and what
+    /// had it then.
+    pub(super) asked: Option<(String, Option<gpui::FocusHandle>)>,
 }
 
 impl SessionSelection {
@@ -36,6 +44,11 @@ impl SessionSelection {
         }
     }
 
+    /// The host has answered every click: it is where the last one took it.
+    pub(crate) fn idle(&self) -> bool {
+        self.answered == self.generation
+    }
+
     /// The host answered `generation` with its active session, or refused
     /// (`None`: what it last confirmed stands). When it is the latest click
     /// and the host is not on the clicked session, the selection falls back
@@ -45,6 +58,7 @@ impl SessionSelection {
         generation: u64,
         answer: Option<Option<String>>,
     ) -> Option<Option<String>> {
+        self.answered = self.answered.max(generation);
         let (_, want) = self.intent.as_ref().filter(|(g, _)| *g == generation)?;
         let want = want.clone();
         self.intent = None;

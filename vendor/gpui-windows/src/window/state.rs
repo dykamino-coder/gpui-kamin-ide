@@ -36,6 +36,9 @@ impl WindowsWindowState {
             origin,
             size: logical_size,
         };
+        // KaminIDE patch: placement uses display DPI. The client uses both factors.
+        let scale = crate::events::zoom::Scale::new(scale_factor);
+        let logical_size = logical_size.map(|side| side / scale.zoom());
         let border_offset = WindowBorderOffset::default();
         let restore_from_minimized = None;
         let resize_boost_until = None;
@@ -58,7 +61,7 @@ impl WindowsWindowState {
 
         let frame_demand = Arc::new(FrameDemand::new(frame_pacer));
         let direct_manipulation =
-            DirectManipulationHandler::new(hwnd, scale_factor, frame_demand.clone())
+            DirectManipulationHandler::new(hwnd, scale.get(), frame_demand.clone())
                 .context("initializing Direct Manipulation")?;
 
         Ok(Self {
@@ -68,7 +71,7 @@ impl WindowsWindowState {
             border_offset,
             appearance: Cell::new(appearance),
             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
-            scale_factor: Cell::new(scale_factor),
+            scale_factor: scale,
             restore_from_minimized: Cell::new(restore_from_minimized),
             resize_boost_until: Cell::new(resize_boost_until),
             min_size,

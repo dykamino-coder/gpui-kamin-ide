@@ -203,11 +203,13 @@ pub(super) fn replay(owner: &str, give: fn(&str, Vec<Replay>)) {
 }
 
 /// The program ends: no file stays without an unanswered frame.
-pub(crate) fn finish(limit: Duration) {
+pub(crate) fn finish(limit: Duration) -> bool {
     leave(|_| true);
-    if !settled(limit) {
+    let done = settled(limit);
+    if !done {
         crate::web::startup_log(format!("[wv:journal] not finished in {limit:?}"));
     }
+    done
 }
 
 /// Everything asked for by now is on disk, unless `limit` passes first.

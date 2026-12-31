@@ -1,9 +1,10 @@
 import type { JSX, RefObject } from 'preact'
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 import styles from './Dropdown.module.css'
 import { DropdownMenu } from './DropdownMenu'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { keepChatWriter, menuReturn } from '../../lib/chat-focus'
 
 interface DropdownProps {
   trigger: ComponentChildren
@@ -25,16 +26,20 @@ let nextDropdownId = 0
 
 export function Dropdown({ trigger, open, onToggle, children, align = 'left', placement = 'above' }: DropdownProps): JSX.Element {
   const triggerRef = useRef<HTMLDivElement>(null)
+  const restore = useRef<ReturnType<typeof menuReturn> | null>(null)
   const onToggleRef = useRef(onToggle)
   onToggleRef.current = onToggle
   const idRef = useRef<number>(-1)
   if (idRef.current === -1) idRef.current = ++nextDropdownId
   useEscapeLayer(open, escapePriority.menu, () => {
     onToggleRef.current()
-    triggerRef.current?.querySelector<HTMLElement>('button, [tabindex]')?.focus({ preventScroll: true })
+    // In the composer MenuKeys already owns the return, including a keyboard opener.
+    if (!triggerRef.current?.closest('.input-bar'))
+      triggerRef.current?.querySelector<HTMLElement>('button, [tabindex]')?.focus({ preventScroll: true })
   }, () => triggerRef.current)
 
-  useEffect(() => {
+  // An outside press can follow a reopen before the next paint.
+  useLayoutEffect(() => {
     if (!open) {
       if (currentEntry?.id === idRef.current) currentEntry = null
       return
@@ -51,6 +56,7 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
       const target = e.target as Node | null
       if (!target) return
       if (triggerRef.current && !triggerRef.current.contains(target)) {
+        restore.current?.(true)
         onToggleRef.current()
       }
     }
@@ -63,6 +69,7 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
     document.addEventListener('mousedown', handleOutside, true)
     window.addEventListener('blur', handleBlur)
     return () => {
+      restore.current = null
       document.removeEventListener('mousedown', handleOutside, true)
       window.removeEventListener('blur', handleBlur)
       if (currentEntry?.id === idRef.current) currentEntry = null
@@ -71,7 +78,12 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
 
   return (
     <div class={`perm-dropdown ${styles.dropdown}`} ref={triggerRef}>
-      <div onClick={(e) => { e.stopPropagation(); onToggle() }}>
+      <div onMouseDown={e => { if (e.currentTarget.closest('.input-bar')) keepChatWriter(e) }}
+        onClick={e => {
+          e.stopPropagation()
+          if (!open && e.currentTarget.closest('.input-bar')) restore.current = menuReturn()
+          onToggle()
+        }}>
         {trigger}
       </div>
       <DropdownMenu anchorRef={triggerRef as RefObject<HTMLElement>} open={open} align={align} placement={placement}>

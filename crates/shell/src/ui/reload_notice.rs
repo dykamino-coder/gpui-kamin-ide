@@ -4,6 +4,7 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::ui::activate::Activate;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use gpui::prelude::*;
 use gpui::{div, px};
@@ -59,9 +60,8 @@ pub(crate) fn strip(
         )
         .when(retry, |row| {
             row.child(
-                ds_btn(DsBtn::Secondary, "editor-reload-retry", "Retry", p).on_mouse_down(
-                    gpui::MouseButton::Left,
-                    move |_, _, _| {
+                ds_btn(DsBtn::Secondary, "editor-reload-retry", "Retry", p).on_press(
+                    move |_, _| {
                         let event = EdEvent::FilesChanged(vec![path.clone()]);
                         let _ = tx.try_send(ShellEvent::Ed(event));
                     },

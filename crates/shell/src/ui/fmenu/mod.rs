@@ -1,8 +1,7 @@
-//! Файловое контекст-меню по частям:
-//! `model` — данные и гейт `when`, `items` — строки и иконки.
+//! The menu of a file in parts: `model` is its data and the `when` of the
+//! extensions, `sections` and `contrib` its rows, `open_in` the menu beside it.
 
 pub mod contrib;
-pub mod items;
 pub mod model;
 pub mod open_in;
 pub(crate) mod prompts;

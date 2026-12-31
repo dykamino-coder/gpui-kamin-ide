@@ -6,6 +6,7 @@ import { renewReceiptWindow } from './receipt-window'
 import { sendDismissed } from './submission-dismissed'
 import { sendToClient } from './session-io'
 import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
+import { noteMaintenanceRows } from './maintenance-rows'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
 import { SubmissionUploads } from './submission-uploads'
 import { inputBudget, releasesInput } from './session-input-budget'
@@ -131,6 +132,7 @@ export function recordSubmissionRow(session: PtySession, id: string, uuid: strin
 }
 
 export function noteSubmissionRows(session: PtySession, rows: JsonlEntry[]): void {
+  noteMaintenanceRows(session, rows)
   recordTerminalAttachments(session, receipts.get(session), rows)
 }
 

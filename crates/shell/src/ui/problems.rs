@@ -4,10 +4,9 @@
 //! [Ln, Col]), капы 100 файлов / 200 строк + «Show more».
 
 use crate::events::CzEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use crate::ui::problem_filters::{FILE_CAP_STEP, ROW_CAP};
 pub use crate::ui::problems_diag::Diag;
+use crate::ui::problems_rows::ROWS;
 use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::*;
@@ -17,7 +16,7 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 
@@ -25,6 +24,7 @@ pub(crate) use crate::file_names::base_name;
 
 /// Панель Problems: хедер + группы + капы. Стейт (фильтр/collapse/cap) — RootView.
 pub fn problems_panel(
+    alone: bool,
     diags: &HashMap<(String, String), Vec<Diag>>,
     filter: Option<u8>,
     collapsed: &HashSet<String>,
@@ -48,8 +48,7 @@ pub fn problems_panel(
         }
     }
 
-    // .header: «PROBLEMS» 11/500/ls .08em + counts
-    let header = crate::ui::problems_header::header(errors, warnings, filter, tx, p);
+    let header = crate::ui::problems_header::header(alone, errors, warnings, filter, tx, p);
     let mut keys: Vec<&str> = by_uri.keys().copied().collect();
     keys.sort_unstable();
     let mut files: Vec<(&str, Vec<&Diag>)> = Vec::new();
@@ -72,24 +71,17 @@ pub fn problems_panel(
         .id("problems-body")
         .flex()
         .flex_col()
-        .flex_1()
-        .min_h(px(0.))
+        .size_full()
         .overflow_y_scrollbar()
         .text_size(px(m::FS_SM));
 
     if total_files == 0 {
-        list_el = list_el.child(
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(m::SPACE_5))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_muted))
-                .text_center()
-                .child("No problems have been detected in the workspace."),
-        );
+        list_el = list_el.child(crate::ui::pane::empty(
+            "circle-check",
+            "No problems found",
+            Some("Errors and warnings of the open files appear here."),
+            p,
+        ));
     }
 
     for (uri, list) in files.into_iter().take(file_cap) {
@@ -127,32 +119,22 @@ pub fn problems_panel(
     if hidden_files > 0 {
         let tx = tx.clone();
         list_el = list_el.child(
-            div()
-                .id("prob-show-more")
-                .focus_ring("prob-show-more", 4.0, rgba(p.accent_primary))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .w_full()
-                .px(px(10.0))
-                .py(px(6.0))
-                .text_size(px(m::FS_XS))
-                .text_color(rgba(p.text_muted))
-                .cursor_pointer()
-                .hover({
-                    let hb = tint(rgba(p.bg_surface), 0.55);
-                    move |s| s.bg(hb).text_color(rgba(p.text_primary))
-                })
-                .on_press(move |_, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::Cz(CzEvent::ProblemsShowMore));
-                })
-                .child(codicon("\u{ea7c}", 16.0)) // ellipsis: у `.showMore` кегля нет
-                .child(format!(
-                    "Show {} more files ({} hidden)",
-                    hidden_files.min(FILE_CAP_STEP),
-                    hidden_files
-                )),
+            ROWS.item("prob-show-more", false, p, move || {
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::ProblemsShowMore));
+            })
+            .items_center()
+            .gap(px(6.0))
+            .w_full()
+            .px(px(10.0))
+            .py(px(6.0))
+            .text_size(px(m::FS_XS))
+            .text_color(rgba(p.text_muted))
+            .child(codicon("\u{ea7c}", 16.0)) // ellipsis: у `.showMore` кегля нет
+            .child(format!(
+                "Show {} more files ({} hidden)",
+                hidden_files.min(FILE_CAP_STEP),
+                hidden_files
+            )),
         );
     }
 
@@ -162,6 +144,15 @@ pub fn problems_panel(
         .size_full()
         .min_h(px(0.))
         .child(header)
-        .child(list_el)
+        .child(
+            ROWS.around(list_el)
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_hidden(),
+        )
         .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "problems_tests.rs"]
+mod tests;

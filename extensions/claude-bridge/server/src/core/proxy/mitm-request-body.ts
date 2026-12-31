@@ -18,13 +18,43 @@ export interface MitmRequestBody {
   rules: Set<string>
 }
 
-export async function readRequestBody(req: http.IncomingMessage, sessionId: string): Promise<MitmRequestBody> {
+type Inspect = (lastMessage: unknown) => void
+const PREVIEW_LIMIT = 1024 * 1024
+
+// Only for a pending preview. Forward chunks immediately, release them on
+// upload, and decline a large or incomplete request instead of guessing.
+function inspectUpload(scan: CompactionRequestScanner, inspect: Inspect) {
+  let chunks: Buffer[] = []
+  let bytes = 0
+  scan.once('finish', () => {
+    if (!chunks.length) return
+    const messages = parsed(Buffer.concat(chunks))?.messages
+    chunks = []
+    if (Array.isArray(messages)) inspect(messages.at(-1))
+  })
+  return (chunk: Buffer) => {
+    bytes += chunk.length
+    if (bytes <= PREVIEW_LIMIT) chunks.push(chunk)
+    else if (chunks.length) chunks = []
+  }
+}
+
+export async function readRequestBody(
+  req: http.IncomingMessage,
+  sessionId: string,
+  inspect?: Inspect,
+): Promise<MitmRequestBody> {
   const none = { compacts: () => false, rules: new Set<string>() }
   if (req.method === 'GET' || req.method === 'HEAD') return { upstream: undefined, ...none }
   if (!isMessagesPost(req)) return { upstream: Readable.toWeb(req) as RequestInit['body'], ...none }
-  if (process.env.KAMIN_MITM_REQDIAG) return bufferedBody(req, sessionId)
+  if (process.env.KAMIN_MITM_REQDIAG) return bufferedBody(req, sessionId, inspect)
   const marks = new RuleMarks()
-  const scan = new CompactionRequestScanner((chunk) => marks.push(chunk))
+  const scan = new CompactionRequestScanner((chunk) => {
+    marks.push(chunk)
+    observe?.(chunk)
+  })
+  const observe =
+    inspect && !(Number(req.headers['content-length']) > PREVIEW_LIMIT) ? inspectUpload(scan, inspect) : undefined
   return {
     upstream: Readable.toWeb(pipeline(req, scan, () => {})) as RequestInit['body'],
     compacts: () => scan.matched,
@@ -35,7 +65,7 @@ export async function readRequestBody(req: http.IncomingMessage, sessionId: stri
 /** The request diagnostic (KAMIN_MITM_REQDIAG=1): the body is held whole, its
  *  shape that tells a subagent's request from the main agent's is logged, and
  *  it is sent on verbatim. */
-async function bufferedBody(req: http.IncomingMessage, sessionId: string): Promise<MitmRequestBody> {
+async function bufferedBody(req: http.IncomingMessage, sessionId: string, inspect?: Inspect): Promise<MitmRequestBody> {
   const chunks: Buffer[] = []
   for await (const chunk of req) chunks.push(chunk as Buffer)
   const body = Buffer.concat(chunks)
@@ -44,6 +74,7 @@ async function bufferedBody(req: http.IncomingMessage, sessionId: string): Promi
   marks.push(body)
   if (request) {
     const messages = Array.isArray(request.messages) ? request.messages : []
+    if (body.length <= PREVIEW_LIMIT) inspect?.(messages.at(-1))
     const first = messages[0] as { role?: unknown; content?: unknown } | undefined
     const head = typeof first?.content === 'string' ? first.content : first ? JSON.stringify(first.content) : ''
     warnLog('[mitm][reqdiag]', {

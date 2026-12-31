@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { Button } from '../ui/Button'
+import { useMenuSection } from './useMenuSection'
+import { useState } from 'preact/hooks'
 import { costByTab } from '../../signals/session-usage'
 import { engineName } from '../../lib/engine-icon'
 
@@ -8,17 +10,14 @@ const written = (value: number): string => (numbers ??= new Intl.NumberFormat())
 
 export function ChatStatistics({ tabId }: { tabId: string }) {
   const [open, setOpen] = useState(false)
-  const panel = useRef<HTMLDivElement>(null)
   const stats = open ? costByTab.value.get(tabId)?.statistics : undefined
-  useEffect(() => {
-    if (open) panel.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [open, !!stats])
+  const panel = useMenuSection(open, !!stats)
 
   return <div class="session-statistics" ref={panel}>
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <Button size="bare" aria-expanded={open} onClick={() => setOpen(!open)}>
       <i class="fas fa-chart-column" aria-hidden="true" />Chat statistics
       <i class={open ? 'fas fa-chevron-up' : 'fas fa-chevron-down'} aria-hidden="true" />
-    </button>
+    </Button>
     {open && (stats ? <section aria-label="Chat statistics">
       {stats.updating && <div role="status">Updating…</div>}
       <dl>

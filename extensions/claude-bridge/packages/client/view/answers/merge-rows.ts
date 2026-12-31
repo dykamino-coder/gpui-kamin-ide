@@ -1,9 +1,9 @@
 // Merges a batch of transcript rows into the rows a chat holds: repeated rows
 // go, the parts of one answer join, and the result is in conversation order.
-import { appendInOrder, orderEntries, prependInOrder } from '../../session/order-entries.js'
+import { appendInOrder, insertInOrder, orderEntries, prependInOrder } from '../../session/order-entries.js'
 import { FileReceiptIndex, rowKey } from '../../session/replay-keys.js'
 import type { ChatRow } from '../chat-row.js'
-import { answerIndex, carryAppended, carryPrepended } from './answer-index.js'
+import { answerIndex, carryAppended, carryInserted } from './answer-index.js'
 import { joinAnswer } from './answer-rows.js'
 import { holdStreamedProse } from './streamed-answer.js'
 
@@ -80,7 +80,7 @@ export function mergeRows(
 /** Batch-only ordering preserves file positions when complete, timestamp
  *  chronology for mixed legacy history, and parent-before-child edges. A
  *  continuation is checked against the window's order proof (suffix only);
- *  a late row, a missing parent's arrival or a fold orders the window whole. */
+ *  a separate positioned run can fill a gap. A fold or uncertain edge needs the full order. */
 function inOrder(
   held: readonly ChatRow[], rows: ChatRow[], from: number,
   added: ReadonlyMap<string, number>, seen: SeenRows, older: boolean,
@@ -88,12 +88,17 @@ function inOrder(
   if (from === Infinity) {
     const known = (uuid: string) => seen.uuids.has(uuid)
     if (older && prependInOrder(held, rows, known)) {
-      carryPrepended(held, rows, added)
+      carryInserted(held, rows, added, 0)
       return { rows, from: 0, prepended: rows.length - held.length }
     }
     if (appendInOrder(held, rows, known)) {
       carryAppended(held, rows, added)
       return { rows, from, prepended: 0 }
+    }
+    const at = insertInOrder(held, rows, known)
+    if (at !== undefined) {
+      carryInserted(held, rows, added, at)
+      return { rows, from: at, prepended: 0 }
     }
   }
   const sorted = orderEntries(rows)

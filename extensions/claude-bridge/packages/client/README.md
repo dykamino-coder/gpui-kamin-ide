@@ -3,7 +3,7 @@
 The client core of a Bridge chat: the session socket and its reconnects, the
 session start, sending a message and following it to its final receipt, and the
 messages that wait while the chat reconnects. Its root API and `session/` have
-no dependency on KaminIDE, the DOM or Node: they run in a browser page,
+no dependency on KaminADE, the DOM or Node: they run in a browser page,
 Node 22+, Deno and Bun, and on any
 socket through a small transport port.
 
@@ -28,7 +28,7 @@ and handler context it uses. What only the host can do (its tools, shells,
 hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
 events through `WindowPort` and `TabPort`. The package never imports an application.
 
-Every Bridge client uses it: the KaminIDE extension (through `packages/host/main/ws/kaminide-tab.ts`),
+Every Bridge client uses it: the KaminADE extension (through `packages/host/main/ws/kaminide-tab.ts`),
 the browser workspace host (`workspace/src/runtime.ts`, through the same
 connection manager), and the browser client of a workspace host
 (`packages/browser-client/src/socket.ts`, published as `@kaminide/bridge-browser-client`
@@ -165,8 +165,8 @@ release whose Bridge server you connect to (`<version>` is that server version)
 and install the file:
 
 ```sh
-gh release download kaminide-v<app version> --repo dykamino-coder/gpui-kamin-ide --pattern 'kaminide-bridge-client-*.tgz'
-npm install ./kaminide-bridge-client-<version>.tgz
+gh release download "kaminide-v<app version>" --repo dykamino-coder/gpui-kamin-ide --pattern 'kaminide-bridge-client-*.tgz'
+npm install "./kaminide-bridge-client-<version>.tgz"
 ```
 
 The tarball carries its two dependencies inside (`bundleDependencies`):
@@ -174,6 +174,8 @@ The tarball carries its two dependencies inside (`bundleDependencies`):
 (the question relay contract), so the install needs no registry access to any name.
 
 ## Packing
+
+Run the following command in [packages/client](https://github.com/dykamino-coder/gpui-kamin-ide/tree/main/extensions/claude-bridge/packages/client) in a source checkout.
 
 `node scripts/pack.mjs [--version <semver>] [--out <dir>]` builds `dist/` (ESM
 and declarations of the public entry only, `tsconfig.build.json`) for this
@@ -326,11 +328,11 @@ try {
 Working examples, run by the CI against a real Bridge server
 (`server/src/core/pty/client-library.e2e.test.ts`):
 
-- `examples/headless.ts` (`runHeadless`) — a script: ask, drop the transport,
-  resume the same conversation, ask again, read the conversation back as a
-  history page. Command line: `examples/run-headless.ts`.
-- `examples/browser.ts` + `examples/browser.html` — a chat box on a page; the
-  page owns the DOM, `startChat(view, options)` wires it to a session and
+- [headless.ts](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/headless.ts) (`runHeadless`) asks a question, drops the transport,
+  resumes the conversation, asks again and reads a history page.
+  Run it with [run-headless.ts](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/run-headless.ts).
+- [browser.ts](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/browser.ts) and [browser.html](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/examples/browser.html) implement a chat box.
+  The page owns the DOM. `startChat(view, options)` wires it to a session and
   shows the engine's reply as it streams.
 
 ## Public API
@@ -343,8 +345,8 @@ import graph.
 | Export | What it is |
 | --- | --- |
 | `CLIENT_API_VERSION` | Version of this contract (see below). |
-| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `ask`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onReply`, `onTurn`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`, `working`. `SessionState` is a union: `authenticated` always carries `sessionId`, no other status does. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept). `ask(text)` sends a message and resolves with the last committed reply of the turn that took it (a turn that committed only thinking answers with that); asks go one at a time, so two asks never share a turn. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`, `configuration` (the server refused the session's configuration and keeps the socket) for a fixed configuration and `conversation.retry()`, `wire` for an updated client or server. The KaminIDE host reads `session:error` through the same classifier (`session/session-error-frame.ts`). |
-| `SessionError`, `SessionErrorCode`, `WaitOptions`, `WaitSignal`, `READY_WAIT_MS`, `ASK_WAIT_MS`, `SETTLED_WAIT_MS`, `HISTORY_REQUEST_MS` | How every wait ends. `ready`, `ask`, `settled`, `history.olderPage` and `history.segmentPage` take `{ timeoutMs, signal }` and reject only with a `SessionError` whose `code` is `timeout`, `aborted` (the signal), `closed` (`close()`; its message is `CLOSED_WARNING`), `refused` (`ready`: a refusal that would repeat, with `refusal`), `returned` (`ask`: the message came back, with its warning), `changed` (an `ask` or a page request whose conversation the session left: `conversation.startNew()` or the server moving the session to another conversation; the first naming of a new conversation and a reconnect to the same one are not a change), `unsent` (no open session) or `invalid` (a history page whose range, positions or records do not have the protocol's shape: records must be a list of objects; an empty history is `records: []`, never an error; blocks of any kind are kept). `ask` sends its message only for a live wait: with an aborted signal or after `close()` nothing is sent. Ending the wait after the message went does not recall it; `escape()` stops the turn. Each wait settles once and removes its listeners and timer; after `close()` no timer of the session is left. |
+| `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `ask`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onReply`, `onTurn`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`, `working`. `SessionState` is a union: `authenticated` always carries `sessionId`, no other status does. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept). `ask(text)` sends a message and resolves with the last committed reply of the turn that took it (a turn that committed only thinking answers with that); asks go one at a time, so two asks never share a turn. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`, `configuration` (the server refused the session's configuration and keeps the socket) for a fixed configuration and `conversation.retry()`, `wire` for an updated client or server. The KaminADE host reads `session:error` through the same classifier (`session/session-error-frame.ts`). |
+| `SessionError`, `SessionErrorCode`, `WaitOptions`, `WaitSignal`, `READY_WAIT_MS`, `ASK_WAIT_MS`, `SETTLED_WAIT_MS`, `HISTORY_REQUEST_MS` | How every wait ends. `ready`, `ask`, `settled`, `history.olderPage` and `history.segmentPage` take `{ timeoutMs, signal }` and reject only with a `SessionError` whose `code` is `timeout`, `aborted` (the signal), `closed` (`close()`; its message is `CLOSED_WARNING`), `refused` (`ready`: a refusal that would repeat, with `refusal`), `returned` (`ask`: the message came back, with its warning), `changed` (an `ask` or a page request whose conversation the session left: `conversation.startNew()` or the server moving the session to another conversation; the first naming of a new conversation and a reconnect to the same one are not a change), `unsent` (no open session) or `invalid` (a history page whose range, positions or records do not have the protocol's shape: records must be a list of objects; an empty history is `records: []`, never an error; blocks of any kind are kept). An aborted `ask` rejects immediately, even behind another question. Its timeout starts when its turn comes. Abort or timeout withdraws text still waiting for a connection. Once the socket may have taken it, only the wait ends. Use `escape()` to stop the turn and return unsent questions. Each wait settles once and removes its listeners and timer; after `close()` no timer of the session is left. |
 | `AssistantReply`, `TurnChange`, `TranscriptRecord`, `ContentBlock`, `recordText` | The engine's answers. `onReply` hears a reply as it streams (`final: false`) and as it is committed to the transcript (`final: true`). An engine may write one message as several records (one per block, the same message id): each new record is joined to the message (`session/assistant-parts.ts`, the same assembler the chat view uses) and the message comes again, whole so far; a repeated or replayed record adds nothing; `replayed` marks one from the history replay after a (re)connect; subagent messages are not replies. `onTurn` hears a turn start and end. Records of history pages are `TranscriptRecord`s, the transcript model the server writes (`session/transcript-model.ts`, also `@kamin/bridge-contracts/jsonl-types`); a `ContentBlock` is one of its kinds: text, thinking, tool use, tool result, image, attachment, tool reference. A block of a kind the model does not name yet still arrives; keep it. `recordText` joins a record's text and thinking blocks. `notes` are Claude's notes on its work between tool calls: its journal keeps them as thinking, so `thinking` has them too. |
 | `INVALID_TOKEN_NOTICE`, `NOT_FOUND_NOTICE` | The errors of those held states. |
 | `CLOSED_WARNING`, `CHANGED_WARNING`, `HOLD_WARNING`, `RECONNECTING_REFUSAL`, `RETURNED_BY_ESCAPE`, `UNREADABLE_REFUSAL` | The warnings a returned or held message's receipt carries (`UNREADABLE_REFUSAL`: the server's submission format cannot carry the message). |
@@ -354,7 +356,7 @@ import graph.
 | `ToolCallHandler`, `ToolCallContext` | The `toolCall` option: one client tool call, with a `signal` the server's withdrawal aborts and the `sessionId` that asked. Each request id runs once; its outcome is re-sent until that server session acknowledges it. |
 | `SessionSocket`, `SocketListener`, `SocketFactory`, `webSocketFactory`, `webSocketPort`, `WebSocketLike`, `WebSocketConstructor` | The transport port and the standard WebSocket adapter (`webSocketPort` over sockets the caller makes). |
 | `BridgeSession.history` (`SessionHistoryView`, `HistoryAnswer`, `HistoryPage`, `HistoryStatus`, `SegmentIndex`) | Paged history of a session: `olderPage(beforePos)` and `segmentPage(fromTs, toTs)` resolve with their page (identical open requests share one network request and its answer; each call keeps its own signal and deadline); `older`/`segment` only ask, `onPage`, `onStatus`, `segmentIndex`, `replayComplete`. Pages go to listeners once; no records are kept. A new or changed conversation drops the index and reports a compacted status at once. |
-| `BridgeSession.conversation` (`ConversationView`, `IDENTIFIED_WAIT_MS`) | The conversation the session is bound to: `id`, `identified(options)` (a bounded wait for the id the server names), `startNew()`, `retry()`. It runs the same identity rules as a KaminIDE tab. |
+| `BridgeSession.conversation` (`ConversationView`, `IDENTIFIED_WAIT_MS`) | The conversation the session is bound to: `id`, `identified(options)` (a bounded wait for the id the server names), `startNew()`, `retry()`. It runs the same identity rules as a KaminADE tab. |
 
 The second public entry, `@kamin/bridge-client/http`, is the server's HTTP API.
 A chat client that never imports it does not carry it.
@@ -395,6 +397,14 @@ result as read-only if you still need the original snapshot. For a string,
 When supplied, `offset` counts UTF-16 code units in the block before the append.
 A gap or duplicate returns `false` and leaves the block intact. Replace the
 entry on the next full snapshot. Older peers can still omit `offset`.
+
+To restore input history, call `inputPrompts(entries, status.earlierPrompts)`.
+Its `texts` array holds up to `PROMPT_LIMIT` (100) recent prompts in chronological
+order, with consecutive duplicates collapsed. The optional `EarlierPrompts`
+snapshot supplies the texts from before the opening page. Rows with `_pos`
+below its `before` boundary are skipped when older pages arrive.
+`hasCliXmlTags(text)` recognizes messages made entirely of known CLI elements.
+It returns `false` when ordinary text surrounds a quoted element.
 
 To restore agent cards, feed the original ordered records to the index before
 folding assistant messages for display. Keep one index per conversation.
@@ -560,7 +570,7 @@ A listener that throws never stops the session: the error goes to
 `onListenerError` listeners (else `console.error`) and the other listeners and
 the session's own work (confirming the session, sending held messages) go on.
 Hosts with their own policy (conversation identity choices, permissions, views)
-compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminIDE connection manager does.
+compose `SessionLink` and `SubmissionDesk` from `/host` as the KaminADE connection manager does.
 
 There is deliberately no notifications port. When and how to tell the person something is each client's own UI choice: a toast, a badge, a sound, a system notification or nothing. The library already raises every event such a choice needs, and a client renders them itself:
 - `onState` and `SessionState` (with `refusal`);

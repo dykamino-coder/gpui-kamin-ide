@@ -1,0 +1,5 @@
+An element that takes its hover style at layout time knows of the pointer from the last mouse move. Three things change what is hovered without one: a layout that takes the element away, a key (hover is hidden while the keyboard is used) and the pointer leaving the window. The hover listener (`on_hover`) heard of the first two, the style did not, so a row kept its bright text and the place for its buttons without the highlight under it.
+
+- `settle_hover` (elements/div.rs): the painted element corrects the state its next layout uses and notifies its view once. A hover taken away by a frame does not come back while the pointer rests: a hover style that moves its own element would switch for ever.
+- `Window::mouse_left` (window.rs): after `MouseExited` nothing is under the pointer, though its last place is inside the window. Tooltips go too.
+- gpui-windows/src/events.rs: `WM_MOUSELEAVE` sends `MouseExited`, unless the cursor is still over this window (the message for the frame of the window).

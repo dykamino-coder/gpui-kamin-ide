@@ -5,15 +5,20 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Stats {
+struct Pending {
     frames: Counts,
     events: Counts,
+}
+
+// Only the report consumer touches previous samples.
+#[derive(Default)]
+pub(super) struct Reporter {
     sampled: Option<Instant>,
     cpu_ms: Option<u64>,
     machine: Option<super::diag_machine::Machine>,
     policy: Option<String>,
 }
-static STATS: LazyLock<Mutex<Stats>> = LazyLock::new(|| Mutex::new(Stats::default()));
+static STATS: LazyLock<Mutex<Pending>> = LazyLock::new(|| Mutex::new(Pending::default()));
 
 pub(crate) fn tick(name: &'static str) {
     if let Ok(mut stats) = STATS.lock() {
@@ -31,34 +36,41 @@ pub(super) fn post(id: &str) {
     super::diag_views::post(id);
 }
 
-pub(super) fn report(instrumentation: &gpui::Instrumentation) {
+fn drain(counts: &Mutex<Pending>) -> Option<Pending> {
+    counts
+        .lock()
+        .ok()
+        .map(|mut counts| std::mem::take(&mut *counts))
+}
+
+pub(super) fn report(stats: &mut Reporter, instrumentation: &gpui::Instrumentation) {
     let now = Instant::now();
-    let Some((interval, line, policy)) = STATS.lock().ok().and_then(|mut stats| {
-        if !sample_due(stats.sampled, now) {
-            return None;
-        }
-        let interval = stats
-            .sampled
-            .map(|last| now.duration_since(last).as_millis());
-        stats.sampled = Some(now);
-        let cpu = cpu_ms();
-        let delta = cpu
-            .zip(stats.cpu_ms)
-            .map(|(next, last)| next.saturating_sub(last));
-        stats.cpu_ms = cpu;
-        let frames = stats.frames.take_top(5);
-        let ticks = stats.events.take_top(32);
-        let machine = super::diag_machine::read();
-        let state = machine.map(|now| now.since(stats.machine));
-        stats.machine = machine;
-        let line = super::diag_activity::line(delta, &frames, &ticks)
-            .map(|line| format!("{line} {}", state.unwrap_or_default()));
-        let next = policy();
-        let policy = super::diag_activity::changed(&mut stats.policy, next);
-        Some((interval, line, policy))
-    }) else {
+    if !sample_due(stats.sampled, now) {
+        return;
+    }
+    // Release the lock used by input and frame callbacks before sorting,
+    // formatting or asking Windows about process memory and policy.
+    let Some(mut pending) = drain(&STATS) else {
         return;
     };
+    let interval = stats
+        .sampled
+        .map(|last| now.duration_since(last).as_millis());
+    stats.sampled = Some(now);
+    let cpu = cpu_ms();
+    let delta = cpu
+        .zip(stats.cpu_ms)
+        .map(|(next, last)| next.saturating_sub(last));
+    stats.cpu_ms = cpu;
+    let frames = pending.frames.take_top(5);
+    let ticks = pending.events.take_top(32);
+    let machine = super::diag_machine::read();
+    let state = machine.map(|now| now.since(stats.machine));
+    stats.machine = machine;
+    let line = super::diag_activity::line(delta, &frames, &ticks)
+        .map(|line| format!("{line} {}", state.unwrap_or_default()));
+    let next = policy();
+    let policy = super::diag_activity::changed(&mut stats.policy, next);
     if let Some(policy) = policy {
         super::diag_sink::emit_line(policy);
     }
@@ -166,6 +178,20 @@ fn sample_due(last: Option<Instant>, now: Instant) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn while_a_snapshot_is_processed_input_goes_to_the_next_one() {
+        let counts = Mutex::new(Pending::default());
+        counts.lock().unwrap().events.add("press");
+        let mut sample = drain(&counts).unwrap();
+        counts.try_lock().unwrap().events.add("release");
+        assert_eq!(sample.events.take_top(1), vec![("press".into(), 1)]);
+        assert_eq!(
+            drain(&counts).unwrap().events.take_top(1),
+            vec![("release".into(), 1)]
+        );
+        assert!(drain(&counts).unwrap().events.take_top(1).is_empty());
+    }
+
     #[test]
     fn sampling_waits_a_full_second_even_when_the_pump_is_woken_repeatedly() {
         let at = Instant::now();

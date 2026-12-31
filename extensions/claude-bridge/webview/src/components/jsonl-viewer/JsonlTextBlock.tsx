@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useRef } from 'preact/hooks'
 import { GrowingMarkdown, renderMarkdown } from '../../utils/render-markdown'
+import light from '../ui/WaitingLight.module.css'
 
 interface JsonlTextBlockProps {
   text: string
@@ -10,14 +11,8 @@ interface JsonlTextBlockProps {
 }
 
 export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.Element {
-  // Track text length history to compute the "fresh tail" — the chunk added
-  // since the last render. Only the tail receives the blur→focus animation
-  // (whole-block flicker would re-blur stable text on every update). Old
-  // text passes through markdown unchanged so headers/bold/links stay valid.
-  const prevLenRef = useRef(0)
   const growing = useRef<GrowingMarkdown>(undefined)
   if (!isStreaming) {
-    prevLenRef.current = text.length
     growing.current = undefined
     return (
       <div
@@ -33,33 +28,23 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
   if (text.length === 0) {
     return (
       <div class="block-text block-text-skeleton" aria-hidden="true">
-        <span class="skeleton-line" />
-        <span class="skeleton-line" />
-        <span class="skeleton-line" />
+        <span class={light.placeholder} />
+        <span class={light.placeholder} />
+        <span class={light.placeholder} />
       </div>
     )
   }
-  // Streaming render — split into stable head + fresh tail.
-  // Heuristic: align split on the last `\n` before the previous-known length.
-  // This keeps markdown blocks (paragraphs, code fences) whole on the head,
-  // and the tail is plain inline text that we'll animate as the new chunk.
-  const prevLen = Math.min(prevLenRef.current, text.length)
-  let split = prevLen
-  // Walk back to a paragraph boundary so we don't break partial markdown
-  // tokens (`**bold` mid-render).
-  while (split > 0 && text[split - 1] !== '\n') split--
-  const head = text.slice(0, split)
-  const tail = text.slice(split)
-  prevLenRef.current = text.length
+  // Delimiters can arrive with the first word of the next block. Rendering
+  // those newlines as a plain tail for even one frame adds phantom lines.
+  // Keep the token animation for a single prose paragraph.
+  const plain = !text.includes('\n') && !/^ {0,3}(?:[#>~`*+-]|\d+[.)])/.test(text)
   growing.current ??= new GrowingMarkdown()
   return (
-    <div class="block-text">
-      {head &&
-        growing.current.render(head, { workspaceLinks: true }).map((html, i) => (
+    <div class="block-text streaming-text">
+      {plain ? <StreamingTail text={text} /> :
+        growing.current.render(text, { workspaceLinks: true }).map((html, i) => (
           <div key={i} dangerouslySetInnerHTML={{ __html: html }} />
         ))}
-      {tail && <StreamingTail text={tail} />}
-      <span class="streaming-cursor" aria-hidden="true">▋</span>
     </div>
   )
 }
@@ -69,16 +54,7 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
 const MAX_ANIMATED_TAIL_CHARS = 400
 
 function StreamingTail({ text }: { text: string }): JSX.Element {
-  // Inline text only — no markdown for the tail (would need DOM diff). It's
-  // a few sentences worth at most until the next `\n` flush merges it back
-  // into the stable head. Bold/italic/code ticks render as plain chars
-  // momentarily, then get formatted on next flush.
-  // Cap the per-char animated window. The head/tail split walks back to the
-  // last newline; a long newline-less answer (one big paragraph, common) keeps
-  // the WHOLE answer in the tail, so an uncapped per-char wrap would mount O(N)
-  // spans every streaming frame and freeze the thread. Only the last
-  // MAX_ANIMATED_TAIL_CHARS animate; earlier tail text is one plain span. Keys
-  // are absolute positions so a char keeps its node as the window slides.
+  // Bound the animated window even for a single long paragraph.
   // A span for each DELTA, not for each character: that would mount up to
   // 400 vnodes in EVERY streamed frame. The deltas are found by comparing
   // with the text before (the rAF flush has merged the stream already). Each

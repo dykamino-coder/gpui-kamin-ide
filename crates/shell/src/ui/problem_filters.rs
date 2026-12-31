@@ -1,16 +1,18 @@
 //! Фильтры серьёзности и лимиты строк панели Problems.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
-use crate::ui::icon::codicon;
+use crate::ui::ds::choices::Choices;
+use crate::ui::icon::ui_icon;
+use crate::ui::motion::glide::Axis;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
+use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
+pub(crate) const FILTERS: Choices = Choices::new("problem-filters", Axis::Across, m::RADIUS_SM);
 pub(crate) const FILE_CAP_STEP: usize = 200;
 pub(crate) const ROW_CAP: usize = 200;
 pub(crate) use crate::file_names::dir_name;
@@ -19,7 +21,7 @@ pub(crate) use crate::file_names::dir_name;
 /// .countBtn: тумблер severity-фильтра в хедере.
 pub(crate) fn count_btn(
     sev: u8,
-    glyph: &'static str,
+    icon: &'static str,
     count: usize,
     active: bool,
     icon_color: gpui::Rgba,
@@ -27,58 +29,31 @@ pub(crate) fn count_btn(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let mut b = div()
-        .id(SharedString::from(format!("prob-flt-{sev}")))
+    // An active filter can lose its last result. It must still be possible to clear it.
+    let enabled = active || count > 0;
+    let id = format!("prob-flt-{sev}");
+    let content = div()
         .flex()
         .items_center()
-        .gap(px(3.0))
-        .px(px(6.0))
-        .py(px(1.0))
-        .rounded(px(9.0))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.0))
-        .text_size(px(m::FS_XS))
-        .text_color(rgba(p.text_muted))
-        // `.countBtn .codicon` написан БЕЗ `:global` — в CSS-модуле класс
-        // хешируется и с реальным `.codicon` не совпадает, значит действует
-        // вендорная база 16
-        .child(codicon(glyph, 16.0).text_color(if count > 0 {
+        .gap(px(m::SPACE_1))
+        .h(px(m::SPACE_7))
+        .px(px(m::SPACE_2))
+        .text_size(px(m::FS_TAB))
+        .child(ui_icon(icon, m::FS_SM).text_color(if enabled {
             icon_color
         } else {
-            rgba(p.text_muted)
+            rgba(p.text_disabled)
         }))
         .child(format!("{count}"));
-    if active {
-        b = b
-            .bg(tint(rgba(p.accent_primary), 0.18))
-            .border_color(tint(rgba(p.accent_primary), 0.4))
-            .text_color(rgba(p.text_primary));
+    if !enabled {
+        return FILTERS.disabled(id, p).child(content).into_any_element();
     }
-    if count > 0 {
-        let tx = tx.clone();
-        b = b
-            .cursor_pointer()
-            // `.countBtn:hover:not(:disabled)` (0,3,0) перебивает
-            // `.countActive` (0,1,0): ховер работает и у активной пилюли
-            .when(true, |b| {
-                b.hover({
-                    let hb = tint(rgba(p.bg_surface), 0.7);
-                    move |s| s.bg(hb)
-                })
-            })
-            .tooltip(crate::ui::tooltip::tooltip(tip))
-            .on_press(move |_, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleProblemsFilter(sev)));
-            });
-    } else {
-        b = b.opacity(0.8);
-    }
-    crate::ui::focus_ring::focusable(
-        b,
-        &format!("probflt:{sev}"),
-        m::RADIUS_XS,
-        rgba(p.accent_primary),
-    )
-    .into_any_element()
+    let tx = tx.clone();
+    FILTERS
+        .item(id, active, p, move || {
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleProblemsFilter(sev)));
+        })
+        .tooltip(crate::ui::tooltip::tooltip(tip))
+        .child(content)
+        .into_any_element()
 }

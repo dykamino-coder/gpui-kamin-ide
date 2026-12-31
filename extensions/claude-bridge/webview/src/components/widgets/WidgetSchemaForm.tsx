@@ -1,4 +1,6 @@
 // The fields of a question, or one free answer for a question without fields.
+import { focusUnclaimed } from '../../lib/chat-focus'
+import { TextInput } from '../ui/Field'
 import { useEffect, useRef } from 'preact/hooks'
 import type { formDraft } from './question-draft'
 import { schemaDefault, schemaField } from './schema-answer'
@@ -13,7 +15,7 @@ export function WidgetSchemaForm({ properties, draft, freeText = true, onSubmit 
   const input = useRef<HTMLInputElement>(null)
   const { fieldValues, simpleResponse } = draft
   const keys = Object.keys(properties ?? {})
-  useEffect(() => { input.current?.focus({ preventScroll: true }) }, [])
+  useEffect(() => { focusUnclaimed(input.current) }, [])
 
   if (keys.length) return (
     <>
@@ -29,8 +31,9 @@ export function WidgetSchemaForm({ properties, draft, freeText = true, onSubmit 
   )
   return freeText ? (
     <div class="widget-schema-field">
-      <input
-        ref={input}
+      <TextInput
+        inputRef={input}
+        aria-label="Response"
         type="text"
         placeholder="Type your response..."
         value={simpleResponse.value}

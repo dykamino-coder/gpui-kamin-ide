@@ -1,40 +1,22 @@
 //! Узлы contributed-дерева: отступ, иконка, чекбокс, строка-заглушка.
 
-use crate::colors::rgba;
 use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
-use crate::ui::contributed_tree::BASE_INDENT_PX;
+use crate::ui::contributed_tree::CHECK;
 use crate::ui::contributed_tree::CIRCLE_OUTLINE;
 use crate::ui::contributed_tree::FOLDER;
-use crate::ui::contributed_tree::{CHECK, INDENT_PX};
-use crate::ui::ctree::lines::LINE_H;
 use crate::ui::ctree::types::{CHECKED, NONE, TreeNodeDto, UNCHECKED};
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-pub(crate) fn indent(depth: f32) -> f32 {
-    depth * INDENT_PX + BASE_INDENT_PX
-}
-/// `.loading` / `.emptyChild`: fs-xs, text-muted, py 2 + отступ уровня.
-pub(crate) fn muted_line(text: &'static str, depth: f32, p: &Palette) -> AnyElement {
-    div()
-        .h(px(LINE_H))
-        .pl(px(indent(depth)))
-        .py(px(2.0))
-        .text_size(px(m::FS_XS))
-        .text_color(rgba(p.text_muted))
-        .child(text)
-        .into_any_element()
-}
 /// Иконка узла: ThemeIcon → codicon; resourceUri → иконка файла/папки;
 /// иначе generic circle-outline/folder. Бокс 16×16.
-pub(crate) fn node_icon(node: &TreeNodeDto, expanded: bool) -> AnyElement {
+pub(crate) fn node_icon(node: &TreeNodeDto, expanded: bool, p: &Palette) -> AnyElement {
     if let Some(name) = &node.codicon {
         // `.icon` задаёт только БОКС 16×16, кегль глифа наследуется от строки
         // (`--fs-sm` 12). Неизвестный ThemeIcon — пустой бокс, как несуществующий
@@ -48,14 +30,13 @@ pub(crate) fn node_icon(node: &TreeNodeDto, expanded: bool) -> AnyElement {
     if let Some(uri) = &node.resource_uri {
         let base = uri.rsplit(['/', '\\']).next().unwrap_or("").to_string();
         let img = if node.collapsible == NONE {
-            crate::icon_theme::file_img(&base)
+            crate::icon_theme::file_img(&base, p)
         } else {
-            crate::icon_theme::folder_img(&base, expanded, false)
+            crate::icon_theme::folder_img(&base, expanded, false, p)
         };
         return img
             .flex_shrink_0()
-            .w(px(16.0))
-            .h(px(16.0))
+            .size(px(crate::ui::pane::tree::ICON))
             .into_any_element();
     }
     let glyph = if node.collapsible == NONE {

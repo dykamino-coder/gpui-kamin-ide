@@ -158,3 +158,20 @@ it('does not repeat an action from before a restart: model, effort, interrupt', 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('defers old Enter frames to their living composer even before replay is marked', async () => {
+  const getConnection = () => ({ getState: () => ({ authority: 'replacement' }) })
+  const fixture = pageHostOf<BridgeHost>({ Host: BridgeHost, tabs: { getConnection } })
+  const { say } = fixture.attach()
+  const emit = vi.spyOn(ipc, 'emit')
+  try {
+    const enter = { kind: 'send', channel: 'pty-submit-text', args: ['tab', 'the entire message', 'stable-id'] }
+    await say({ ...enter, nativeAuthority: 'old' })
+    await say({ ...enter, nativeAuthority: 'old', __kaminReplayed: true })
+    expect(emit).not.toHaveBeenCalled()
+    await say({ ...enter, nativeAuthority: 'replacement' })
+    expect(emit).toHaveBeenCalledExactlyOnceWith(enter.channel, expect.anything(), ...enter.args)
+  } finally {
+    emit.mockRestore()
+  }
+})

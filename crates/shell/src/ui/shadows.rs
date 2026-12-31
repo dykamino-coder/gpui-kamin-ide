@@ -41,13 +41,37 @@ pub fn tab() -> Vec<BoxShadow> {
 pub fn toast() -> Vec<BoxShadow> {
     shadow((10.0, 40.0, 0.4), (10.0, 40.0, 0.16))
 }
+const MENU_Y: f32 = 4.0;
+const MENU_BLUR: f32 = 16.0;
+
 /// --shadow-dropdown: dark 0 4 16 .5 / light 0 4 16 .16
 pub fn dropdown() -> Vec<BoxShadow> {
-    shadow((4.0, 16.0, 0.5), (4.0, 16.0, 0.16))
+    shadow((MENU_Y, MENU_BLUR, 0.5), (MENU_Y, MENU_BLUR, 0.16))
 }
+/// Under a menu or a dialog: a wide one far below it and a small one close by.
+pub fn pop() -> [BoxShadow; 2] {
+    let light = kamin_theme::current_is_light();
+    let ((far, near), spread, color) = if light {
+        ((0.34, 0.12), -16.0, gpui::rgb(0x1e_1e28))
+    } else {
+        ((0.62, 0.3), -12.0, gpui::rgb(0))
+    };
+    [(24.0, 60.0, spread, far), (4.0, 14.0, 0.0, near)].map(|(y, blur, spread, alpha)| BoxShadow {
+        color: gpui::Rgba { a: alpha, ..color }.into(),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    })
+}
+const MINI_Y: f32 = 2.0;
+const MINI_BLUR: f32 = 8.0;
+/// The shadow vertex shader extends each edge by three radii.
+pub(crate) const MINI_BLEED: f32 = MINI_Y + 3.0 * MINI_BLUR;
+
 /// --shadow-mini: dark 0 2 8 .3 / light 0 2 8 .10
 pub fn mini() -> Vec<BoxShadow> {
-    shadow((2.0, 8.0, 0.3), (2.0, 8.0, 0.10))
+    shadow((MINI_Y, MINI_BLUR, 0.3), (MINI_Y, MINI_BLUR, 0.10))
 }
 /// --shadow-bar: dark 0 -4 12 .4 / light 0 -4 12 .10
 pub fn bar() -> Vec<BoxShadow> {

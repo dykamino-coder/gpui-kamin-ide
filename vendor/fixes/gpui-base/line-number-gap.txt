@@ -1,0 +1,1 @@
+Line numbers: a wider gap between the numbers and the code; the mask of the text and the fold icons keep the old margin.

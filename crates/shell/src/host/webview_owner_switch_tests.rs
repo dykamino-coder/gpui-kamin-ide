@@ -71,6 +71,35 @@ fn window_view_keeps_its_key_and_page_across_folder_switches() {
     super::super::revoke("switch.owner", "switch-provider", "switch-form");
 }
 
+/// The host decides the scope of a page no manifest names, and of one named
+/// like it (the same ids as in `view-scope.test.ts`). The inventory is read
+/// again at any time and does not change it.
+#[test]
+fn a_page_keeps_the_scope_it_came_with_across_folders_and_inventories() {
+    let _serial = crate::host::view_resolution::serial_test();
+    let (tx, rx) = smol::channel::unbounded();
+    super::workspace(Some("page-A".into()), &tx);
+    let (window, folder) = (
+        ["chat.one", "chat.x.y", "chat.form.own.z"],
+        ["chat.form", "chat.form.z"],
+    );
+    let stay = window.map(|id| register(id, None, Some("window")).expect("registers"));
+    let go = folder.map(|id| register(id, Some("page-A"), None).expect("registers"));
+    super::super::window_views(["chat".to_string()].into());
+    assert_eq!(window.map(super::super::key), stay);
+    assert_eq!(folder.map(super::super::key), go);
+    forgotten(&rx);
+    super::workspace(Some("page-B".into()), &tx);
+    let gone = forgotten(&rx);
+    assert!(go.iter().all(|key| gone.contains(key)));
+    assert!(!stay.iter().any(|key| gone.contains(key)));
+    assert_eq!(window.map(super::super::key), stay);
+    super::super::window_views(Default::default());
+    for id in window.into_iter().chain(folder) {
+        super::super::revoke("switch.owner", "switch-provider", id);
+    }
+}
+
 #[test]
 fn a_view_registered_without_window_scope_is_a_folder_view_again() {
     let _serial = crate::host::view_resolution::serial_test();

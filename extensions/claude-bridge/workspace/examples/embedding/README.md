@@ -1,7 +1,7 @@
 # Embedding example
 
 A minimal application that runs the Kamin Bridge workspace engine without the
-KaminIDE UI: its own HTTP server, its own sign-in and its own page, on top of
+KaminADE UI: its own HTTP server, its own sign-in and its own page, on top of
 [`@kaminide/bridge-workspace-host`](../../HEADLESS.md) and
 [`@kaminide/bridge-browser-client`](../../../packages/browser-client/README.md).
 

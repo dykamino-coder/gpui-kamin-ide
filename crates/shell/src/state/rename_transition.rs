@@ -13,6 +13,7 @@
 //! `mouseleave` или глобального mouse-down listener.
 
 use crate::state::model::RootView;
+use crate::ui::modal::{Modal, ModalAction};
 
 /// Ссылки на составное hover-состояние `RootView` (без gpui-зависимостей —
 /// тестируемо чистыми функциями).
@@ -58,8 +59,39 @@ impl RootView {
     pub(crate) fn begin_rename(&mut self, id: String) {
         self.dismiss_hover_pill();
         self.session_menu = None;
+        let row = self.layout.sidebar_visible || self.cz.customize_open;
+        let here = if self.zen_shown() {
+            self.zen_renames(&id)
+        } else {
+            row
+        };
+        if !here {
+            return self.ask_name(id);
+        }
         self.renaming_session = Some(id);
         self.rename_input = None; // создаётся лениво в render (нужен window)
+    }
+
+    /// The name of a chat that has no place on the screen to change it in.
+    fn ask_name(&mut self, id: String) {
+        let known = self.sessions.iter().flat_map(|snap| &snap.sessions);
+        let Some(name) = known.filter(|s| s.id == id).map(|s| s.name.clone()).next() else {
+            return;
+        };
+        self.resume_session_after_close();
+        self.present_modal(Modal {
+            title: "Rename session".into(),
+            prompt: Some(name),
+            confirm_label: "Rename".into(),
+            ..Modal::of(ModalAction::RenameSession(id))
+        });
+    }
+
+    /// The field closes by a key: the keyboard goes back to where it was.
+    pub(crate) fn leave_rename(&mut self, id: &str) {
+        if self.session_select.keys.from_row || !self.resume_session_after_close() {
+            self.modal_focus_return = Some(format!("srow:{id}"));
+        }
     }
 }
 

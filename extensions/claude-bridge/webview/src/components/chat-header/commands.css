@@ -13,13 +13,18 @@
   padding: 0 3px;
   border-radius: var(--radius-sm);
   background: var(--accent-primary);
-  color: var(--accent-action-fg);
+  color: var(--pill-ink);
   font-size: var(--fs-xs);
   line-height: 14px;
   text-align: center;
 }
 .commands-popover {
-  position: fixed;
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: var(--space-2);
+  --tasks-height: calc(var(--chat-popup-room, 100dvh) - 2 * var(--space-2));
+  width: min(520px, 100% - 2 * var(--space-2));
+  max-height: min(520px, var(--tasks-height));
   z-index: var(--z-titlebar-popover, 10001);
   display: flex;
   flex-direction: column;
@@ -27,12 +32,17 @@
   overflow: hidden;
   /* Same surface as the shell's native menus (session-tab context menu):
      KaminIDE exports it; elsewhere fall back to the elevated surface. */
-  background: var(--kamin-menu-background, var(--bg-surface));
+  background: var(--kamin-menu-background, var(--bg-pop));
   color: var(--text-primary);
-  border: 1px solid var(--kamin-menu-border, var(--divider-soft));
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-dropdown);
+  border: 1px solid var(--kamin-menu-border, var(--ring));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
   font-size: var(--fs-md);
+}
+.commands-expanded {
+  width: calc(100% - 2 * var(--space-2));
+  height: var(--tasks-height);
+  max-height: var(--tasks-height);
 }
 .commands-heading {
   display: flex;
@@ -48,39 +58,24 @@
   display: flex;
   gap: var(--space-1);
 }
-.commands-popover :where(button) {
+:where(.commands-section-toggle, .commands-disclosure) {
   font: inherit;
   color: inherit;
   border: 0;
   cursor: pointer;
 }
-.commands-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-}
-.commands-icon:hover:not(:disabled),
-.commands-section-toggle:hover,
-.commands-disclosure:hover {
+.commands-section-toggle:enabled:hover,
+.commands-disclosure:enabled:hover {
   background: var(--tint-muted-medium);
 }
 .commands-popover button:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: -2px;
 }
-.commands-popover button:disabled {
-  color: var(--text-disabled);
-  cursor: default;
-}
 .commands-body {
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--space-3);
 }
 .commands-section + .commands-section {
@@ -161,8 +156,6 @@
 }
 .commands-stop {
   margin-right: var(--space-1);
-  background: var(--tint-muted-medium);
-  font-size: var(--fs-sm);
 }
 .commands-details {
   padding: 0 var(--space-3) var(--space-2) var(--space-6);

@@ -1,6 +1,9 @@
 // B3 integration — drives the real ExtensionLoader against the on-disk
 // builtin extensions, proving the activation engine actually activates them
 // (and registers their commands) end-to-end, not just in the unit harness.
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Diagnostics } from "./api/diagnostics.js"
 import { FileDecorations } from "./api/file-decorations.js"
@@ -67,13 +70,13 @@ function stubWorkspaceHost(): WorkspaceHost {
   }
 }
 
-function stubStorageHost(): StorageHost {
+function stubStorageHost(root: string): StorageHost {
   return {
     globalGet: () => undefined, globalUpdate: () => { /* no-op */ }, globalKeys: () => [],
     workspaceGet: () => undefined, workspaceUpdate: () => { /* no-op */ }, workspaceKeys: () => [],
     secretGet: () => Promise.resolve(undefined), secretSet: () => Promise.resolve(), secretDelete: () => { /* no-op */ },
     secretKeys: () => [], onSecretChange: () => () => { /* no-op */ },
-    globalStorageDir: () => "/tmp/gs", logDir: () => "/tmp/log", storageDir: () => null,
+    globalStorageDir: () => join(root, "gs"), logDir: () => join(root, "log"), storageDir: () => null,
   }
 }
 
@@ -91,7 +94,15 @@ function stubSessionsHost(): SessionsHost {
 }
 
 export function makeLoader(registry: Registry, webviews = new Webviews(() => { /* no-op */ }), deactivateTimeoutMs?: number): ExtensionLoader {
-  return new ExtensionLoader({
+  // Also used by the plain Node reinstall test, outside Vitest's lifecycle.
+  const root = mkdtempSync(join(tmpdir(), "kamin-loader-"))
+  class FixtureLoader extends ExtensionLoader {
+    override async unloadAll(): Promise<void> {
+      try { await super.unloadAll() }
+      finally { rmSync(root, { recursive: true, force: true }) }
+    }
+  }
+  return new FixtureLoader({
     deactivateTimeoutMs,
     builtinDir,
     // No sideloaded extensions in the unit harness — a non-existent dir scans empty.
@@ -110,7 +121,7 @@ export function makeLoader(registry: Registry, webviews = new Webviews(() => { /
     emitOutputEvent: () => { /* no-op */ },
     writeClipboard: () => { /* no-op */ },
     workspaceHost: stubWorkspaceHost(),
-    storage: stubStorageHost(),
+    storage: stubStorageHost(root),
     languageFeatures: new LanguageFeatures(),
     diagnostics: new Diagnostics(() => { /* no-op */ }),
     webviews,

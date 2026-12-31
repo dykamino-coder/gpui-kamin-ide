@@ -6,6 +6,7 @@ import { hostOrder } from '../host-generation'
 import { tabInfo, type Tab } from './tab'
 
 export class OpenTabs {
+  nativeSessions?: ReadonlyMap<string, string>
   readonly byId = new Map<string, Tab>()
   activeId: string | null = null
   // Monotonic switch sequence. Every `tab:switched` carries the seq at which it
@@ -50,12 +51,33 @@ export class OpenTabs {
     return label
   }
 
-  /** The tab becomes the one whose transcript is drawn. */
+  /** Tabs with a page of their own on screen, whichever is the active one. */
+  private readonly beside = new Set<string>()
+
+  isBeside(tabId: string): boolean {
+    return this.beside.has(tabId)
+  }
+
+  /** Whether the transcript of the tab is drawn somewhere. */
+  isDrawn(tabId: string): boolean {
+    return tabId === this.activeId || this.beside.has(tabId)
+  }
+
+  /** The tab becomes the active one, whose transcript is drawn. */
   show(tab: Tab): void {
     const previous = this.activeId
-    if (previous && previous !== tab.id) this.byId.get(previous)?.connection.setRendererMuted(true)
     this.activeId = tab.id
+    if (previous && !this.isDrawn(previous)) this.byId.get(previous)?.connection.setRendererMuted(true)
     tab.connection.setRendererMuted(false)
+  }
+
+  /** A page of this one tab is on screen now, or no longer. */
+  showBeside(tabId: string, shown: boolean): void {
+    if (shown === this.beside.has(tabId)) return
+    const drawn = this.isDrawn(tabId)
+    if (shown) this.beside.add(tabId)
+    else this.beside.delete(tabId)
+    if (drawn !== this.isDrawn(tabId)) this.byId.get(tabId)?.connection.setRendererMuted(drawn)
   }
 
   /** The last switch every view has been told, to repeat it to a view that
@@ -70,7 +92,12 @@ export class OpenTabs {
   }
 
   list(): TabInfo[] {
-    return Array.from(this.byId.values(), tabInfo)
+    return Array.from(this.byId.values(), tab => {
+      const info = tabInfo(tab)
+      const session = this.nativeSessions?.get(tab.id)
+      if (session) info.nativeSessionId = session
+      return info
+    })
   }
 
   /** The whole list with its revision (tab:list-snapshot). */

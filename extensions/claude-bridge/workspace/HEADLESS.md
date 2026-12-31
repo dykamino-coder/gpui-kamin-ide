@@ -1,7 +1,7 @@
 # @kaminide/bridge-workspace-host
 
 The Kamin Bridge workspace service without a browser UI: the shared BridgeHost
-(the same client engine as KaminIDE), files, shell, terminals, MCP, hooks,
+(the same client engine as KaminADE), files, shell, terminals, MCP, hooks,
 skills, plugins, user tools and the Module Federation preview proxy. An
 embedding application brings its own sign-in and its own UI; the UI talks to
 the host with [`@kaminide/bridge-browser-client`](../packages/browser-client/README.md).
@@ -13,7 +13,7 @@ A runnable embedding example with a container image is in
 
 ## Install
 
-Every KaminIDE release attaches both packages to its GitHub Release
+Every KaminADE release attaches both packages to its GitHub Release
 `kaminide-v<app version>`, with stable asset names:
 
 ```
@@ -130,10 +130,10 @@ no longer poll.
 
 - The package version equals the Bridge server version of the same release;
   `package.json` repeats it as `bridge.server`. That pair is built and tested
-  together. Other server versions follow the compatibility of the KaminIDE
+  together. Other server versions follow the compatibility of the KaminADE
   Bridge extension of that release.
 - `@kaminide/bridge-browser-client` of the same version speaks this host's
-  frames; the frame format and channel names are the ones the KaminIDE webview
+  frames; the frame format and channel names are the ones the KaminADE webview
   uses.
 
 ## Build and pack from source

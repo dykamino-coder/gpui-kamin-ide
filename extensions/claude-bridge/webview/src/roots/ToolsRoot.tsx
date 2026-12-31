@@ -67,7 +67,7 @@ export function ToolsRoot(): JSX.Element {
         <div style="display:flex;flex-direction:column;height:100%;width:100%;box-sizing:border-box;background:var(--term-bg)">
           {noTabs ? (
             initializing.value ? (
-              <RestoringContent />
+              <RestoringContent console />
             ) : initFailure.value ? (
               <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
             ) : (
@@ -85,7 +85,7 @@ export function ToolsRoot(): JSX.Element {
 
   return (
     <Fragment>
-      <div style="display:flex;flex-direction:column;height:100%;width:100%;overflow:auto;padding:8px;gap:10px;box-sizing:border-box">
+      <div style="display:flex;flex-direction:column;height:100%;width:100%;overflow:auto;padding:8px;gap:10px;box-sizing:border-box;background:var(--page-ground)">
         {section === 'agents' && <AgentsToolPanel />}
         {section === 'toolsUsage' && <ToolsUsagePanel />}
         {section === 'plan' &&

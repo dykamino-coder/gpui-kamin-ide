@@ -19,9 +19,9 @@ import { RESUME_KEEPS_FAILING, SessionConversation, STILL_RESUMING, type Convers
 import { dispatchFrame, type FrameTarget } from './session-frames.js'
 import { closedState, failedState, heldState, INVALID_TOKEN_NOTICE, NOT_FOUND_NOTICE, refusalOf, retryingState } from './session-gate.js'
 import { SessionHistory, type SessionHistoryView } from './session-history.js'
-import { untilAnswer, untilReady } from './session-waits.js'
+import { AskQueue, untilAnswer, untilReady } from './session-waits.js'
 import { SessionToolCalls } from './tool-calls.js'
-import { Channel, describe, newId } from './util.js'
+import { describe, newId } from './util.js'
 import { Lifetime, type WaitOptions } from './wait.js'
 
 export class BridgeSession extends SessionEvents {
@@ -36,17 +36,20 @@ export class BridgeSession extends SessionEvents {
   private token: string
   /** A new conversation on a new socket names no previous session: the server would continue it. */
   private leaving = false
-  /** The ask() in progress: the next one sends its message after it ends. */
-  private asking: Promise<unknown> = Promise.resolve()
-  private asks = 0
+  private readonly asks = new AskQueue()
   private readonly tools: SessionToolCalls
   private readonly pager: SessionHistory
   private readonly bond: SessionConversation
   protected readonly replies: SessionReplies
   private readonly target: FrameTarget
-  /** The session left its conversation: the user chose a new one, or the server
-   *  moved the session to another. Waits of the old conversation end here. */
-  private readonly leaves = new Channel<void>(this.fault)
+  /** First naming and reconnecting keep the same conversation. */
+  private conversationLife = new Lifetime()
+
+  private leaveConversation(): void {
+    const previous = this.conversationLife
+    this.conversationLife = new Lifetime()
+    previous.end('The session left the conversation before the answer came')
+  }
 
   constructor(private readonly options: BridgeSessionOptions) {
     super()
@@ -104,36 +107,35 @@ export class BridgeSession extends SessionEvents {
   /** Send one message and wait for its answer: the engine's last committed
    *  reply of the turn that took it. Rejects with a SessionError: `returned`
    *  (the message came back unsent), `timeout` (10 min by default),
-   *  `aborted` or `closed`. The message goes only for a live wait: an
-   *  aborted signal or a closed session sends nothing. Aborting after it went
-   *  stops only the wait; the engine still answers it (escape() stops the turn).
+   *  `aborted` or `closed`. Timeout or abort withdraws text still waiting
+   *  for reconnect. After transmission they end only the wait for an answer.
+   *  Use escape() to stop the turn.
    *  Asks go one at a time: a second ask() sends its message once the first
-   *  ended, and its timeout counts from then. A submit() taken by the same turn
+   *  ended, and its timeout counts from then. Leaving the conversation rejects
+   *  running and queued asks with `changed`. A submit() taken by the same turn
    *  shares that turn's answer. */
   ask(text: string, options: WaitOptions & { id?: string } = {}): Promise<AssistantReply> {
     const id = options.id ?? newId()
+    const conversation = this.conversationLife
     const answer = (): Promise<AssistantReply> =>
       untilAnswer(
         id,
         {
           onReceipt: this.onReceipt.bind(this),
-          onLeave: (listener) => this.leaves.on(listener),
+          conversation,
           replies: this.replies,
           conversationId: () => this.conversation.id,
           send: () => void this.submit(text, { id }),
+          withdraw: error => {
+            // Only this queue proves that the message never reached a socket.
+            const held = this.core.desk.outbox.cancel(id)
+            if (held) this.core.desk.refuse(id, held.text, error.message, held.original)
+          },
         },
         this.life,
         options,
       )
-    // One ask at a time: two messages taken by one turn would get one answer.
-    // The first one listens and sends at once, as a lone ask always did.
-    const turn = this.asks === 0 ? answer() : this.asking.then(answer, answer)
-    this.asks += 1
-    this.asking = turn.then(
-      () => void (this.asks -= 1),
-      () => void (this.asks -= 1),
-    )
-    return turn
+    return this.asks.run(answer, options.signal)
   }
 
   /** Send one message. Returns its id, or null when it was returned at once:
@@ -165,6 +167,7 @@ export class BridgeSession extends SessionEvents {
   /** Escape: stop the turn and take back every message no engine has taken
    *  yet. Held ones come back from here, the server returns its own queue. */
   escape(): void {
+    this.asks.returnWaiting(RETURNED_BY_ESCAPE)
     this.core.desk.returnHeld(RETURNED_BY_ESCAPE)
     this.core.send({ type: 'session:interrupt', returnQueue: true })
   }
@@ -240,13 +243,13 @@ export class BridgeSession extends SessionEvents {
       closeChoice: () => {},
       leavingConversation: () => {
         this.leaving = true
-        this.leaves.emit()
+        this.leaveConversation()
       },
       conversationReset: (kind) => { // the old history and replies go at once
         this.replies.reset()
         if (kind !== 'not-found') this.pager.reset()
         // 'started-new' confirms the leave the user chose (announced above).
-        if (kind === 'changed') this.leaves.emit()
+        if (kind === 'changed') this.leaveConversation()
       },
       adopted: () => this.bond.adopted(),
       detached: () => {},

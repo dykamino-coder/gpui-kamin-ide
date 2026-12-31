@@ -8,7 +8,7 @@ vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => null, setSta
 import { connectDrafts, DraftNotice, returnSubmission } from './drafts'
 import { activateSession } from './shell/session-actions'
 vi.mock('./shell/session-actions', () => ({ activateSession: vi.fn() }))
-import { bindOwnedDraft, draftOwner, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
+import { bindOwnedDraft, draftOwner, draftValue, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
 import { useInputDraft } from '../components/input-bar/useInputDraft'
 import { activeTabId, tabs } from '../signals/tabs'
 import { engineCatalogs } from '../signals/agent'
@@ -46,7 +46,7 @@ it('names a missing model of a recovered draft until another is picked, and tell
   engineCatalogs.value = { claude: { engine: 'claude', models: [{ id: 'here', model: 'here' }] } } as unknown as typeof engineCatalogs.value
   chat('gone-model')
   activeTabId.value = 'recovered'
-  act(() => render(<DraftNotice problemsOnly />, root))
+  act(() => render(<DraftNotice />, root))
   told()
   expect(root.textContent).toContain('The model gone-model is unavailable. Choose another before sending. The original chat closed.')
   chat('here')
@@ -123,7 +123,7 @@ it('why a message came back is said until the message is sent again', async () =
   connectDrafts()
   activeTabId.value = 'returned-chat'
   const unbind = bindOwnedDraft('returned-chat', () => {})
-  act(() => render(<DraftNotice problemsOnly />, root))
+  act(() => render(<DraftNotice />, root))
   act(() => f.listeners.get('workspace:draft:notice')!('returned-chat', 'Not sent: the session ended.'))
   act(() => writeDraft(draftOwner('returned-chat'), { text: 'again, please', attachments: [] }))
   expect(root.textContent).toContain('Not sent: the session ended.')
@@ -145,7 +145,7 @@ async function refusedIntoInput(id: string) {
   connectDrafts()
   activeTabId.value = id
   const unbind = bindOwnedDraft(id, () => {})
-  act(() => render(<DraftNotice problemsOnly />, root))
+  act(() => render(<DraftNotice />, root))
   await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
   const refused = { text: 'the refused message', attachments: [] }
   act(() => f.listeners.get('workspace:draft:state')!(id, { revision: 2, value: refused, over: 1, returned: [{ revision: 2, value: refused }] }))
@@ -183,4 +183,45 @@ it('the reason does not hide that the draft is not saved', async () => {
   expect(notice()).toBe('Blocked by a hook.Draft could not be saved: disk full. It will be tried again. Keep this page open.')
   expect(buttons()).toEqual(['Try now'])
   unbind()
+})
+
+it('keeps the whole draft while a native host disappears during a save', async () => {
+  const id = 'typing-over-restart'
+  const message = 'abcdefghij'.repeat(12) + 'done'
+  let state = { revision: 0, value: { text: '', attachments: [] } }
+  let away = false
+  let late!: (reply: unknown) => void
+  f.invoke.mockImplementation(async (channel, _id, base, patch) => {
+    if (channel !== 'workspace:draft:update') return state
+    if (away) return new Promise(resolve => { late = resolve })
+    if (base !== state.revision) return { accepted: false, state }
+    state = { revision: base + 1, value: { ...state.value, ...patch } }
+    return { accepted: true, state }
+  })
+  connectDrafts()
+  list([id])
+  const owner = draftOwner(id)
+  const stop = bindOwnedDraft(id, () => {})
+  vi.useFakeTimers()
+  try {
+    await vi.advanceTimersByTimeAsync(100)
+    for (let i = 0; i < message.length; i++) {
+      if (i === 30) away = true
+      if (i === 74) {
+        away = false
+        const previous = state
+        window.dispatchEvent(new Event('kamin-host-replaced'))
+        await vi.advanceTimersByTimeAsync(0)
+        late({ accepted: true, state: previous })
+      }
+      writeDraft(owner, { text: draftValue(owner).text + message[i], attachments: [] })
+      await vi.advanceTimersByTimeAsync(90)
+      expect(draftValue(owner).text).toBe(message.slice(0, i + 1))
+    }
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(state.value.text).toBe(message)
+  } finally {
+    vi.useRealTimers()
+    stop()
+  }
 })

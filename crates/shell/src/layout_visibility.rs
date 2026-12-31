@@ -90,31 +90,6 @@ pub(crate) fn right_column_visible(l: &LayoutSnapshot) -> bool {
     l.right_panel_visible && (l.right_panel_top_visible || l.right_panel_bottom_visible)
 }
 
-/// Where the right column's rails are drawn.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum RightRails {
-    /// Each card has its own rail.
-    PerCard,
-    /// One card is alone (top or bottom); both rails stand beside it.
-    StackBesideCard,
-    /// No right card is shown; both rails stand alone at the outer edge.
-    StackAlone,
-    /// Nothing to show (no session yet).
-    None,
-}
-
-pub(crate) fn right_rails(l: &LayoutSnapshot, no_sessions: bool) -> RightRails {
-    if no_sessions {
-        RightRails::None
-    } else if !right_column_visible(l) {
-        RightRails::StackAlone
-    } else if l.right_panel_top_visible && l.right_panel_bottom_visible {
-        RightRails::PerCard
-    } else {
-        RightRails::StackBesideCard
-    }
-}
-
 #[cfg(test)]
 #[path = "layout_visibility_tests.rs"]
 mod tests;

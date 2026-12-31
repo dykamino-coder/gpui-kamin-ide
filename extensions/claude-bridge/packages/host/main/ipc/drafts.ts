@@ -39,6 +39,8 @@ export interface DraftsIpcContext {
  *  draft is filed under the chat. Without an owner a tab is its own chat. */
 export interface DraftChats {
   key(tabId: string): string
+  /** The chat a tab showed that is closed, while that chat exists. */
+  showed?(tabId: string): string | undefined
   /** Every chat that still exists, open in a tab or not. */
   live(): string[]
 }
@@ -58,6 +60,10 @@ export interface NativeDrafts {
   observe(frame: HostFrame): void | Promise<void>
   /** The chat a tab shows now (its store key). */
   chat(tabId: string): string
+  /** The chat a person typed for in this tab, also when it is closed by now. */
+  typedFor(tabId: string): string
+  /** The tab that shows the chat now, whose pages hear of its draft; else the chat. */
+  shownBy(chat: string): string
   /** Hears every tab that is bound to its chat (other per-chat state follows). */
   onBound(listener: (tabId: string) => void): void
   /** The draft a message is sent from, when the store holds exactly it
@@ -81,7 +87,7 @@ export interface NativeDrafts {
   /** The draft that comes next to this tab is recovered: `notice` stays with it. */
   recovering(tabId: string, notice: DraftNotice): void
   /** `asked`: the person takes them back now, in this chat. */
-  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[], asked?: boolean): boolean | Promise<boolean>
+  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[], asked?: boolean, failed?: string): boolean | Promise<boolean>
 }
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */
@@ -207,6 +213,8 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     returned: (tabId) => drafts().returned(chats.key(tabId)),
     returnQueue: (...args) => refusals.returnQueue(...args),
     chat: (tabId) => chats.key(tabId),
+    typedFor: (tabId) => chats.showed?.(tabId) ?? chats.key(tabId),
+    shownBy: (chat) => ctx.tabIds().find(id => chats.key(id) === chat) ?? chat,
     onBound: (listener) => {
       boundListeners.push(listener)
     },

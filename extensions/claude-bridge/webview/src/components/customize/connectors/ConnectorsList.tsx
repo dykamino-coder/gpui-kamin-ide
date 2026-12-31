@@ -1,8 +1,10 @@
+import { Strip } from '../../ui/Strip'
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { ConnectorGroup } from './ConnectorGroup'
 import { ConnectorItem } from './ConnectorItem'
-import { BUILTIN_TOOLS } from '../../../../shared/builtin-tools'
+import { BUILTIN_TOOLS, toolQuery } from '../../../../shared/builtin-tools'
 import styles from './ConnectorsList.module.css'
 
 interface Props {
@@ -27,23 +29,24 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
   const notAllowed = idle.filter(s => s.consent?.given === false)
   const sleeping = idle.filter(s => !s.onDemand && s.consent?.given !== false)
 
-  const showBuiltin = !q || 'user tools'.includes(q)
+  const toolName = toolQuery(q)
+  const showBuiltin = !q || 'user tools'.includes(q) || BUILTIN_TOOLS.some(name => name.toLowerCase().includes(toolName))
 
   return (
-    <div class={styles.container}>
+    <div data-vertical="" class={styles.container}>
+      <Strip items="[data-connector-row]" />
       {showBuiltin && (
         <ConnectorGroup title="Built-in">
-          <div
-            class={`${styles.builtinItem} ${selectedId === '__builtin' ? styles.active : ''}`}
+          <Button size="bare" data-connector-row="" aria-pressed={selectedId === '__builtin'}
+            class={`${styles.builtinItem} ${selectedId === '__builtin' ? 'selected' : ''}`}
             onClick={() => onSelect('__builtin')}
           >
             <div class={styles.icon}><i class="fas fa-toolbox" /></div>
             <div class={styles.info}>
-              <div class={styles.name}>User Tools</div>
+              <div class={styles.name}>User tools</div>
               <div class={styles.desc}>{BUILTIN_TOOLS.length} tools</div>
             </div>
-            <span class={styles.dotConnected} />
-          </div>
+          </Button>
         </ConnectorGroup>
       )}
 

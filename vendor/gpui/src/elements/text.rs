@@ -1392,6 +1392,7 @@ impl Element for InteractiveText {
                                 .index_for_position(window.mouse_position())
                                 .is_ok()
                                 && source_bounds.contains(&window.mouse_position())
+                                && !window.mouse_left
                                 && pending_mouse_down.get().is_none()
                         }
                     });

@@ -14,7 +14,7 @@ vi.mock('./session-core', () => ({ sessions: new Map() }))
 vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('./mcp-call-report', () => ({ reconcileReportedCalls: vi.fn(), holdForPerson: vi.fn() }))
 vi.mock('./mcp-tasks', () => ({ mcpTasks: { hasWorkingOwner: () => false } }))
-vi.mock('./session-cli-control', () => ({ sessionCliControl: () => null }))
+vi.mock('./session-cli-control', () => ({ sessionCliControl: () => ({ liveWork: () => null }) }))
 
 const close: (() => void)[] = []
 const tick = () => vi.advanceTimersByTime(1)
@@ -142,12 +142,31 @@ it('coalesces changes during startup and cancels a reverted update while blocked
   expect(second.hibernate).not.toHaveBeenCalled()
 })
 
-it('retires ten idle processes without starting another and leaves live adapters alone', async () => {
+it('uses the idle deadline instead of restarting chats already due to sleep', async () => {
+  vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '15')
   const chats = await Promise.all(Array.from({ length: 10 }, (_, i) => open(String(i))))
+  for (const { session } of chats) session.lastActivityAt = new Date(Date.now() - 900_000)
   const live = await open('live', undefined, false)
   publish()
   tick()
-  for (const chat of chats) expect(chat.hibernate).toHaveBeenCalledOnce()
+  for (const chat of chats) expect(chat.hibernate).toHaveBeenCalledExactlyOnceWith('idle')
   expect(pluginsPending(live.session)).toBe(false)
   expect(live.hibernate).not.toHaveBeenCalled()
+})
+
+it('refreshes a ten-second-old chat but lets capacity pressure reclaim an older one', async () => {
+  vi.stubEnv('BRIDGE_HIBERNATE_IDLE_MIN', '15')
+  vi.stubEnv('BRIDGE_MAX_AWAKE_SESSIONS', '1')
+  vi.stubEnv('BRIDGE_HIBERNATE_EVICT_IDLE_S', '60')
+  const fresh = await open('fresh')
+  const older = await open('older')
+  // Only processes with a terminal count towards capacity.
+  delete fresh.session.agentInput
+  delete older.session.agentInput
+  fresh.session.lastActivityAt = new Date(Date.now() - 10_500)
+  older.session.lastActivityAt = new Date(Date.now() - 61_000)
+  publish()
+  tick()
+  expect(fresh.hibernate).toHaveBeenCalledExactlyOnceWith('plugin-change')
+  expect(older.hibernate).toHaveBeenCalledExactlyOnceWith('capacity')
 })

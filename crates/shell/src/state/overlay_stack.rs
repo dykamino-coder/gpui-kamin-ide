@@ -21,17 +21,8 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Пока идёт fadeIn модалки, просим следующий кадр: кадр рисуется по
-        // событию, иначе анимация застынет на первом значении.
-        let modal_fading = self.modal_at.is_some_and(|t| t.elapsed().as_millis() < 140);
-        if modal_fading {
-            cx.notify();
-        }
-        let modal_age_ms = self
-            .modal_at
-            .map(|t| t.elapsed().as_millis())
-            .unwrap_or(u128::MAX);
-        let p = self.theme.palette();
+        // Everything here lies on glass.
+        let p = self.theme.on_glass();
         let tx = self.tx.clone();
         // viewport_size отдаёт ЛОГИЧЕСКИЕ px (gpui::Pixels) — делить на
         // масштаб нельзя: слой считал окно в 1.25 раза меньше, и тосты
@@ -43,10 +34,27 @@ impl RootView {
         // Подпись кнопки под открытым меню не всплывает поверх него; у пунктов
         // самого меню она остаётся.
         let menu_open = !crate::overlay::diag_states::open_overlays(self).is_empty();
-        let hint = self
-            .tooltip_live
-            .clone()
-            .filter(|(_, (x, y))| !menu_open || crate::web::covered_by_overlay(*x, *y));
+        let hint = self.tooltip_live.clone().filter(|(_, spot)| {
+            !menu_open || crate::web::covered_by_overlay(spot.pointer[0], spot.pointer[1])
+        });
+
+        // The height of a head is that of a panel's.
+        let chats = |s: crate::web::page_head::foot::Standing| {
+            let [x, y, w, h] = s.place;
+            crate::ui::toasts::stand::Chat {
+                view: s.view,
+                x,
+                y,
+                w,
+                h,
+                head: kamin_metrics::PANEL_HEAD,
+                foot: s.foot,
+            }
+        };
+        let notes = self.toasts.len();
+        let standing = (notes > 0).then(crate::web::page_head::foot::on_screen);
+        let chats: Vec<_> = standing.into_iter().flatten().map(chats).collect();
+        self.toast_stand.corner(notes, [vw, vh], &chats);
 
         // Снимки состояний для стендов.
         crate::overlay::diag_states::publish_states(self);
@@ -65,23 +73,20 @@ impl RootView {
         let mut layer = crate::ui::overlay_cover::OverlayLayer::new(root);
 
         layer = crate::overlay::layers::passive::add_passive(layer, self, p, &tx, vw, vh);
-        layer = crate::overlay::layers::search::add_search(layer, self, p, &tx, vw, vh, cx);
-        layer =
-            crate::overlay::layers::menus_session::add_menus_session(layer, self, p, &tx, vw, vh);
-        layer = crate::overlay::layers::menus_context::add_menus_context(
-            layer, self, p, &tx, vw, vh, window,
-        );
+        layer = crate::overlay::layers::search::add_search(layer, self, p, &tx, vh, cx);
+        layer = crate::overlay::layers::menus_session::add_menus_session(layer, self, &tx);
+        layer = crate::overlay::layers::menus_context::add_menus_context(layer, self, &tx);
         let view = cx.entity();
-        layer = crate::overlay::layers::pickers::add_pickers(
-            layer, view, self, p, &tx, vw, vh, window, cx,
-        );
+        layer =
+            crate::overlay::layers::pickers::add_pickers(layer, view, self, p, &tx, vh, window, cx);
+        layer = self.page_layer(layer, vw, vh);
         let modal_data = self.modal.clone();
-        layer = self.add_modal(layer, modal_data, p, &tx, modal_age_ms, window, cx);
+        layer = self.add_modal(layer, modal_data, p, &tx, window, cx);
         // Живой тултип — ПОСЛЕДНИМ: подсказки элементов внутри поповеров/меню
         // должны ложиться поверх их карт (раньше жил в passive, первым слоем,
         // и layout-поповер накрывал собственный тултип — скрин юзера).
-        if let Some((text, (mx, my))) = hint {
-            layer = layer.hint(crate::ui::tooltip::tooltip_box_at(&text, mx, my, window));
+        if let Some((text, spot)) = hint {
+            layer = layer.hint(crate::ui::tooltip::tooltip_box_at(&text, spot, window));
         }
 
         // deferred: слой рисуется ПОСЛЕ остального дерева — поверх страниц CEF

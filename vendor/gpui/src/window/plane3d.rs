@@ -132,7 +132,14 @@ pub(super) fn ink_bounds(scene: &Scene, raster: TransformationMatrix) -> Option<
         add(&s.bounds, Some(s.transformation));
     }
     for s in &scene.shadows {
-        add(&s.bounds, None);
+        // What the shadow shader writes: an inset shadow stays in its box, a
+        // drop shadow has a gaussian tail outside its rectangle.
+        let ink = if s.inset != 0 {
+            s.element_bounds
+        } else {
+            s.bounds.dilate(ScaledPixels(3.0 * s.blur_radius.0.max(0.0)))
+        };
+        add(&ink, None);
     }
     for u in &scene.underlines {
         add(&u.bounds, None);

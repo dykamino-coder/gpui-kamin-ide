@@ -62,23 +62,28 @@ pub(crate) fn resource_counts() -> [Option<usize>; 2] {
 /// тогда остаётся пустой (наступал на это дважды). Копировать с этого потока
 /// нельзя: контекст D3D11 не потокобезопасен, копия делается в отрисовке.
 /// `dirty` — перерисованное Chromium, `None` — неизвестно (весь буфер).
-/// `false`: the frames of this page do not open here, it needs the software path.
+/// None for a stale callback, Some(false) to request software rendering.
+/// Open on the CEF thread, outside the browser registry needed for every
+/// window frame. Check both generations when committing, after the driver
+/// returns. The displaced texture also goes back to the driver outside.
 pub(crate) fn put(
     id: &str,
+    incarnation: u64,
     handle: isize,
     width: i32,
     height: i32,
     content: Rect,
     dirty: Option<Rect>,
-) -> bool {
-    if handle == 0 || width <= 0 || height <= 0 {
-        return true;
-    }
-    let Some(device) = device() else { return true };
+) -> Option<bool> {
+    let device = device()?;
     let shared = match open_by_handle(device.raw() as isize, handle) {
         Ok(shared) => shared,
-        Err(Refusal::Foreign) => return !gives_up(id),
-        Err(Refusal::Device) => return true,
+        Err(Refusal::Foreign) => {
+            return super::super::browsers::publish(id, incarnation, || {
+                super::with_current_device(&device, || !gives_up(id))
+            })?;
+        }
+        Err(Refusal::Device) => return None,
     };
     // Размер спрашиваем У САМОЙ текстуры: номера буферов Chromium
     // переиспользует, и кэш открытых мог отдать буфер ПРОШЛОГО размера —
@@ -87,11 +92,19 @@ pub(crate) fn put(
     if desc.Width as i32 != width || desc.Height as i32 != height {
         // Открыли не тот буфер — Chromium уже пересоздал его под другой размер.
         super::super::diag::mismatch();
-        return true;
+        return None;
     }
     let dirty = dirty.unwrap_or((0, 0, width, height));
-    let _ = super::with_current_device(&device, || store(id, shared, content, dirty));
-    true
+    let mut frame = Some(shared);
+    let retired = super::super::browsers::publish(id, incarnation, || {
+        super::with_current_device(&device, || {
+            let previous = store(id, frame.take().unwrap(), content, dirty);
+            super::super::page_frame::arrived(id);
+            previous
+        })
+    })??;
+    drop(retired);
+    Some(true)
 }
 
 /// Count a frame of another adapter; `true` when the view has to change its path.
@@ -106,11 +119,11 @@ fn gives_up(id: &str) -> bool {
 }
 
 /// Запомнить последний кадр вью и сложить его повреждение с непоказанными.
-fn store(id: &str, shared: GpuTexture, content: Rect, dirty: Rect) {
+fn store(id: &str, shared: GpuTexture, content: Rect, dirty: Rect) -> Option<Incoming> {
     super::super::copy_frame::frame_arrived(id);
     if let Ok(mut views) = VIEWS.lock() {
         let frame = views.latest.get(id).map_or(1, |last| last.frame + 1);
-        views.latest.insert(
+        let previous = views.latest.insert(
             id.to_string(),
             Incoming {
                 shared,
@@ -124,7 +137,9 @@ fn store(id: &str, shared: GpuTexture, content: Rect, dirty: Rect) {
             .map_or(dirty, |prev| union(*prev, dirty));
         views.damage.insert(id.to_string(), next);
         views.foreign.remove(id);
+        return previous;
     }
+    None
 }
 
 /// Последний кадр вью (зовётся с потока отрисовки).

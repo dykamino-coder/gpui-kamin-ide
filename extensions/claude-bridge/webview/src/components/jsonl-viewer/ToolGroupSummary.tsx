@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { JsonlTimestamp } from './JsonlTimestamp'
 
@@ -14,8 +15,6 @@ export interface ToolGroupSummaryProps {
   expanded: boolean
   onToggle: () => void
   timestamp?: string
-  /** Agent-lane colour (entry-level groups only). */
-  accent?: string
   /** Calls in the run whose result is an error: the collapsed row says so too. */
   failed?: number
 }
@@ -40,19 +39,15 @@ export function failedCalls(ids: Iterable<string>, toolResults?: Map<string, { i
  *  across messages — "turns" only means something in the second); the look
  *  should not. */
 export function ToolGroupSummary({
-  ranked, totalCalls, turns, expanded, onToggle, timestamp, accent, failed = 0,
+  ranked, totalCalls, turns, expanded, onToggle, timestamp, failed = 0,
 }: ToolGroupSummaryProps): JSX.Element {
   const showTurns = turns !== undefined && turns > 1
   return (
-    <div
-      class="tool-group-header"
-      role="button"
-      tabIndex={0}
+    <Button size="bare" class="tool-group-header"
       aria-expanded={expanded}
       onClick={onToggle}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
     >
-      <i class="fas fa-layer-group tool-group-icon" style={accent ? `color:${accent}` : undefined} aria-hidden="true" />
+      <i class="fas fa-layer-group tool-group-icon" aria-hidden="true" />
       <span class="tool-group-title">
         {totalCalls} tool call{totalCalls === 1 ? '' : 's'}
         {showTurns && <span class="tool-group-turns"> · {turns} turns</span>}
@@ -68,6 +63,6 @@ export function ToolGroupSummary({
       </span>
       {timestamp && <JsonlTimestamp timestamp={timestamp} />}
       <span class="tool-arrow"><i class="fas fa-chevron-right" /></span>
-    </div>
+    </Button>
   )
 }

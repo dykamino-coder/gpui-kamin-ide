@@ -8,6 +8,8 @@
 // client gets every record once.
 import type WS from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
+import { ConversationCostPublisher } from './conversation-cost-publisher'
+import { previewAgentsCost } from './agents-cost'
 import { JsonlWatcher } from './jsonl-watcher'
 import type { TranscriptReader } from './transcript-reader'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
@@ -38,6 +40,7 @@ export function previewHistory(options: {
   history: History | undefined
   /** No session's watcher follows soon: send the segment index too. */
   index?: () => boolean
+  stillAsleep?: () => boolean
 }): HistoryPreview {
   const { ws, sessionId, transcript } = options
   let settle!: () => void
@@ -47,6 +50,12 @@ export function previewHistory(options: {
     return { done, continuation: () => undefined, stop: () => {} }
   }
   const frames = transcriptFrames(options.engine, options.conversation, sessionId, options.settingsDir)
+  // Спящий чат получает только последнюю страницу. Индекс всё равно проходит
+  // весь журнал. Его счётчики дают ту же сумму, что у запущенного чата.
+  const cost = new ConversationCostPublisher((totals) => {
+    if (options.index?.() && (options.stillAsleep?.() ?? true))
+      sendToClient(ws, { type: 'session:cost', sessionId, cost: totals })
+  })
   let finished = false
   const finish = () => {
     if (finished) return
@@ -69,17 +78,42 @@ export function previewHistory(options: {
     undefined,
     undefined,
     undefined,
-    () => frames.reset(),
-    undefined,
+    () => {
+      frames.reset()
+      if (options.index?.()) cost.reset(transcript)
+    },
+    (entry, end, file, _start, calls) => {
+      if (options.index?.()) cost.accept(entry, end, file, calls)
+    },
     () => socketWritable(ws),
     { ...options.history, mode: 'paged' },
   )
+  // Индекс сбрасывает счётчики в начале чтения. Долю помощников добавляем
+  // после этого сброса и до первой суммы, даже если база ответила раньше.
+  const agents =
+    options.index?.() && options.stillAsleep
+      ? previewAgentsCost(transcript, options.conversation ? options.settingsDir : undefined)
+      : undefined
+  watcher.onStatsReady = (file) => {
+    if (!agents) {
+      if (options.index?.()) cost.finishReplay(file)
+      return
+    }
+    void agents.then((parts) => {
+      if (!options.index?.() || !options.stillAsleep?.()) return
+      cost.setAgents(parts)
+      cost.finishReplay(file)
+    })
+  }
   watcher.start(transcript)
   return {
     done,
     reader: watcher,
     continuation: () => continueFrom(watcher.historyEnd()),
-    stop: finish,
+    stop: () => {
+      cost.dispose()
+      finish()
+    },
   }
 }
 

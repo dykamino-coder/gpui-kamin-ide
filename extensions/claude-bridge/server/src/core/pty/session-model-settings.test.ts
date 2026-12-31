@@ -25,7 +25,7 @@ let settingsDir = ''
 const localFile = () => path.join(settingsDir, '.claude', 'settings.local.json')
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-model-settings-'))
+  root = fs.mkdtempSync(path.join(process.getBuiltinModule('os').tmpdir(), 'bridge-model-settings-'))
   roots.home = path.join(root, 'home')
   roots.sync = path.join(root, 'sync')
   settingsDir = path.join(root, 'session')

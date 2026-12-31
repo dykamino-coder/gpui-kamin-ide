@@ -2,6 +2,7 @@ import './antigravity-test-env.test-support'
 import { start, exited } from './antigravity-test-driver.test-support'
 import { expect, it, vi } from 'vitest'
 import * as catalog from './antigravity-catalog'
+import { getSession } from './session-core'
 
 it('starts the selected CLI before a cold catalog arrives and recognizes its already drawn prompt', async () => {
   const requested = Promise.withResolvers<void>()
@@ -48,26 +49,32 @@ it('does not publish a delayed quota to the replacement engine on the same socke
   const usage = await import('./antigravity-usage')
   const load = usage.loadAntigravityUsage
   const release = Promise.withResolvers<void>()
+  let held = false
   const pending = vi.spyOn(usage, 'loadAntigravityUsage').mockImplementation(async () => {
     const result = await load()
+    held = true
     await release.promise
     return result
   })
-  const cli = await start()
-  await expect.poll(() => usage.lastAntigravityBuckets(), { timeout: 15000 }).toBeDefined()
-  const exit = exited(cli.session)
-  cli.session.isRestarting = true
-  cli.session.pty.kill()
-  await exit
-  // Simulate the handoff where the host suppresses normal exit handling.
   try {
-    expect(cli.session.state).toBe('running')
+    const cli = await start()
+    await expect.poll(() => held, { timeout: 15000 }).toBe(true)
     const before = cli.messages.length
+    const exit = exited(cli.session)
+    cli.session.isRestarting = true
+    cli.session.pty.kill()
+    await exit
+    // The old process exits, but the handoff keeps the chat on the socket.
+    expect(cli.session.state).toBe('exited')
+    expect(getSession(cli.session.id)).toBe(cli.session)
     release.resolve()
     await Promise.all(pending.mock.results.map((r) => r.value))
     await new Promise((resolve) => setImmediate(resolve))
-    expect(cli.messages.slice(before).some((message) => message.type === 'session:usage')).toBe(false)
+    const types = cli.messages.slice(before).map((message) => message.type)
+    expect(types).not.toContain('session:usage')
+    expect(types).not.toContain('session:closed')
+    expect(types).not.toContain('session:exit')
   } finally {
-    cli.session.state = 'exited'
+    release.resolve()
   }
 }, 40000)

@@ -1,4 +1,5 @@
 export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeContext } from './bridge-context.js'
+export { skillReloadPart } from './skill-reload.js'
 export {
   withoutPasteWrapper,
   draftAttachmentKinds,

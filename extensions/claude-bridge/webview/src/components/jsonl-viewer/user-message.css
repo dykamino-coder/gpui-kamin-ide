@@ -10,11 +10,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 6px;
-  min-height: 22px;
-  margin-bottom: 2px;
-  line-height: 22px;
+  min-height: 20px;
+  margin-bottom: 3px;
+  line-height: 20px;
   color: var(--text-muted);
-  font-size: max(10px, var(--fs-xs));
+  font-size: 12px;
 }
 .user-message-meta .msg-actions { margin-left: 0; padding-left: 0; gap: 2px; }
 .user-message-meta > :first-child { font-size: inherit !important; white-space: nowrap; }
@@ -22,18 +22,20 @@
   display: inline-flex;
   max-width: min(100%, 260px);
   padding: 4px 9px;
-  border: 1px solid var(--bg-overlay);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
+  background: var(--bg-surface);
 }
 .user-bubble {
   box-sizing: border-box;
   width: fit-content;
-  max-width: min(92%, max(18rem, 72%), 46rem);
+  max-width: 86%;
   margin-left: auto;
-  padding: 6px clamp(12px, 3vw, 16px) 10px;
-  border-radius: 20px;
-  background: var(--vscode-input-background, var(--bg-base));
+  padding: 10px 14px 11px;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  font-size: var(--chat-fs);
+  line-height: var(--chat-lh);
+  font-weight: 420;
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -45,16 +47,4 @@
 .user-text[data-folded='true'] > .user-text-clip {
   mask-image: linear-gradient(to bottom, black calc(100% - 1.5em), transparent);
 }
-.user-text-toggle {
-  display: block;
-  margin: 4px 0 0 auto;
-  min-height: 28px;
-  padding: 4px 8px;
-  background: transparent;
-  border: 1px solid var(--bg-overlay);
-  border-radius: var(--radius-xs);
-  color: var(--text-secondary);
-  font-size: max(10px, var(--fs-xs));
-  cursor: pointer;
-}
-.user-bubble button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+button.user-text-toggle { display: block; margin: var(--space-1) 0 0 auto; }

@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import type { PluginCompatibility } from '@kamin/bridge-contracts/plugin-compatibility'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
@@ -5,6 +6,7 @@ import { engineName } from '../../../lib/engine-icon'
 import { AgentCell, McpCell, SupportCell } from './compat-cells'
 import { handlerSummary } from '../hooks/hook-approval-display'
 import { requestHookApproval, waitingHooks, type PendingApproval } from '../hooks/hook-approval-queue'
+import { CatalogIcon } from '../shared/CatalogIcon'
 import styles from './Compatibility.module.css'
 
 /** One plugin: its skills, hooks and agents per engine, and its MCP servers on this host. */
@@ -32,7 +34,7 @@ export function PluginCompatibilityCard(props: {
   return (
     <section data-plugin={plugin.id} class={styles.card} style={`--engines:${engines.length}`}>
       <div class={styles.title}>
-        <i class="fas fa-puzzle-piece" style="color:var(--accent-primary)" />
+        <CatalogIcon name={plugin.name} iconKey={plugin.iconKey} />
         <span class={styles.name}>{plugin.name}</span>
         <span class={styles.version}>{plugin.version ? `v${plugin.version}` : 'no version'}</span>
       </div>
@@ -53,9 +55,9 @@ export function PluginCompatibilityCard(props: {
           <span>
             {waiting.length === 1 ? '1 hook waits' : `${waiting.length} hooks wait`} for your approval and {waiting.length === 1 ? 'does' : 'do'} not run on any engine until you allow {waiting.length === 1 ? 'it' : 'them'}.
           </span>
-          <button type="button" class={styles.approve} onClick={() => requestHookApproval(plugin.id)}>
+          <Button variant="primary" onClick={() => requestHookApproval(plugin.id)}>
             Approve…
-          </button>
+          </Button>
         </div>
       )}
       {plugin.hooks.length === 0 && waiting.length === 0 ? (
@@ -90,7 +92,10 @@ export function PluginCompatibilityCard(props: {
       ) : (
         mcp.map(server => (
           <div key={server.id} class={styles.row}>
-            <div class={styles.subject}>{server.pluginServerName || server.name}</div>
+            <div class={styles.subject}>
+              {server.pluginServerName || server.name}
+              {server.iconKey && <CatalogIcon small ownOnly name={server.pluginServerName || server.name} iconKey={server.iconKey} />}
+            </div>
             <div class={styles.mcp}><McpCell server={server} /></div>
           </div>
         ))

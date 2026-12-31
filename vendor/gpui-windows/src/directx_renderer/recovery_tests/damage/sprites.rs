@@ -26,7 +26,7 @@ fn texels() -> Vec<u8> {
     out
 }
 
-fn insert(r: &DirectXRenderer, id: usize, w: i32, h: i32, bytes: Vec<u8>) -> AtlasTile {
+pub(super) fn insert(r: &DirectXRenderer, id: usize, w: i32, h: i32, bytes: Vec<u8>) -> AtlasTile {
     let size = Size { width: DevicePixels(w), height: DevicePixels(h) };
     let key = AtlasKey::Image(RenderImageParams { image_id: ImageId(id), frame_index: 0 });
     let mut bytes = Some(bytes);
@@ -36,7 +36,7 @@ fn insert(r: &DirectXRenderer, id: usize, w: i32, h: i32, bytes: Vec<u8>) -> Atl
         .unwrap()
 }
 
-fn scaled(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
+pub(super) fn scaled(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
     Bounds {
         origin: Point { x: ScaledPixels(x), y: ScaledPixels(y) },
         size: Size { width: ScaledPixels(w), height: ScaledPixels(h) },
@@ -55,6 +55,7 @@ fn frame(r: &mut DirectXRenderer, tile: AtlasTile) -> Vec<u8> {
         (scaled(4.0, 40.0, W as f32, H as f32), TransformationMatrix::unit()),
     ] {
         scene.insert_primitive(PolychromeSprite {
+            wash: Default::default(),
             pattern: gpui::Size::default(),
             corner_clip: Default::default(),
             order: 0,
@@ -77,6 +78,7 @@ fn frame(r: &mut DirectXRenderer, tile: AtlasTile) -> Vec<u8> {
 fn grid(r: &mut DirectXRenderer, tile: AtlasTile, cell: (f32, f32), pad: u32, one: bool) -> Vec<u8> {
     let (cells, at) = ((3u8, 2u8), (3.0, 2.0));
     let sprite = |bounds, pattern| PolychromeSprite {
+        wash: Default::default(),
         pattern,
         corner_clip: Default::default(),
         order: 0,

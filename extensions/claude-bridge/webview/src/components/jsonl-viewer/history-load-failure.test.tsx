@@ -25,7 +25,7 @@ const bridgeMock = vi.hoisted(() => {
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
 import { JsonlViewer } from './JsonlViewer'
-import buttonStyles from '../ui/Button.module.css'
+import buttonStyles from '@kamin/bridge-ui/Button.module.css'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { appendJsonlEntries, clearJsonlEntries, forgetJsonlTab, jsonlEntriesByTab } from '../../signals/jsonl'
 import { markOpen, resetOpenTimeline } from '../../signals/open-timeline'

@@ -1,3 +1,5 @@
+import { useMenuSection } from './useMenuSection'
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
@@ -40,18 +42,17 @@ const row = 'display:flex;justify-content:space-between;gap:16px'
  *  chat entries/tabs, sampled fresh each time the popover opens. */
 export function MemoryInfoButton(): JSX.Element {
   const [snap, setSnap] = useState<Snapshot | null>(null)
+  const panel = useMenuSection(!!snap)
   const toggle = (): void => { setSnap((cur) => (cur ? null : snapshot())) }
 
   return (
-    <div class="session-memory">
-      <button
-        class="header-btn"
-        data-tooltip="Memory: renderer heap + retained chat entries"
-        type="button"
+    <div class="session-memory" ref={panel}>
+      <Button
+        headerLabel="Memory: renderer heap + retained chat entries"
         aria-expanded={!!snap} onClick={toggle}
       >
         <i class="fas fa-circle-info" />Memory usage
-      </button>
+      </Button>
       {snap && (
         <div
           role="dialog"

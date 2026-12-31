@@ -11,13 +11,13 @@ export function ConnectorSourceTag({ server }: Props): JSX.Element | null {
 
   const st = server.sourceType
   if (st === 'user') {
-    return <span class={`${styles.tag} ${styles.config}`}>mcp.json</span>
+    return <span class={styles.tag}>mcp.json</span>
   }
   if (st === 'plugin') {
     const pn = server.pluginName
     const label = pn && server.name.endsWith(`:${pn}`) ? 'plugin' : pn || 'plugin'
-    return <span class={`${styles.tag} ${styles.plugin}`}>{label}</span>
+    return <span class={styles.tag}>{label}</span>
   }
-  if (st === 'project') return <span class={`${styles.tag} ${styles.project}`}>project</span>
-  return <span class={`${styles.tag} ${styles.auto}`}>auto</span>
+  if (st === 'project') return <span class={styles.tag}>project</span>
+  return <span class={styles.tag}>auto</span>
 }

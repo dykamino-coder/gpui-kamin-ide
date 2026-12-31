@@ -12,17 +12,6 @@ fn hidden() -> LayoutSnapshot {
 }
 
 #[test]
-fn a_hidden_right_panel_keeps_its_rails() {
-    let mut l = hidden();
-    assert_eq!(right_rails(&l, false), RightRails::StackAlone);
-    l.right_panel_visible = true;
-    assert_eq!(right_rails(&l, false), RightRails::StackBesideCard);
-    l.right_panel_bottom_visible = true;
-    assert_eq!(right_rails(&l, false), RightRails::PerCard);
-    assert_eq!(right_rails(&l, true), RightRails::None);
-}
-
-#[test]
 fn a_rail_click_on_a_hidden_panel_shows_it_with_that_tool() {
     let mut activity = crate::activity::ActivityModel::new();
     // A tool pinned on the bottom rail (rails show pinned tools only).
@@ -90,12 +79,10 @@ fn hiding_the_right_top_card_keeps_the_rest_of_the_column() {
     );
     assert!(l.right_panel_visible && l.right_panel_bottom_visible);
     assert!(right_column_visible(&l));
-    assert_eq!(right_rails(&l, false), RightRails::StackBesideCard);
     // Hiding the bottom card too leaves no card: the column gives its
     // width back and only the rails stay at the outer edge.
     set_flags(&mut l, &["rightBottom"], false).unwrap();
     assert!(!right_column_visible(&l));
-    assert_eq!(right_rails(&l, false), RightRails::StackAlone);
 }
 
 #[test]
@@ -132,7 +119,6 @@ fn a_rail_click_on_the_hidden_top_card_shows_only_that_card() {
         Some(serde_json::json!({"rightPanelTopVisible": true}))
     );
     assert!(l.right_panel_top_visible && !l.right_panel_bottom_visible);
-    assert_eq!(right_rails(&l, false), RightRails::StackBesideCard);
 }
 
 #[test]

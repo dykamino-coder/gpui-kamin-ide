@@ -204,7 +204,7 @@ export const serviceContracts: Contract[] = [
     tag: 'Distribution',
     responseMedia: 'text/html',
   }),
-  op('GET', '/download/kaminide', 'Download KaminIDE installer', undefined, binary),
+  op('GET', '/download/kaminide', 'Download KaminADE installer', undefined, binary),
   op('GET', '/download/electron', 'Legacy installer download alias', undefined, binary),
   op(
     'GET',

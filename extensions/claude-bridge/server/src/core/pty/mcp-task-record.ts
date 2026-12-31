@@ -111,7 +111,7 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
   }
 }
 
-export const TASK_ASKED = 'Not started yet: it waits for the user to allow it in KaminIDE.'
+export const TASK_ASKED = 'Not started yet: it waits for the user to allow it in KaminADE.'
 
 export function taskPending(task: Pick<TaskRecord, 'status'>): boolean {
   return task.status === 'working' || task.status === 'indeterminate'

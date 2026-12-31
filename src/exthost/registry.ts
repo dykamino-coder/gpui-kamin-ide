@@ -29,10 +29,10 @@ export class Registry {
   private readonly viewContainers = new Map<string, RegistryViewContainer>()
   // Colour themes (`contributes.themes`) — `path` is the ABSOLUTE path to the
   // theme JSON, so the renderer can load + apply its colours/tokenColors.
-  private readonly themes = new Map<string, { id: string; label: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }>()
+  private readonly themes = new Map<string, { id: string; label: string; from: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }>()
   // File icon themes (`contributes.iconThemes`, B10) — `path` is the ABSOLUTE
   // path to the theme JSON (resolved at parse time from the extension dir).
-  private readonly iconThemes = new Map<string, { id: string; label: string; path: string }>()
+  private readonly iconThemes = new Map<string, { id: string; label: string; from: string; path: string }>()
   // Contributed languages (`contributes.languages`) keyed by id; multiple
   // extensions contributing the same id merge their ext/filename/alias lists.
   private readonly languages = new Map<string, RegistryLanguage>()
@@ -126,13 +126,13 @@ export class Registry {
     return { dispose: () => { this.viewContainers.delete(container.id); this.notify() } }
   }
 
-  registerTheme(theme: { id: string; label: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }): Disposable {
+  registerTheme(theme: { id: string; label: string; from: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }): Disposable {
     this.themes.set(theme.id, theme)
     this.notify()
     return { dispose: () => { this.themes.delete(theme.id); this.notify() } }
   }
 
-  registerIconTheme(theme: { id: string; label: string; path: string }): Disposable {
+  registerIconTheme(theme: { id: string; label: string; from: string; path: string }): Disposable {
     this.iconThemes.set(theme.id, theme)
     this.notify()
     return { dispose: () => { this.iconThemes.delete(theme.id); this.notify() } }

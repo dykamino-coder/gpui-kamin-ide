@@ -10,6 +10,42 @@ import { SessionError, wait, type Lifetime, type WaitOptions } from './wait.js'
 export const READY_WAIT_MS = 30_000
 export const ASK_WAIT_MS = 600_000
 
+/** Only the first ask listens for replies and starts its timeout. An abort
+ *  removes just its own place, even when the preceding turn takes minutes. */
+export class AskQueue {
+  private running = false
+  private readonly waiting = new Set<(error?: SessionError) => void>()
+
+  run(answer: () => Promise<AssistantReply>, signal: WaitOptions['signal']): Promise<AssistantReply> {
+    if (!this.running) {
+      this.running = true
+      const turn = answer()
+      const next = () => {
+        this.running = false
+        this.waiting.values().next().value?.()
+      }
+      turn.then(next, next)
+      return turn
+    }
+    return new Promise((resolve, reject) => {
+      const take = (error?: SessionError) => {
+        this.waiting.delete(take)
+        signal?.removeEventListener('abort', abort)
+        if (error) reject(error)
+        else resolve(this.run(answer, signal))
+      }
+      const abort = () => take(new SessionError('aborted', 'The wait for answer was cancelled'))
+      if (signal?.aborted) return abort()
+      this.waiting.add(take)
+      signal?.addEventListener('abort', abort, { once: true })
+    })
+  }
+
+  returnWaiting(reason: string): void {
+    for (const take of this.waiting) take(new SessionError('returned', reason))
+  }
+}
+
 /** Resolves when the server confirmed the session; a refusal that would repeat fails with `refused`. */
 export function untilReady(
   session: { current(): SessionState; onState(listener: (state: SessionState) => void): Unsubscribe },
@@ -32,10 +68,11 @@ export function untilReady(
  *  to another). `send` sends the message. */
 export interface AnswerEvents {
   onReceipt(listener: (update: SubmissionUpdate) => void): Unsubscribe
-  onLeave(listener: () => void): Unsubscribe
+  conversation: Lifetime
   replies: SessionReplies
   conversationId(): string | null
   send(): void
+  withdraw(error: SessionError): void
 }
 
 /** The answer to the message `id`: the last committed assistant reply of the
@@ -51,6 +88,12 @@ export interface AnswerEvents {
  *  a wait that ended first. */
 export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, options: WaitOptions): Promise<AssistantReply> {
   return wait('answer', life, options, ASK_WAIT_MS, (resolve, fail) => {
+    // The question may have waited behind another one across a change of chat.
+    const changed = (reason: string) => fail(new SessionError('changed', reason))
+    if (events.conversation.ended) {
+      changed(events.conversation.reason())
+      return () => {}
+    }
     // Claude may create the initial transcript only after it takes the first
     // prompt. Its answer then arrives inside the file's initial replay.
     const fresh = !events.conversationId()
@@ -92,7 +135,7 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
       }
       finish()
     })
-    const offLeave = events.onLeave(() => fail(new SessionError('changed', 'The session left the conversation before the answer came')))
+    const offLeave = events.conversation.onEnd(changed)
     events.send()
     return () => {
       offReceipt()
@@ -100,5 +143,5 @@ export function untilAnswer(id: string, events: AnswerEvents, life: Lifetime, op
       offTurn()
       offLeave()
     }
-  })
+  }, events.withdraw)
 }

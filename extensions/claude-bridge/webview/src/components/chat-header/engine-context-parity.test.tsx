@@ -67,7 +67,7 @@ describe('context chip: one reading for every engine', () => {
         timestamp: '2026-12-08T07:43:37.686Z', contextTokens: 43648, contextWindow: 1048576,
       },
     ])
-    expect(chip().textContent).toBe('ctx4%43.6K')
+    expect(chip().textContent).toBe('Context4%43.6K')
     expect(chip().getAttribute('title')).toBe('Context: 43.6K / 1M')
   })
 
@@ -83,7 +83,7 @@ describe('context chip: one reading for every engine', () => {
         contextTokens: 21468, contextWindow: 475000,
       },
     ])
-    expect(chip().textContent).toBe('ctx5%21.5K')
+    expect(chip().textContent).toBe('Context5%21.5K')
     expect(chip().getAttribute('title')).toBe('Context: 21.5K / 475K')
   })
 
@@ -98,13 +98,13 @@ describe('context chip: one reading for every engine', () => {
 
   it.each(['claude', 'codex', 'antigravity'] as const)('%s: a live count shows the same chip', (engine) => {
     show(engine, [], snapshot(engine, { tokens: 30681, window: 1048576 }))
-    expect(chip().textContent).toBe('ctx3%30.7K')
+    expect(chip().textContent).toBe('Context3%30.7K')
     expect(chip().getAttribute('title')).toBe('Context: 30.7K / 1M')
   })
 
   it.each(['claude', 'codex', 'antigravity'] as const)('%s: zero is shown as zero, unknown never as zero', (engine) => {
     show(engine, [], snapshot(engine, { tokens: 0, window: 1048576 }))
-    expect(chip().textContent).toBe('ctx0%0')
+    expect(chip().textContent).toBe('Context0%0')
     act(() => { render(null, container) })
     usageByTab.value = new Map()
     show(engine, [], snapshot(engine, null, 1048576))

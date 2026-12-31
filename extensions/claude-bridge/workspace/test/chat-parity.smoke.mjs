@@ -18,7 +18,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
   let previous = null, order = 0
   const entry = (type, fields = {}) => {
     const row = { type, uuid: `parity-${++order}`, parentUuid: previous, _ord: order,
-      timestamp: '2026-11-09T20:00:00Z', ...fields }
+      timestamp: new Date(Date.parse('2026-11-09T20:00:00Z') + order * 1000).toISOString(), ...fields }
     previous = row.uuid
     return row
   }
@@ -107,7 +107,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     document.addEventListener('DOMContentLoaded', () => document.body.classList.add('vscode-dark'))
   }, { replies, replay })
   await ide.goto(`http://127.0.0.1:${native.address().port}`)
-  // GPUI injects these theme keys into the document; browser-theme emulates them.
+  // A legacy theme injection must leave the shared KBridge sheet neutral.
   await ide.addStyleTag({ content: `:root { --vscode-editor-background:#313240; --vscode-editorWidget-background:#262533;
     --vscode-input-background:#3d3f51; --vscode-font-size:13px; --vscode-foreground:#cfd4e2;
     --vscode-descriptionForeground:#838aa0; --vscode-disabledForeground:#60667b; --vscode-focusBorder:#89b4fa;
@@ -122,7 +122,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     await steps.click()
     await page.waitForFunction(() => document.querySelectorAll('.tool-group-title').length === 1 &&
       document.querySelector('.tool-group-title').textContent.includes('3 tool calls'))
-    await page.getByText('All three tools completed.', { exact: false }).waitFor()
+    await page.locator('.chat-panel').getByText('All three tools completed.', { exact: false }).waitFor()
     assert.deepEqual(await page.locator('.tool-group-chip').allTextContents(), ['ToolSearch ×1', 'Bash ×1', 'Read ×1'])
     const warning = page.locator('[data-workspace-draft="unsaved"]')
     const retry = warning.getByRole('button', { name: 'Try now' })
@@ -130,9 +130,9 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     const checkWarning = async () => {
       const button = await retry.evaluate(el => {
         const style = getComputedStyle(el)
-        return { appearance: style.appearance, radius: parseFloat(style.borderRadius) }
+        return { background: style.backgroundColor, radius: parseFloat(style.borderRadius) }
       })
-      assert.equal(button.appearance, 'none')
+      assert.notEqual(button.background, 'rgba(0, 0, 0, 0)')
       assert.ok(button.radius > 0)
       assert.ok(await warning.evaluate(el => el.scrollWidth <= el.clientWidth))
       if (page === ide) {
@@ -142,7 +142,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
         const down = page.getByRole('button', { name: 'Scroll down', exact: true })
         if (await down.isVisible()) {
           const pill = await down.boundingBox()
-          assert.ok(pill.y + pill.height <= row.y)
+          assert.ok(row.y + row.height <= pill.y)
         }
       }
     }
@@ -163,8 +163,8 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
           const controls = [...document.querySelectorAll('#input-controls .perm-trigger')]
           const field = document.querySelector('#prompt-input')
           return {
-            inset: [summary.paddingLeft, summary.paddingRight, summary.paddingTop, summary.paddingBottom]
-              .every(value => parseFloat(value) >= 8),
+            inset: [summary.paddingLeft, summary.paddingRight].every(value => parseFloat(value) >= 8)
+              && parseFloat(summary.height) >= 32,
             chips: chips.length === 3 && chips.every(fits) && fits(document.querySelector('.tool-group-chips')),
             hint: field.scrollHeight <= field.clientHeight + 1,
             controls: controls.length === 2 && fits(controls[1].querySelector('span')) && Math.abs(controls[0].getBoundingClientRect().top -
@@ -175,11 +175,12 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
         if (process.env.BRIDGEWEB_ACC_CONTAINER) await page.screenshot({ path: '/reports/draft-' + width + '.png' })
       }
       await checkCompactControls(page, tab.id)
-      const title = page.locator('.session-title'); await title.click()
+      const title = page.locator('.session-title')
+      await title.click()
       const actions = page.locator('.session-actions')
       await actions.getByRole('button', { name: 'Open in' }).click({ timeout: 3000 })
       await actions.getByText('File Explorer', { exact: true }).waitFor({ timeout: 2000 })
-      assert.equal(await page.locator('.header-btn-group button').count(), 2)
+      assert.equal(await page.locator('.header-btn-group button').count(), 1)
       assert.ok(await actions.evaluate(el => el.scrollWidth <= el.clientWidth && getComputedStyle(el.querySelector('kbd')).whiteSpace === 'nowrap'))
       await page.waitForFunction(() => document.querySelector('#prompt-input').placeholder === 'Message…', null, { timeout: 2000 })
       await page.setViewportSize({ width: 360, height: 600 })
@@ -188,7 +189,12 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
       await actions.getByText('File Explorer', { exact: true }).waitFor({ state: 'hidden', timeout: 2000 })
       await page.keyboard.press('Escape')
       await actions.waitFor({ state: 'hidden', timeout: 2000 })
-      assert.ok(await title.evaluate(el => el === document.activeElement))
+      await page.locator('#prompt-input:focus').waitFor({ timeout: 2000 })
+      await title.focus()
+      await title.press('Enter')
+      await actions.waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('.session-title:focus').waitFor({ timeout: 2000 })
       await page.setViewportSize(panelSize)
     }
     await retry.focus()
@@ -233,9 +239,9 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     })
     assert.equal(metrics.assistant.background, 'rgba(0, 0, 0, 0)')
     assert.equal(metrics.composer.background, 'rgba(0, 0, 0, 0)')
-    assert.equal(metrics.panel, 'rgb(49, 50, 64)')
+    assert.equal(metrics.panel, 'rgb(12, 12, 14)')
     // --chat-gutter: the author icon's column left of the text.
-    assert.equal(metrics.gutter, 24)
+    assert.equal(metrics.gutter, 38)
     assert.equal(metrics.tool.background, resting)
     metrics.toolHover = await toolBackground(true)
     assert.notEqual(metrics.toolHover, resting)

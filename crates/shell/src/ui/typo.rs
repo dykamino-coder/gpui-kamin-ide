@@ -1,19 +1,14 @@
-//! Типографские хелперы: OpenType-фичи заголовков.
-//!
-//! Оригинал (`SessionsMode.module.css`, `FileTreeHeader`, `CustomizeMode`):
-//! секционные заголовки идут `font-feature-settings: "ss01"` +
-//! `letter-spacing: 0.08em` + `text-transform: uppercase`.
-//! `ss01` включаем через `Font.features`; **letter-spacing gpui не
-//! поддерживает вовсе** (в `TextStyle` поля нет) — это отмеченное
-//! отклонение, а не забытая правка: заголовок выходит ~6px уже
-//! оригинального на 8 символах.
+//! The fonts of the interface and the OpenType features in use.
 
 use std::sync::Arc;
 
 use gpui::{Font, FontFeatures, FontWeight};
 
 /// Шрифт интерфейса.
-pub const UI_FONT: &str = "Bricolage Grotesque";
+pub const UI_FONT: &str = "Geist";
+
+/// The weight of plain text.
+pub const UI_WEIGHT: f32 = 430.0;
 
 fn with_feature(feature: &str, weight: FontWeight) -> Font {
     Font {
@@ -25,7 +20,7 @@ fn with_feature(feature: &str, weight: FontWeight) -> Font {
 
 /// Шрифт корня окна и слоя оверлеев.
 pub(crate) fn ui_font() -> Font {
-    tnum(FontWeight::NORMAL)
+    tnum(FontWeight(UI_WEIGHT))
 }
 
 /// Шрифт UI с моноширинными цифрами (`font-variant-numeric: tabular-nums`).

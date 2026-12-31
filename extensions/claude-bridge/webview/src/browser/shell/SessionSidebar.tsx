@@ -1,3 +1,5 @@
+import { Button } from '../../components/ui/Button'
+import { Strip } from '../../components/ui/Strip'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SavedSession } from '@kamin/bridge-contracts/types'
@@ -7,8 +9,10 @@ import { EngineIcon } from '../../components/common/EngineIcon'
 import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
 import { shellState, updateShell } from './state'
-import { WaitingMark } from './WaitingMark'
+import { sessionNames } from './session-names'
+import { ChatMark } from './ChatMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
+import { keepChatWriter, returnTarget } from '../../lib/chat-focus'
 
 function SessionAge({ createdAt }: { createdAt: string }) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60000))
@@ -25,9 +29,9 @@ function PastChats({ chats, row }: { chats: SavedSession[]; row: (chat: SavedSes
   const left = chats.length - shown
   return <>
     {chats.slice(0, shown).map(row)}
-    {left > 0 && <button class="ws-more" onClick={() => setShown(shown + PAST_CHATS)}>
+    {left > 0 && <Button size="bare" class="ws-more" onClick={() => setShown(shown + PAST_CHATS)}>
       Show {Math.min(left, PAST_CHATS)} more <small>{left} left</small>
-    </button>}
+    </Button>}
   </>
 }
 
@@ -39,7 +43,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const closeDeleteDialog = () => {
     setPendingDelete(null)
-    returnFocusRef.current?.focus()
+    returnTarget(returnFocusRef.current)?.focus({ preventScroll: true })
     returnFocusRef.current = null
   }
   useEscapeLayer(!!pendingDelete, escapePriority.dialog, closeDeleteDialog, () => dialogRef.current)
@@ -53,45 +57,46 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
     .sort((a, b) => !a ? -1 : !b ? 1 : Number(live.some(t => t.cwd === b)) - Number(live.some(t => t.cwd === a)) || a.localeCompare(b))
   return <aside class="ws-sidebar" aria-label="Sessions and projects">
     <div class="ws-session-actions">
-      <button onClick={() => void newSession(true)}><i class="fas fa-folder-plus" />New session (folder…)</button>
-      <button onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</button>
+      <Strip items=".ws-session-actions > button" />
+      <Button size="bare" onClick={() => void newSession(true)}><i class="fas fa-folder-plus" />New session (folder…)</Button>
+      <Button size="bare" onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</Button>
     </div>
-    <div class="ws-section-label">PROJECTS</div>
+    <div class="ws-section-label">Projects</div>
     <div class="ws-projects">
+      <Strip items=".ws-session-row,.ws-project-header" />
       {!projects.length && <p class="ws-empty">No projects yet. Open a folder or start a session.</p>}
       {projects.map(cwd => {
         const sessions = live.filter(t => (t.cwd || '') === cwd)
         const history = saved.filter(s => (s.cwd || '') === cwd).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity))
         const expanded = shellState.value.expandedProjects.includes(cwd)
         return <section key={cwd} class="ws-project">
-          <button class="ws-project-header" title={cwd || 'No folder'} aria-expanded={expanded}
+          <Button size="bare" class="ws-project-header" title={cwd || 'No folder'} aria-expanded={expanded}
             onClick={() => updateShell({ type: 'project', cwd, expanded: !expanded })}>
             <i class={'fas ' + (expanded ? 'fa-chevron-down' : 'fa-chevron-right')} />
             <i class="far fa-folder" /><span>{cwd.split(/[\\/]/).filter(Boolean).pop() || 'No folder'}</span>
             <small>{sessions.length + history.length}</small>
-          </button>
+          </Button>
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
-            <button class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
-              {tab.asks ? <WaitingMark tab={tab} /> : <i class={'ws-status ' + (tab.status === 'connected' ? 'connected' : '')} />}
-              <EngineIcon engine={tab.engine} muted={tab.status !== 'connected'} />
-              <span>{tab.sessionTitle || tab.label || 'Session'}</span><SessionAge createdAt={tab.createdAt} />
-            </button>
-            <button class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
-              onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></button>
+            <Button size="bare" class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
+              <ChatMark chat={tab} sidebar />
+              <span>{sessionNames.value.get(tab.id)}</span><SessionAge createdAt={tab.createdAt} />
+            </Button>
+            <Button size="bare" class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
+              onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></Button>
           </div>)}
           {expanded && <PastChats chats={history} row={session => <div class="ws-session-row ws-saved" key={session.conversationId}>
-            <button class="ws-session-open" title={session.label}
+            <Button size="bare" class="ws-session-open" title={session.label}
               onClick={() => { void resumeSession(session.conversationId, cwd); onOpen?.() }}>
-              <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
+              <EngineIcon engine={session.engine} muted /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
               <SessionAge createdAt={session.lastActivity} />
-            </button>
-            <button class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
-              title="Delete saved conversation" onClick={(e) => {
-                returnFocusRef.current = e.currentTarget
+            </Button>
+            <Button size="bare" class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
+              title="Delete saved conversation" onMouseDown={keepChatWriter} onClick={(e) => {
+                returnFocusRef.current = returnTarget(document.activeElement) ?? e.currentTarget
                 setPendingDelete(session)
               }}>
               <i class="fas fa-trash" />
-            </button>
+            </Button>
           </div>} />}
         </section>
       })}
@@ -101,13 +106,13 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeDeleteDialog() } }}>
         <p>Delete saved conversation <strong>{pendingDelete.label || pendingDelete.conversationId}</strong>? This removes its history on the server and cannot be undone.</p>
         <div class="ws-delete-confirm-actions">
-          <button ref={cancelBtnRef} type="button" onClick={closeDeleteDialog}>Cancel</button>
-          <button type="button" class="danger" onClick={() => {
+          <Button buttonRef={cancelBtnRef} onClick={closeDeleteDialog}>Cancel</Button>
+          <Button variant="danger" onClick={() => {
             const target = pendingDelete
             setPendingDelete(null)
             returnFocusRef.current = null
             removeSaved(target.conversationId)
-          }}>Delete</button>
+          }}>Delete</Button>
         </div>
       </div>
     )}

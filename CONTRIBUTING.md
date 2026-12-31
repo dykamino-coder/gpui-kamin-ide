@@ -1,4 +1,4 @@
-# Разработка и выпуск KaminIDE
+# Разработка и выпуск KaminADE
 
 Этот документ — источник истины для людей и ИИ-агентов. Архитектурные правила
 описаны в `ARCHITECTURE.md`, общие инструкции ИИ-агентам — в `CLAUDE.md`, а
@@ -339,11 +339,11 @@ python scripts/check_event_routing.py
 git diff --check
 ```
 
-Корневой Node-контур:
+Корневой Node-контур из корня репозитория:
 
 ```bash
-npm ci
-npm run check
+npm --prefix . ci
+npm --prefix . run check
 ```
 
 Если менялся Bridge server:
@@ -376,8 +376,9 @@ npm --prefix extensions/claude-bridge/webview ci
 npm --prefix extensions/claude-bridge/webview run build
 ```
 
-В Git намеренно входят `builtin-extensions/claude-bridge/extension.js` и
-собранные `*.html`. Их diff должен соответствовать исходникам.
+В Git намеренно входят файлы из `builtin-extensions/claude-bridge/` —
+`extension.js`, страницы `chat.html`, `tools.html` и `customize.html` вместе
+с их скриптами и стилями в `pages/`. Их diff должен соответствовать исходникам.
 
 Workflow `.github/workflows/pr-checks.yml` автоматически выполняет этот контур
 для затронутых частей каждого PR. Job `required quality gate` имеет стабильное
@@ -423,7 +424,7 @@ commit должен входить в tag существующего опубл�
 
 Jobs `Windows Rust tests (no GUI acceptance)` и `Windows installer build (no
 GUI acceptance)` параллельно выполняют компиляцию с Rust tests и, при
-необходимости, сборку installer на Windows runners. Они **не запускают KaminIDE
+необходимости, сборку installer на Windows runners. Они **не запускают KaminADE
 как пользователь** и не проверяют CEF, мышь,
 клавиатуру, focus или восстановление extension-host. Их зелёный статус нельзя
 записывать как прохождение Windows runtime merge gate. `required quality gate`
@@ -546,7 +547,7 @@ PR явно называет владельца наблюдения и не у�
 - Task: BR-31
 - Windows runtime merge gate: passed
 - Candidate: <exact PR head or merge-candidate SHA>
-- Scenario: <what was done in a running Windows KaminIDE>
+- Scenario: <what was done in a running Windows KaminADE>
 - Observed: <actual result and acceptance threshold>
 - Evidence: <task-specific immutable evidence URL>
 ```
@@ -760,7 +761,7 @@ docs/process пачка release не создают.
 `.github/dependabot.yml` раз в неделю проверяет версии GitHub Actions и
 самостоятельно открывает PR с меткой `github_actions`, когда доступно обновление.
 Такой PR не является следствием соседнего change PR, не обновляет установленную
-версию KaminIDE и не публикует релиз. Само появление PR не означает, что его
+версию KaminADE и не публикует релиз. Само появление PR не означает, что его
 можно автоматически смержить.
 
 Мейнтейнер включает уже открытые Dependabot PR в snapshot общего запуска
@@ -806,13 +807,13 @@ release PR выбирает две новые уникальные patch-вер�
 
 | Компонент     | Источник истины                                | Производные файлы                                     |
 | ------------- | ---------------------------------------------- | ----------------------------------------------------- |
-| KaminIDE      | `Cargo.toml` → `[workspace.package].version`   | `Cargo.lock`                                          |
+| KaminADE      | `Cargo.toml` → `[workspace.package].version`   | `Cargo.lock`                                          |
 | Bridge server | `extensions/claude-bridge/server/package.json` | `package-lock.json`; runtime читает manifest напрямую |
 
 Индивидуальные `crates/*/Cargo.toml` используют `version.workspace = true` и
 вручную не повышаются. Корневой `package.json`, builtin extension, dashboard,
 VS Code API и Claude Code versions — независимые версии и в обычном релизе
-KaminIDE не меняются.
+KaminADE не меняются.
 
 Server manifest и lockfile обновляются одной командой:
 
@@ -830,7 +831,7 @@ lockfile. CI отклоняет coordinated version bump, если в diff от�
 body; функциональные исправления оформляются отдельным change PR. Заголовок:
 
 ```text
-chore(release): KaminIDE 1.0.43 / server 6.3.118
+chore(release): KaminADE 1.0.43 / server 6.3.118
 ```
 
 Фактические номера выбираются после последнего `fetch`; номера из примера не
@@ -919,6 +920,8 @@ node scripts/build_setup_rust.mjs
 `scripts/build_rust_installer.mjs`, NSIS-секция сборщика): его стаб ловился
 эвристиками антивирусов как дроппер — Kaspersky ругался на 1.0.47.
 
+В интерфейсе и ярлыках программа называется KaminADE. Для совместимости с обновлениями
+имена файлов выпуска, каталог установки и ключ удаления сохраняют прежнее написание.
 Результат имеет имя `KaminIDE_<version>_x64-setup.exe`. Вместе с provenance он
 загружается как Actions artifact `kaminide-release-<commit-sha>` с ограниченным
 сроком хранения. Этот artifact не является опубликованным релизом. Build guards проверяют,
@@ -952,7 +955,7 @@ test. Он также может собрать тот же кандидат л�
 3. версия в UI и `%LOCALAPPDATA%\Programs\KaminIDE-GPUI\version.txt`;
 4. `DisplayVersion` в
    `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI`;
-5. контекстное меню `Open with KaminIDE`;
+5. контекстное меню `Open with KaminADE`;
 6. проверка `%TEMP%\kaminide-install.log` и in-app update.
 
 Для изменений самого installer выполняется полная матрица из

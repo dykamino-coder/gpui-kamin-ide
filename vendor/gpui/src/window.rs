@@ -106,7 +106,8 @@ mod animated_opacity;
 mod host_quad;
 pub use animated_opacity::AnimatedOpacity;
 #[doc(hidden)]
-pub use host_quad::HostQuad;
+pub use host_quad::{HostQuad, QuadPlace};
+mod live_frame;
 mod live_group;
 pub use live_group::{LiveEffect, LiveGroup, LiveSample};
 pub use retained_continuity::RetainedContinuity;
@@ -1581,6 +1582,8 @@ pub struct Window {
     next_hitbox_id: HitboxId,
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
+    // KaminIDE patch: the element whose tooltip is being built.
+    pub(crate) tooltip_source: Option<Bounds<Pixels>>,
     pub(crate) next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
     pub(crate) dirty_views: FxHashSet<EntityId>,
     /// KaminIDE patch: a dirty view lies outside every isolated view, so the
@@ -1599,6 +1602,8 @@ pub struct Window {
     default_prevented: bool,
     mouse_position: Point<Pixels>,
     mouse_hit_test: HitTest,
+    /// KaminIDE patch: the pointer is over no part of the window (`hit_pointer`).
+    pub(crate) mouse_left: bool,
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
@@ -1649,6 +1654,11 @@ pub struct Window {
     host_refreshes: usize,
     /// KaminIDE patch: frames drawn so far (Window::frame_serial).
     pub(crate) frame_serial: u64,
+    /// KaminIDE patch: scenes given to the renderer so far: every drawn frame
+    /// and every frame of live changes (`live_frame`), which draws none.
+    scene_serial: u64,
+    /// KaminIDE patch: `refresh_live` was called since the last frame.
+    live_changed: bool,
     /// Records whose slots must survive cached ancestor replays.
     retained_continuity: Vec<std::rc::Weak<retained_continuity::Continuity>>,
     pending_input: Option<PendingInput>,
@@ -2241,6 +2251,26 @@ impl Window {
                     || needs_present.get()
                     || input_rate_tracker.borrow_mut().is_high_rate();
 
+                // KaminIDE patch: only live parts moved (`live_frame`).
+                let mut lives = false;
+                if !invalidator.is_dirty() && !force_render {
+                    handle
+                        .update(&mut cx, |_, window, cx| {
+                            if window.wants_live_frame() {
+                                let t0 = std::time::Instant::now();
+                                lives = window.step_live_frame(cx);
+                                crate::frame_perf::PRESENT_US.fetch_add(
+                                    t0.elapsed().as_micros() as u32,
+                                    std::sync::atomic::Ordering::Relaxed,
+                                );
+                                if lives {
+                                    cx.frame_drawn();
+                                }
+                            }
+                        })
+                        .log_err();
+                }
+
                 let should_draw = invalidator.is_dirty() || force_render;
                 log::debug!(target: "gpui::frame", "decision draw={should_draw} force={force_render} present={should_present}");
                 if should_draw {
@@ -2274,7 +2304,7 @@ impl Window {
                             })
                             .log_err();
                     })
-                } else if should_present {
+                } else if should_present && !lives {
                     handle
                         .update(&mut cx, |_, window, _| {
                             // KaminIDE patch: presenting the drawn frame again
@@ -2573,6 +2603,7 @@ impl Window {
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
             tooltip_bounds: None,
+            tooltip_source: None,
             dirty_views: FxHashSet::default(),
             dirty_outside_isolated: false,
             root_ranges: None,
@@ -2584,6 +2615,7 @@ impl Window {
             default_prevented: true,
             mouse_position,
             mouse_hit_test: HitTest::default(),
+            mouse_left: false,
             modifiers,
             capslock,
             scale_factor,
@@ -2624,6 +2656,8 @@ impl Window {
             hover_notifies: 0,
             host_refreshes: 0,
             frame_serial: 0,
+            scene_serial: 0,
+            live_changed: false,
             retained_continuity: Vec::new(),
             pending_input: None,
             pending_modifier: ModifierState::default(),
@@ -3319,6 +3353,10 @@ impl Window {
         for layer in scene.layer_contents() {
             quads.extend(layer.scene().quads.iter().copied());
         }
+        // KaminIDE patch: a host quad lies in a group of its own.
+        for group in scene.groups.iter().filter(|group| group.host_quad.is_some()) {
+            quads.extend(group.scene.quads.iter().copied());
+        }
         quads
     }
 
@@ -3506,7 +3544,7 @@ impl Window {
         let size = size(DevicePixels(width), DevicePixels(height));
         self.platform_window
             .register_external_texture(texture, size)
-            .map(ExternalTexture)
+            .map(|tile| ExternalTexture(tile, None))
     }
 
     /// KaminIDE patch: подменить кадр в УЖЕ выданном описателе: запись
@@ -3559,6 +3597,7 @@ impl Window {
         texture: &ExternalTexture,
     ) {
         self.invalidator.debug_assert_paint();
+        let (pad, wash) = crate::scene::page_sprite(texture.1);
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
@@ -3566,11 +3605,12 @@ impl Window {
         let opacity = self.element_opacity();
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
+            wash,
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: 0,
+            pad,
             grayscale: false.into(),
             bounds,
             content_mask,
@@ -3595,6 +3635,7 @@ impl Window {
         texture: &ExternalTexture,
     ) {
         self.invalidator.debug_assert_paint();
+        let (pad, wash) = crate::scene::page_sprite(texture.1);
         let scale_factor = self.scale_factor();
         let bounds = Bounds {
             origin: point(
@@ -3611,11 +3652,12 @@ impl Window {
         let opacity = self.element_opacity();
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
+            wash,
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: 0,
+            pad,
             grayscale: false.into(),
             bounds,
             content_mask,
@@ -4171,9 +4213,12 @@ impl Window {
         );
         // KaminIDE patch: a scroll step may be the last frame moved (`damage::shift`).
         let moved = scroll_nodes::scroll_step(&self.rendered_frame.scroll_nodes, &self.next_frame.scroll_nodes, self.scale_factor);
+        self.rendered_frame.scene.settle_live_index();
+        self.scene_serial += 1;
+        self.live_changed = false;
         self.next_frame
             .scene
-            .note_frame_damage_moved(&self.rendered_frame.scene, self.frame_serial + 1, device, moved);
+            .note_frame_damage_moved(&self.rendered_frame.scene, self.scene_serial, device, moved);
         {
             use crate::frame_perf::{DAMAGE_US, FINISH_US};
             use std::sync::atomic::Ordering::Relaxed;
@@ -4404,7 +4449,7 @@ impl Window {
         );
 
         let _hit_started = std::time::Instant::now();
-        self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
+        self.mouse_hit_test = self.hit_pointer(&self.next_frame);
         crate::frame_perf::HITTEST_US.fetch_add(
             _hit_started.elapsed().as_micros() as u32,
             std::sync::atomic::Ordering::Relaxed,
@@ -4415,14 +4460,18 @@ impl Window {
         let _paint_started = std::time::Instant::now();
         // KaminIDE patch: a kept root replays its paint records (`window/isolated.rs`).
         let root_paint_start = self.paint_index();
+        let root_groups = self.next_frame.scene.groups.len();
         match (root_element, kept_root) {
             (Some(mut root_element), _) => root_element.paint(self, cx),
-            (None, Some(kept)) => self.reuse_paint(kept.paint),
+            (None, Some(kept)) => {
+                self.reuse_view_paint(kept.paint, kept.groups);
+            }
             (None, None) => {}
         }
         self.root_ranges = Some(RootRanges {
             prepaint: root_prepaint,
             paint: root_paint_start..self.paint_index(),
+            groups: root_groups..self.next_frame.scene.groups.len(),
         });
         crate::frame_perf::PAINT_US.fetch_add(
             _paint_started.elapsed().as_micros() as u32,
@@ -4482,7 +4531,7 @@ impl Window {
                 .get(tooltip_request_index)
                 .cloned()
             else {
-                log::error!("Unexpectedly absent TooltipRequest");
+                // KaminIDE patch: given up in the frame it was replayed from.
                 continue;
             };
             let mut element = tooltip_request.tooltip.view.clone().into_any_element();
@@ -4526,6 +4575,9 @@ impl Window {
             let is_visible =
                 (tooltip_request.tooltip.check_visible_and_update)(tooltip_bounds, self, cx);
             if !is_visible {
+                // KaminIDE patch: this frame shows it no more. The request would
+                // hold the view, and what its end tells, until another frame.
+                self.next_frame.tooltip_requests[tooltip_request_index] = None;
                 continue;
             }
 
@@ -4662,6 +4714,11 @@ impl Window {
                 }
                 self.leave_deferred_prepaint(entered);
                 let prepaint_end = self.prepaint_index();
+                // KaminIDE patch: a view redrawn alone lies over the draw it stands in.
+                self.lay_isolated_over(
+                    deferred_draw_ix,
+                    prepaint_start.deferred_draws_index..prepaint_end.deferred_draws_index,
+                );
                 self.next_frame.deferred_draws[deferred_draw_ix].prepaint_range =
                     prepaint_start..prepaint_end;
             }
@@ -4697,7 +4754,8 @@ impl Window {
         }
 
         let mut traversal_order = range.collect::<SmallVec<[usize; 8]>>();
-        traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
+        traversal_order
+            .sort_by_key(|ix| isolated::isolated_order(&self.next_frame.deferred_draws, *ix));
         let mut deferred_draws = mem::take(&mut self.next_frame.deferred_draws);
         for deferred_draw_ix in traversal_order {
             let mut deferred_draw = &mut deferred_draws[deferred_draw_ix];
@@ -5085,6 +5143,12 @@ impl Window {
         })
     }
 
+    /// KaminIDE patch: where the element stands whose tooltip is being built. None outside of
+    /// the builder and for the tooltip of a piece of text.
+    pub fn tooltip_source(&self) -> Option<Bounds<Pixels>> {
+        self.tooltip_source
+    }
+
     /// Sets a tooltip to be rendered for the upcoming frame. This method should only be called
     /// during the paint phase of element drawing.
     pub fn set_tooltip(&mut self, tooltip: AnyTooltip) -> TooltipId {
@@ -5317,7 +5381,9 @@ impl Window {
         self.with_restore(depth, |window, depth| window.element_offset_stack.truncate(*depth), f).0
     }
 
-    pub(crate) fn with_element_opacity<R>(
+    /// KaminIDE patch: public. What `f` paints is that opaque, in addition to
+    /// the opacity it is painted in already.
+    pub fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
         f: impl FnOnce(&mut Self) -> R,
@@ -6338,6 +6404,7 @@ impl Window {
 
             let transformation = self.current_transformation();
             self.insert_scene_primitive(PolychromeSprite {
+                wash: Default::default(),
                 pattern: crate::Size::default(),
                 corner_clip: crate::CurveId::NONE,
                 transformation,
@@ -6515,6 +6582,7 @@ impl Window {
         let transformation = self.current_transformation();
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
+            wash: Default::default(),
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
@@ -6541,6 +6609,7 @@ impl Window {
     /// отдельно, и виден был фриз с недорастянутой текстурой. Здесь тайл
     /// атласа режется до региона (физические px кадра), и спрайт рисуется
     /// пиксель-в-пиксель — ровно как `ExternalTexture::region` у GPU-пути.
+    /// `ground` is that of `ExternalTexture::on_ground`.
     pub fn paint_image_region(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -6549,8 +6618,10 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
         region: Bounds<DevicePixels>,
+        ground: Option<crate::Rgba>,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
+        let (pad, wash) = crate::scene::page_sprite(ground);
 
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
@@ -6588,11 +6659,12 @@ impl Window {
         let transformation = self.current_transformation();
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
+            wash,
             pattern: crate::Size::default(),
             corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
-            pad: 0,
+            pad,
             grayscale: grayscale.into(),
             bounds: bounds
                 .map_origin(|origin| origin.floor())
@@ -7877,6 +7949,18 @@ impl Window {
             self.refresh();
         }
 
+        // KaminIDE patch: once the pointer has left the window nothing is under it.
+        match &event {
+            PlatformInput::MouseExited(_) => self.mouse_left = true,
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::MouseUp(_)
+            | PlatformInput::ScrollWheel(_)
+            | PlatformInput::Touch(_)
+            | PlatformInput::FileDrop(_) => self.mouse_left = false,
+            _ => {}
+        }
+
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
@@ -8208,13 +8292,22 @@ impl Window {
         });
     }
 
+    /// KaminIDE patch: what lies under the pointer in `frame`: nothing after it
+    /// has left the window, though its last place is inside.
+    fn hit_pointer(&self, frame: &Frame) -> HitTest {
+        if self.mouse_left {
+            return HitTest::default();
+        }
+        frame.hit_test(self.mouse_position)
+    }
+
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
         // KaminIDE patch: нажатие мышью гасит `:focus-visible` — как в браузере,
         // где клик даёт `:focus`, но НЕ `:focus-visible`.
         if self.focus_visible && event.downcast_ref::<crate::MouseDownEvent>().is_some() {
             self.focus_visible = false;
         }
-        let hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        let hit_test = self.hit_pointer(&self.rendered_frame);
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
             self.reset_cursor_style(cx);

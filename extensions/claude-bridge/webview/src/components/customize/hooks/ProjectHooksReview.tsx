@@ -1,6 +1,7 @@
 // The project of the open chat, when its settings declare hooks: how many of
 // them may run, and the way to change that. A hook nobody allowed never reaches
 // the list of active hooks below, so without this line it would seem lost.
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -28,7 +29,7 @@ export function ProjectHooksReview({ folder }: { folder: string }): JSX.Element 
   return (
     <div class={styles.row} title={folder}>
       <span>Project hooks: {allowed === 0 ? 'none' : allowed === total ? 'all' : allowed} of {total} allowed</span>
-      <button type="button" class={styles.review} onClick={() => requestHookApproval(review.pluginId)}>Review</button>
+      <Button onClick={() => requestHookApproval(review.pluginId)}>Review</Button>
     </div>
   )
 }

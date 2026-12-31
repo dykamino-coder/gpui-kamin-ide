@@ -13,6 +13,7 @@ vi.mock('../../lib/send-message', () => ({ sendMessageToTab: vi.fn(), rememberOr
 import { useInputDraft } from './useInputDraft'
 import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useTabSend } from './useTabSend'
+import { describeSelection } from './file-selection'
 import { bindWorkspaceDraft } from './workspace-draft-binding'
 import { pendingAttachments } from '../../signals/ui'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -100,13 +101,51 @@ it.each([true, false])('reads the current Enter selection synchronously (native 
   activeTabId.value = 'draft-a'
   attachActiveFile.value = true
   const fresh = { path: 'fresh.ts', text: 'fresh', startLine: 2, endLine: 2 }
-  hostEditorSelection.value = native ? fresh : null
+  hostEditorSelection.value = native ? { tabId: 'draft-a', selection: fresh } : null
   activeSelectionByTab.value = new Map([['draft-a', native ? { ...fresh, path: 'wrong-tab.ts' } : fresh]])
   f.bridge.getEditorSelection.mockResolvedValue({ ...fresh, path: 'later.ts' })
   const message = useTabSend(f.bridge as unknown as KaminBridgeApi).buildMessage({ value: 'question' } as HTMLTextAreaElement)
   expect(message).toContain('fresh.ts')
   expect(message).not.toContain('later.ts')
   expect(f.bridge.getEditorSelection).not.toHaveBeenCalled()
+})
+
+it('sends all eight slices including empty and short lines, without counting separators', () => {
+  const parts = ['ab', '', '😀', 'd', 'ef', 'gh', 'ij', 'kl']
+  const ranges = parts.map((s, i) => [18 + i, 1, 18 + i, 1 + s.length, s.length] as const)
+  const selection = { path: 'about.html', startLine: 18, endLine: 25, text: parts.join('\n'), ranges }
+  expect(describeSelection(selection)).toMatchObject({ label: 'L18-L25', lines: 8, chars: 13 })
+  hostEditorSelection.value = { tabId: 'draft-a', selection }
+  attachActiveFile.value = true
+  const send = useTabSend(f.bridge as unknown as KaminBridgeApi)
+  const message = () => send.buildMessage(null, { text: 'hello', attachments: [] }, 'draft-a')
+  expect(JSON.parse(message()!.split('\n')[3]!)).toMatchObject({
+    openedFile: 'about.html', selectedRanges: ranges, selectedChars: 13, textInSelectedRange: parts.join('\n'),
+  })
+  attachActiveFile.value = false
+  expect(message()).toBe('hello')
+})
+
+it('counts distinct touched lines across gaps and multiple selections of one line', () => {
+  const base = { path: '/file', startLine: 3, endLine: 10, text: 'a\nb\nc\n' }
+  expect(describeSelection({ ...base, ranges: [[3, 1, 3, 2, 1], [3, 4, 3, 5, 1], [10, 1, 11, 1, 2]] }))
+    .toMatchObject({ lines: 2, chars: 4, label: '3 ranges' })
+  expect(describeSelection({ ...base, text: '\n', ranges: [[3, 4, 3, 4, 0], [10, 1, 10, 1, 0]] }))
+    .toMatchObject({ lines: 2, chars: 0, label: '2 carets' })
+})
+
+it('never sends the file of the chat in front into a different draft', () => {
+  activeTabId.value = 'a'
+  attachActiveFile.value = true
+  const selection = { path: '/a/private.ts', text: 'private lines', startLine: 2, endLine: 3 }
+  hostEditorSelection.value = { tabId: 'a', selection }
+  activeSelectionByTab.value = new Map()
+  const send = useTabSend(f.bridge as unknown as KaminBridgeApi)
+  const message = (target: string) => send.buildMessage(null, { text: 'hello', attachments: [] }, target)
+  expect(message('b')).toBe('hello')
+  expect(message('a')).toContain('private lines')
+  activeTabId.value = 'b'
+  expect(message('b')).toBe('hello')
 })
 
 it('does not inspect attachment payloads when only the text changes', () => {

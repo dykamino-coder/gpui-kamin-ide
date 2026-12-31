@@ -165,3 +165,47 @@ it('closing a tab keeps the draft of a chat still in the strip; deleting the cha
   k.active = k.sessions[0]
   expect(draft(start().getActiveTabId()!)).toBe('')
 })
+
+it('deleting a project never switches to another chat being deleted', async () => {
+  const tm = start()
+  k.active = k.sessions[1]
+  k.activeListener?.(k.active)
+  await settle()
+  expect(tm.listTabs()).toHaveLength(2)
+  const switched = vi.spyOn(tm, 'switchTab')
+  k.active = undefined
+  k.sessionsListener?.({ added: [], removed: k.sessions.splice(0).reverse(), changed: [] })
+  expect(switched).not.toHaveBeenCalled()
+  expect(tm.getActiveTabId()).toBeNull()
+  expect(tm.listTabs()).toHaveLength(0)
+})
+
+it('ends working and idle sessions once and retains both drafts without switching through the batch', async () => {
+  const tm = start()
+  const ids = [tm.getActiveTabId()!]
+  await type(ids[0], 'first draft')
+  k.active = k.sessions[1]
+  k.activeListener?.(k.active)
+  ids.push(tm.getActiveTabId()!)
+  await type(ids[1], 'second draft')
+  await settle()
+  const clients = ids.map(id => tm.getTab(id)!.connection)
+  const switched = vi.spyOn(tm, 'switchTab')
+  k.sessions[1].metadata = { bridgeWorking: true, bridgeAsks: true }
+  for (const row of k.sessions) row.open = false
+  k.active = undefined
+  k.sessionsListener?.({ added: [], removed: [], changed: [...k.sessions].reverse() })
+  expect(switched).not.toHaveBeenCalled()
+  expect(tm.getActiveTabId()).toBeNull()
+  expect(tm.listTabs()).toHaveLength(0)
+  for (const client of clients) {
+    expect(client.dispose).toHaveBeenCalledExactlyOnceWith({ endSession: true })
+  }
+  await settle()
+  for (const [i, row] of k.sessions.entries()) {
+    row.open = true
+    k.active = row
+    k.activeListener?.(row)
+    expect(draft(tm.getActiveTabId()!)).toBe(i ? 'second draft' : 'first draft')
+  }
+})

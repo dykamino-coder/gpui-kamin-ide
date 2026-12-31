@@ -7,7 +7,7 @@ import type { ChatBlock, ChatRow } from './chat-row.js'
 import { isCommandAnswer } from './cli-command-merge.js'
 import { isReaderTool } from './reader-tools.js'
 import { isToolResultEntry, prettyToolName } from './row-kinds.js'
-import { conversationRecordKind } from '../session/conversation-records.js'
+import { feedKind } from './services/index.js'
 import { recordTime as timeOf } from '../session/order-entries.js'
 import { promptEnding } from '@kamin/bridge-submissions'
 import { turnEndNotice } from './turn-end-notice.js'
@@ -38,13 +38,13 @@ export function toolUses(entry: ChatRow): ChatBlock[] {
 /** A message the person typed, which starts a turn. */
 export function isPromptRow(entry: ChatRow): boolean {
   // The turn boundary pass visits every row. Leave assistant text for the step pass.
-  return (entry.type === 'user' || entry.type === 'attachment') && conversationRecordKind(entry) === 'human'
+  return (entry.type === 'user' || entry.type === 'attachment') && feedKind(entry) === 'human'
 }
 
 /** A row that stays in view: it is not a step even inside a turn. */
 export function staysOut(entry: ChatRow): boolean {
   if (entry.type === 'history_gap') return true
-  const kind = conversationRecordKind(entry)
+  const kind = feedKind(entry)
   if (entry.__streaming !== undefined && kind !== 'thought' && kind !== 'tool') return true
   if (kind === 'human' || kind === 'assistant' || kind === 'action') return true
   // An engine error that ended the turn is its last word (contracts turn-end-notice.ts).
@@ -69,7 +69,7 @@ export function isStep(entry: ChatRow): boolean {
 /** What the fold counts as a system event (service-counts.ts), whatever record
  *  type the engine stored it in: the same classifier decides both. */
 export function isSystemRow(entry: ChatRow): boolean {
-  return entry.type !== 'tool_group' && conversationRecordKind(entry) === 'system'
+  return entry.type !== 'tool_group' && feedKind(entry) === 'system'
 }
 
 /** A row of the model's thinking only: no text for the reader, no tool call. */

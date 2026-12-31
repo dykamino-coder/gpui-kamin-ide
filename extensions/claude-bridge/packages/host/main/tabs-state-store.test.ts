@@ -36,6 +36,30 @@ describe('saved tabs', () => {
     expect(loadTabsState('synthetic-token')!.map(item => item.id)).toEqual(['first'])
   })
 
+  it.each(['EBUSY', 'EACCES', 'EIO'])('rejects %s without losing another list and retries cleanly', async code => {
+    const first = [{ ...tab('first'), pinned: true }, { ...tab('other'), order: 1 }]
+    await saveTabsState(first, 'a')
+    await saveTabsState([tab('before')], 'synthetic-token')
+    const before = fs.readFileSync(file())
+    vi.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(Object.assign(new Error(code), { code }))
+    const failed = await handlers.get('tabs:save-state')!({}, [tab('after')])
+    expect(failed).toMatchObject({ ok: false, error: expect.stringContaining(code) })
+    expect(fs.readFileSync(file())).toEqual(before)
+    expect(loadTabsState('a')).toEqual(first)
+    await saveTabsState([tab('after')], 'synthetic-token')
+    expect(loadTabsState('a')).toEqual(first)
+    expect(loadTabsState('synthetic-token')).toEqual([tab('after')])
+  })
+
+  it.each(['{ bad', '{"version":1,"tokenHash":"a","tabs":[],"others":[null]}'])('keeps damaged lists before a new save', async raw => {
+    fs.writeFileSync(file(), raw)
+    await saveTabsState([tab('next')], 'a')
+    const kept = fs.readdirSync(root).filter(name => name.includes('.unreadable-'))
+    expect(kept).toHaveLength(1)
+    expect(fs.readFileSync(path.join(root, kept[0]!), 'utf8')).toBe(raw)
+    expect(loadTabsState('a')).toEqual([tab('next')])
+  })
+
   it('an unreadable file is not taken for an empty list: it is kept aside and the restore fails visibly', async () => {
     await saveTabsState([tab('first')], 'synthetic-token')
     fs.writeFileSync(file(), '{ broken')

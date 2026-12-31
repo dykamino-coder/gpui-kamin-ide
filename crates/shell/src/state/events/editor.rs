@@ -94,8 +94,10 @@ impl RootView {
             ShellEvent::Ed(EdEvent::CloseEditorTab(i)) => {
                 self.request_editor_close(|index| index == i)
             }
+            ShellEvent::Ed(EdEvent::SaveFile) => self.save_editor(cx),
             ShellEvent::Ed(EdEvent::SelectEditorTab(i)) => {
                 if i < self.ed.editor_tabs.len() {
+                    self.show_files();
                     self.ed.editor_active = i;
                     for request in &mut self.ed.owners.pending {
                         if Some(&request.owner) == self.ed.editor_tabs_session.as_ref() {

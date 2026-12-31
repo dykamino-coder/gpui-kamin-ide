@@ -1,18 +1,14 @@
-//! Карточка внешнего тоста — порт `toast-card.ts` (`buildToastCard`).
-//!
-//! Ряд «точка + заголовок (до 3 строк) + бейдж +N + ×», сообщение (3 строки), ряд кнопок
-//! справа и полоса обратного отсчёта внизу. Общий ToastTimer приостанавливает
-//! полосу и закрытие при hover/focus, даёт запас после ухода; ошибки постоянны.
+//! A note over other programs. It looks like a note in the window, but has a
+//! ground of its own: the pointer or the keyboard on it holds its time.
 
 use super::{
-    activate::Activate,
     focus_ring::{self, FocusRing},
     toasts::ToastTimer,
 };
-use crate::ui::toast_metrics::{
-    BAR_H, BODY_PAD, CARD_ALPHA, CARD_ALPHA_HOVER, CARD_GAP, CARD_PAD_X, CARD_PAD_Y, CARD_RADIUS,
-    DOT, MESSAGE_LINES, TITLE_LINE_H, TITLE_LINES, action_btn, fit_window,
-};
+use crate::ui::icon::ui_icon;
+use crate::ui::popover::button::{Kind, button};
+use crate::ui::popover::menu::icon_button;
+use crate::ui::toast_metrics::{BAR_H, BODY_PAD, MESSAGE_LINES, RADIUS, TITLE_LINES, fit_window};
 use std::{sync::Arc, time::Duration};
 
 use gpui::prelude::*;
@@ -78,53 +74,88 @@ impl Render for ToastView {
         let p = kamin_theme::current_palette();
         let accent = self.opts.kind.accent(p);
         let id = self.id;
-        let bg = if self.hovered {
-            tint(rgba(p.bg_surface), CARD_ALPHA_HOVER)
-        } else {
-            tint(rgba(p.bg_primary), CARD_ALPHA)
-        };
         let left =
             1.0 - crate::toast::progress(Duration::from_millis(self.timer.active_ms().into()));
-
-        let mut actions = div()
+        let labels = std::iter::once("Details").chain(self.opts.actions.iter().map(String::as_str));
+        let actions = labels.enumerate().map(|(i, label)| {
+            // The first answer of the program is the likely one.
+            let kind = if i == 1 { Kind::Main } else { Kind::Quiet };
+            let name = format!("external-toast-action-{id}-{i}");
+            button(name, label.to_string(), kind, false, p, move |_, cx| {
+                if i == 0
+                    && let Some(tx) = crate::host_link::event_tx()
+                {
+                    let _ = tx.try_send(crate::events::ShellEvent::ShowToastDetails(String::new()));
+                }
+                crate::toast::focus_main();
+                cx.defer(move |cx| crate::toast::close(id, cx));
+            })
+        });
+        let title = div()
             .flex()
-            .gap(px(CARD_GAP))
-            .justify_end()
+            .items_start()
+            .gap(px(m::SPACE_2))
             .child(
-                action_btn("Dismiss".into(), false, accent, p)
-                    .focus_ring(&format!("external-toast-dismiss-{id}"), 4.0, accent)
-                    .on_press(move |_, cx| cx.defer(move |cx| crate::toast::close(id, cx))),
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .line_clamp(TITLE_LINES)
+                    .text_ellipsis()
+                    .font_weight(gpui::FontWeight(560.0))
+                    .text_color(rgba(p.text_primary))
+                    .child(self.opts.title.clone()),
+            )
+            .when(self.overflow > 0, |row| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(px(7.0))
+                        .rounded_full()
+                        .bg(rgba(p.bg_surface))
+                        .text_size(px(m::FS_XS))
+                        .child(format!("+{}", self.overflow)),
+                )
+            });
+        let content = div()
+            .flex_1()
+            .min_w(px(0.))
+            .flex()
+            .flex_col()
+            .child(title)
+            .child(
+                div()
+                    .flex_grow_1()
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .line_clamp(MESSAGE_LINES)
+                    .text_ellipsis()
+                    .child(self.opts.message.clone()),
             )
             .child(
-                action_btn("Details".into(), false, accent, p)
-                    .focus_ring(&format!("external-toast-details-{id}"), 4.0, accent)
-                    .on_press(move |_, cx| {
-                        if let Some(tx) = crate::host_link::event_tx() {
-                            let _ = tx.try_send(crate::events::ShellEvent::ShowToastDetails(
-                                String::new(),
-                            ));
-                        }
-                        crate::toast::focus_main();
-                        cx.defer(move |cx| crate::toast::close(id, cx));
-                    }),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(m::SPACE_2))
+                    .mt(px(9.0))
+                    .children(actions),
             );
-        let last = self.opts.actions.len().saturating_sub(1);
-        for (i, label) in self.opts.actions.iter().enumerate() {
-            actions = actions.child(
-                action_btn(label.clone(), i == last, accent, p)
-                    .focus_ring(&format!("external-toast-action-{id}-{i}"), 4.0, accent)
-                    .on_press(move |_, cx| {
-                        crate::toast::focus_main();
-                        cx.defer(move |cx| crate::toast::close(id, cx));
-                    }),
-            );
-        }
+        let close = icon_button(
+            format!("external-toast-close-{id}"),
+            "x",
+            "Dismiss",
+            false,
+            p,
+            move |_, cx| cx.defer(move |cx| crate::toast::close(id, cx)),
+        );
         let focus_id = format!("external-toast-root-{id}");
         let timer = self.timer.clone();
         let body = div()
             .id("external-toast-body")
             .size_full()
             .p(px(BODY_PAD))
+            // This window has no Root above it that would name the font.
+            .font(crate::ui::typo::ui_font())
             .child(
                 div()
                     .id("toast-card")
@@ -133,100 +164,43 @@ impl Render for ToastView {
                     .relative()
                     .overflow_hidden()
                     .flex()
-                    .flex_col()
-                    .gap(px(CARD_GAP))
-                    .px(px(CARD_PAD_X))
-                    .py(px(CARD_PAD_Y))
-                    .rounded(px(CARD_RADIUS))
+                    .gap(px(m::SPACE_3))
+                    .pt(px(13.0))
+                    .pr(px(m::SPACE_3))
+                    .pb(px(13.0))
+                    .pl(px(m::SPACE_4))
+                    .rounded(px(RADIUS))
                     .border_1()
-                    .border_color(accent)
-                    .bg(bg)
-                    .text_size(px(m::FS_LABEL))
-                    .text_color(rgba(p.text_primary))
+                    .border_color(rgba(p.ring))
+                    // Other programs lie under it, not our picture.
+                    .bg(rgba(p.raise))
+                    .text_size(px(m::FS_TAB))
+                    .line_height(gpui::relative(1.5))
+                    .text_color(rgba(p.text_secondary))
                     .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(m::SPACE_2))
-                            .child(
-                                div()
-                                    .w(px(DOT))
-                                    .h(px(DOT))
-                                    .mt(px((TITLE_LINE_H - DOT) / 2.0))
-                                    .rounded_full()
-                                    .flex_shrink_0()
-                                    .bg(accent),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .overflow_hidden()
-                                    .line_height(px(TITLE_LINE_H))
-                                    .line_clamp(TITLE_LINES)
-                                    .text_ellipsis()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(self.opts.title.clone()),
-                            )
-                            .when(self.overflow > 0, |d| {
-                                d.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .px(px(7.0))
-                                        .py(px(2.0))
-                                        .rounded(px(10.0))
-                                        .bg(accent)
-                                        .text_size(px(m::FS_SECONDARY))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(rgba(p.accent_action_fg))
-                                        .child(format!("+{}", self.overflow)),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .id("toast-close")
-                                    .flex_shrink_0()
-                                    .px(px(m::SPACE_2))
-                                    .py(px(m::SPACE_1))
-                                    .rounded(px(4.0))
-                                    .text_size(px(16.0))
-                                    .text_color(rgba(p.text_muted))
-                                    .cursor_pointer()
-                                    .hover({
-                                        let hb = rgba(p.bg_surface);
-                                        let hf = rgba(p.text_primary);
-                                        move |s| s.bg(hb).text_color(hf)
-                                    })
-                                    .child("×")
-                                    .focus_ring(&format!("external-toast-close-{id}"), 4.0, accent)
-                                    .on_press(move |_, cx| {
-                                        cx.defer(move |cx| crate::toast::close(id, cx));
-                                    }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_grow_1()
+                        ui_icon(self.opts.kind.icon(), 16.0)
                             .flex_shrink_0()
-                            .overflow_hidden()
-                            .text_size(px(m::FS_SECONDARY))
-                            .line_height(px(m::FS_SECONDARY * 1.3))
-                            .line_clamp(MESSAGE_LINES)
-                            .text_ellipsis()
-                            .text_color(rgba(p.text_secondary))
-                            .child(self.opts.message.clone()),
+                            .mt(px(2.0))
+                            .text_color(accent),
                     )
-                    .child(actions)
+                    .child(content)
+                    .child(close)
                     .child(fit_window(id))
                     .when(!self.timer.persistent(), |d| {
                         d.child(
                             div()
                                 .absolute()
                                 .bottom_0()
-                                .left_0()
+                                .left(px(RADIUS))
+                                .right(px(RADIUS))
                                 .h(px(BAR_H))
-                                .w(gpui::relative(left))
-                                .bg(accent),
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .rounded(px(BAR_H / 2.0))
+                                        .w(gpui::relative(left))
+                                        .bg(tint(accent, 0.55)),
+                                ),
                         )
                     }),
             )
@@ -234,7 +208,7 @@ impl Render for ToastView {
                 timer.set_hovered(*hovered);
                 window.refresh();
             })
-            .focus_ring(&focus_id, CARD_RADIUS, accent)
+            .focus_ring(&focus_id, RADIUS, rgba(p.accent_primary))
             .tab_stop(false);
         super::toast_focus::watch(body, focus_id, self.timer.clone()).into_any_element()
     }

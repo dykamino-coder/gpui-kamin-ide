@@ -41,7 +41,7 @@ export async function removeMarketplace(name: string): Promise<boolean> {
     if (other.installLocation) retain(other.installLocation)
   }
   const clone = path.join(marketplaces, name)
-  if (['git', 'github'].includes(String(entry.source?.source)) && entry.installLocation === clone &&
+  if ((entry.catalogOrigin || ['git', 'github'].includes(String(entry.source?.source))) && entry.installLocation === clone &&
       [root, marketplaces, clone].every(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())) {
     candidates.add(clone)
   }

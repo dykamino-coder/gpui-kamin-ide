@@ -30,7 +30,7 @@ export function PlanProgress(): JSX.Element | null {
       <span style="font-variant-numeric:tabular-nums">
         {p.completed}/{p.total}
       </span>
-      {done && <span style="text-transform:uppercase;font-size:var(--fs-xs);letter-spacing:0.05em">done</span>}
+      {done && <span style="font-size:var(--fs-xs);letter-spacing:0.05em">done</span>}
     </div>
   )
 }

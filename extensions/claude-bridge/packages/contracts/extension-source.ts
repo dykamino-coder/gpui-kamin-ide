@@ -32,6 +32,8 @@ export interface SourceItem {
   description?: string
   /** What a transfer changes, for example `1.0 → 2.0`. */
   change?: string
+  /** The plugin is registered at this version and only missing options will be filled. */
+  settingsOnly?: true
   /** The events of the hooks in a plugin. */
   hooks?: string[]
   /** Keys of the items it does not work without. */
@@ -46,16 +48,29 @@ export interface SourceItem {
   notes?: string[]
   /** Why its last transfer failed; `detail`: in the words of the system. */
   error?: string
+  /** The error names changes that could not be undone. */
+  partial?: true
   detail?: string
 }
 
+export interface SourceSelection {
+  operation: string
+  revisions: Record<string, string>
+}
+
 export interface SourceList {
+  /** Opaque fingerprints of the listed source, local copy and effective target. */
+  revisions?: Record<string, string>
   source: SourceId
   items: SourceItem[]
   /** Files that could not be read: what is in them is not in the list. */
   unreadable: Array<{ file: string; error: string }>
   /** What the person has there that Bridge has no place for. */
   stays?: string[]
+  /** The transfer that goes on now. */
+  running?: SourceProgress
+  /** Most recent terminal event, so a returning page can recover its own receipt. */
+  receipt?: SourceProgress
 }
 
 /** What to ask a person at a start. */
@@ -66,11 +81,29 @@ export interface SourceOffer {
   list?: SourceList
   /** Bridge was not used here before. */
   fresh?: boolean
+  /** The transfer that goes on now: it was answered. */
+  running?: SourceProgress
 }
 
-export interface SourceProgress { source: SourceId; done: number; total: number; name: string }
+/** How far the one transfer is. It belongs to the program: every page hears of it. */
+export interface SourceProgress {
+  operation?: string
+  source: SourceId
+  done: number
+  total: number
+  /** What comes now, and how much of it is there (0 to 1). */
+  name: string
+  part?: number
+  /** It has ended with this, or could not run at all. */
+  result?: SourceTransfer
+  error?: string
+}
 
 export interface SourceTransfer {
+  /** Non-fatal notes, for example about cleanup or recording the import. */
+  warning?: string
+  /** These items changed. Require another choice rather than a blind retry. */
+  review?: string[]
   brought: string[]
-  failed: Array<{ key: string; name: string; error: string; detail?: string }>
+  failed: Array<{ key: string; name: string; error: string; detail?: string; partial?: true }>
 }

@@ -1,0 +1,1 @@
+KaminIDE patch. Keyed pages carry their backing colour with the external surface through scene recording, replay and painting. This lets an embedded page use an opaque background for LCD text without hiding the window picture. See gpui-windows/keyed-pages.txt for composition.

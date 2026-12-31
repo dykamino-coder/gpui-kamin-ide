@@ -19,17 +19,17 @@ beforeEach(() => {
 
 /** Chats `open` (in front) and `other` of one host, with its own ledger of cards. */
 function chats() {
-  const state = { active: 'open', visible: true }
+  const state = { active: 'open', visible: true, beside: '' }
   const marks = new Map<string, boolean>()
   const tabs = { hooks: { onAsking: vi.fn() } as unknown as TabManager['hooks'], getActiveTabId: () => state.active,
     getTab: (id: string) => ({ sessionTitle: `Chat ${id}`, label: id }),
-    acts: { markAsking: (id: string, asks: boolean) => { marks.set(id, asks) } } }
+    acts: { isBeside: (id: string) => id === state.beside, markAsking: (id: string, asks: boolean) => { marks.set(id, asks) } } }
   const ledger = new QuestionLedger()
   const notices = chatNotices(tabs as never, () => state.visible, () => ledger.open())
   ledger.onChange = notices.update
   const plan = (tabId: string) => ledger.observe('elicitation-request', [tabId, { requestId: `plan-${tabId}`, toolName: 'ExitPlanMode', message: '# Plan' }])
   const go = (change: Partial<typeof state>) => { Object.assign(state, change); notices.update() }
-  return { go, plan, ledger, hooks: tabs.hooks, marked: () => [...marks].filter(([, asks]) => asks).map(([id]) => id) }
+  return { go, plan, ledger, notices, hooks: tabs.hooks, marked: () => [...marks].filter(([, asks]) => asks).map(([id]) => id) }
 }
 
 /** Every kind of card, how it comes, how an answer and its withdrawal arrive, and what its notice says. */
@@ -59,10 +59,10 @@ it.each(KINDS)('%s of a chat nobody sees gives one notice and a mark, both gone 
   expect(hooks.onAsking).toHaveBeenCalledTimes(4)
 })
 
-it.each(KINDS)('%s of the chat in front of the person gives neither', (_what, ask, card) => {
+it.each(KINDS)('%s of the chat on screen keeps its mark without a toast', (_what, ask, card) => {
   const { ledger, marked, go } = chats()
   ledger.observe(ask, ['open', { requestId: 'q', ...card }])
-  expect([shown, marked()]).toEqual([[], []])
+  expect([shown, marked()]).toEqual([[], ['open']])
   // They saw it and went elsewhere: the tab says that it waits, no notice comes late.
   go({ active: 'other' })
   expect([shown, marked()]).toEqual([[], ['open']])
@@ -77,7 +77,7 @@ it('a form of a connector is of the chat that called it: a notice and a mark the
   expect(marked()).toEqual(['other'])
   // The person goes there, sees the form, comes back without an answer.
   go({ active: 'other' })
-  expect([shown, marked()]).toEqual([[], []])
+  expect([shown, marked()]).toEqual([[], ['other']])
   go({ active: 'open' })
   expect([shown, marked()]).toEqual([[], ['other']])
   expect(ledger.answer('mcp-elicitation-response:q', [])).toBe(true)
@@ -86,7 +86,7 @@ it('a form of a connector is of the chat that called it: a notice and a mark the
   form('q2', 'other')
   ledger.observe('mcp-elicitation-resolved', ['q2'])
   form('q3', 'open')
-  expect([shown, marked(), announced, ledger.open().length]).toEqual([[], [], 2, 1])
+  expect([shown, marked(), announced, ledger.open().length]).toEqual([[], ['open'], 2, 1])
 })
 
 it("the Bridge server's card of a connector says that a connector waits, as the client's own form does", () => {
@@ -99,7 +99,7 @@ it('a form of a connector that no known chat called needs a notice only while no
   const { ledger, marked, go } = chats()
   const form = (requestId: string) => ledger.observe('mcp-elicitation-request', [{ requestId, serverName: 'weather', message: 'Which city?' }])
   form('seen')
-  expect([shown, marked()]).toEqual([[], []])
+  expect([shown, marked()]).toEqual([[], ['open']])
   ledger.observe('mcp-elicitation-resolved', ['seen'])
   go({ visible: false })
   form('q')
@@ -136,11 +136,17 @@ it('a notice goes once its chat is shown', () => {
   plan('other')
   expect(shown).toHaveLength(1)
   go({ active: 'other' })
-  expect([shown, marked()]).toEqual([[], []])
+  expect([shown, marked()]).toEqual([[], ['other']])
   go({ visible: false })
   plan('open')
   expect(shown).toHaveLength(1)
   go({ active: 'open', visible: true })
+  expect(shown).toEqual([])
+  // A chat with a page of its own is seen beside the active one.
+  plan('third')
+  expect(shown).toHaveLength(1)
+  go({ beside: 'third', visible: false })
+  expect(marked()).toContain('third')
   expect(shown).toEqual([])
 })
 
@@ -154,4 +160,19 @@ it('an answer its chat did not take asks again', () => {
   // The tab closed: nothing of it waits.
   ledger.observe('tab:closed', ['other'])
   expect(shown).toEqual([])
+})
+
+it('waits for both the lifecycle and the open card without issuing extra notices', () => {
+  const { plan, ledger, notices, marked } = chats()
+  const wait = (waiting: boolean) => notices.observe('session:activity', ['open', { hookDriven: true, waiting }])
+  wait(true)
+  expect(marked()).toEqual(['open'])
+  plan('open')
+  wait(false)
+  expect(marked()).toEqual(['open'])
+  ledger.observe('elicitation-resolved', ['open', { requestId: 'plan-open' }])
+  expect(marked()).toEqual([])
+  wait(true)
+  notices.observe('tab:closed', ['open'])
+  expect([shown, marked()]).toEqual([[], []])
 })

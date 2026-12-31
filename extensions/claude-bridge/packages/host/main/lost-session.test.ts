@@ -15,7 +15,8 @@ type Row = { id: string; state: string; warning?: string; actions?: string[] }
 
 /** A chat whose message `one` left for session `first`, which is gone. */
 async function lost(window?: string, pressed?: [string, unknown[]]) {
-  const target = { conversation: 'chat', engine: 'claude', cwd: '/project', session: 'first' as string | undefined }
+  const target = { conversation: 'chat', engine: 'claude', cwd: '/project',
+    session: 'first' as string | undefined, receiptSession: undefined as string | undefined }
   const sent: string[] = [], returned: string[] = []
   const ledger: NativeSubmissions = new NativeSubmissions({
     storageDir: () => dir,
@@ -31,9 +32,10 @@ async function lost(window?: string, pressed?: [string, unknown[]]) {
   })
   const say = (channel: string, value: object) => ledger.observe({ kind: 'event', channel, args: ['tab', value] })
   const list = (known: string[], receiptWindow?: string, turnInterrupted?: boolean) =>
-    say('session:submission', { id: '', known, sessionId: target.session, receiptWindow, turnInterrupted })
-  const connect = (session: string) => {
-    target.session = session
+    say('session:submission', { id: '', known, sessionId: target.receiptSession, receiptWindow, turnInterrupted })
+  const connect = (session: string, syncing = false) => {
+    target.receiptSession = session
+    target.session = syncing ? undefined : session
     say('connection-state-changed', { status: 'connected', sessionId: session })
   }
   connect('first')
@@ -41,6 +43,7 @@ async function lost(window?: string, pressed?: [string, unknown[]]) {
   await ledger.submitMessage('tab', 'the first', 'one')
   if (pressed) await ledger.delivery!.control(...pressed)
   target.session = undefined
+  target.receiptSession = undefined
   say('connection-state-changed', { status: 'connecting' })
   const row = (id = 'one') => ledger.snapshot().filter(frame => frame.channel === 'session:submission')
     .map(frame => (frame.args as unknown[])[1] as Row).find(receipt => receipt.id === id)
@@ -66,6 +69,18 @@ it('goes out again, before what was written after it, when the chat slept and di
   await chat.ledger.flush()
   expect(chat.sent).toEqual(['first:one'])
   chat.list([], 'window')
+  await vi.waitFor(() => expect(chat.sent).toEqual(['first:one', 'second:one', 'second:two']))
+})
+
+it('uses the inventory during hook sync but sends neither message until sync finishes', async () => {
+  const chat = await lost('window')
+  chat.connect('second', true)
+  chat.list([], 'window')
+  await chat.ledger.submitMessage('tab', 'the second', 'two')
+  await chat.ledger.flush()
+  expect(chat.row()?.state).toBe('queued')
+  expect(chat.sent).toEqual(['first:one'])
+  chat.connect('second')
   await vi.waitFor(() => expect(chat.sent).toEqual(['first:one', 'second:one', 'second:two']))
 })
 

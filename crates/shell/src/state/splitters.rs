@@ -22,7 +22,7 @@ impl RootView {
         } else {
             0.0
         };
-        let right_w = if crate::layout_visibility::right_column_visible(&self.layout) {
+        let right_w = if crate::layout_visibility::right_column_visible(&self.layout_on_screen()) {
             self.panel_widths().1
         } else {
             0.0
@@ -84,8 +84,10 @@ impl RootView {
                 // clampGrowth оригинала (centre-column-width.ts): расти можно,
                 // пока центру остаётся >= MAIN_MIN_WIDTH_PX (100), а НЕ 550
                 let max_w = self.max_panel_w(viewport_w, PanelSide::Sidebar);
-                self.layout.sidebar_width_px =
-                    f64::from((init.0.round() + d).clamp(m::PANEL_MIN_SIZE, max_w));
+                self.layout.sidebar_width_px = f64::from(
+                    (init.0.round() + d)
+                        .clamp(m::SIDEBAR_MIN_WIDTH, max_w.max(m::SIDEBAR_MIN_WIDTH)),
+                );
             }
             DragKind::MainFile => {
                 // Граница main|file: вправо → main шире, file уже.
@@ -120,7 +122,7 @@ impl RootView {
                 let vh = self.main_viewport.1.max(1.0);
                 let d = (y - start).round();
                 let max_bottom =
-                    (body_h - m::BOTTOM_PANE_MIN_HEIGHT).max(m::BOTTOM_PANE_MIN_HEIGHT);
+                    (body_h - m::gap() - m::BOTTOM_PANE_MIN_HEIGHT).max(m::BOTTOM_PANE_MIN_HEIGHT);
                 let px_bottom =
                     ((init.0 * vh).round() - d).clamp(m::BOTTOM_PANE_MIN_HEIGHT, max_bottom);
                 self.layout.file_panel_bottom_height_ratio =
@@ -134,10 +136,8 @@ impl RootView {
                     f64::from((px_top.round() / h).clamp(m::MAIN_SPLIT_MIN, m::MAIN_SPLIT_MAX));
             }
             DragKind::RightSplit => {
-                // База — высота БЕЗ 10px ручки, как у отрисовки (`right.rs`:
-                // верх = split·(col_h − 10)): с полной body_h ручка отставала
-                // от курсора на ~2 % и прыгала на split·10 на старте (аудит).
-                let h = (body_h - 10.0).max(1.0);
+                // As the column is drawn (`right.rs`): the handle is not shared.
+                let h = (body_h - m::gap()).max(1.0);
                 let d = (y - start).round();
                 let px_top = (init.0 * h).round() + d;
                 self.right_split =

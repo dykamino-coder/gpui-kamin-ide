@@ -7,7 +7,7 @@ Status: implementation in progress; the current live suite passed, while full pa
 ## Assembling the workspace host from shared packages (review §3.5)
 
 Goal: the browser workspace runtime assembles its chats from shared packages
-only, and the KaminIDE extension uses the same handlers. Done: the runtime
+only, and the KaminADE extension uses the same handlers. Done: the runtime
 reaches no extension file, and the import gate forbids `workspace -> extension`
 outright (tests included).
 
@@ -23,7 +23,7 @@ outright (tests included).
   `host-compat` IPC facade.
 
 That is the whole application host: the workspace serves every IDE feature in
-the browser. The host and KaminIDE already share it at runtime; only its home
+the browser. The host and KaminADE already share it at runtime; only its home
 is the extension.
 
 **Home.** A new shared package, `packages/host` (`@kamin/bridge-host`),
@@ -41,14 +41,14 @@ The parts that are pure tab policy belong with `SessionTabs` and go to the
 library: in this step, `host/session-record.ts`, which reopens a remembered
 chat.
 
-**What stays KaminIDE-only (extension).**
+**What stays KaminADE-only (extension).**
 
 - Activation (`index.ts`) and the webview roles of `vscode`.
 - The native session strip and its menu (`sessions-bridge.ts`,
   `session-menu.ts`, `native-respawn-state.ts`, `delete-native-session.ts`).
 - The `BridgeHost` adapter (`bridge-host.ts`): the profile's one-time Electron
   import, the palette commands, the chat and console panels it opens, the
-  status bar's server count, and the frames KaminIDE's shell gives again after
+  status bar's server count, and the frames KaminADE's shell gives again after
   a restart.
 
 The toast and human windows, the displayed tab and the IPC facade moved to the
@@ -76,7 +76,7 @@ went by layers of the import graph (a cycle moves as one), not by area:
    sync; plugins and marketplaces; MCP tools (about five steps); IPC; the tab
    adapter and the tab manager.
 5. `BridgeHost` splits: its neutral core (view outbox, catch-up, invoke
-   routing, handler registration) goes to the host package. KaminIDE keeps a
+   routing, handler registration) goes to the host package. KaminADE keeps a
    thin adapter.
 6. The gate forbids `workspace -> extension`.
 
@@ -206,12 +206,12 @@ remains open until the remaining suites actually run on the composed candidate.
 ## Browser shell scope correction
 
 The browser entry previously mounted the imported standalone `App`, whereas
-KaminIDE registers `chat.html` (`ChatRoot`), `tools.html` (`ToolsRoot`) and the
+KaminADE registers `chat.html` (`ChatRoot`), `tools.html` (`ToolsRoot`) and the
 customize roots. The browser now needs its own small shell around those current
 tools. It must not reuse the standalone titlebar, updater or window controls.
 The shell follows GPUI's titlebar, activity rail, sessions list and panel slots:
 42 px top bar, 48 px rail, 270 px resizable sessions sidebar, 8 px dock gutters,
-session tabs and movable KBridge, KBridge Console and Agents panels.
+session tabs and movable KBridge Chat, KBridge Console and Agents panels.
 FilePanel and the explorer are outside the corrected browser layout scope.
 
 The shared `ChatRoot` remains mounted once, including while settings or another

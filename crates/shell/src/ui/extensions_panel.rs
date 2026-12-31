@@ -4,12 +4,14 @@
 //! uninstall (не builtin). Disabled-строка приглушена 0.55.
 //! (Реальные иконки расширений — data-URL с хоста — фаза расширений.)
 
+use crate::ui::ds::buttons::{DsBtn, ds_btn};
 pub use crate::ui::ext_row::ExtDesc;
-use crate::ui::focus_ring::FocusRing;
 
 use crate::events::CzEvent;
 use crate::ui::activate::Activate;
-use crate::ui::ext_row::{ext_row, group_header};
+use crate::ui::ext_row::{ROWS, ext_row, group_header};
+use crate::ui::icon::ui_icon;
+use crate::ui::pane;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use gpui_component::scroll::ScrollableElement as _;
@@ -17,11 +19,27 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
-/// Тело Extensions-панели. None = загрузка.
+/// Installs an extension from a file.
+pub(crate) fn install(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
+    let tx = tx.clone();
+    ds_btn(DsBtn::Secondary, "ext-install-vsix", "", p)
+        .gap(px(m::SPACE_2))
+        .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
+        .on_press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
+        })
+        .child(ui_icon("download", 14.0).text_color(rgba(p.text_secondary)))
+        .child("Install")
+        .into_any_element()
+}
+
+/// Тело Extensions-панели. None = загрузка. `alone`: whether the panel has no
+/// other tools; none for the page of Customize, which has the head itself.
 pub fn extensions_panel(
+    alone: Option<bool>,
     exts: Option<&Vec<ExtDesc>>,
     icons: &std::collections::HashMap<String, Option<String>>,
     status: &str,
@@ -54,52 +72,11 @@ pub fn extensions_panel(
     let installed: Vec<&ExtDesc> = sorted.iter().copied().filter(|e| !e.builtin).collect();
     let builtin: Vec<&ExtDesc> = sorted.iter().copied().filter(|e| e.builtin).collect();
 
-    // .header: «EXTENSIONS» + .installBtn (accent 14% + бордер 40%)
-    let header = {
-        let tx = tx.clone();
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(m::SPACE_2))
-            .flex_shrink_0()
-            .pl(px(m::SPACE_3))
-            .pr(px(m::SPACE_2))
-            .py(px(m::SPACE_1))
-            .text_size(px(m::FS_XS))
-            .letter_spacing(px(m::FS_XS * 0.04))
-            .text_color(rgba(p.text_muted))
-            .child("EXTENSIONS")
-            .child(
-                div()
-                    .id("ext-install-vsix")
-                    .focus_ring("ext-install-vsix", 4.0, rgba(p.accent_primary))
-                    // `.installBtn { letter-spacing: 0 }`
-                    .letter_spacing(px(0.))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .px(px(m::SPACE_2))
-                    .py(px(3.0))
-                    .rounded(px(m::RADIUS_SM))
-                    .border_1()
-                    .border_color(tint(rgba(p.accent_primary), 0.4))
-                    .bg(tint(rgba(p.accent_primary), 0.14))
-                    .text_color(rgba(p.text_primary))
-                    .cursor_pointer()
-                    .hover({
-                        let hb = tint(rgba(p.accent_primary), 0.26);
-                        move |s| s.bg(hb)
-                    })
-                    .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
-                    .on_press(move |_, cx| {
-                        cx.stop_propagation();
-                        let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
-                    })
-                    .child(crate::ui::icon::codicon("\u{eac2}", 12.0)) // cloud-download
-                    .child("Install"),
-            )
-    };
+    let header = alone.map(|alone| {
+        pane::tool_head(alone, p)
+            .child(pane::title("Extensions", p))
+            .child(install(tx, p))
+    });
 
     // Регион досье: корень панели расширений
     let mut first_row = Some(());
@@ -111,7 +88,8 @@ pub fn extensions_panel(
         .flex_col()
         .flex_1()
         .min_h(px(0.))
-        .overflow_y_scrollbar();
+        .overflow_y_scrollbar()
+        .child(ROWS.ground());
     if sorted.is_empty() {
         list = list.child(
             div()
@@ -150,7 +128,7 @@ pub fn extensions_panel(
         .flex_col()
         .size_full()
         .min_h(px(0.))
-        .child(header)
-        .child(list)
+        .children(header)
+        .child(list.child(ROWS.layer()))
         .into_any_element()
 }

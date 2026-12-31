@@ -1,0 +1,82 @@
+/* Interactive states shared by the browser, embedded pages and dashboard.
+   The thumb is generated so a labelled row and an icon-sized button agree. */
+:root, [data-theme], :root:not([data-theme]) [data-system-light] {
+  --pill-hover: color-mix(in srgb, var(--pill) 86%, var(--bg-primary));
+}
+:where(button, [role="button"]) { --press-release: var(--motion-fade); }
+:where(button, input, select, textarea, [role="button"], [role="tab"]) {
+  transition: color var(--transition-fast), background-color var(--transition-fast),
+    border-color var(--transition-fast), opacity var(--press-release, var(--motion-fast)) var(--ease-enter);
+}
+:where(button, [role="button"], [role="tab"]):focus-visible {
+  outline: 2px solid var(--accent-primary, var(--accent-blue));
+  outline-offset: 2px;
+}
+/* Match native press feedback immediately. Only the release fades back.
+   Scaling the label throughout a click also forces grayscale text. */
+:where(button, [role="button"]):where(:not(:disabled, [aria-disabled=true], [role="switch"])):active {
+  opacity: 0.82;
+  transition-property: color, background-color, border-color;
+}
+.ade-switch {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+/* The moving thumb is the press feedback. Dimming the entire button would
+   also repaint the description and take the text out of LCD rendering. */
+[role="switch"]:disabled { opacity: var(--disabled-opacity); cursor: default; }
+[role="switch"][aria-busy="true"] { cursor: wait; }
+.ade-track {
+  display: block;
+  position: relative;
+  flex: none;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  border-radius: var(--switch-height);
+  background: var(--switch-track-off, var(--bg-overlay, var(--bg-active)));
+  transition: background-color var(--transition-normal);
+}
+.ade-track::after {
+  content: "";
+  position: absolute;
+  inset: var(--switch-edge) auto var(--switch-edge) var(--switch-edge);
+  width: var(--switch-thumb);
+  border-radius: inherit;
+  background: var(--switch-thumb-color, var(--pill));
+  transform: translateX(var(--slide, 0)) scale(var(--swell, 1));
+  transition: transform var(--motion-swap) var(--ease-press);
+}
+[data-theme="light"] .ade-track::after {
+  background: var(--switch-thumb-color, var(--pill-ink));
+}
+[role="switch"][aria-checked="true"] > .ade-track {
+  --slide: calc(var(--switch-width) - var(--switch-thumb) - 2 * var(--switch-edge));
+  background: var(--accent-primary, var(--accent-blue));
+}
+[role="switch"]:enabled:not([aria-disabled="true"]):active > .ade-track { --swell: 1.1; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: var(--motion-reduced) !important;
+    animation-duration: var(--motion-reduced) !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Shared primary form action across the dashboard and the embedded browser. */
+button.ade-submit {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--button-submit-height);
+  border: 0;
+  border-radius: var(--button-submit-height);
+  background: var(--pill, var(--text-primary));
+  color: var(--pill-ink, var(--bg-primary));
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+button.ade-submit:enabled:hover { background: var(--pill-hover, var(--text-secondary)); }
+button.ade-submit:disabled { opacity: var(--disabled-opacity); cursor: default; }

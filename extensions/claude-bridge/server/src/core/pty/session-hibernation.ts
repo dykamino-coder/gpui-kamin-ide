@@ -1,8 +1,8 @@
 // Each idle CLI costs about 170 MB. Sleep archives the transcript and releases
 // the MCP endpoint while the chat stays open. On the next message the socket
 // resumes the conversation with the same settings directory and launch config.
-// A plugin change skips the idle delay. A turn, tool, background job, question
-// or scheduled wakeup still keeps the process awake.
+// New launch plugins replace a still-needed process once it is safe to stop.
+// A process already due for idle or capacity eviction stays asleep instead.
 //
 // A ChatGPT chat also sleeps, releasing its thread until the next message.
 // Otherwise the idle reaper ends it every half hour and the open tab immediately
@@ -16,6 +16,7 @@ import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionWork, type SessionWork } from './session-work'
 import { sessions } from './session-core'
 import type { PtySession } from '../types/pty'
+import type { SleepReason } from '../logging/lifecycle-fields'
 import { pluginReloadPending, pluginsPending } from './session-plugin-change'
 import { boundSessionDeadline } from './session-policy'
 import { sessionPolicyChanged } from './session-use'
@@ -138,7 +139,7 @@ export interface HibernationHandle {
   /** The awake session bound to this socket, if any. */
   awakeSessionId(): string | null
   /** Stop the CLI; false when the socket is busy (startup, switch) or gone. */
-  hibernate(): boolean
+  hibernate(reason: SleepReason): boolean
   pluginWait?(id: string, waiting: boolean): void
 }
 const handles = new Set<HibernationHandle>()
@@ -158,9 +159,9 @@ export function registerHibernationHandle(handle: HibernationHandle) {
   let waiting: string | undefined
   const binding = boundSessionDeadline(handle.awakeSessionId, 'core.pty.session-hibernation', (session, now) => {
     const config = hibernationConfig()
-    const pending = pluginsPending(session)
     const pressure = config.maxAwake > 0 && !runsNoCli(session) && awakeClaudeCount() > config.maxAwake
     const idleMs = pressure ? Math.min(config.idleMs, config.evictIdleMs) : config.idleMs
+    const pending = pluginsPending(session)
     const blocker = hibernationBlocker(session, now, pending ? 0 : idleMs)
     const blocked = (pending && !!blocker) || pluginReloadPending(session)
     if (blocked !== (waiting === session.id)) {
@@ -168,7 +169,9 @@ export function registerHibernationHandle(handle: HibernationHandle) {
       handle.pluginWait?.(session.id, blocked)
     }
     if (!pending && config.idleMs <= 0) return
-    if (!blocker) sleep({ handle, session })
+    if (!pending && session.consoleVisible) return
+    const due = !session.consoleVisible && config.idleMs > 0 && now - session.lastActivityAt.getTime() >= idleMs
+    if (!blocker) sleep({ handle, session }, !due ? 'plugin-change' : pressure ? 'capacity' : 'idle')
     else if (blocker === 'recent') return session.lastActivityAt.getTime() + idleMs
     else if (blocker === 'scheduled-wakeup') return session.scheduledWakeupAt! + SCHEDULED_WAKEUP_MARGIN_MS
   })
@@ -194,13 +197,14 @@ function candidates(now: number, minIdleMs: number): Candidate[] {
   for (const handle of handles) {
     const id = handle.awakeSessionId()
     const session = id ? sessions.get(id) : undefined
-    if (session && !hibernationBlocker(session, now, minIdleMs)) out.push({ handle, session })
+    if (session && !session.consoleVisible && !hibernationBlocker(session, now, minIdleMs))
+      out.push({ handle, session })
   }
   return out.sort((a, b) => a.session.lastActivityAt.getTime() - b.session.lastActivityAt.getTime())
 }
-function sleep(candidate: Candidate): boolean {
+function sleep(candidate: Candidate, reason: SleepReason): boolean {
   try {
-    return candidate.handle.hibernate()
+    return candidate.handle.hibernate(reason)
   } catch (err) {
     warnLog('Hibernation failed', { sessionId: candidate.session.id, error: String(err) })
     return false
@@ -226,17 +230,9 @@ export function makeRoomForOneMore(now = Date.now(), config = hibernationConfig(
   if (excess <= 0) return
   for (const candidate of candidates(now, config.evictIdleMs)) {
     // The bound counts CLI processes; a ChatGPT chat holds none.
-    if (!runsNoCli(candidate.session) && sleep(candidate) && --excess <= 0) return
+    if (!runsNoCli(candidate.session) && sleep(candidate, 'capacity') && --excess <= 0) return
   }
 }
-
-// ── Wake pool ────────────────────────────────────────────────────────────────
-// A CLI start costs about a second of CPU. Twenty chats woken at once would
-// all take several seconds; a bounded pool lets the first ones through fast.
-// A wake for a message someone already sent goes before a warm-up (the user
-// is typing in a sleeping chat), and warm-ups never take the last slot, so a
-// burst of them cannot hold up a waiting message. A queued warm-up whose
-// message arrives is promoted in place (`ticket.urgent = true`).
 
 export { promoteWake, wakePoolState, type WakeTicket } from './session-wake-pool'
 import { acquireWakeSlot as acquireSlot, type WakeTicket } from './session-wake-pool'

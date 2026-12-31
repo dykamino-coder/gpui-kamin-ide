@@ -9,6 +9,7 @@ import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace
 import { pageEventFrame, type PageEventFrame } from '@kamin/bridge-contracts/page-events'
 import type { StandingQuestion } from '@kamin/bridge-contracts/api-prompts'
 import type { TabManager } from './main/tab-manager'
+import type { Missed } from './view-frames'
 
 type Send = (channel: string, ...args: unknown[]) => void
 type Event = PageEventFrame
@@ -17,7 +18,7 @@ export interface CatchUpHost<View = never> {
   getTabManager(): Pick<TabManager, 'tabListSnapshot' | 'activeSwitch' | 'getConnection'>
   catchUpSink(views: View[], syncId?: number): Send
   needsTranscript?(view: View): boolean
-  takeMissedConsoles?(views: readonly View[]): string[]
+  takeMissed?(views: readonly View[]): Missed
   catchUpFrames?(scope?: DeliveryScope): Array<{ channel: string; args: unknown[] }>
   openQuestions?(): Array<{ channel: string; args: unknown[] }>
   standingQuestions?(): StandingQuestion[] | undefined
@@ -37,7 +38,7 @@ export interface CatchUpParts {
   /** One tab's transcript: the view's window of the latest records (a page
    *  that keeps only what it shows), or the connection's full replay (a view
    *  that kept its history and missed only the tail). */
-  transcript?: { tabId: string; source: 'window' | 'replay'; mirrorPainted?: boolean }
+  transcript?: { tabId: string; source: 'window' | 'replay'; mirrorPainted?: boolean; opening?: boolean }
   /** Every message's delivery state, the latest chat state and the open
    *  question cards. With `shown`, a page that shows one chat: the receipts of
    *  the other chats come when they are shown (`receipts`). */
@@ -98,12 +99,15 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
     send('tab:switched', tabId, seq, generation)
   }
   // The server holds the text: the page asks for the consoles it draws.
-  const consoles = host.takeMissedConsoles?.(views) ?? []
-  if (consoles.length) send('pty-missed', consoles)
+  const missed = host.takeMissed?.(views)
+  if (missed?.consoles.length) send('pty-missed', missed.consoles)
   const transcript = parts.transcript && (!host.needsTranscript || views.some(view => host.needsTranscript?.(view)))
     ? parts.transcript : undefined
+  // Of the others the page has old rows: it asks for one when it shows it.
+  const behind = missed?.rows.filter(tabId => tabId !== transcript?.tabId) ?? []
+  if (behind.length) send('jsonl-missed', behind)
   if (transcript?.source === 'replay') {
-    tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted })
+    tabs.getConnection(transcript.tabId)?.replayJsonlToRenderer({ to: send, mirrorPainted: transcript.mirrorPainted, ...(transcript.opening && { opening: true }) })
   }
   else if (transcript) for (const frame of windowFrames(tabs, transcript.tabId)) send(frame.channel, ...frame.args)
   if (parts.delivery || parts.receipts) {

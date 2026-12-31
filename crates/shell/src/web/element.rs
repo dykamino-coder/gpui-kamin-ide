@@ -6,8 +6,9 @@ pub(crate) use super::element_registry::{
     hit_any_view, last_size, screen_point, view_point, window_point,
 };
 use gpui::prelude::*;
-use gpui::{Bounds, Pixels, canvas, px};
-pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
+use gpui::{Bounds, Corners, Pixels, canvas, px};
+/// `corners` are of the page: those of its panel where it ends together with it.
+pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoElement {
     let id = id.into();
     let fh = focus_handle_of(&id);
     let frame = canvas(
@@ -17,7 +18,9 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                 let id = id.as_str();
                 let w = f32::from(bounds.size.width).round() as i32;
                 let h = f32::from(bounds.size.height).round() as i32;
-                super::browsers::resize(id, w, h, window.scale_factor());
+                if !kamin_metrics::layout_moving() {
+                    super::browsers::resize(id, w, h, window.scale_factor());
+                }
                 window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
             }
         },
@@ -27,7 +30,7 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                 if let Some(fh) = &fh {
                     super::ime::register(&id, fh, bounds, window, cx);
                 }
-                super::element_paint::paint(&id, radius, bounds, window);
+                super::element_paint::paint(&id, corners, bounds, window);
                 super::pointer::track(id, hitbox, window);
             }
         },
@@ -39,7 +42,11 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
         .accept_drag(id.clone())
         .relative()
         .size_full()
-        .key_context("webview")
+        .key_context(if id == crate::host::webview_documents::CHAT_VIEW_ID {
+            "webview Chat"
+        } else {
+            "webview"
+        })
         .when_some(fh, |el, fh| el.track_focus(&fh))
         .cursor(super::cursors::style(&id))
         .child(frame)
@@ -67,7 +74,11 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                     return;
                 }
                 let ks = &ev.keystroke;
-                if ks.modifiers.control && ks.modifiers.shift && ks.key == "p" {
+                if ks.modifiers.control
+                    && ks.modifiers.shift
+                    && ks.key == "p"
+                    && !crate::host::webview_page::is_modal(id)
+                {
                     return;
                 }
                 if crate::dead_key::left_to_system(ev) {

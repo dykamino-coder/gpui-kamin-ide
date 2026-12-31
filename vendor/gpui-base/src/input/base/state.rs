@@ -3123,6 +3123,18 @@ impl<M: InputModeKind> InputBaseState<M> {
         (*self.selections.active()).into()
     }
 
+    /// KaminIDE patch: extensions need every (anchor, active) byte pair,
+    /// primary first, including carets on short rows of a column.
+    pub fn selection_offsets(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.selections.iter().map(|s| {
+            if s.reversed {
+                (s.end, s.start)
+            } else {
+                (s.start, s.end)
+            }
+        })
+    }
+
     pub fn select_all(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.undo_manager.break_transaction_coalescing();
         self.selections.remove_all_but_active();
@@ -8671,6 +8683,10 @@ mod tests {
         cx.simulate_keystrokes("alt-shift-right");
         view.input.read_with(&cx, |state, _| {
             assert_eq!(
+                state.selection_offsets().collect::<Vec<_>>(),
+                [(4, 5), (1, 2)]
+            );
+            assert_eq!(
                 state
                     .selections
                     .iter()
@@ -8684,6 +8700,10 @@ mod tests {
         #[cfg(not(target_os = "linux"))]
         cx.simulate_keystrokes("alt-shift-left alt-shift-left");
         view.input.read_with(&cx, |state, _| {
+            assert_eq!(
+                state.selection_offsets().collect::<Vec<_>>(),
+                [(4, 3), (1, 0)]
+            );
             assert_eq!(
                 state
                     .selections

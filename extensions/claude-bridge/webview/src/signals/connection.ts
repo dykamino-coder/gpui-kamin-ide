@@ -8,6 +8,9 @@ import { signal } from '@preact/signals'
 // re-pulled via a replay.
 export const reconnectNonce = signal(0)
 
+/** The host is ready to hear which console this page shows. */
+export const consoleCheck = signal(0)
+
 // A native page starts attached. In the browser the workspace socket owns this state.
 export const workspaceOnline = signal(true)
 

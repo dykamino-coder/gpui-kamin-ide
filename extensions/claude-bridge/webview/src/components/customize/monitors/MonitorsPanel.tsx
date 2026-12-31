@@ -1,3 +1,5 @@
+import { Choices, Choice } from '../../ui/Choices'
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -71,7 +73,7 @@ export function MonitorsPanel(): JSX.Element {
 
       {failure && <div class={styles.failure} role="alert">
         <span>{failure.pluginId} · {failure.monitorName} — {failure.error}</span>
-        <button type="button" aria-label="Dismiss monitor error" onClick={() => setFailure(null)}>×</button>
+        <Button size="icon" variant="ghost" aria-label="Dismiss monitor error" onClick={() => setFailure(null)}>×</Button>
       </div>}
       {loadError && <PanelError message={loadError} kept={monitors.length > 0} onRetry={() => { setLoading(true); retry.current() }} />}
       {loading && monitors.length === 0 ? (
@@ -80,20 +82,20 @@ export function MonitorsPanel(): JSX.Element {
         <div class={styles.empty}>No active monitors.</div>
       ) : (
         <>
-          <div class={styles.chips}>
+          <Choices class={styles.chips} label="Monitors">
             {monitors.map(m => (
-              <button
+              <Choice chosen={m.id === selectedId}
                 key={m.id}
-                class={`${styles.chip} ${m.id === selectedId ? styles.chipActive : ''} ${styles[`chip-${m.status}`] ?? ''}`}
+                class={`${styles.chip} ${styles[`chip-${m.status}`] ?? ''}`}
                 onClick={() => setSelectedId(m.id)}
-                title={`${m.pluginName}: ${m.description || m.monitorName}`}
+                title={`${m.pluginName} · ${m.status} · ${m.description || m.monitorName}`}
               >
                 <span class={styles.dot} />
                 <span class={styles.chipLabel}>{m.monitorName}</span>
                 <span class={styles.chipPlugin}>@{m.pluginName}</span>
-              </button>
+              </Choice>
             ))}
-          </div>
+          </Choices>
 
           {current && (
             <div class={styles.detailHeader}>

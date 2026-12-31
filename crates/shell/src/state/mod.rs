@@ -10,7 +10,6 @@ pub(crate) mod chat_switch_retry;
 pub mod chrome;
 pub mod columns;
 pub mod consts;
-pub mod contrib_theme;
 pub mod drag;
 pub mod drop_hints;
 mod editor_close;
@@ -67,6 +66,8 @@ mod quit;
 mod release;
 pub(crate) mod rename_transition;
 mod reveal_slot;
+pub(crate) mod right_aside;
+mod session_keys;
 pub(crate) mod session_select;
 pub(crate) mod session_stash;
 mod session_store;
@@ -82,8 +83,12 @@ pub mod toast_owners;
 pub mod tools;
 
 mod editor_panels;
+mod page_modal;
+mod page_windows;
+pub(crate) mod style;
 mod sync_web_visibility;
 mod webview_visibility;
+pub(crate) mod zen;
 
 #[cfg(test)]
 mod focus_keymap_tests;

@@ -22,14 +22,14 @@ function plugin(files: Record<string, unknown>): string {
 afterEach(() => { vi.restoreAllMocks(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }) })
 
 describe('plugin manifest formats', () => {
-  it('reads a Codex-only plugin with its own MCP servers and hooks', () => {
+  it('reads a Codex-only plugin with its own MCP servers and hooks', async () => {
     const root = plugin({
       '.codex-plugin/plugin.json': { name: 'codex-only', version: '1.2.0', mcpServers: { tracker: { command: 'node', args: ['./server.mjs'] } } },
       'hooks/hooks.json': { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node ./guard.mjs' }] }] } },
     })
     expect(findPluginManifest(root)).toMatchObject({ format: 'codex', path: '.codex-plugin/plugin.json' })
     expect(hasPluginManifest(root)).toBe(true)
-    const meta = pluginMetadata(root)
+    const meta = await pluginMetadata(root)
     expect(meta.manifest?.name).toBe('codex-only')
     expect(meta.servers).toEqual(['tracker'])
     expect(Object.keys(meta.hooks ?? {})).toEqual(['PreToolUse'])

@@ -9,6 +9,16 @@ use serde_json::Value;
 
 pub const CHAT_VIEW_ID: &str = "claudeBridgeChat";
 
+/// The view that shows the chat of this session for good (the Zen mode).
+pub(crate) fn chat_view_of(session: &str) -> String {
+    format!("{CHAT_VIEW_ID}.{session}")
+}
+
+/// The chat that this view shows for good.
+pub(crate) fn chat_of(view: &str) -> Option<&str> {
+    view.strip_prefix(CHAT_VIEW_ID)?.strip_prefix('.')
+}
+
 /// HTML вью по viewId — отдаётся custom-протоколом `kamin://`.
 /// (file:// и вставка строкой не годятся: предел в 2МБ и разбор адреса
 /// на source-URI без authority; kamin → http://kamin.localhost — валидный.)
@@ -86,6 +96,42 @@ fn reload_set() -> &'static Mutex<HashSet<String>> {
 pub fn reload_on_next_html() {
     let ids: Vec<String> = html_store().lock().unwrap().keys().cloned().collect();
     reload_set().lock().unwrap().extend(ids);
+}
+
+/// Retain only an explicitly resumable chat of this exact owner. Its HTML
+/// includes a lineage created with the tabs and recovered with them. A cold
+/// document has no target and an explicit reload changes the HTML.
+pub(crate) fn resume_chat(owner: &str, html: &str, document: &str) -> bool {
+    let id = super::webview_owner::view_id(owner);
+    if (id != CHAT_VIEW_ID && chat_of(&id).is_none()) || !html.contains("<!-- kamin-chat:") {
+        return false;
+    }
+    let target = super::webview_page::bootstrap(owner);
+    if !can_resume(owner, html, &target) {
+        return false;
+    }
+    // The same ordered pull lane as posts. This is a shell control envelope,
+    // never data from postMessage. An absent renderer takes the normal load.
+    let marker = serde_json::json!([{"resumeChat":true,"owner":owner,"document":document}]);
+    if !crate::web::deliver(&id, owner, document, marker.to_string()) {
+        return false;
+    }
+    if let Some((old, _, served)) = html_store().lock().unwrap().get_mut(owner)
+        && old == html
+    {
+        *served = target;
+        reload_set().lock().unwrap().remove(owner);
+        return true;
+    }
+    false
+}
+
+fn can_resume(owner: &str, html: &str, target: &str) -> bool {
+    html_store()
+        .lock()
+        .unwrap()
+        .get(owner)
+        .is_some_and(|(old, _, served)| old == html && !served.is_empty() && served != target)
 }
 
 /// Положить HTML вью в стор; вернуть URL для навигации.

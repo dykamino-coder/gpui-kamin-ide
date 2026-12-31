@@ -10,6 +10,7 @@ import { pluginsPending } from './session-plugin-change'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { getSession } from './session-manager'
+import { showConsole } from './session-use'
 import { readClientFrame, sendFrameNow } from './session-wire'
 import type { ChatSocket } from './session-ws-chat'
 import type { SocketMessage } from './session-ws-context'
@@ -57,6 +58,14 @@ export async function receiveSocketMessage(socket: ChatSocket, raw: Buffer | str
   const msg = readClientFrame(ws, raw, socket.authenticatedSessionId, sendToClient)
   if (msg === 'unparseable') return void socket.sendError(ws, 'Invalid JSON')
   if (!msg) return
+  // A view of this particular process. Never queue it through a switch or wake.
+  if (msg.type === 'session:console-visible') {
+    if (socket.bound && msg.sessionId === socket.authenticatedSessionId && typeof msg.visible === 'boolean') {
+      const session = getSession(msg.sessionId)
+      if (session) showConsole(session, msg.visible)
+    }
+    return
+  }
   // Never waits behind the start: the start waits for it.
   if (msg.type === 'session:config-ready') {
     configMailbox.deliver(
@@ -81,7 +90,8 @@ export async function receiveSocketMessage(socket: ChatSocket, raw: Buffer | str
       (msg.type === 'session:input' && !isTerminalResponseInput(msg.data)))
   ) {
     const session = getSession(socket.authenticatedSessionId!)
-    if (session && pluginsPending(session) && !hibernationBlocker(session, Date.now(), 0)) socket.sleep.hibernate()
+    if (session && pluginsPending(session) && !hibernationBlocker(session, Date.now(), 0))
+      socket.sleep.hibernate('plugin-change')
   }
   const waited = holdWhileWaiting(socket, msg)
   if (waited === false) return
@@ -229,7 +239,7 @@ async function changeMode(
   await changePermissionMode(session, msg.mode, {
     isCurrent,
     restart: async () => {
-      if (sleep.hibernate()) await sleep.wake(true)
+      if (sleep.hibernate('permission-change')) await sleep.wake(true)
       else publishClaudePermissions(session, 'The chat changed before it could restart.')
     },
   })

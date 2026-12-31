@@ -3,7 +3,7 @@
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
-import { buildHandoff } from '../engine/handoff'
+import { handoffFromRows } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
 import { handoffFromLog } from '../engine/digest-handoff'
 import { readSingleEngineSwitches, type SwitchMarkerEntry } from './switch-record'
@@ -11,7 +11,7 @@ import { slugDirOf } from './native-paths'
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { legacyContextReceipts } from './legacy-context'
 import { wholeLinesEnd, type LogItem } from './log-read'
-import { readLogEntriesWithSwitches } from './switched-log'
+import { rowsWithSwitches } from './switched-log'
 import { type ConversationRef, unifiedLogPath } from './conversation-ref'
 import type { SwitchFrom, SwitchPlan } from './switch-types'
 
@@ -62,10 +62,7 @@ export async function freshSegment(
     options.block === false
       ? null
       : !manifest && readSingleEngineSwitches(nativeSource).length > 0
-        ? buildHandoff(
-            (await readLogEntriesWithSwitches(file, 0, syncedTo, nativeSource)).map((i) => i.entry),
-            source,
-          )
+        ? await handoffFromRows(rowsWithSwitches(file, 0, syncedTo, nativeSource), source)
         : await handoffFromLog(file, source)
   return {
     engine: target.engine,

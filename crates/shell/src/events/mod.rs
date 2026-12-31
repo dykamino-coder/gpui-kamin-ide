@@ -4,14 +4,16 @@
 mod cz;
 mod editor;
 mod payloads;
+mod style;
 mod term;
 mod tree;
 
 pub use cz::CzEvent;
 pub use editor::EdEvent;
 use kamin_sidecar::HostEndpoint;
-pub use payloads::{CzContainer, CzPage, FsUndo, HoverPillSource};
+pub use payloads::{CzContainer, CzPage, FsUndo, HoverPillSource, ZenEvent};
 use serde_json::Value;
+pub use style::StyleEvent;
 pub use term::TermEvent;
 pub use tree::TreeEvent;
 
@@ -31,6 +33,8 @@ pub enum ShellEvent {
     WsDisconnected,
     /// Любое host-событие: (channel, payload) — маршрутизация в сторы на UI-стороне.
     HostEvent(String, Value),
+    PageEscape(String, bool),
+    PageDismiss(String, bool),
     /// Ответ kamin:sessions:list / kamin:sessions:changed.
     Sessions(Value),
     SessionListFailed(String),
@@ -55,10 +59,8 @@ pub enum ShellEvent {
     /// События домена `editor` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Ed(EdEvent),
-    /// Тултип main-окна → рисуется в overlay-слое (поверх вебвью).
-    /// (text, x, y) — позиция мыши В МОМЕНТ показа (window.mouse_position
-    /// рендера тултипа; last_mouse запаздывал при SendInput-телепорте).
-    TooltipShow(String, f32, f32),
+    /// A tooltip over everything; its place does not follow the pointer.
+    TooltipShow(String, crate::ui::tooltip::Spot),
     /// События домена `cz` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Cz(CzEvent),
@@ -91,7 +93,7 @@ pub enum ShellEvent {
     CloseToolPicker,
     /// Титлбар: поповер «Layout panels» / «Appearance».
     ToggleLayoutPopover,
-    ToggleAppearancePopover,
+    ToggleStyleWindow,
     /// Тумблер видимости панели: "main"|"mainBottom"|"file"|"fileTop"|
     /// "fileBottom"|"right"|"rightTop"|"rightBottom".
     ToggleLayoutFlag(&'static str),
@@ -100,8 +102,8 @@ pub enum ShellEvent {
     ToggleSlotPanel(crate::activity::PanelSlot),
     /// The same for the file block above Center Bottom.
     ToggleFileCard,
-    /// Выбор темы: "dark"|"light".
-    SetThemeChoice(&'static str),
+    /// What the program looks like.
+    Style(StyleEvent),
     /// Нажатие на плитку тула (начало возможного dnd): (слот, id, x, y).
     ToolPress(crate::activity::PanelSlot, String, f32, f32),
     /// Показать тул слота: клик по плитке или вкладке, Enter и пробел на ней.
@@ -149,8 +151,8 @@ pub enum ShellEvent {
     ToggleProjectCollapse(String),
     /// Активировать сессию (оптимистично: подсветка сразу, RPC в фоне).
     ActivateSession(String),
-    /// Чат отчитался `chat:bound` — реально показывает свой активный таб.
-    /// Быстрый локальный сигнал снятия шторки после входящего сообщения страницы.
+    Chosen(u64), // this press has done all it does (`web/focus/held.rs`)
+    /// Страница показывает этот чат: шторку можно снять, не дожидаясь снапшота.
     ChatBound(String),
     /// Хост ответил на выбор сессии этого поколения: его активная сессия
     /// после запроса либо отказ (или хоста нет).
@@ -203,8 +205,8 @@ pub enum ShellEvent {
     OverlayMove(i32),
     /// Переход фокуса Tab (true) / Shift+Tab (false) — дев-мост probe.
     FocusStep(bool),
-    /// Закрыть просмотрщик файла.
-    /// Тоггл Quick Open (Ctrl+P).
+    /// Every open chat on screen at once.
+    Zen(ZenEvent),
     /// Наведение на строку оверлея переносит активный индекс
     /// (`onMouseEnter` оригинала): «qo» | «fif» | «ws».
     OverlayRowHover(&'static str, usize),

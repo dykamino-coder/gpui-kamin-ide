@@ -86,3 +86,45 @@ it('stops observing once the menu closes', () => {
   mount(false)
   expect(observed.length).toBe(0)
 })
+it('keeps the first item below the native chat head when the composer menu scrolls', () => {
+  const header = document.createElement('div')
+  header.className = 'chat-header'
+  const column = document.createElement('div')
+  column.append(header, container)
+  container.className = 'input-bar'
+  header.getBoundingClientRect = () => box(0, 56)
+  menuHeight = 640
+  mount(true)
+  expect(menu().style.top).toBe('60px')
+  expect(menu().style.maxHeight).toBe('236px')
+  header.getBoundingClientRect = () => box(0, 112)
+  act(() => { for (const cb of observed) cb() })
+  expect(menu().style.top).toBe('116px')
+  expect(menu().style.maxHeight).toBe('180px')
+  mount(false)
+  expect(observed.length).toBe(0)
+})
+
+it('leaves the label and help exposed and tracks the field while the form scrolls', () => {
+  menuHeight = 120
+  vi.stubGlobal('innerHeight', 800)
+  const ref = createRef<HTMLDivElement>()
+  act(() => render(
+    <div data-field="" ref={ref}>
+      <div ref={anchor as RefObject<HTMLDivElement>} data-anchor="field">
+        <DropdownMenu anchorRef={anchor} placement="auto" open>Choose</DropdownMenu>
+      </div>
+    </div>, container))
+  const field = ref.current!
+  let top = 280
+  field.getBoundingClientRect = () => box(top, 80)
+  act(() => { for (const cb of observed) cb() })
+  expect(menu().style.top).toBe('364px')
+  expect(menu().style.getPropertyValue('--menu-anchor')).toBe('280px')
+  top -= 20
+  field.dispatchEvent(new Event('scroll'))
+  expect(menu().style.top).toBe('344px')
+  field.getBoundingClientRect = () => box(0, 800)
+  field.dispatchEvent(new Event('scroll'))
+  expect(menu().style.top).toBe('334px')
+})

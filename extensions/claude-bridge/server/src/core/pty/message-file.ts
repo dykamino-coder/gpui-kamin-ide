@@ -4,6 +4,7 @@ import path from 'node:path'
 import { uploadDirectory, uploadRoots } from './session-uploads'
 import { createHash } from 'node:crypto'
 import { saveAttachmentBytes } from '@kamin/bridge-host/attachments'
+import { MESSAGE_FILE_URI } from '@kamin/bridge-contracts/file-tool-contract'
 import { promptManifest } from '../conversation/upload-manifest'
 import { messageFilePrompt, withoutBridgeContext, withoutPasteWrapper } from '@kamin/bridge-submissions'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -13,7 +14,7 @@ const operation = (digest: string) => `message-${digest}`
 const directory = (root: string, digest: string) =>
   path.join(uploadDirectory(root), `bridge-upload-${hash(operation(digest))}`)
 const filenamePattern = /^message-\d+\.md$/
-export const MESSAGE_FILE_URI = 'bridge-upload://'
+export { MESSAGE_FILE_URI }
 
 const scriptHint =
   `This is the user's message to you, not data to search: its whole text must reach your context. ` +

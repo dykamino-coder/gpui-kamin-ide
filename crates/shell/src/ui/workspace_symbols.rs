@@ -1,70 +1,57 @@
-//! Go to Symbol in Workspace (Ctrl+T, WorkspaceSymbols 1:1): опрашивает
-//! workspaceSymbol-провайдеры (kamin:lang:workspaceSymbol). Переиспользует
-//! бокс QuickOpen: инпут + список (symbol-kind codicon + name + path справа
-//! «container · basename»). Enter/клик → открыть файл. Esc/бэкдроп закрывают.
+//! Go to Symbol in Workspace (Ctrl+T): what the language servers know under a
+//! name. Enter and a press open the file at it.
 
 pub use crate::ui::ws_row::SymbolHit;
 
-use crate::events::EdEvent;
-use crate::ui::ws_row::symbol_row;
+use crate::host_link::ShellEvent;
+use crate::ui::pick_row::Place;
+use crate::ui::picker_frame::{self, Picker};
+use crate::ui::popover::menu::Menu;
+use crate::ui::row_reveal::RowReveal;
+use crate::ui::ws_row::{opens, symbol_row};
 use gpui::{AnyElement, Entity};
 use gpui_component::input::InputState;
 use kamin_theme::Palette;
-
-use crate::host_link::ShellEvent;
-use crate::ui::search_panel::{self, SearchPanel};
+use smol::channel::Sender;
 
 pub(crate) const MAX_ROWS: usize = 100;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
-/// Рендер Go to Symbol. `input` — Entity<InputState> (в root.rs).
 pub fn workspace_symbols(
     results: &[SymbolHit],
     active: usize,
-    light: bool,
     query_len: usize,
-    reveal: &crate::ui::row_reveal::RowReveal,
+    reveal: &RowReveal,
     input: &Entity<InputState>,
-    viewport_w: f32,
     viewport_h: f32,
-    tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
+    tx: &Sender<ShellEvent>,
+    p: &'static Palette,
 ) -> AnyElement {
-    let accept = results
-        .get(active)
-        .map(|h| {
-            vec![
-                ShellEvent::Ed(match h.line {
-                    Some(line) => EdEvent::OpenFileAt(h.uri.clone(), line),
-                    None => EdEvent::OpenFile(h.uri.clone()),
-                }),
-                ShellEvent::Ed(EdEvent::SetFileMode("files")),
-                ShellEvent::CloseWorkspaceSymbols,
-            ]
-        })
-        .unwrap_or_default();
-
-    let rows = results.iter().take(MAX_ROWS).enumerate();
-    let rows = rows.map(|(i, h)| symbol_row(i, h, i == active, light, reveal, tx, p));
-    let none = (query_len > 0).then_some("No symbols");
-    SearchPanel {
+    let accept = results.get(active).map(opens).unwrap_or_default();
+    let list = Menu::new("ws");
+    let rows = results.iter().take(MAX_ROWS).enumerate().map(|(index, h)| {
+        let at = Place {
+            list,
+            index,
+            active: index == active,
+            reveal,
+        };
+        symbol_row(at, h, tx)
+    });
+    let none = (query_len > 0).then(|| "No symbols".into());
+    let most = picker_frame::list_height(viewport_h);
+    Picker {
         name: "ov-symbols",
-        width: 640.0,
-        height: search_panel::list_height(viewport_h) + 42.0,
-        top: 0.12,
+        width: picker_frame::WIDTH,
         close: ShellEvent::CloseWorkspaceSymbols,
+        beside: true,
         accept,
-        input,
-        viewport: [viewport_w, viewport_h],
         tx,
         p,
     }
-    .around([search_panel::list(
-        rows.collect(),
-        none,
-        viewport_h,
-        reveal,
-        p,
-    )])
+    .around([
+        picker_frame::field(input, p),
+        picker_frame::list(list, rows.collect(), none, most, reveal),
+    ])
 }

@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Dropdown } from './Dropdown'
@@ -6,23 +7,21 @@ import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { MenuKeys } from './MenuKeys'
 import { useEngineCatalogs } from './useEngineCatalogs'
-import { EngineRow } from './EngineRow'
-import { submenuInline } from './SubmenuPanel'
+import { SubmenuRow } from './SubmenuRow'
 import styles from './ModelDropdown.module.css'
 import { currentEffort, currentModel, modelMenuRequest, pickedEffortByTab, pickedEffortFor } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { getJsonlEntries } from '../../signals/jsonl'
+import { activeEngineRefusal, menuRefusal as blocked, shortReason } from '../../signals/engine-refusal'
 import { switchChatEngine } from '../../lib/switch-chat-engine'
 import { engineSwitchByTab, engineSwitchLabel } from '../../signals/engine-switch'
 import { pickWaits, waitingLabel, waitingPickByTab } from '../../signals/waiting-pick'
 import {
   catalogRequest,
   catalogsLoading,
-  dashboardUrl,
+  openBridgeDashboard,
   defaultEngine,
-  engineAuth,
-  engineBlock,
   engineCatalogs,
   engineInfo,
   namingModels,
@@ -42,7 +41,6 @@ import {
 } from '@kamin/bridge-client/composer'
 import { entryOf, historyModel } from '@kamin/bridge-client/transcript'
 import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
-
 /** The submenu keys of the settings rows (engine rows use the engine id). */
 const EFFORT_ROW = 'effort-level'
 const MAIN_AGENT = 'main-agent'
@@ -63,9 +61,9 @@ export function ModelDropdown(): JSX.Element {
   const engines = offeredEngines.value
   const catalogs = engineCatalogs.value
   const models = (engine: AgentEngine) => modelsOf(engine, catalogs[engine]?.models)
-  // An engine the server cannot run (signed out, not installed) stays visible but inert, with the reason;
-  // null = it runs (or the server has not said yet).
-  const blocked = (engine: AgentEngine): string | null => engineBlock(engine, engineAuth.value, catalogs[engine])
+  const refusal = activeEngineRefusal.value
+  const expandedBlocked = !!expanded && engines.some(info => info.id === expanded && blocked(info.id))
+  useEffect(() => { if (expandedBlocked) setExpanded(null) }, [expandedBlocked])
   const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
   const running = tabId ? engineSwitchByTab.value.get(tabId) : undefined // a switch shows its pick and step at once
 
@@ -86,7 +84,6 @@ export function ModelDropdown(): JSX.Element {
   const runningNote = running && runningInfo ? engineSwitchLabel(running.step, runningInfo.name, shownEngineInfo.name) : null
   const currentEntry = model ? entryOf(model, shownModels) : undefined
   const effortEntry = currentEntry ?? shownModels.find(m => m.isDefault)
-  // The level of another model is not known before the server changes it.
   const effortTab = waiting?.model && activeTab ? { ...activeTab, effort: null } : activeTab
   const effortCurrent = waiting?.effort ? levelOption(waiting.effort) : effortShown(shownEngineInfo, effortTab, pickedEffortFor(tabId), effortEntry)
   const effortOptions = effortMenuOptions(effortEntry, shownEngineInfo, effortCurrent)
@@ -111,7 +108,7 @@ export function ModelDropdown(): JSX.Element {
   useEffect(() => { if (menuRequest) { modelMenuRequest.value = null; if (!open) toggle() } }, [menuRequest])
 
   function handleSelect(value: string, engine: AgentEngine): void {
-    if (blocked(engine)) return close()
+    if (running || blocked(engine)) return close()
     const entry = entryOf(value, models(engine))
     // The chat's level goes with it when the new model has it.
     const picked = entry ? pickedModel(entry, activeTab?.effort) : value
@@ -141,18 +138,12 @@ export function ModelDropdown(): JSX.Element {
 
   function openDashboard(): void {
     close()
-    void bridge.getConfig()
-      .then(cfg => { if (cfg?.serverUrl) return bridge.openExternal(dashboardUrl(cfg.serverUrl)) })
-      .catch(() => { /* no server configured: nothing to open */ })
+    openBridgeDashboard(bridge)
   }
 
   function mainAgentDescription(info: AgentEngineInfo): string {
-    const reason = blocked(info.id)
-    if (!reason) return info.newChats
-    const other = engines.find(e => e.id !== info.id && !blocked(e.id))
-    // Already the main agent: new chats open on a signed-in engine instead.
-    if (defaultEngine.value === info.id && other) return `${reason} New chats open on ${other.name}.`
-    return reason
+    const problem = blocked(info.id)
+    return problem ? shortReason[problem.kind] : info.newChats
   }
 
   function handleMainAgent(engine: AgentEngine): void {
@@ -181,10 +172,9 @@ export function ModelDropdown(): JSX.Element {
   // What a pick in another engine's submenu does: said once, at the top of the submenu, not under every model.
   const pickNote = (info: AgentEngineInfo): string | null =>
     tabEngine === null ? (info.id === LEGACY_ENGINE ? null : `A pick opens a new ${info.name} chat.`)
-      : tabEngine !== info.id ? `A pick continues this chat on ${info.name}.`
+      : tabEngine !== info.id ? `This chat will continue with ${info.name}.`
         : null
 
-  const inline = submenuInline()
   const toggleRow = (key: string) => setExpanded(expanded === key ? null : key)
 
   return (
@@ -204,15 +194,17 @@ export function ModelDropdown(): JSX.Element {
       }
     >
       <MenuKeys open={open} expanded={expanded !== null} onExpand={setExpanded}>
-        {runningNote && <div class={styles.notice} role="status">{runningNote} The chat stays on {shownEngineInfo.name} until then.</div>}
+        {runningNote && <div class={styles.notice} role="status">{runningNote} New messages will go to {runningInfo?.name}.</div>}
         {noEngine && (
           <div class={styles.notice} role="status">
-            {noEngineNotice(engines.map(info => info.name))}{' '}
-            <button type="button" class={styles.noticeLink} onClick={openDashboard}>Open the Bridge dashboard</button>
+            {refusal || engines.some(info => blocked(info.id)?.kind !== 'sign-in')
+              ? 'No engine is available for this chat.' : noEngineNotice(engines.map(info => info.name))}{' '}
+            <Button size="compact" variant="ghost" onClick={openDashboard}>Open the Bridge dashboard</Button>
           </div>
         )}
         {engines.map(info => {
-          const reason = noEngine ? null : (blocked(info.id) ?? catalogs[info.id]?.error ?? null)
+          const problem = blocked(info.id)
+          const reason = problem ? shortReason[problem.kind] : catalogs[info.id]?.error ?? null
           const options = modelOptions(models(info.id), info)
           const isTabEngine = info.id === shownEngine
           // A chat on a model its engine does not list still shows it, checked.
@@ -223,15 +215,15 @@ export function ModelDropdown(): JSX.Element {
               : `No ${info.name} models reported by the server.`)
             : null
           return (
-            <EngineRow
+            <SubmenuRow
               key={info.id}
               id={info.id}
-              icon={<EngineIcon info={info} muted={blocked(info.id) !== null} />}
+              icon={<EngineIcon info={info} />}
+              disabledReason={problem?.reason}
               name={info.name}
               detail={reason}
-              current={isTabEngine && !retired ? current.name : null}
+              current={isTabEngine && (!retired || problem) ? current.name : null}
               expanded={expanded === info.id}
-              inline={inline}
               onExpand={() => setExpanded(info.id)}
               onToggle={() => toggleRow(info.id)}
             >
@@ -251,20 +243,19 @@ export function ModelDropdown(): JSX.Element {
                   onClick={() => handleSelect(option.value, info.id)}
                 />
               ))}
-            </EngineRow>
+            </SubmenuRow>
           )
         })}
         {/* A setting, not an engine: set apart under its own heading. */}
         <div class={`${styles.groupLabel} ${styles.settingsLabel}`}>Settings</div>
         {showEffort && (
-          <EngineRow
+          <SubmenuRow
             id={EFFORT_ROW}
             icon={<i class={`fas ${effortCurrent.icon}`} />}
             name="Effort level"
             detail={null}
             current={effortCurrent.name}
             expanded={expanded === EFFORT_ROW}
-            inline={inline}
             onExpand={() => setExpanded(EFFORT_ROW)}
             onToggle={() => toggleRow(EFFORT_ROW)}
           >
@@ -282,16 +273,15 @@ export function ModelDropdown(): JSX.Element {
                 onClick={() => handleEffortSelect(option.value)}
               />
             ))}
-          </EngineRow>
+          </SubmenuRow>
         )}
-        <EngineRow
+        <SubmenuRow
           id={MAIN_AGENT}
           icon={<EngineIcon engine={defaultEngine.value} />}
           name="Main agent for new chats"
           detail={null}
           current={engineInfo(defaultEngine.value, engines).name}
           expanded={expanded === MAIN_AGENT}
-          inline={inline}
           onExpand={() => setExpanded(MAIN_AGENT)}
           onToggle={() => toggleRow(MAIN_AGENT)}
         >
@@ -302,11 +292,12 @@ export function ModelDropdown(): JSX.Element {
               name={info.name}
               description={mainAgentDescription(info)}
               selected={defaultEngine.value === info.id}
-              disabled={blocked(info.id) !== null && defaultEngine.value !== info.id}
+              disabled={blocked(info.id) !== null}
+              disabledReason={blocked(info.id)?.reason}
               onClick={() => handleMainAgent(info.id)}
             />
           ))}
-        </EngineRow>
+        </SubmenuRow>
       </MenuKeys>
     </Dropdown>
   )

@@ -6,13 +6,16 @@ import { QUESTION_CHANNELS, type QuestionFrame } from '@kamin/bridge-client/tran
 import type { Leaving } from '@kamin/bridge-client/host'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { AttachedViews, type ViewOptions, type WebviewRole } from './attached-views'
+import { consoleTail } from './console-tail'
 import { catchUp } from './catch-up'
 import { clearDisplayedTab } from './displayed-tab'
 import { recordBridgeOutbound } from './incident-diagnostics'
 import type { NativeDrafts } from './main/ipc/drafts'
 import type { NativeSubmissions } from './main/native-submissions'
+import { answerOfChat, refusedToChat } from './one-chat'
 import { fileSend, SubmissionOrder } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
+import type { ConsoleKeys } from './main/typed-text'
 import { PageInvokes, type InboundMessage, type PageInvokesOptions } from './page-invokes'
 import { startReply } from './page-start'
 import type { StartState } from './shared/types'
@@ -41,26 +44,24 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   /** Each chat's draft and the way a refused message goes back into it. */
   protected drafts?: NativeDrafts
   private readonly event: { sender: WebContents }
-  protected readonly views = new AttachedViews()
+  protected readonly views = new AttachedViews(id => !!this.tabManager.getConnection(id))
   private readonly transport: ViewTransport
   private readonly feed: ViewFeed
-  private readonly order = new SubmissionOrder(() => this.submissions?.delivery)
+  private readonly order = new SubmissionOrder(() => this.submissions?.delivery, () => this.drafts)
   private readonly invokes: PageInvokes
 
   constructor(tabs: (sink: BrowserWindow) => Tabs, options: PageHostOptions = {}) {
     const webContents: WebContents = {
-      send: (channel, ...args) => {
-        recordBridgeOutbound(channel, args)
-        this.broadcast(channel, ...args)
-      },
+      send: (channel, ...args) => { recordBridgeOutbound(channel, args); this.broadcast(channel, ...args) },
     }
     this.event = { sender: webContents }
     this.sink = { webContents, isDestroyed: () => this.disposed }
     this.transport = new ViewTransport(this.views, !!options.partedPosts)
-    this.feed = new ViewFeed(this.views, this.transport, view => this.tabManager.acts.forgetTerminalView(view))
+    this.feed = new ViewFeed(this.views, this.transport, (view, hidden) => this.tabManager.acts.forgetTerminalView(view, hidden))
     this.invokes = new PageInvokes({
       send: (view, frame) => this.transport.send(view, frame), event: this.event, record: options.recordInvoke,
-      answer: (view, msg, result) => msg.channel === 'view:start' ? this.starting(view, result as StartState) : { result },
+      instead: (view, msg) => refusedToChat(this.views.get(view), msg.channel),
+      answer: (view, msg, handled) => this.answer(view, msg.channel, answerOfChat(this.views.get(view), msg.channel, handled)),
     })
     this.tabManager = tabs(this.sink)
   }
@@ -148,8 +149,9 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     return this.feed.sink(views, syncId)
   }
 
+  byChat(views: readonly vscode.Webview[]): Map<string | undefined, vscode.Webview[]> { return this.views.byChat(views) }
   needsTranscript(view: vscode.Webview): boolean { return this.views.renders(view, 'jsonl-entries') }
-  takeMissedConsoles(views: readonly vscode.Webview[]): string[] { return this.feed.takeMissedConsoles(views) }
+  readonly takeMissed: ViewFeed['takeMissed'] = views => this.feed.takeMissed(views)
   readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)
   readonly waitedFor: ViewFeed['waitedFor'] = views => this.feed.waitedFor(views)
   /** The question cards still waiting for an answer. */
@@ -189,11 +191,11 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (msg.kind === 'invoke-human-wait' || msg.kind === 'invoke-release' || msg.kind === 'invoke-diagnostic')
       return this.invokes.note(msg, source)
     if (typeof msg.channel !== 'string') return
+    if (msg.kind === 'send' && refusedToChat(this.views.get(source), msg.channel)) return
     const args = Array.isArray(msg.args) ? msg.args : []
     if (msg.kind === 'invoke') return this.invokes.run(msg, args, source, this.order.before(msg.channel, args))
-    if (msg.kind === 'send') return this.order.send(msg.channel, args, () => {
-      if (!this.disposed) return this.onSend(msg, args, source)
-    })
+    if (msg.kind === 'send') return this.order.send(msg.channel, args, keys =>
+      this.disposed ? keys?.notSent() : this.onSend(msg, args, source, keys))
   }
 
   /** A page's first message: it listens now. What it missed while loading and
@@ -205,14 +207,21 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true })
   }
 
-  private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void | Promise<void> {
-    // A hidden page, or one refusing delivery, is sent no console output; a
-    // late report from its terminal must not make a CLI wait for it again.
-    if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.takesOutput(source)) return
-    if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) return
+  private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview, keys?: ConsoleKeys): void | Promise<void> {
+    if (!this.views.acceptsTerminal(source, msg.channel, args)) return keys?.notSent()
+    if (msg.channel === 'pty-visible' && !this.feed.consoles.accepts(source, args[1])) return
+    if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.consoles.takesOutput(source)) return
+    if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) {
+      if (this.views.get(source)?.console && this.feed.consoles.takesOutput(source))
+        consoleTail(this.tabManager, args[0], frame => {
+          if (this.feed.consoles.takesOutput(source)) void this.sendTo(source, frame)
+        })
+      return
+    }
     // A message (or interrupt) is filed before it is handled (main/sent-draft.ts).
     const hasChat = (tabId: string) => !!this.tabManager.getConnection(tabId)
-    const emit = () => { ipcMain.emit(msg.channel, this.viewEvent(source), ...args) }
+    const opening = msg.channel === 'jsonl:request-replay' && args[1] === 'open' && typeof args[0] === 'string'
+    const emit = () => { ipcMain.emit(msg.channel, { ...this.viewEvent(source, opening), keys }, ...args) }
     if (this.submissions) {
       const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)
       if (typeof result !== 'boolean') return result.then(ok => { if (ok && !this.disposed) emit() })
@@ -231,21 +240,23 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   /** What a handler of a page's send gets: `view` names the sender (console
    *  flow), `to` answers that page alone, behind what it was sent before, and
    *  `replay` gives it one chat's transcript through the catch-up. */
-  private viewEvent(view: vscode.Webview) {
+  private viewEvent(view: vscode.Webview, cold = false) {
+    const opening = cold && this.views.get(view)?.role === 'chat'
     return { ...this.event, view, to: this.catchUpSink([view]),
       replay: (tabId: string, mirrorPainted: boolean) =>
-        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted } }) }
+        catchUp(this, [view], { transcript: { tabId, source: 'replay', mirrorPainted, opening } }) }
   }
 
-  private starting(view: vscode.Webview, start: StartState): ReturnType<typeof startReply> {
+  private answer(view: vscode.Webview, channel: string | undefined, result: unknown): { result: unknown; after?: () => void } {
+    if (channel !== 'view:start') return { result }
     this.feed.restarted(view)
-    const event = this.viewEvent(view)
+    const event = this.viewEvent(view, true)
     return startReply({
       page: this.views.get(view),
       hasChat: tabId => !!this.tabManager.getConnection(tabId),
       catchUp: parts => catchUp(this, [view], parts),
       requestReplay: (tabId, replay = rest => rest) =>
         ipcMain.emit('jsonl:request-replay', { ...event, replay: replay(event.replay) }, tabId),
-    }, start)
+    }, result as StartState)
   }
 }

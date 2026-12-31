@@ -159,3 +159,69 @@ fn an_isolated_view_in_a_reused_cached_view_is_redrawn_alone(cx: &mut TestAppCon
     assert_eq!(counts.get(), (2, 1, 2));
     assert_eq!(label_bounds(&window, cx), before);
 }
+
+struct Mark(Rc<std::cell::RefCell<Vec<&'static str>>>, &'static str);
+
+impl Render for Mark {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        painted(&self.0, self.1)
+    }
+}
+
+fn painted(order: &Rc<std::cell::RefCell<Vec<&'static str>>>, name: &'static str) -> impl IntoElement {
+    let order = order.clone();
+    let paint = move |bounds, (), window: &mut Window, _: &mut crate::App| {
+        order.borrow_mut().push(name);
+        window.paint_quad(crate::fill(bounds, crate::white()));
+    };
+    crate::canvas(|_, _, _| {}, paint).size_full()
+}
+
+/// Two menus over the window, each with a part that is redrawn alone.
+struct Menus {
+    order: Rc<std::cell::RefCell<Vec<&'static str>>>,
+    marks: [Entity<Mark>; 2],
+}
+
+impl Render for Menus {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let menu = |name, mark: &Entity<Mark>| {
+            let part = isolated(mark.clone()).w(px(20.)).h(px(10.));
+            crate::deferred(div().size(px(50.)).child(painted(&self.order, name)).child(part))
+                .with_priority(5)
+        };
+        div()
+            .size_full()
+            .child(menu("menu", &self.marks[0]))
+            .child(menu("submenu", &self.marks[1]))
+    }
+}
+
+#[crate::test]
+fn a_part_of_a_menu_lies_over_the_menu_it_stands_in(cx: &mut TestAppContext) {
+    let order = Rc::<std::cell::RefCell<Vec<&'static str>>>::default();
+    let kept = order.clone();
+    let window = cx.open_window(size(px(200.), px(200.)), move |_, cx| {
+        let marks = ["switch", "sub-switch"].map(|name| cx.new(|_| Mark(kept.clone(), name)));
+        Menus { order: kept, marks }
+    });
+    cx.run_until_parked();
+    assert_eq!(order.take(), ["menu", "switch", "submenu", "sub-switch"]);
+
+    // Redrawn alone it still lies over the menus that are kept.
+    let quads = |cx: &mut TestAppContext| {
+        let read = |_: &mut Menus, window: &mut Window, _: &mut Context<Menus>| {
+            let quads = &window.rendered_frame.scene.quads;
+            quads.iter().map(|quad| quad.bounds.size.width.0).collect::<Vec<_>>()
+        };
+        window.update(cx, read).unwrap()
+    };
+    let before = quads(cx);
+    assert_eq!(before.len(), 4);
+    window
+        .update(cx, |root, _, cx| root.marks[0].update(cx, |_, cx| cx.notify()))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(order.take(), ["switch"]);
+    assert_eq!(quads(cx), before);
+}

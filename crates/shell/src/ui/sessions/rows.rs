@@ -12,7 +12,7 @@ use kamin_metrics as m;
 use kamin_model::{Project, Session, SessionsSnapshot};
 
 /// Промежуток между строками сессий одной группы.
-const ROW_GAP: f32 = 2.;
+const ROW_GAP: f32 = 3.;
 /// Высота строки «No sessions yet.».
 const NOTE_HEIGHT: f32 = 22.;
 /// Строки за краем видимой области: Tab переходит на соседнюю строку, а она

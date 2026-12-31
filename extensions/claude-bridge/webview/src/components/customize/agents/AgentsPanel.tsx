@@ -1,3 +1,5 @@
+import { DetailTag } from '../shared/DetailTag'
+import { Choices, Choice } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -64,21 +66,18 @@ function AgentListItem({
   const accent = agentAccent(agent.color)
   const iconColor = accent ?? 'var(--text-disabled)'
   return (
-    <div
-      class={`${skillItemStyles.item} ${isActive ? skillItemStyles.active : ''}`}
-      onClick={onClick}
-    >
-      <div class={skillItemStyles.icon} style={accent ? `box-shadow:inset 0 0 0 1px color-mix(in srgb, ${accent} 20%, transparent)` : undefined}>
+    <Choice class={skillItemStyles.item} chosen={isActive} onClick={onClick}>
+      <span class={skillItemStyles.icon} style={accent ? `box-shadow:inset 0 0 0 1px color-mix(in srgb, ${accent} 20%, transparent)` : undefined}>
         <i class="fas fa-user-astronaut" style={`color:${iconColor}`} />
-      </div>
-      <div class={skillItemStyles.info}>
-        <div class={skillItemStyles.name}>{agent.name}</div>
-        <div class={skillItemStyles.desc}>{agent.description || agent.fileName}</div>
-      </div>
+      </span>
+      <span class={skillItemStyles.info}>
+        <span class={skillItemStyles.name}>{agent.name}</span>
+        <span class={skillItemStyles.desc}>{agent.description || agent.fileName}</span>
+      </span>
       {agent.background && (
-        <i class="fas fa-moon" data-tooltip="Background agent" style="font-size:10px;color:var(--text-muted);flex-shrink:0" />
+        <i class="fas fa-moon" data-tooltip="Background agent" style="font-size:13px;color:var(--text-muted);flex-shrink:0" />
       )}
-    </div>
+    </Choice>
   )
 }
 
@@ -152,10 +151,10 @@ export function AgentsPanel(): JSX.Element {
             {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.kbridge/agents in this workspace container. Plugins can also provide agents.</p>}
           </div>
         ) : (
-          <>
+          <Choices vertical label="Agents">
             {groups.map(([groupName, items]) => (
               <div key={groupName}>
-                <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">{groupName}</div>
+                <div style="font-size:var(--fs-xs);letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">{groupName}</div>
                 {items.map(a => (
                   <AgentListItem
                     key={a.path}
@@ -166,7 +165,7 @@ export function AgentsPanel(): JSX.Element {
                 ))}
               </div>
             ))}
-          </>
+          </Choices>
         )}
       </ThreeColumnList>
 
@@ -178,27 +177,27 @@ export function AgentsPanel(): JSX.Element {
             <div style="margin-bottom:12px">
               <h2 style="font-size: var(--fs-lg);font-weight:600;color:var(--text-primary);margin:0 0 4px">{selected.name}</h2>
               <div style="display:flex;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--text-disabled);margin-top:4px;flex-wrap:wrap">
-                <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-primary)">{sourceBadgeLabel(selected.source)}</span>
+                <DetailTag>{sourceBadgeLabel(selected.source)}</DetailTag>
                 {selected.model && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-purple)">model: {selected.model}</span>
+                  <DetailTag>model: {selected.model}</DetailTag>
                 )}
                 {selected.effort !== undefined && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-yellow)">effort: {String(selected.effort)}</span>
+                  <DetailTag>effort: {String(selected.effort)}</DetailTag>
                 )}
                 {selected.maxTurns !== undefined && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-orange)">maxTurns: {selected.maxTurns}</span>
+                  <DetailTag>Max turns: {selected.maxTurns}</DetailTag>
                 )}
                 {selected.color && agentAccent(selected.color) && (
-                  <span style={`padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:${agentAccent(selected.color)}`}>color: {selected.color}</span>
+                  <DetailTag color={agentAccent(selected.color) ?? undefined}>color: {selected.color}</DetailTag>
                 )}
                 {selected.memory && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-teal)">memory: {selected.memory}</span>
+                  <DetailTag>memory: {selected.memory}</DetailTag>
                 )}
                 {selected.isolation && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--accent-pink)">isolation: {selected.isolation}</span>
+                  <DetailTag>isolation: {selected.isolation}</DetailTag>
                 )}
                 {selected.background && (
-                  <span style="padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);background:var(--bg-surface);color:var(--text-secondary)">background</span>
+                  <DetailTag>background</DetailTag>
                 )}
                 <span>{selected.fileName}</span>
               </div>
@@ -214,26 +213,26 @@ export function AgentsPanel(): JSX.Element {
 
             {selected.tools.length > 0 && (
               <>
-                <div style="font-size:var(--fs-xs);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Tools</div>
+                <div style="font-size:var(--fs-xs);color:var(--text-muted);letter-spacing:0.5px;margin-bottom:6px">Tools</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">
                   {selected.tools.map(t => (
-                    <span key={t} style="background:var(--bg-primary);border:1px solid var(--bg-surface);color:var(--text-secondary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-code);font-family:monospace">{t}</span>
+                    <span key={t} style="background:var(--bg-raised);border:1px solid var(--ring-soft);color:var(--text-secondary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-code);font-family:var(--font-mono)">{t}</span>
                   ))}
                 </div>
               </>
             )}
             {selected.disallowedTools && selected.disallowedTools.length > 0 && (
               <>
-                <div style="font-size:var(--fs-xs);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Disallowed tools</div>
+                <div style="font-size:var(--fs-xs);color:var(--text-muted);letter-spacing:0.5px;margin-bottom:6px">Disallowed tools</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">
                   {selected.disallowedTools.map(t => (
-                    <span key={t} style="background:var(--bg-primary);border:1px solid var(--bg-tint-red-soft);color:var(--accent-red);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-code);font-family:monospace;text-decoration:line-through">{t}</span>
+                    <span key={t} style="background:var(--bg-raised);border:1px solid var(--bg-tint-red-soft);color:var(--accent-red);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-code);font-family:var(--font-mono);text-decoration:line-through">{t}</span>
                   ))}
                 </div>
               </>
             )}
 
-            <div style="font-size:var(--fs-code);color:var(--text-disabled);font-family:monospace;word-break:break-all;margin-bottom:12px">{selected.path}</div>
+            <div style="font-size:var(--fs-code);color:var(--text-disabled);font-family:var(--font-mono);word-break:break-all;margin-bottom:12px">{selected.path}</div>
 
             <AgentBody path={selected.path} />
           </div>

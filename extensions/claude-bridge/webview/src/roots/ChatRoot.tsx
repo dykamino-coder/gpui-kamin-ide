@@ -1,6 +1,7 @@
 import { Fragment } from 'preact'
 import type { ComponentChildren, JSX } from 'preact'
-import { useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
+import { listenForChatReturn } from '../lib/chat-focus'
 import { useSignal } from '@preact/signals'
 
 import { activeTabId } from '../signals/tabs'
@@ -26,6 +27,7 @@ import { CliPanelNotice } from '../components/chat-header/CliPanelNotice'
 import { PluginUpdateNotice } from '../components/chat-header/PluginUpdateNotice'
 import { CliLinkNotice } from '../components/chat-header/CliLinkNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
+import { ZenBody } from '../components/terminal/ZenBody'
 import { InputBar } from '../components/input-bar/InputBar'
 import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
@@ -33,8 +35,7 @@ import { DropOverlay } from '../components/overlays/DropOverlay'
 import { NoTokenGateModal } from '../components/overlays/NoTokenGateModal'
 import { SourceOfferModal } from '../components/customize/sources/SourceOfferModal'
 import { PluginHookApprovalModal } from '../components/customize/hooks/PluginHookApprovalModal'
-// The host's dock can have a different surface; the shared chat owns its panel.
-const COLUMN = 'display:flex;flex-direction:column;flex:1;min-width:0;height:100%;overflow:hidden;background:var(--bg-primary)'
+const COLUMN = 'display:flex;flex-direction:column;flex:1;min-width:0;height:100%;overflow:hidden;background:var(--page-ground)'
 
 // The scroll host lives for the whole tab. Keeping the viewer directly in its
 // children props retains the first rendered tree. This component returns the
@@ -54,7 +55,9 @@ function ChatPanelContents(): JSX.Element {
 // terminal + input + widgets + agent tiles + plan/todos. Sessions themselves are
 // KaminIDE-native (bound by the extension's SessionsBridge); this panel just
 // shows whichever is active. Runs its own bridge listeners (separate iframe).
-export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}): JSX.Element {
+// A mounted Preact node links back to its parents. Keeping one in the root
+// props can hold the previous chat trees across every switch.
+export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { renderAboveInput?: () => ComponentChildren; Empty?: () => JSX.Element } = {}): JSX.Element {
   const bridge = useBridge()
   const { isDragging } = useDragDrop()
   const promptDebounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
@@ -62,6 +65,7 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
 
   useBridgeListeners(bridge, promptDebounceTimers, vscodeAvailable, 'chat')
   useGlobalEscapeCancel(bridge)
+  useLayoutEffect(listenForChatReturn, [])
   useCodeCopyButtons()
   useMcpElicitationPrompt(bridge)
   useThemeHotkey()
@@ -100,7 +104,7 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
           ) : initFailure.value ? (
             <StartupFailure stage={initFailure.value.stage} reason={initFailure.value.reason} onRetry={initFailure.value.retry} />
           ) : (
-            <NoSessionEmptyContent />
+            <Empty />
           )}
         </div>
         {overlays}
@@ -112,15 +116,18 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
     <Fragment>
       <div style={COLUMN}>
         <ChatHeaderStrip />
-        <ContentArea navigation={<ConversationSegmentTabs />}>
-          <ChatPanelContents />
-        </ContentArea>
-        <LiveLoopWarning bridge={bridge} tabId={tabId} />
-        <CliPanelNotice bridge={bridge} tabId={tabId} />
-        <PluginUpdateNotice tabId={tabId} />
-        <CliLinkNotice tabId={tabId} />
-        <WidgetsPanel />
-        <InputBar>{aboveInput}</InputBar>
+        <ZenBody tabId={tabId} feed={
+          <ContentArea navigation={<ConversationSegmentTabs />}>
+            <ChatPanelContents />
+          </ContentArea>
+        }>
+          <LiveLoopWarning bridge={bridge} tabId={tabId} />
+          <CliPanelNotice bridge={bridge} tabId={tabId} />
+          <PluginUpdateNotice tabId={tabId} />
+          <CliLinkNotice tabId={tabId} />
+          <WidgetsPanel />
+          <InputBar>{renderAboveInput?.()}</InputBar>
+        </ZenBody>
       </div>
       {overlays}
     </Fragment>

@@ -1,23 +1,55 @@
 .grid {
   display: grid;
   /* Up to three in a row, one on a phone. */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(220px, (100% - 25px) / 3)), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(352px, (100% - 25px) / 3)), 1fr));
+  column-gap: 12px;
   padding: 16px 24px 24px;
   overflow-y: auto;
+  background: var(--page-ground);
   flex: 1;
   align-content: start;
+}
+
+/* All cards in a row share their collapsed height. Only the open card
+   extends into the second track, which also keeps the next row clear. */
+.grid > [data-plugin-slot] {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin-bottom: 12px;
+}
+
+@supports (grid-template-rows: subgrid) {
+  .grid > [data-plugin-slot]:has(> div > [data-preview-open]) {
+    --extension: calc(var(--preview-size) + var(--preview-gap));
+  }
+
+  .grid > [data-plugin-slot]:has(> div > [data-preview-open])::after {
+    content: "";
+    height: var(--extension);
+    pointer-events: none;
+  }
+
+  .grid > [data-plugin-slot] > div:has(> [data-preview-open]) {
+    margin-bottom: calc(-1 * var(--extension));
+  }
 }
 
 /* Native virtualization: a big marketplace can render 400+ cards, and laying
    out / painting every one on open janks the panel. content-visibility:auto
    lets the engine SKIP layout + paint for cards scrolled out of view while
-   still reserving their scroll height via contain-intrinsic-size (which the
+   still reserving their scroll height via contain-intrinsic-block-size (which the
    `auto` keyword upgrades to the real measured height once a card has been
    rendered once). Zero JS, handles the variable card heights (badges /
    sub-plugins / clone errors) gracefully, and degrades to a normal grid on
-   engines without support. ~180px is the typical collapsed card height. */
-.grid > * {
+   engines without support. ~340px is the typical collapsed card height. */
+.grid > [data-plugin-slot] > div {
   content-visibility: auto;
-  contain-intrinsic-size: auto 180px;
+  contain-intrinsic-block-size: auto 340px;
+}
+
+@media (max-width: 520px) {
+  .grid { padding-inline: 12px; }
 }

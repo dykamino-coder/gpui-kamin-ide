@@ -33,7 +33,7 @@ const CONNECTOR_FIELDS = new Set(['command', 'args', 'env', 'env_vars', 'cwd', '
 export function connectorOf(name: string, server: Json): { entry: Json; notes: string[]; registration?: Json } {
   const off = server.enabled === false ? { disabled: true } : {}
   const lost = Object.keys(server).filter((key) => !CONNECTOR_FIELDS.has(key))
-  const notes = lost.length ? [`Comes without ${lost.join(', ')}: Bridge has no such settings`] : []
+  const notes = lost.length ? [`Comes without ${lost.join(', ')}: KBridge has no such settings`] : []
   if (!server.url) {
     const passed = listOf(server.env_vars).map((one) => isObject(one) ? one.name : one).map((variable) => [variable, reference(variable)])
     const env = { ...Object.fromEntries(passed), ...objectOf(server.env) }

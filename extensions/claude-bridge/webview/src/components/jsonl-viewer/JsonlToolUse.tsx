@@ -108,7 +108,7 @@ function renderResultBody(toolName: string, result: ToolResult): JSX.Element {
   }
   return (
     <div class="result-body" style={result.isError ? 'color:var(--accent-red)' : undefined}>
-      <ToolResultBlock block={{ type: 'tool_result', content: result.content, is_error: result.isError, _fullLen: result.fullLen }} />
+      <ToolResultBlock block={{ type: 'tool_result', content: result.content, is_error: result.isError, _fullLen: result.fullLen }} opened />
     </div>
   )
 }
@@ -136,12 +136,12 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
     return (
       <div class="block-tool-use streaming" data-tool-use-id={toolUseId}>
         <div class="tool-header">
-          <span class="tool-icon" style="font-size:12px;flex-shrink:0">
+          <span class="tool-icon">
             <JsonlToolIcon toolName={shortName} />
           </span>
           <span class="tool-name">{shortName}</span>
           <span class="tool-summary" style="font-style:italic;color:var(--text-muted)">
-            <i class="fas fa-circle-notch fa-spin" style="margin-right:6px;font-size:10px" />
+            <i class="fas fa-circle-notch fa-spin" style="margin-right:6px;font-size:13px" />
             preparing args…
           </span>
         </div>
@@ -152,7 +152,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
     return (
       <div class="block-tool-use" data-tool-use-id={toolUseId}>
         <div class="tool-header">
-          <span class="tool-icon" style="font-size:12px;flex-shrink:0">
+          <span class="tool-icon">
             <JsonlToolIcon toolName={shortName} />
           </span>
           <span class="tool-name">{shortName}</span>
@@ -175,20 +175,21 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
       data-tool-use-id={toolUseId}
     >
       <div class="tool-header" onClick={() => setExpanded(!expanded)}>
-        <span class="tool-icon" style="font-size:12px;flex-shrink:0">
+        <span class="tool-icon">
           <JsonlToolIcon toolName={shortName} />
         </span>
         <span class="tool-name">{shortName}</span>
         {server && (
           <span
             title={`Provided by MCP server "${server}"`}
-            style="margin-left:6px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.03em;text-transform:uppercase;flex-shrink:0"
+            style="padding:1px 7px;border-radius:6px;background:var(--bg-surface);color:var(--text-muted);font-size:11.5px;flex-shrink:0"
           >{server}</span>
         )}
         {summary && <span class="tool-summary">{summary}</span>}
+        {result?.isError && !expanded && <span class="tool-failed">failed</span>}
         <span class="tool-arrow"><i class="fas fa-chevron-right" /></span>
       </div>
-      <div class={isSpecialized ? 'tool-body tool-body-rich' : 'tool-body'} style={isSpecialized ? 'white-space:normal;padding:0 10px 6px' : undefined}>
+      <div class={isSpecialized ? 'tool-body tool-body-rich' : 'tool-body'}>
         {renderToolBody(shortName, input)}
       </div>
       {result && !result.answeredLater && (

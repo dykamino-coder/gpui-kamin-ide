@@ -90,6 +90,6 @@ describe.each(Object.entries(relays))('%s', (_engine, call) => {
     declare({ PreToolUse: [{ matcher: 'Bash', hooks: [later()] }] })
     expect(await call(chat())).toEqual({ refused: undefined, result: 'files' })
     expect(dispatchHook).not.toHaveBeenCalled()
-    expect(hookNoticeEntries(id)[0]?.content).toContain('update KaminIDE')
+    expect(hookNoticeEntries(id)[0]?.content).toContain('update KaminADE')
   })
 })

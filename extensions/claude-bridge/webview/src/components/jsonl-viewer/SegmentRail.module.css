@@ -9,8 +9,8 @@
      scroll has no scroll timeline, so both lengths stay 0 and nothing fades. */
   mask-image: linear-gradient(
     transparent,
-    #000 var(--rail-above),
-    #000 calc(100% - var(--rail-below)),
+    currentColor var(--rail-above),
+    currentColor calc(100% - var(--rail-below)),
     transparent
   );
   animation: rail-edges linear;
@@ -40,7 +40,8 @@
     --rail-above: 24px;
     --rail-below: 0px;
   }
-}.rail button {
+}
+.rail button {
   display: flex;
   align-items: center;
   width: 25px;
@@ -57,17 +58,15 @@
   border-radius: 2px;
   background: currentColor;
   opacity: 0.5;
+  transition: opacity var(--transition-fast);
 }
 .rail button:is(:hover, :focus-visible) span {
   opacity: 0.85;
 }
 .rail button[aria-current='true'] span {
   width: 20px;
-  color: #fff;
-  opacity: 1;
-}
-:global([data-theme='light']) .rail button[aria-current='true'] span {
   color: var(--text-primary);
+  opacity: 1;
 }
 /* Ten older parts behind one mark: a thick bar, hollow while its parts show. */
 .rail .head {
@@ -102,9 +101,6 @@
     animation: none;
   }
 }
-.rail + :global(.chat-panel) {
-  padding-left: 24px;
-}
 .failure {
   position: absolute;
   inset: 0 12px auto;
@@ -112,6 +108,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: var(--bg-primary);
+  background: var(--bg-pop);
   z-index: 6;
 }

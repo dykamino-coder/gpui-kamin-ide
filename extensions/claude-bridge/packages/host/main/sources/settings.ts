@@ -4,11 +4,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 import { bridgeHome } from '../bridge-home'
 import { changeOwn, readOwn } from '../own-files'
-import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
+import { assertCopy, ChangedCopy, field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 
 interface OneHook { event: string; matcher?: string; handler: Json }
 
-function* hooksOf(hooks: unknown): Generator<OneHook> {
+export function* hooksOf(hooks: unknown): Generator<OneHook> {
   for (const [event, groups] of Object.entries(objectOf(hooks))) {
     if (!Array.isArray(groups)) continue
     for (const group of groups) {
@@ -18,7 +18,7 @@ function* hooksOf(hooks: unknown): Generator<OneHook> {
   }
 }
 
-/** Without eplaced, when it is given. */
+/** Replace only the exact declaration the person saw in this group. */
 async function addHook({ event, matcher, handler }: OneHook, replaced?: Json) {
   await changeOwn('settings', (settings) => {
     const hooks = settings.hooks ??= {}
@@ -32,6 +32,10 @@ async function addHook({ event, matcher, handler }: OneHook, replaced?: Json) {
         return
       }
     }
+    if (replaced) throw new ChangedCopy()
+    if ([...hooksOf(hooks)].some(one => one.event === event && one.matcher === matcher && isDeepStrictEqual(one.handler, handler))) {
+      throw new ChangedCopy()
+    }
     const last = groups.at(-1)
     if (last && last.matcher === matcher && Array.isArray(last.hooks)) last.hooks.push(handler)
     else groups.push({ ...(matcher === undefined ? {} : { matcher }), hooks: [handler] })
@@ -39,7 +43,7 @@ async function addHook({ event, matcher, handler }: OneHook, replaced?: Json) {
   })
 }
 
-const whatRuns = (handler: Json): string =>
+export const whatRuns = (handler: Json): string =>
   [handler.command ?? handler.url ?? handler.prompt ?? handler.tool, ...(Array.isArray(handler.args) ? handler.args : [])].filter(Boolean).join(' ')
 
 /** What only the source knows of a hook. */
@@ -48,7 +52,7 @@ export interface AboutHook { off?: boolean; notes?: string[] }
 const notRunIn = (event: string): string[] => {
   const all = isHookEvent(event) ? hookSupportRow(event) : []
   const without = all.filter(({ mode }) => mode === 'unavailable').map(({ engine }) => engine)
-  if (without.length === all.length) return ['No engine in Bridge runs it']
+  if (without.length === all.length) return ['No engine in KBridge runs it']
   return without.length ? [`${without.join(' and ')} ${without.length === 1 ? 'does' : 'do'} not run it`] : []
 }
 
@@ -66,17 +70,19 @@ export function findHooks({ mark, taken, paths }: Context, theirs: Json, about?:
     const kept = taken[`hook/${id}`]
     const at = kept || own.has(id) ? -1 : gone.findIndex((one) => one.hook.event === hook.event && one.hook.matcher === hook.matcher)
     const before = at < 0 ? undefined : gone.splice(at, 1)[0]
+    const target = paths.planned(hook.handler)
     found.set(id, {
       kind: 'hook', id, theirs: id,
       name: hook.matcher ? `${hook.event} · ${hook.matcher}` : hook.event,
-      description: whatRuns(hook.handler),
+      description: whatRuns(target),
       ...paths.ledInto(hook.handler),
       off: theirs.disableAllHooks === true || about?.get(hook.handler)?.off || undefined,
       notes: [...notRunIn(hook.event), ...(about?.get(hook.handler)?.notes ?? [])],
       ours: own.has(id) ? id : kept && own.has(kept.ours) ? kept.ours : before?.ours,
       was: before?.id,
       async take() {
-        const moved = { ...hook, handler: paths.moved(hook.handler) }
+        assertCopy(mark, target, paths.moved(hook.handler))
+        const moved = { ...hook, handler: target }
         await addHook(moved, before?.hook.handler)
         return markOf(moved)
       },
@@ -116,11 +122,14 @@ function findValue({ mark, paths }: Context, theirs: Json, id: string, name: str
   const value = theirs[id]
   if (value === undefined || value === false) return []
   const own = readOwn('settings')[id]
+  const target = paths.planned(value)
+  if (id === 'statusLine') description = whatRuns(objectOf(target))
   return [{
     kind: 'setting', id, name, description, notes, ...paths.ledInto(value), theirs: mark(value), ours: own === undefined ? undefined : mark(own),
     async take() {
       const moved = paths.moved(value)
-      await changeOwn('settings', (settings) => { settings[id] = moved })
+      assertCopy(mark, target, moved)
+      await changeOwn('settings', (settings) => { assertCopy(mark, own, settings[id]); settings[id] = moved })
       return mark(moved)
     },
   }]

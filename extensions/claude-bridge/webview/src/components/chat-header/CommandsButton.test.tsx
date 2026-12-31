@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 import type { CommandSnapshot, RunningCommand } from '@kamin/bridge-contracts/commands'
-
 const f = vi.hoisted(() => ({
   hooks: [] as any[],
   cursor: 0,
@@ -59,11 +58,11 @@ vi.mock('../../hooks/useBridge', () => {
   }
   return { useBridge: () => bridge }
 })
+import { Button } from '../ui/Button'
 import { CommandsButton } from './CommandsButton'
 import { CommandCard, CommandOutput, commandDuration } from './CommandCard'
 import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
 import { workspaceOnline } from '../../signals/connection'
-
 function render(component = () => CommandsButton({ tabId: 'current' })) {
   f.cursor = 0
   const result = component()
@@ -74,6 +73,7 @@ function nodes(value: unknown): VNode<any>[] {
   if (Array.isArray(value)) return value.flatMap(nodes)
   if (!value || typeof value !== 'object') return []
   const node = value as VNode<any>
+  if (node.type === Button) return nodes(Button(node.props))
   return [node, ...nodes(node.props?.children)]
 }
 function label(tree: VNode<any>[], name: string) {

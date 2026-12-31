@@ -4,6 +4,7 @@ import type * as vscode from 'vscode'
 import { projectForChat } from '@kamin/bridge-contracts/chat-preview'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { projectForTools } from '@kamin/bridge-client/transcript'
+import { frameOfChat, type OneChat } from './one-chat'
 import { CHAT_ONLY_CHANNELS, CUSTOMIZE_ONLY_CHANNELS, HEAVY_SESSION_CHANNELS, STREAMING_ONLY_CHANNELS } from './view-channels'
 
 /** A webview's panel family. Mirrors the webview-side WebviewRole. */
@@ -27,6 +28,8 @@ export interface ViewOptions {
    *  the messages that are over (the default). False: a browser page of an
    *  older version, until its sync says otherwise. */
   packs?: boolean
+  /** Shows one chat for good, this one (one-chat.ts). */
+  one?: OneChat
 }
 
 interface AttachedView extends ViewOptions {
@@ -35,12 +38,16 @@ interface AttachedView extends ViewOptions {
   loading?: { missed: boolean }
   /** The page takes its events, but another panel covers its chat. */
   chatCovered?: boolean
+  /** В Zen та же страница продолжает получать историю во время показа консоли. */
+  terminal?: string
 }
 
 export class AttachedViews {
   private readonly attached = new Map<vscode.Webview, AttachedView>()
   /** A transcript frame as each role gets it, made once for all its pages. */
   private readonly projected: Partial<Record<WebviewRole, WeakMap<object, HostFrame>>> = {}
+
+  constructor(private readonly isChat: (id: string) => boolean = () => false) {}
 
   attach(view: vscode.Webview, role: WebviewRole, options: ViewOptions = {}): void {
     this.attached.set(view, { ...options, role, ...(options.untilReady ? { loading: { missed: false } } : {}) })
@@ -58,9 +65,9 @@ export class AttachedViews {
     return this.attached.keys()
   }
 
-  /** The pages that show a transcript; `uncovered`: whose chat no other panel of the page covers. */
+  /** The pages that show the active chat; `uncovered`: where no other panel of the page covers it. */
   chats(uncovered = false): vscode.Webview[] {
-    return [...this.attached].filter(([, page]) => page.role === 'chat' && !(uncovered && page.chatCovered)).map(([view]) => view)
+    return [...this.attached].filter(([, page]) => page.role === 'chat' && !page.one && !(uncovered && page.chatCovered)).map(([view]) => view)
   }
 
   coverChat(view: vscode.Webview, covered: boolean): void {
@@ -117,9 +124,45 @@ export class AttachedViews {
     if (page) page.packs = true
   }
 
+  /** Запоздалые команды после перепривязки не должны попасть в другой PTY. */
+  acceptsTerminal(view: vscode.Webview, channel: string, args: unknown[]): boolean {
+    const page = this.attached.get(view)
+    const [id, mark] = args
+    // The old tab must be releasable even after the page has changed chats.
+    if (channel === 'pty-visible')
+      return mark === false || !!(page?.console || page?.shell || (page?.one && page.one.chat() === id))
+    if (!page?.one) return true
+    if (channel === 'pty-drawn' && mark === null) {
+      if (page.terminal === id) page.terminal = undefined
+      return true
+    }
+    if (channel !== 'pty-attach' && channel !== 'pty-input' && channel !== 'pty-resize' && channel !== 'pty-drawn') return true
+    if (typeof id !== 'string' || id !== page.one.chat()) return false
+    if (channel === 'pty-attach') page.terminal = id
+    return channel !== 'pty-drawn' || page.terminal === id
+  }
+
   drawsConsole(view: vscode.Webview): boolean {
     const page = this.attached.get(view)
-    return !!page?.console || !!page?.shell
+    return !!page?.console || !!page?.shell || (!!page?.terminal && page.terminal === page.one?.chat())
+  }
+
+  /** The pages by the one chat they show; undefined: whichever is active. */
+  byChat(views: readonly vscode.Webview[]): Map<string | undefined, vscode.Webview[]> {
+    const groups = new Map<string | undefined, vscode.Webview[]>()
+    for (const view of views) {
+      const one = this.attached.get(view)?.one
+      const id = one ? one.chat() ?? '' : undefined
+      groups.set(id, [...groups.get(id) ?? [], view])
+    }
+    return groups
+  }
+
+  /** What the page gets of the frame; undefined: it is of a chat the page does
+   *  not show. */
+  meant(view: vscode.Webview, frame: HostFrame): HostFrame | undefined {
+    const one = this.attached.get(view)?.one
+    return one ? frameOfChat(frame, one, this.isChat) : frame
   }
 
   /** The frame with what the page's role draws of its transcript records. */

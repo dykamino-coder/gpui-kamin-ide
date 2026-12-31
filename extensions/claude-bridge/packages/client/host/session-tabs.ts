@@ -16,8 +16,14 @@ export interface TabCreation {
   background?: boolean
   workspacePermission?: unknown
   permissionSelection?: unknown
-  /** A restored chat keeps its id, label, creation time and effort. */
-  restored?: { id: string; label: string; createdAt: string; effort?: string | undefined }
+  /** An explicit disconnect survives replacement of the host. */
+  restored?: {
+    id: string
+    label: string
+    createdAt: string
+    effort?: string | undefined
+    manuallyDisconnected?: boolean
+  }
   /** The restored chat's record on this host (its unsent messages are filed there). */
   chatKey?: string | undefined
   /** Caller-minted tab id: a lost or late reply can never target another tab. */

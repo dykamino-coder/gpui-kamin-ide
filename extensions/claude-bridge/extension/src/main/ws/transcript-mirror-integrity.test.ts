@@ -90,3 +90,39 @@ it('a write failure is kept as the mirror state and the cursor stays at the last
   expect(m.status().error).toBeTruthy()
   expect(await m.readCursor()).toBeNull()
 })
+
+it('rows after a hole take the place of the copy, so its end is the end of the chat', async () => {
+  const m = mirror(await dir(), 'conv')
+  await m.append(rows(0, 2), 'h')
+  const far = rows(50, 3, 100, 10_000_000)
+  await m.rewriteInOrder(far, 'h')
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52'])
+  const live = rows(53, 1, 100, 10_000_300)
+  await m.append(live, 'h')
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52', 'u53'])
+  expect((await m.readCursor())?.pos).toBe(10_000_400)
+})
+
+it('a live row behind a hole brings what the host holds, and an older snapshot changes nothing', async () => {
+  const m = mirror(await dir(), 'conv')
+  await m.append(rows(0, 2), 'h')
+  const held = [...rows(0, 2), ...rows(50, 3, 100, 10_000_000)]
+  await m.append(held.slice(-1), 'h', () => held)
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52'])
+  await m.rewriteInOrder(rows(0, 2), 'h')
+  expect(await uuids(m)).toEqual(['u50', 'u51', 'u52'])
+})
+
+it('opens offline on the newest complete run after several gaps, with a matching resume proof', async () => {
+  const d = await dir()
+  const first = mirror(d, 'offline')
+  await first.append(rows(0, 2), 'h')
+  const question = 3_000_000
+  const tail = rows(80, 2, 100, question)
+  const held = [...tail, ...rows(0, 2), ...rows(20, 4, 100, 1_000_000)]
+  await first.append(tail, 'h', () => held)
+  await first.close()
+  const reopened = mirror(d, 'offline')
+  expect(await uuids(reopened)).toEqual(['u80', 'u81'])
+  expect(await reopened.readCursor()).toMatchObject({ pos: question + 200, lastPos: question + 100, lastUuid: 'u81' })
+})

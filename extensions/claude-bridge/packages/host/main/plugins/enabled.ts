@@ -1,20 +1,14 @@
 // Which plugins are installed and on, for every feature that comes from one.
 import fs from 'fs'
+import { catalogRows } from '../ipc/catalog-read'
 import path from 'path'
 import type { PluginCatalog } from './catalog'
 import { readEffectivePluginManifest } from './effective-manifest'
 import { bridgeHome, projectClaudeDir } from '../bridge-home'
-import { installedPluginRows, pluginSwitches, type InstalledRow } from './installed'
+import { installedPluginRows, installFor, pluginSwitches } from './installed'
 import { readPluginJson } from './json-file'
 import { splitPluginId } from './plugin-id'
 import { PluginScan } from './scan'
-
-/** The install a chat in `cwd` uses: this folder's own, else the person's. */
-function installFor(rows: readonly InstalledRow[], cwd: string | undefined): InstalledRow | undefined {
-  const present = rows.filter(row => row.installPath)
-  return present.find(row => cwd && typeof row.projectPath === 'string' && path.relative(cwd, row.projectPath) === '')
-    ?? present.find(row => !row.projectPath && (!row.scope || row.scope === 'user' || row.scope === 'managed'))
-}
 
 /** Where each plugin is, switched off or not. */
 export function installedPluginPaths(workspace?: { cwd?: string }): Map<string, string> {
@@ -105,12 +99,12 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
       }
     }
   }
-  const out: InstalledPlugin[] = []
   const signal = catalog instanceof PluginScan ? catalog.signal : undefined
-  for (const [key, installPath] of installedMap) {
+  const rows = await catalogRows([...installedMap], async ([key, installPath]) => {
     signal?.throwIfAborted()
-    if (enabled.get(key) === false) continue
-    if (!fs.existsSync(installPath)) continue
+    if (enabled.get(key) === false) return
+    if (!await fs.promises.stat(installPath).then(s => s.isDirectory(), () => false)) return
+    signal?.throwIfAborted()
 
     const { name, marketplace } = splitPluginId(key)
     // An explicit settings value wins. Otherwise `defaultEnabled: false`
@@ -119,10 +113,11 @@ export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, 
     if (!enabled.has(key)) {
       const manifest = await readEffectivePluginManifest(installPath, name, marketplace, catalog)
       signal?.throwIfAborted()
-      if (manifest.defaultEnabled === false) continue
+      if (manifest.defaultEnabled === false) return
     }
-    out.push({ name, marketplace, key, installPath })
-  }
+    return { name, marketplace, key, installPath }
+  }, signal ? 1 : 4)
+  const out = rows.filter(row => row !== undefined)
   const explicitlyEnabled = new Set(
     [...enabled].filter(([, value]) => value === true).map(([key]) => key),
   )

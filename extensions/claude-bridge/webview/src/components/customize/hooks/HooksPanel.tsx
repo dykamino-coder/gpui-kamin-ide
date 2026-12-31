@@ -16,7 +16,7 @@ export function HooksPanel(): JSX.Element {
   ]
   return (
     <div style="display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden">
-      <header style="display:flex;gap:12px 20px;flex-wrap:wrap;align-items:center;padding:16px 24px;border-bottom:1px solid var(--bg-surface);flex-shrink:0">
+      <header style="display:flex;gap:12px 20px;flex-wrap:wrap;align-items:center;padding:16px 24px;border-bottom:1px solid var(--line);flex-shrink:0">
         <h2 style="font-size:var(--fs-lg);font-weight:600;color:var(--text-primary);margin:0">Hooks</h2>
         <SectionTabs label="Hook views" tabs={tabs} active={tab} onSelect={(id) => { activeTab.value = id as Tab }} />
       </header>

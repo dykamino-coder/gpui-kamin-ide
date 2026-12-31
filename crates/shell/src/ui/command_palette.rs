@@ -1,162 +1,57 @@
-//! Палитра команд (CommandPalette 1:1): скрим overlay-modal, панель по центру
-//! сверху (top 84, w640, max-h 60vh, bg-mantle). Строка ввода (search + Input +
-//! Esc kbd), список команд (title + category-префикс + id моно справа), футер
-//! «N commands · Enter to run». Enter runs the active row: the first one until
-//! the arrows or the mouse move it.
+//! The command palette: a field, the commands that match it and how many there
+//! are. Enter runs the active row: the first one until the arrows or the mouse
+//! move it.
 
 pub use crate::ui::palette_filter::{CommandItem, palette_gate};
-use crate::ui::palette_row::command_row;
-use crate::ui::picker_frame::{self, Style};
 
-use crate::ui::palette_filter::{MAX_ROWS, PALETTE_TOP, PALETTE_W};
-use gpui::prelude::*;
-use gpui::{AnyElement, Entity, SharedString, div, px};
-use gpui_component::Sizable as _;
-use gpui_component::input::{Input, InputState};
-use gpui_component::scroll::ScrollableElement as _;
-use kamin_metrics as m;
-use kamin_theme::Palette;
-
-use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::icon::{SEARCH, codicon};
+use crate::ui::palette_filter::MAX_ROWS;
+use crate::ui::palette_row::command_row;
+use crate::ui::picker_frame::{self, Picker};
+use crate::ui::popover::menu::Menu;
+use crate::ui::row_reveal::RowReveal;
+use gpui::{AnyElement, Entity};
+use gpui_component::input::InputState;
+use kamin_theme::Palette;
+use smol::channel::Sender;
 
-/// Рендер палитры. `input` — Entity<InputState> (создаётся в root.rs).
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
 pub fn command_palette(
     filtered: &[CommandItem],
     active: usize,
-    reveal: &crate::ui::row_reveal::RowReveal,
-    // Текст запроса — для empty-состояния с кавычками
+    reveal: &RowReveal,
     query: &str,
     input: &Entity<InputState>,
-    viewport_w: f32,
     viewport_h: f32,
-    tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
+    tx: &Sender<ShellEvent>,
+    p: &'static Palette,
 ) -> AnyElement {
-    let tx_close = tx.clone();
-    let accept = filtered
-        .get(active)
+    let accept = (filtered.get(active))
         .map(|c| ShellEvent::RunCommand(c.id.clone()))
         .into_iter()
         .collect();
-
-    let mut list = div()
-        .flex_1()
-        .min_h(px(0.))
-        .flex()
-        .flex_col()
-        .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .overflow_y_scrollbar_with(&reveal.scroll);
-    if filtered.is_empty() {
-        list = list.child(
-            div()
-                .px(px(m::SPACE_4))
-                .py(px(m::SPACE_3))
-                .italic()
-                .text_color(rgba(p.text_muted))
-                // `No commands match "{query}"` (`CommandPalette.tsx:61`) —
-                // ASCII-кавычки и ВСЕГДА, даже при пустом запросе
-                .child(SharedString::from(format!("No commands match \"{query}\""))),
-        );
-    } else {
-        for (i, c) in filtered.iter().take(MAX_ROWS).enumerate() {
-            list = list.child(command_row(c, i, i == active, reveal, tx, p));
-        }
-    }
-
-    picker_frame::keys(
-        picker_frame::backdrop(Style::Modal),
-        tx,
-        ShellEvent::ClosePalette,
+    let menu = Menu::new("palette");
+    let rows = filtered.iter().take(MAX_ROWS).enumerate();
+    let rows = rows.map(|(i, c)| command_row(menu, c, i, i == active, reveal, tx));
+    let none = format!("No commands match \"{query}\"").into();
+    let most = picker_frame::list_height(viewport_h);
+    let s = if filtered.len() == 1 { "" } else { "s" };
+    let count = format!("{} command{s} · Enter to run", filtered.len());
+    Picker {
+        name: "ov-palette",
+        width: picker_frame::WIDTH,
+        close: ShellEvent::ClosePalette,
+        beside: true,
         accept,
-    )
-    .flex()
-    .justify_center()
-    .items_start()
-    .pt(px(PALETTE_TOP))
-    .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-        let _ = tx_close.try_send(ShellEvent::ClosePalette);
-    })
-    .child(
-        picker_frame::panel(Style::Modal, p)
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .id("palette-panel")
-            .h(px(0.6 * viewport_h))
-            .map(|panel| {
-                picker_frame::placement(
-                    [viewport_w, viewport_h],
-                    PALETTE_W,
-                    0.6 * viewport_h,
-                    PALETTE_TOP,
-                )
-                .apply(panel, [0.0; 2])
-            })
-            .child(crate::probe::registry::probe_area("ov-palette"))
-            // input-row
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(m::SPACE_2))
-                    .px(px(m::SPACE_4))
-                    // css: space-3, но gpui-Input несёт собственную высоту
-                    // (~30px против 20px строки оригинала) — компенсируем
-                    // Замер оригинала: ряд 43.7 лог. — фиксируем,
-                    // как в QuickOpen/FiF/symbols (paddings не попадают)
-                    .h(px(44.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(tint(rgba(p.bg_surface), 0.6))
-                    .child(codicon(SEARCH, 16.0).text_color(rgba(p.text_muted)))
-                    .child(
-                        div().flex_1().child(
-                            Input::new(input)
-                                .appearance(false)
-                                // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
-                                // `px 8 / py 2 / h 24` Input ставит до
-                                // `refine_style`, отступы даёт ряд
-                                .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
-                                .px_0()
-                                .py_0()
-                                .h_full(),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .font_family("JetBrains Mono")
-                            .text_size(px(m::FS_XS))
-                            .text_color(rgba(p.text_muted))
-                            .bg(tint(rgba(p.bg_overlay), 0.5))
-                            .px(px(6.0))
-                            .py(px(2.0))
-                            .rounded(px(m::RADIUS_XS))
-                            .child("Esc"),
-                    ),
-            )
-            .child(list)
-            // footer
-            .child(
-                div()
-                    .px(px(m::SPACE_4))
-                    .py(px(m::SPACE_2))
-                    .border_t_1()
-                    .border_color(tint(rgba(p.bg_surface), 0.6))
-                    .text_size(px(m::FS_XS))
-                    .text_color(rgba(p.text_muted))
-                    .child(format!(
-                        "{} command{} · Enter to run",
-                        filtered.len(),
-                        if filtered.len() == 1 { "" } else { "s" }
-                    )),
-            ),
-    )
-    .into_any_element()
+        tx,
+        p,
+    }
+    .around([
+        picker_frame::field(input, p),
+        picker_frame::list(menu, rows.collect(), Some(none), most, reveal),
+        picker_frame::foot(count, p),
+    ])
 }
 
 #[cfg(test)]

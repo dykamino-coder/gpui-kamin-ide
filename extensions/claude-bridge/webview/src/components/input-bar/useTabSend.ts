@@ -6,7 +6,8 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { pendingAttachments as attachSignal } from '../../signals/ui'
 import { hasSubmissionContent } from '@kamin/bridge-submissions'
-import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
+import { attachActiveFile, selectionFor } from '../../signals/file-viewer'
+import { editorContext } from './file-selection'
 import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
 import { showChatEnd } from '../../lib/open-segment'
@@ -22,29 +23,15 @@ export interface TabSendHandle {
 
 export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
   function captureContext(tabId: string): string {
-    const selection = hostEditorSelection.peek() ?? activeSelectionByTab.peek().get(tabId)
+    const selection = selectionFor(tabId)
     // When the auto-attach switch is on, append a single fenced JSON
     // block describing the editor context. The semantics of the
     // `editor-context` tag — what each field means and how the agent
     // should treat it — are documented once in the per-session
     // CLAUDE.md (see BRIDGE_DEFAULT_CLAUDE_MD), so we don't need a
     // per-message header anymore.
-    let fileContext = ''
-    if (attachActiveFile.value) {
-      const sel = selection
-      if (sel) {
-        const payload = {
-          openedFile: sel.path,
-          selectedRange:
-            sel.startLine === sel.endLine
-              ? { line: sel.startLine }
-              : { startLine: sel.startLine, endLine: sel.endLine },
-          textInSelectedRange: sel.text || null,
-        }
-        fileContext = '\n\n```json editor-context\n' + JSON.stringify(payload, null, 2) + '\n```'
-      }
-    }
-    return fileContext
+    if (!attachActiveFile.value || !selection) return ''
+    return '\n\n```json editor-context\n' + editorContext(selection) + '\n```'
   }
 
   function buildMessage(el: HTMLTextAreaElement | null, draft?: WorkspaceDraft, target?: string): string | null {

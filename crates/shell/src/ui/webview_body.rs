@@ -4,8 +4,7 @@ use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, IntoElement, div, px};
 use kamin_theme::Palette;
-/// Гап-обёртка колонки/карты: 4px ТОЛЬКО по горизонтали → 8px между
-/// соседями, 4px у краёв окна (эмуляция `.body { gap: 8px; padding: 0 4px }`).
+/// Гап-обёртка колонки/карты: половина зазора ТОЛЬКО по горизонтали.
 /// Вертикального паддинга у оригинала НЕТ: карты вплотную к титлбару и
 /// статус-бару, шов между стопками закрывает ручка.
 /// min 0 — иначе min-content контента (длинные имена) распирает flex-item
@@ -16,16 +15,28 @@ pub(crate) fn gap_wrap(el: impl IntoElement) -> AnyElement {
         .min_w(px(0.))
         .min_h(px(0.))
         .overflow_hidden()
-        .px(px(4.0))
+        .px(px(kamin_metrics::gap() / 2.0))
         .child(el)
         .into_any_element()
 }
 
-const TOP_GAP: f32 = 8.0;
+/// The corners of what fills a panel under its head.
+pub(crate) fn under_head() -> gpui::Corners<gpui::Pixels> {
+    let round = px(kamin_metrics::panel_body_radius());
+    gpui::Corners {
+        bottom_left: round,
+        bottom_right: round,
+        ..gpui::Corners::default()
+    }
+}
 
-/// Match the loaded panel while it is loading, switching chats or showing an error.
+/// Covers a page that is loading, switching chats or showing an error.
 pub(crate) fn panel_overlay() -> gpui::Div {
-    div().absolute().inset_0().top(px(TOP_GAP))
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .rounded_b(px(kamin_metrics::panel_body_radius()))
 }
 
 pub fn webview_body_dyn(
@@ -33,10 +44,10 @@ pub fn webview_body_dyn(
     alive: bool,
     has_html: bool,
     placeholder: (&'static str, crate::ui::panel_placeholder::SlotIcon),
-    // Ожидание resolve: (секунды, попытка, бюджет исчерпан). None = вью жив.
-    load: Option<(u64, u32, bool)>,
+    // Ожидание resolve: (сколько, попытка, бюджет исчерпан). None = вью жив.
+    load: Option<(std::time::Duration, u32, bool)>,
     tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
     // Вью моста на CEF: страница живёт в кадре, без дырки в фоне и без
     // отдельного окна.
@@ -47,8 +58,7 @@ pub fn webview_body_dyn(
         crate::web::ensure_html_view(&id);
         return gpui::div()
             .size_full()
-            .pt(px(TOP_GAP))
-            .child(crate::web::web_view(sid, kamin_metrics::RADIUS_PANEL_BODY))
+            .child(crate::web::web_view(sid, under_head()))
             // Область под именем вью: по ней стенд находит панель, не гадая по
             // раскладке (`scripts/check_chat_ipc.py`).
             .child(crate::probe::registry::probe_area(sid))
@@ -67,18 +77,18 @@ pub fn webview_body_dyn(
     // Оригинал (`ContributedContainerBody.tsx:87,139`) показывает скелет, пока
     // НЕТ html; случай «alive, но html ещё не пришёл» падал в плейсхолдер
     // ПУСТОГО слота
-    let load = load.or(if has_html { None } else { Some((0, 0, false)) });
-    if let Some((secs, tries, exhausted)) = load {
+    let load = load.or((!has_html).then_some((std::time::Duration::ZERO, 0, false)));
+    if let Some((waited, tries, exhausted)) = load {
         let body = if exhausted {
             crate::ui::webview_skeleton::load_error(&id, tx, p)
         } else {
-            crate::ui::webview_skeleton::skeleton(secs, tries, p)
+            crate::ui::webview_skeleton::skeleton(&id, waited, tries, p)
         };
         return div().relative().size_full().child(body).into_any_element();
     }
     crate::ui::panel_placeholder::panel_placeholder(
         placeholder.0,
-        "Open new tool or drag-n-drop tool from other panels",
+        "Open a tool here, or drag one from another panel.",
         placeholder.1,
         p,
     )

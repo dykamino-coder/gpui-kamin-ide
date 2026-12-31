@@ -1,5 +1,6 @@
 // The Library and Log tabs of the hooks page. Each reads its own data.
 
+import { Button } from '../../ui/Button'
 import { matchDescription } from './hook-display'
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
@@ -116,7 +117,7 @@ export function LibraryHooks(): JSX.Element {
       {loadError && <PanelError message={loadError} kept onRetry={() => { void refreshAll() }} />}
       <div style="display:flex;flex-direction:column;gap:var(--space-3)">
         {templates.map(t => (
-          <div key={t.id} style="background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:6px">
+          <div key={t.id} style="background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:6px">
             <div style="display:flex;align-items:flex-start;gap:var(--space-2);flex-wrap:wrap">
               <div style="flex:1;min-width:0">
                 <div style="font-weight:600;color:var(--text-primary);font-size:var(--fs-md)">{t.title}</div>
@@ -130,14 +131,13 @@ export function LibraryHooks(): JSX.Element {
               <HostChip host={t.recommendedHost ?? 'local'} />
             </div>
             {t.rationale && <div style="font-size:var(--fs-xs);color:var(--text-muted);font-style:italic">— {t.rationale}</div>}
-            <button
-              type="button"
+            <Button variant={installed.has(t.id) ? 'secondary' : 'primary'}
               onClick={() => install(t.id)}
               disabled={installed.has(t.id) || installing !== null} title={installed.has(t.id) ? "Review in the Active tab" : undefined}
-              style={`padding:6px 14px;align-self:flex-start;background:${installed.has(t.id) ? 'var(--bg-surface)' : 'var(--accent-primary)'};color:${installed.has(t.id) ? 'var(--text-secondary)' : 'var(--bg-mantle)'};border:none;border-radius:var(--radius-sm);cursor:${installed.has(t.id) ? 'default' : 'pointer'};font-size:var(--fs-sm);font-weight:600`}
+              style="align-self:flex-start"
             >
               {installed.has(t.id) ? '✓ Installed' : installing === t.id ? 'Installing…' : 'Install'}
-            </button>
+            </Button>
           </div>
         ))}
       </div>
@@ -179,13 +179,12 @@ export function LogPane(): JSX.Element {
   }
   return (
     <div style="flex:1;display:flex;flex-direction:column;min-height:0">
-      <div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--bg-surface);font-size:var(--fs-sm);color:var(--text-muted);flex-shrink:0">
+      <div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);font-size:var(--fs-sm);color:var(--text-muted);flex-shrink:0">
         <span>{entries.length} entries</span>
-        <button type="button" onClick={refresh}
-          style="background:transparent;border:none;color:var(--accent-primary);cursor:pointer;padding:2px 6px"
+        <Button variant="ghost" onClick={refresh}
         ><i class="fas fa-rotate" /> Refresh
-        </button>
-        <button type="button" onClick={async () => {
+        </Button>
+        <Button variant="danger" onClick={async () => {
           const ok = await askToConfirm({ title: 'Clear hook log?', text: 'Erase the entire hook execution log? This cannot be undone.', confirmLabel: 'Clear' })
           if (!ok) return
           try {
@@ -196,10 +195,10 @@ export function LogPane(): JSX.Element {
             showToast({ type: 'error', title: 'Clear failed', message: errorText(error), duration: 5000 })
           }
         }}
-          style="margin-left:auto;background:transparent;border:none;color:var(--accent-red);cursor:pointer;padding:2px 6px"
+        style="margin-left:auto"
         >
           <i class="fas fa-trash" /> Clear
-        </button>
+        </Button>
       </div>
       <div style="flex:1;overflow-y:auto">
         {entries.map(e => <LogRow key={`${e.ts}-${e.hookId}`} entry={e} />)}
@@ -223,7 +222,7 @@ function LogRow({ entry }: { entry: LogEntry }): JSX.Element {
       <span style="color:var(--text-muted)">{new Date(entry.ts).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
       <EventChip event={entry.event} />
       <SourceChip source={entry.source} />
-      <span style={`color:${c};font-weight:700`}>{entry.outcome}</span>
+      <span style={`color:${c};font-weight:600`}>{entry.outcome}</span>
       <span style={`color:${c}`}>exit {entry.exitCode}</span>
       <span style="color:var(--text-secondary);overflow-wrap:anywhere">
         {matchDescription(entry.event, entry.matcher)} · {entry.durationMs}ms

@@ -75,7 +75,10 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
     if (left) for (const name of INPUT) chat.host()?.addEventListener(name, end, { passive: true })
     chat.pin(!left)
     restoring.current = { place, end }
-    place()
+    // Measuring the empty cover forces layout of the whole page during
+    // startup. The first rows run this effect again before paint. A pending
+    // message can already be on screen before it enters the transcript.
+    if (hasEntries || chat.container.current?.querySelectorAll('[data-history-index]').length) place()
     const wait = (): void => {
       frame = requestAnimationFrame(() => {
         frame = 0

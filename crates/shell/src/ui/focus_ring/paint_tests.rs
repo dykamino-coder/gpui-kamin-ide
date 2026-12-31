@@ -22,7 +22,7 @@ impl Render for ClippedSessions {
         let p = kamin_theme::ThemeKind::Dark.palette();
         let mut clip = div().flex().overflow_hidden();
         clip = if self.chips {
-            clip.w(px(381.)).h(px(28.))
+            clip.w(px(381.)).h(px(42.))
         } else {
             clip.flex_col()
                 .w(px(240.))
@@ -37,19 +37,26 @@ impl Render for ClippedSessions {
             let element = if self.chips {
                 crate::ui::tabs::chip::chip(
                     &session,
+                    crate::ui::session_tabs::TabNames::default().title(&session),
                     index == 0,
-                    window,
                     false,
                     false,
                     false,
-                    120.,
-                    70.,
+                    crate::ui::tabs::widths::Space {
+                        width: 120.,
+                        text: 52.,
+                    },
                     &self.tx,
                     p,
                 )
             } else {
                 crate::ui::sessions::row::session_row(
-                    &session, 240., false, None, false, &self.tx, p,
+                    &session,
+                    false,
+                    kamin_metrics::SPACE_2,
+                    None,
+                    &self.tx,
+                    p,
                 )
             };
             clip = clip.child(
@@ -58,7 +65,7 @@ impl Render for ClippedSessions {
                     .flex_shrink_0()
                     .w(px(if self.chips { 127. } else { 240. }))
                     .h(px(if self.chips {
-                        28.
+                        42.
                     } else {
                         kamin_metrics::SIDEBAR_ROW_HEIGHT
                     }))

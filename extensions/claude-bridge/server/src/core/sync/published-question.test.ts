@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
-  const tmp = (process.env.TMPDIR || process.env.TEMP || '/tmp').replace(/[\\/]$/, '')
+  const tmp = process.getBuiltinModule('os').tmpdir()
   process.env.BRIDGE_SYNC_BASE = `${tmp}/bridge-sync-question-${process.pid}-${Date.now()}`
 })
 vi.mock('../auth/tokens', () => ({

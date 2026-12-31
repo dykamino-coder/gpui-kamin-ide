@@ -27,19 +27,15 @@ impl RootView {
         }
     }
 
-    /// `.logoWrap::before` резолвит `var(--accent-primary)` живьём, поэтому
-    /// при смене темы свечение welcome надо перепечь — иначе остаётся акцент
-    /// старой палитры.
-    pub(crate) fn rebake_welcome_glow(&mut self) {
-        self.welcome_glow = crate::ui::radial_bg::bake_glow_edge(
-            220,
-            self.theme.palette().accent_primary,
-            0.26,
-            0.68,
-        );
-        // Радиальный фон тоже зависит от акцентов палитры — без перепечки
-        // после смены темы висели эллипсы прежней (пеклись только в init).
-        self.radial_bg = crate::ui::radial_bg::RadialBg::bake(self.theme.palette());
+    /// What was made of the colours of the theme is made anew.
+    pub(crate) fn theme_changed(&mut self) {
+        self.refresh_backdrop(crate::backdrop::Request::Change);
+    }
+
+    /// The picture for the current choice and brightness; it comes as an event.
+    pub(crate) fn refresh_backdrop(&self, request: crate::backdrop::Request) {
+        let dark = self.theme == kamin_theme::ThemeKind::Dark;
+        crate::backdrop::ask(self.style.look.clone(), dark, request, &self.tx);
     }
 
     /// Показать тул слота, как клик по его плитке.
@@ -51,6 +47,7 @@ impl RootView {
             let id = crate::activity::static_id(id);
             let _ = self.tx.try_send(ShellEvent::ActivityClicked(id));
         } else {
+            self.want_slot(slot);
             // A rail stays on screen while its panel is hidden; choosing a
             // tool there shows the panel with it.
             let patch = crate::layout_visibility::activate_from_rail(
@@ -65,22 +62,56 @@ impl RootView {
     }
 
     /// The list of sessions, in the sidebar or in another slot.
-    pub(crate) fn sessions_body(&self, window: &gpui::Window, p: &Palette) -> AnyElement {
+    pub(crate) fn sessions_body(
+        &self,
+        width: f32,
+        window: &gpui::Window,
+        p: &Palette,
+    ) -> AnyElement {
         sessions_sidebar(
             self.visible_list(),
             &self.expanded_projects,
             self.renaming_session
                 .as_deref()
                 .zip(self.rename_input.as_ref()),
-            self.hover_pill.as_deref(),
             crate::ui::sessions_list::ListView {
                 message: self.list_message(),
                 scroll: &self.sessions_scroll,
+                width,
                 height: window.viewport_size().height.into(),
             },
             &self.tx,
             p,
         )
+    }
+
+    /// The tool of a slot without tabs, under a head with its name. The tools
+    /// that have buttons of their own draw the head themselves.
+    pub(crate) fn headed_tool(
+        &mut self,
+        slot: crate::activity::PanelSlot,
+        p: &'static Palette,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let id = self.activity.state(slot).active.clone()?;
+        let body = self.tool_body(slot, p, window, cx)?;
+        if matches!(id.as_str(), "tree" | "terminal" | "problems" | "extensions") {
+            return Some(body);
+        }
+        let (name, _) = crate::activity::lookup_any(&id).unwrap_or_default();
+        let (head, title) = (crate::ui::pane::head(p), crate::ui::pane::title(name, p));
+        if let Some(page) = crate::activity::page_head(&id) {
+            // Its page does not get what is pressed on the title.
+            let title = title.occlude().into_any_element();
+            let unused = Default::default();
+            let panel = crate::ui::pane::over_page(page, head, title, unused, None, body);
+            return Some(panel);
+        }
+        let head = head.child(title);
+        let body = div().flex_1().min_h(px(0.)).child(body);
+        let panel = div().flex().flex_col().size_full().min_h(px(0.));
+        Some(panel.child(head).child(body).into_any_element())
     }
 
     pub(crate) fn tool_body(
@@ -91,6 +122,8 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let active = self.activity.state(slot).active.clone()?;
+        // The tool has its panel for itself: its head is the head of the panel
+        let alone = !slot.has_tabs();
         let el = match active.as_str() {
             #[cfg(debug_assertions)]
             crate::native_acceptance::LOADERS => crate::ui::debug_loaders::preview(p),
@@ -122,9 +155,12 @@ impl RootView {
                 stack.into_any_element()
             }
             "tree" => self.file_tree_body(slot.as_str(), cx),
-            "terminal" => return self.terminal_tool_body(p, cx),
-            "projects" => self.sessions_body(window, p),
+            "terminal" => return self.terminal_tool_body(alone, p, cx),
+            "projects" => {
+                self.sessions_body(self.sessions_scroll.bounds().size.width.into(), window, p)
+            }
             "extensions" => crate::ui::extensions_panel::extensions_panel(
+                Some(alone),
                 self.cz.extensions.as_ref(),
                 &self.cz.ext_icons,
                 &self.cz.ext_status,
@@ -132,6 +168,7 @@ impl RootView {
                 p,
             ),
             "problems" => crate::ui::problems::problems_panel(
+                alone,
                 &self.diags,
                 self.problems_filter,
                 &self.problems_collapsed,
@@ -142,17 +179,18 @@ impl RootView {
             other => {
                 // Тул без нативного тела — ActivityPlaceholder оригинала
                 // (ToolIcon 36 + «Nothing to show here yet.», без пикера)
-                let Some((label, icon)) = crate::activity::lookup_any(other) else {
+                let Some(tool) = crate::activity::lookup(other) else {
                     // Its extension has not registered yet: the registry drops
                     // unknown tools as soon as it arrives.
                     self.schedule_loader_tick(cx);
-                    return Some(crate::ui::webview_skeleton::skeleton(0, 0, p));
+                    return Some(crate::ui::webview_skeleton::skeleton(
+                        other,
+                        crate::host_link::t0().elapsed(),
+                        0,
+                        p,
+                    ));
                 };
-                let (label, icon) = (
-                    crate::activity::intern(&label),
-                    crate::activity::intern(&icon),
-                );
-                crate::ui::panel_placeholder::activity_placeholder(icon, label, p)
+                crate::ui::panel_placeholder::activity_placeholder(tool.icon, tool.label, p)
             }
         };
         Some(el)

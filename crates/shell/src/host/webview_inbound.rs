@@ -96,6 +96,8 @@ pub(crate) fn forget(owner: &str) {
     wake();
 }
 
+pub(super) use lifecycle::resumed;
+
 pub(crate) fn wake() {
     start_worker();
     let _ = WAKE.0.try_send(());
@@ -193,6 +195,9 @@ pub(crate) fn submit(body: String) -> &'static str {
             "cancelled"
         };
     }
+    if value["__kaminAlive"] == true {
+        return lifecycle::alive(&value);
+    }
     if value["__kaminAcks"].is_array() {
         return super::webview_acks::forward(&value);
     }
@@ -207,8 +212,12 @@ pub(crate) fn submit(body: String) -> &'static str {
         if !crate::web::document_ready(id, incarnation, document) {
             return "cancelled";
         }
+        crate::web::page_head::repeat(id);
         super::webview_journal::replay(&super::webview_owner::key(id), replayed);
         return "ok";
+    }
+    if let Some(status) = super::webview_acks::place(&value) {
+        return status;
     }
     if value["__kaminTransportFailed"] == true {
         return lifecycle::notice(&value);

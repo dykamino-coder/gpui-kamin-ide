@@ -96,15 +96,21 @@ export interface HooksApi {
         matcher?: string
         handler: Record<string, unknown>
         hash: string
+        installation?: string
+        engines?: string[]
       }>
       approvedHashes: string[]
+      /** Put off in this run of the program: no page opens it by itself. */
+      later?: boolean
     }>
   >
+  /** "Not now" to the review of these hooks: for every page, until the next start. */
+  hooksPutOffReview(owner: string, hashes: string[], approved?: string[]): Promise<void>
   /** `seen`: what the review showed. The host refuses to save a review of anything else. */
   hooksSetPluginApproval(
     pluginId: string,
     hashes: string[],
-    seen?: { hooks?: string[]; approved: string[] },
+    seen?: { hooks?: string[]; approved: string[]; program?: boolean },
   ): Promise<{ ok: boolean; error?: string }>
   /** Answers once the last saved review of this owner has reached the server, or failed to. */
   hooksPluginApprovalUpload(pluginId: string): Promise<HookReviewUpload>
@@ -116,6 +122,8 @@ export interface HooksApi {
         matcher?: string
         handler: Record<string, unknown>
         hash: string
+        installation?: string
+        engines?: string[]
       }>
       approvedHashes?: string[]
     }) => void,

@@ -1,49 +1,45 @@
-//! Rails of the right column. They are drawn whether or not their panel is
-//! shown: visibility is the Layout flags (`layout_visibility`), the rail is
-//! how a hidden panel comes back (VS Code activity bar with a closed sidebar).
+//! The strip at the right edge: the tools of both right slots. It is drawn
+//! whether or not their panels are shown: visibility is the Layout flags
+//! (`layout_visibility`), and the strip is how a hidden panel comes back.
 
 use crate::activity::PanelSlot;
 use crate::state::model::RootView;
+use crate::ui::card::{Bar, bar};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
 impl RootView {
-    /// One slot's rail: its pinned tools, the "…" picker and drop target.
-    pub(crate) fn slot_rail(&self, slot: PanelSlot, bottom: bool, p: &Palette) -> AnyElement {
-        crate::ui::rail::rail(
-            slot,
-            self.activity.state(slot),
-            self.tool_drag_over_index(slot),
-            self.tool_dragging_in(slot),
-            p,
-            bottom,
-            &self.tx,
-        )
-    }
-
-    /// Both right rails in one column with no card of their own: used when
-    /// the whole right panel is hidden, and beside the top card when only
-    /// the bottom card is hidden.
-    pub(crate) fn right_rail_stack(&self, p: &Palette) -> AnyElement {
+    pub(crate) fn right_rail(&self, p: &'static Palette) -> AnyElement {
+        let layout = self.layout_on_screen();
+        let half = |slot| {
+            div().flex_1().min_h(px(0.)).child(crate::ui::rail::rail(
+                slot,
+                self.activity.state(slot),
+                self.tool_drag_over_index(slot),
+                self.tool_dragging_in(slot),
+                p,
+                crate::slot_toggle::slot_shown(&layout, slot),
+                &self.tx,
+            ))
+        };
         div()
-            .id("right-rail-stack")
+            .id("right-rail")
+            .debug_selector(|| "right-rail".into())
+            .relative()
             .flex_shrink_0()
-            .w(px(m::ACTIVITY_BAR_WIDTH))
+            // Half of the gap is the margin of the panel beside it
+            .ml(px(m::gap() / 2.0))
+            .w(px(m::RIGHT_RAIL_WIDTH))
             .h_full()
             .flex()
             .flex_col()
-            .child(div().flex_1().min_h(px(0.)).child(self.slot_rail(
-                PanelSlot::RightTop,
-                false,
-                p,
-            )))
-            .child(div().flex_1().min_h(px(0.)).child(self.slot_rail(
-                PanelSlot::RightBottom,
-                true,
-                p,
-            )))
+            .child(bar(p, Bar::Right))
+            .child(crate::ui::activity::tile::strip(PanelSlot::RightTop).ground())
+            .child(half(PanelSlot::RightTop))
+            .child(half(PanelSlot::RightBottom))
+            .child(crate::ui::activity::tile::strip(PanelSlot::RightTop).layer())
             .into_any_element()
     }
 }

@@ -2,6 +2,7 @@
 // time of the last one, newest first. A click shows the uses INSIDE the panel,
 // as in the Agents panel (Back returns to the list); the host sends the records
 // when asked.
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { askHost } from '../../lib/page-shown'
 import { useEffect, useState } from 'preact/hooks'
@@ -12,6 +13,7 @@ import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useBridge } from '../../hooks/useBridge'
 import { EmptyState } from '../ui/EmptyState'
+import styles from './ToolsUsagePanel.module.css'
 
 function lastCallLabel(ts: string): string {
   if (!ts) return ''
@@ -58,18 +60,17 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
   if (selected) {
     return (
       <div style="display:flex;flex-direction:column;flex:1;min-height:0">
-        <div style="display:flex;align-items:center;gap:8px;padding:4px 6px 8px">
-          <button
-            type="button"
+        <div class={styles.head}>
+          <Button
             onClick={() => { setSelected(null) }}
-            style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--bg-surface);border:none;border-radius:14px;cursor:pointer;color:var(--text-secondary);font-size:var(--fs-sm)"
+            class={styles.back}
           >
             <i class="fas fa-arrow-left" aria-hidden="true" /> Tools
-          </button>
-          <span style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:var(--fs-sm)">
+          </Button>
+          <span class={styles.title}>
             <JsonlToolIcon toolName={selected} />
             {selected}
-            <span style="color:var(--text-muted-2);font-weight:400">
+            <span class={styles.time}>
               {scope === 'complete' && calls !== undefined && ` · ${calls} ${calls === 1 ? 'call' : 'calls'} total`}
               {' · Recent entries only'}
             </span>
@@ -77,9 +78,9 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
         </div>
         <div style="flex:1;overflow-y:auto;min-height:0;padding:0 2px">
           {loading
-            ? <div style="color:var(--text-disabled);font-size:var(--fs-xs);padding:12px">Loading…</div>
+            ? <div class={styles.note}>Loading…</div>
             : entries.length === 0
-              ? <div style="color:var(--text-disabled);font-size:var(--fs-xs);padding:12px">No calls of this tool in the loaded window.</div>
+              ? <div class={styles.note}>No calls of this tool in the loaded window.</div>
               : entries.map((entry, i) => <JsonlEntry key={i} entry={entry} />)}
         </div>
       </div>
@@ -97,31 +98,28 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
   const failed = usage.reduce((s, u) => s + u.failed, 0)
   return (
     <div style="display:flex;flex-direction:column;gap:2px">
-      <div style="font-size:var(--fs-xs);color:var(--text-muted-2);padding:2px 6px 6px">
+      <div class={styles.sum}>
         {usage.length} {usage.length === 1 ? 'tool' : 'tools'} · {total} {total === 1 ? 'call' : 'calls'}
         {scope !== 'complete' && (scope === 'loading' ? ' · Loading tool history…' : ' · Loaded window only')}
         {failed > 0 && <span class="tool-usage-failed" style="color:var(--accent-red)"> · {failed} failed</span>}
       </div>
       {usage.map((u) => (
-        <button
+        <Button size="bare"
           key={u.name}
-          type="button"
           title={`Show recent ${u.name} calls`}
           onClick={() => { setSelected(u.name) }}
-          style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:transparent;border:none;border-radius:8px;cursor:pointer;color:var(--text-secondary);font-size:var(--fs-sm);text-align:left;width:100%"
-          onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-surface)' }}
-          onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'transparent' }}
+          class={styles.row}
         >
           <JsonlToolIcon toolName={u.name} />
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{u.name}</span>
-          <span style="font-size:var(--fs-xs);color:var(--text-muted-2);white-space:nowrap">{lastCallLabel(u.lastTs)}</span>
+          <span class={styles.name}>{u.name}</span>
+          <span class={styles.time}>{lastCallLabel(u.lastTs)}</span>
           {u.failed > 0 && (
-            <span class="tool-usage-failed" title={` failed`} style="font-size:var(--fs-xs);color:var(--accent-red);white-space:nowrap">
+            <span class={`tool-usage-failed ${styles.failed}`} title={`${u.failed} failed`}>
               <i class="fas fa-circle-xmark" aria-hidden="true" /> {u.failed}
             </span>
           )}
-          <span style="font-size:var(--fs-xs);color:var(--text-muted-2);background:var(--bg-surface);border-radius:9px;padding:1px 7px;min-width:22px;text-align:center">{u.count}</span>
-        </button>
+          <span class={styles.count}>{u.count}</span>
+        </Button>
       ))}
     </div>
   )

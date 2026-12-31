@@ -2,6 +2,7 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { initializing } from '../../../signals/ui'
 import { PluginHookApprovalModal } from './PluginHookApprovalModal'
 import { showToast } from '../../../signals/toasts'
 
@@ -42,7 +43,9 @@ beforeEach(() => {
     hooksListPendingPluginApprovals: () => new Promise<Approval[]>(resolve => { resolvePending = resolve }),
     hooksSetPluginApproval: save,
     hooksPluginApprovalUpload: uploaded,
+    hooksPutOffReview: async () => {},
   } as unknown as Window['kaminBridge']
+  initializing.value = false
   act(() => { render(<PluginHookApprovalModal />, container) })
 })
 afterEach(() => {
@@ -74,7 +77,8 @@ function tab(shiftKey = false) {
 }
 
 it('focuses mount-time pending approvals as soon as the dialog is committed', async () => {
-  await act(async () => { resolvePending([approval('first')]) })
+  // No time passes: a focus put off to the next frame would come too late.
+  await act(async () => { resolvePending([approval('first')]); await vi.advanceTimersByTimeAsync(0) })
   expect(document.activeElement).toBe(dialog())
 })
 
@@ -85,12 +89,12 @@ it('keeps late composer autofocus and Tab navigation inside the dialog', async (
   composer.focus()
   expect(document.activeElement).toBe(dialog())
   tab()
-  expect(document.activeElement).toBe(container.querySelector('input'))
+  expect(document.activeElement?.textContent).toBe('Select all')
   tab(true)
-  // Allow stays disabled with nothing selected, so Reject all is the last stop.
-  expect(document.activeElement?.textContent?.trim()).toBe('Reject all')
+  // Allow stays disabled with nothing selected, so Not now is the last stop.
+  expect(document.activeElement?.textContent?.trim()).toBe('Not now')
   tab()
-  expect(document.activeElement).toBe(container.querySelector('input'))
+  expect(document.activeElement?.textContent).toBe('Select all')
 })
 
 it('restores the focus from before the FIRST modal after rejecting a two-plugin queue', async () => {
@@ -124,35 +128,26 @@ it('takes a new return target for a later event and restores it on unmount', asy
   expect(off).toHaveBeenCalledOnce()
 })
 
-it('lays a hook out for narrow panels: name and Details share a line, the rest spans the width under them', async () => {
+it('keeps the approval button in place and separates inspecting a command from approving it', async () => {
   await pending([approval('narrow')])
   const row = dialog().querySelector<HTMLElement>('[data-hook-row]')!
-  // Inline styles come back normalised (: b;); compare without the spaces.
-  const style = (el: Element) => (el.getAttribute('style') ?? '').replace(/\s*([:;])\s*/g, '$1')
-  // The name column can shrink to zero and wraps inside it; Details keeps its own column.
-  expect(style(row)).toContain('grid-template-columns:15px minmax(0,1fr) auto')
-  const name = row.querySelector('[data-hook-name]')!
-  const details = Array.from(row.querySelectorAll('button')).find(b => b.textContent === 'Details')!
-  const body = row.querySelector('[data-hook-body]')!
-  expect(name.textContent).toBe('PreToolUse')
-  expect(style(name)).toContain('grid-column:2;grid-row:1')
-  expect(style(name)).toContain('overflow-wrap:anywhere')
-  // jsdom drops this button's inline style (its order:none shorthand), so
-  // check its place in the grid by order: right after the name, before the body.
-  expect(details.parentElement).toBe(row)
-  expect(name.nextElementSibling).toBe(details)
-  expect(details.nextElementSibling).toBe(body)
-  // Hint, matcher and command run under the name across the Details column too.
-  expect(style(body)).toContain('grid-column:2 / -1;grid-row:2')
-  expect(body.textContent).toContain('for Read')
-  expect(body.textContent).toContain('echo synthetic')
-  // Both labels toggle the same checkbox.
   const checkbox = row.querySelector('input')!
-  expect(name.getAttribute('for')).toBe(checkbox.id)
-  expect(body.getAttribute('for')).toBe(checkbox.id)
-  // The answers wrap as one group.
+  const name = row.querySelector<HTMLElement>('[data-hook-name]')!
+  const details = row.querySelector('button')!
+  expect(name.textContent).toBe('Before reading a file')
+  expect(row.querySelector('[data-hook-body]')!.textContent).toContain('echo synthetic')
   const actions = dialog().querySelector('[data-hook-actions]')!
-  expect(Array.from(actions.querySelectorAll('button')).map(b => b.textContent?.trim())).toEqual(['Not now', 'Reject all', 'Allow 0 of 1'])
+  const allow = actions.querySelectorAll('button')[2]!
+  expect(allow.disabled).toBe(true)
+  expect(allow.textContent).toBe('Allow selected')
+  act(() => details.click())
+  expect(details.getAttribute('aria-expanded')).toBe('true')
+  expect(dialog().textContent).toContain('PreToolUse')
+  expect(checkbox.checked).toBe(false)
+  act(() => name.click())
+  expect(checkbox.checked).toBe(true)
+  expect(allow.disabled).toBe(false)
+  expect(allow.textContent).toBe('Allow 1 command')
 })
 
 it('closes once the answer is saved, and says when allowed hooks start working once the server has them', async () => {

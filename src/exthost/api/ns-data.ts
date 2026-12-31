@@ -101,7 +101,7 @@ export function buildLanguages(h: NsHooks, docs: DocumentsApi) {
 
 export function buildEnv(h: NsHooks) {
   return {
-    appName: "KaminIDE", appHost: "desktop", appRoot: "", language: "en",
+    appName: "KaminADE", appHost: "desktop", appRoot: "", language: "en",
     machineId: "kamin-ide-machine", sessionId: "kamin-ide-session", uriScheme: "kamin-ide",
     shell: process.env.SHELL ?? (process.platform === "win32" ? "powershell.exe" : "/bin/bash"),
     uiKind: 1, remoteName: undefined, isTelemetryEnabled: false, isNewAppInstall: false, logLevel: 3,

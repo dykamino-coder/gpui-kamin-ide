@@ -1,4 +1,5 @@
 import type { ConsoleClipboardTerminal } from './types'
+import { domButton } from '../button'
 import { copyText } from '../copy-text'
 import { escapePriority, registerEscapeLayer, retainEscapeRouter } from '../escape-router'
 
@@ -118,8 +119,7 @@ export function configureTerminalClipboard(
       if (!menu.contains(event.target as Node)) close()
     }
     const item = (label: string, icon: string, action: () => void, disabled = false): HTMLButtonElement => {
-      const button = document.createElement('button')
-      button.type = 'button'
+      const button = domButton(document, 'ghost', 'compact')
       button.setAttribute('role', 'menuitem')
       button.disabled = disabled
       const glyph = document.createElement('i')

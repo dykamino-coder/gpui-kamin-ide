@@ -16,6 +16,7 @@ import { renderContentBlocks } from './ContentBlocks'
 import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
 import { EngineIcon } from '../common/EngineIcon'
+import { engineInfo } from '../../signals/agent'
 import { NavigationPanel } from './NavigationPanel'
 import { TurnErrorNotice } from './TurnErrorNotice'
 
@@ -89,7 +90,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // A narrow computed, not the wide `tabs`: every write to that one (a
   // connection that flickers) rendered all bubbles of the chat again.
   const agentColor = getAgentColor(activeSessionTitle.value)
-  const roleColor = entry.localCommand ? 'var(--text-subtext)' : agentColor || 'var(--accent-green)'
+  const roleColor = entry.localCommand ? 'var(--text-subtext)' : agentColor || 'var(--text-secondary)'
   // Propagate the agent accent through a CSS variable so nested `.tool-name`
   // chips match the same pink/red/green hue the session's header uses.
   const cardStyle = `--agent-color:${roleColor}`
@@ -102,7 +103,8 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
       <div class="entry-header assistant-caption">
         <span class="entry-role" style={`color:${roleColor}`}>
           <span class="entry-role-label" data-tooltip={modelName}>
-            <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>
+            <span class="assistant-author-icon"><EngineIcon engine={engine} size={15} /></span>
+            {!entry.localCommand && engine && <span class="assistant-name">{engineInfo(engine).name}</span>}
             {entry.localCommand && <span class="assistant-local-title">{entry.localResponseTitle ?? 'CLI · Local command'}</span>}
           </span>
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
@@ -124,7 +126,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
         {stopNotice && (
           <span
             class="entry-stop-notice"
-            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);letter-spacing:0.3px;border:1px solid ${stopNotice.color};color:${stopNotice.color};background:var(--bg-mantle)`}
+            style={`margin-left:8px;padding:1px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);letter-spacing:0.3px;border:1px solid ${stopNotice.color};color:${stopNotice.color};background:var(--bg-raised)`}
           >
             <i class="fas fa-triangle-exclamation" style="margin-right:4px" />
             {stopNotice.label}

@@ -1,9 +1,14 @@
 import { startupStep } from './session-startup'
-import type { PtySession } from '../types/pty'
+import type { PtySession, SessionConfig } from '../types/pty'
 import { runtimeCounter } from '../utils/runtime-counters'
 
+type Source = Pick<
+  PtySession,
+  'tokenId' | 'conversation' | 'cliConversationId' | 'launchConfig' | 'conversationAliases'
+>
+
 /** All names by which a client can reopen this running conversation. */
-export function sessionConversationIds(session: PtySession): string[] {
+export function sessionConversationIds(session: Source): string[] {
   return [
     session.conversation?.id,
     session.cliConversationId,
@@ -20,6 +25,62 @@ export class ConversationAlreadyOwnedError extends Error {
 
 const pending = new Map<string, Promise<void>>()
 runtimeCounter('sessions.conversationClaims', () => new Set(pending.values()).size)
+
+// A chat keeps its history while changing processes. The old process can
+// already be gone and the new one may still have to close and reopen.
+const handovers = new Map<Source, Promise<void>>()
+
+export function pendingHandover(tokenId: string, ids: readonly string[], config?: SessionConfig) {
+  for (const [source, done] of handovers) {
+    // Switches name the source in replaces. A settings restart carries its
+    // own session's registrations. Only the actual instance can pass.
+    if (source.tokenId !== tokenId || source === config?.replaces || source === config?.carryRegistrations) continue
+    if (sessionConversationIds(source).some((id) => ids.includes(id))) return done
+  }
+}
+
+/** Wait only on the moving chat. A waiter can leave without releasing its owner. */
+export async function waitForHandover(
+  tokenId: string,
+  names: string[],
+  signal?: AbortSignal,
+  config?: SessionConfig,
+): Promise<void> {
+  for (;;) {
+    const done = pendingHandover(tokenId, names, config)
+    if (!done) return
+    await startupStep(signal, 'Waiting for conversation handover', () => done)
+  }
+}
+
+/** Protect logical and native names across stop, delivery, reopen and rollback.
+ * Read them from the source: the first switch gives it a shared name mid-flight. */
+export async function withConversationHandover<T>(source: Source, run: () => Promise<T>): Promise<T> {
+  if (handovers.has(source) || pendingHandover(source.tokenId, sessionConversationIds(source)))
+    throw new Error('This conversation is already changing engines or settings')
+  let release!: () => void
+  handovers.set(
+    source,
+    new Promise<void>((resolve) => {
+      release = resolve
+    }),
+  )
+  try {
+    return await run()
+  } finally {
+    handovers.delete(source)
+    release()
+  }
+}
+
+// Registration copies names before the launch drops its predecessor references.
+export function handedOverAliases(tokenId: string, config: SessionConfig): string[] {
+  for (const source of handovers.keys()) {
+    if (source.tokenId === tokenId && (source === config.replaces || source === config.carryRegistrations))
+      return sessionConversationIds(source)
+  }
+  return []
+}
 
 export function assertConversationAvailable(
   sessions: Iterable<PtySession>,
@@ -40,7 +101,7 @@ export async function withConversationOwner<T>(
   sessions: () => Iterable<PtySession>,
   tokenId: string,
   ids: readonly (string | undefined)[],
-  replaces: Pick<PtySession, 'id'> | undefined,
+  config: SessionConfig = {},
   signal: AbortSignal | undefined,
   start: () => Promise<T>,
 ): Promise<T> {
@@ -48,7 +109,11 @@ export async function withConversationOwner<T>(
   const keys = names.map((id) => `${tokenId}\0${id}`)
   for (;;) {
     signal?.throwIfAborted()
-    assertConversationAvailable(sessions(), tokenId, names, replaces)
+    if (pendingHandover(tokenId, names, config)) {
+      await waitForHandover(tokenId, names, signal, config)
+      continue
+    }
+    assertConversationAvailable(sessions(), tokenId, names, config.replaces)
     const waiting = keys.map((key) => pending.get(key)).filter((p): p is Promise<void> => !!p)
     if (!waiting.length) break
     await startupStep(signal, 'Waiting for conversation owner', () => Promise.all(waiting))

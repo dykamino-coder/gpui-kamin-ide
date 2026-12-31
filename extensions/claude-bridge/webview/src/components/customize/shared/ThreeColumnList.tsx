@@ -1,3 +1,4 @@
+import { TextInput } from '../../ui/Field'
 import type { JSX, ComponentChildren } from 'preact'
 import styles from './ThreeColumnList.module.css'
 
@@ -22,9 +23,8 @@ export function ThreeColumnList({
     <div class={styles.list}>
       <div class={styles.header}>
         <h3>{title}</h3>
-        <input
+        <TextInput
           type="text"
-          class={styles.search}
           placeholder={searchPlaceholder}
           aria-label={searchPlaceholder}
           value={searchValue}

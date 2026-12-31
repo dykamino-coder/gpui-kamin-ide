@@ -6,6 +6,7 @@
 // server's whole text in place of what it draws. The answer and the live output
 // come over one socket in the order the server wrote them, so the answer holds
 // everything sent before it and nothing sent after it.
+import type { ConsoleFrame } from '../session/console-frames.js'
 import { TerminalDrawnRelay } from './terminal-drawn-relay.js'
 
 /** The frame is the whole console: for every view of a new connection, or for those that asked. */
@@ -17,12 +18,15 @@ export class TabConsole {
   private readonly drawnRelay: TerminalDrawnRelay<unknown>
   /** The server of this connection answers `session:console-request`. */
   private replays = false
+  private readonly viewers = new Set<unknown>()
+  private reportsVisibility = false
+  private process: string | undefined
   /** Views the next answer goes to. */
   private asking: Give[] = []
 
   constructor(private readonly port: {
     tabId(): string
-    send(frame: { type: 'session:drawn'; total: number } | { type: 'session:console-request' }): void
+    send(frame: ConsoleFrame): void
     toViews: Give
   }) {
     // The server holds this chat's CLI while its console output is not drawn;
@@ -34,11 +38,32 @@ export class TabConsole {
   opened(): void {
     this.drawnRelay.reset()
     this.replays = false
+    this.reportsVisibility = false
+    this.process = undefined
     this.asking = []
   }
 
-  started(frame: { consoleReplay?: 1 }): void {
-    this.replays = frame.consoleReplay === 1
+  started(frame: { type: string; sessionId: string; consoleReplay?: 1; consoleVisibility?: 1 }): void {
+    if (frame.type !== 'session:restarted') {
+      this.replays = frame.consoleReplay === 1
+      this.reportsVisibility = frame.consoleVisibility === 1
+    }
+    this.process = frame.sessionId
+    if (this.viewers.size) this.report(true)
+  }
+
+  /** Only the first and last reader change the idle policy. A page can keep
+   * parsing a hidden terminal, or see a console before it prints a byte. */
+  show(view: unknown, visible: boolean): void {
+    const seen = this.viewers.size > 0
+    if (visible) this.viewers.add(view)
+    else this.viewers.delete(view)
+    if (seen !== (this.viewers.size > 0)) this.report(!seen)
+  }
+
+  private report(visible: boolean): void {
+    if (this.process && this.reportsVisibility)
+      this.port.send({ type: 'session:console-visible', sessionId: this.process, visible })
   }
 
   /** The view behind `to` lacks the console. The first answer serves every view

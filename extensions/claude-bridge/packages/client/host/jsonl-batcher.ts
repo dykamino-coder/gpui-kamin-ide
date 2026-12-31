@@ -30,7 +30,9 @@ export class JsonlBatcher {
   // cache on demand when the tab is first shown (JsonlViewer's empty-store
   // replay request), so nothing is lost — only the unwatched firehose.
   private muted = false
-  private withheld = false
+  // Count only. The cache already holds the rows. A replay or a subagent
+  // needs the full catch-up, even when it arrived between two live batches.
+  private withheld = 0
   private mainBatch = new EntryQueue()
   // Two distinct timers, and `drainTimer !== null` IS "a drain is in flight" —
   // an explicit `draining` flag drifted out of sync with the timer it described.
@@ -78,17 +80,20 @@ export class JsonlBatcher {
     this.muted = muted
   }
 
-  /** Entries were withheld while muted (since the last call): a view that had
-   *  this tab's transcript is now behind. */
+  get missedMainRows(): number { return this.withheld }
+
   takeWithheld(): boolean {
     const withheld = this.withheld
-    this.withheld = false
-    return withheld
+    this.withheld = 0
+    return withheld > 0
   }
 
-  queueMain(entries: readonly unknown[]): void {
+  queueMain(entries: readonly unknown[], replay = false): void {
     if (entries.length === 0) return
-    if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
+    if (this.muted) {
+      this.withheld = replay ? Infinity : this.withheld + entries.length
+      return
+    }
     // Appending while a drain is in flight is safe AND keeps order: the drain
     // takes from the FRONT, so late arrivals simply ride a later chunk. No new
     // timer while draining — the in-flight drain already picks them up.
@@ -172,7 +177,7 @@ export class JsonlBatcher {
 
   queueSubagent(cacheKey: string, agentName: string, agentId: string | undefined, entries: readonly unknown[]): void {
     if (entries.length === 0) return
-    if (this.muted) { this.withheld = true; return } // background tab: cache-only, no live forwarding
+    if (this.muted) { this.withheld = Infinity; return }
     const slot = this.subagentBatch.get(cacheKey) ?? { agentName, agentId, entries: new EntryQueue() }
     slot.entries.append(entries)
     this.subagentBatch.set(cacheKey, slot)

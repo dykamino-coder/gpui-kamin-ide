@@ -449,6 +449,9 @@ pub struct HighlightThemeStyle {
     pub editor_active_line_number: Option<Hsla>,
     #[serde(rename = "editor.invisible")]
     pub editor_invisible: Option<Hsla>,
+    // KaminIDE patch: the guides have a colour of their own.
+    #[serde(rename = "editor.indent_guide")]
+    pub editor_indent_guide: Option<Hsla>,
     /// Optional background color for the gutter (line-number column).
     /// Falls back to [`Self::editor_background`] when unset.
     #[serde(rename = "editor.gutter.background")]

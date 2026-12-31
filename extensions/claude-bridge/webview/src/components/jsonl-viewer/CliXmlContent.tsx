@@ -1,3 +1,5 @@
+import { plainNotice } from '@kamin/bridge-client/chat-view'
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { extractTag, extractTeammateMessages } from './cli-xml'
@@ -35,7 +37,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
 
   if (!hasContent) {
     const stripped = clean.replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, '').trim()
-    return <div class="entry-text cli-xml-content">{stripped || clean}</div>
+    return <div class="entry-text cli-xml-content">{stripped || plainNotice(clean)}</div>
   }
 
   return (
@@ -46,11 +48,11 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
         // arguments are a block of their own below the name: they can be a
         // paragraph long and do not fit on one line with it.
         <div style="margin-bottom:4px">
-          <span style="color:var(--accent-green);font-family:'Cascadia Code','Fira Code',monospace;font-weight:600;white-space:nowrap;flex-shrink:0">
+          <span style="color:var(--text-primary);font-family:var(--font-mono);font-weight:600;white-space:nowrap;flex-shrink:0">
             {cmdName}
           </span>
           {cmdArgs && (
-            <div style="color:var(--accent-primary);margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5">
+            <div style="color:var(--text-secondary);margin-top:3px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5">
               {cmdArgs}
             </div>
           )}
@@ -84,11 +86,11 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
       {caveat && !cmdName && (
         <div style="font-size:var(--fs-xs);color:var(--text-disabled);font-style:italic;">{caveat}</div>
       )}
-      {memContext && <CollapsibleBlock label="memory-context" content={memContext} color="var(--accent-yellow)" />}
-      {bgInfo && <CollapsibleBlock label="background-info" content={bgInfo} color="var(--accent-teal)" />}
-      {fastMode && <CollapsibleBlock label="fast-mode-info" content={fastMode} color="var(--accent-pink)" />}
-      {envBlock && <CollapsibleBlock label="environment" content={envBlock} color="var(--accent-primary)" />}
-      {envDetails && <CollapsibleBlock label="environment-details" content={envDetails} color="var(--accent-primary)" />}
+      {memContext && <CollapsibleBlock label="memory-context" content={memContext} color="var(--text-secondary)" />}
+      {bgInfo && <CollapsibleBlock label="background-info" content={bgInfo} color="var(--text-secondary)" />}
+      {fastMode && <CollapsibleBlock label="fast-mode-info" content={fastMode} color="var(--text-secondary)" />}
+      {envBlock && <CollapsibleBlock label="environment" content={envBlock} color="var(--text-secondary)" />}
+      {envDetails && <CollapsibleBlock label="environment-details" content={envDetails} color="var(--text-secondary)" />}
       {taskNotif && <TaskNotificationEntry text={`<task-notification>${taskNotif}</task-notification>`} />}
       {userMsg && (
         <div style="font-size:var(--fs-sm);color:var(--text-primary);padding:4px 0;">{userMsg}</div>
@@ -117,8 +119,9 @@ interface TeammateMessageCardProps {
 }
 
 export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessageCardProps): JSX.Element {
-  const accentColor = TEAMMATE_COLORS[color || ''] || 'var(--accent-primary)'
+  const accentColor = TEAMMATE_COLORS[color || ''] || 'var(--text-primary)'
 
+  if (!parsed && /^[\s]*[\[{<]/.test(body)) body = plainNotice(body, 'Teammate update')
   const [whole, setWhole] = useState(false)
 
   const renderBody = (): JSX.Element => {
@@ -128,10 +131,10 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
         <div style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;overflow-wrap:anywhere">
           {long && !whole ? body.slice(0, PEER_PREVIEW).trimEnd() + '…' : body}
           {long && (
-            <button class="service-data-toggle" type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+            <Button size="compact" variant="ghost" class="service-data-toggle" aria-expanded={whole} onClick={() => setWhole(!whole)}>
               <i class={`fas fa-chevron-${whole ? 'up' : 'down'}`} aria-hidden="true" />
               {whole ? 'Show less' : 'Show the whole message'}
-            </button>
+            </Button>
           )}
         </div>
       )
@@ -141,16 +144,16 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
       case 'teammate_terminated':
         return (
           <div style="font-size:var(--fs-xs);color:var(--text-muted);">
-            <i class="fas fa-stop" style="color:var(--accent-yellow);font-size:10px" />{' '}
-            {parsed.message || `${id} terminated`}
+            <i class="fas fa-stop" style="color:var(--accent-yellow);font-size:13px" />{' '}
+            {plainNotice(parsed.message, 'Teammate stopped')}
           </div>
         )
       case 'shutdown_approved':
       case 'shutdown_response': {
-        const from = parsed.from || id
+        const from = plainNotice(parsed.from || id, 'Teammate')
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-green);">
-            <i class="fas fa-circle-check" style="color:var(--accent-green);font-size:10px" />{' '}
+            <i class="fas fa-circle-check" style="color:var(--accent-green);font-size:13px" />{' '}
             <strong>{from}</strong> approved shutdown
           </div>
         )
@@ -158,46 +161,35 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
       case 'shutdown_request':
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-yellow);">
-            <i class="fas fa-triangle-exclamation" style="color:var(--accent-yellow);font-size:10px" />{' '}
-            Shutdown requested{parsed.reason ? ': ' + parsed.reason : ''}
+            <i class="fas fa-triangle-exclamation" style="color:var(--accent-yellow);font-size:13px" />{' '}
+            Shutdown requested{parsed.reason ? ': ' + plainNotice(parsed.reason) : ''}
           </div>
         )
       case 'idle_notification': {
-        const from = parsed.from || id
-        const reason = parsed.idleReason || 'idle'
+        const from = plainNotice(parsed.from || id, 'Teammate')
+        const reason = plainNotice(parsed.idleReason, 'idle')
         return (
-          <div style="font-size:var(--fs-sm);color:var(--accent-teal);">
-            <i class="fas fa-circle" style="color:var(--accent-teal);font-size:8px" />{' '}
+          <div style="font-size:var(--fs-sm);color:var(--text-secondary);">
+            <i class="fas fa-circle" style="color:var(--text-secondary);font-size:11px" />{' '}
             <strong>{from}</strong> — {reason}
             {parsed.summary && (
-              <div style="margin-top:2px;color:var(--text-subtext);font-size:var(--fs-xs)">{String(parsed.summary)}</div>
+              <div style="margin-top:2px;color:var(--text-subtext);font-size:var(--fs-xs)">{plainNotice(parsed.summary)}</div>
             )}
           </div>
         )
       }
-      case 'message':
-        return <div style="font-size:var(--fs-sm);color:var(--text-subtext);">{parsed.message || body}</div>
-      default: {
-        const text = parsed.message || body.substring(0, 200)
-        return (
-          <div style="font-size:var(--fs-sm);color:var(--text-subtext);">
-            <span style="background:var(--bg-surface);padding:1px 6px;border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--text-secondary)">
-              {parsed.type}
-            </span>{' '}
-            {text}
-          </div>
-        )
-      }
+      default:
+        return <div style="font-size:var(--fs-sm);color:var(--text-subtext);">{plainNotice(parsed, 'Teammate update')}</div>
     }
   }
 
   const icon = id === 'system' ? 'fa-gear' : 'fa-user'
   // A subagent started without a name signs with its internal id.
-  const name = /^a[0-9a-f]{16}$/.test(id) ? 'Subagent' : id
+  const name = /^a[0-9a-f]{16}$/.test(id) ? 'Subagent' : plainNotice(id, 'Teammate')
   const nameColor = id === 'system' ? 'var(--text-muted)' : accentColor
 
   return (
-    <div style={`margin:4px 0;padding:6px 8px;background:var(--overlay-soft);border-radius:var(--radius-sm);`}>
+    <div style={`margin:4px 0;padding:6px 8px;background:var(--bg-raised);border-radius:var(--radius-sm);`}>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
         <span style="font-size:12px"><i class={`fas ${icon}`} /></span>
         <span style={`font-size:var(--fs-sm);font-weight:600;color:${nameColor}`}>{name}</span>

@@ -409,6 +409,8 @@ pub struct HighlightThemeStyle {
     pub editor_line_number: Option<gpui::Hsla>,
     pub editor_active_line_number: Option<gpui::Hsla>,
     pub editor_invisible: Option<gpui::Hsla>,
+    // KaminIDE patch: the guides have a colour of their own.
+    pub editor_indent_guide: Option<gpui::Hsla>,
     #[serde(rename = "editor.gutter.background")]
     pub editor_gutter_background: Option<gpui::Hsla>,
     #[serde(flatten)]

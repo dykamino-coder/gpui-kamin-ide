@@ -24,6 +24,7 @@ mod actions;
 mod activity;
 mod assets;
 mod atomic_file;
+mod backdrop;
 mod bounded_cache;
 mod colors;
 #[cfg(windows)]
@@ -47,6 +48,7 @@ mod icon_light;
 mod icon_raster;
 mod icon_theme;
 mod indentation;
+mod interface_size;
 mod job;
 mod layout_store;
 mod layout_visibility;
@@ -105,9 +107,6 @@ fn main() {
     // Общий Job: дети CEF в группе приложения и умирают вместе с ним.
     job::adopt_children();
 
-    // Crash handler сохраняет модуль/адрес в cache/crash.log даже без консоли.
-    kamin_crash::install("main", kamin_crash::AfterReport::SystemDialog);
-
     // DirectComposition сохраняет прозрачность при ресайзе. WM_SIZE +
     // resize_boost чинят разворот; GPUI_DISABLE_DIRECT_COMPOSITION=true → blit.
     // SAFETY: до Application::new, второго потока ещё нет.
@@ -119,6 +118,8 @@ fn main() {
         return;
     }
 
+    // Only the owner can write crash.log in this profile.
+    kamin_crash::install("main", kamin_crash::AfterReport::SystemDialog);
     #[cfg(feature = "probe")]
     probe::host::start();
     #[cfg(not(feature = "probe"))]
@@ -145,28 +146,31 @@ fn main() {
     native_acceptance::startup();
     startup::run(move |cx| {
         startup::configure(cx);
+        startup::on_exit(cx);
         web::diag_held::start();
 
         // Насос CEF: очередь событий и перерисовка по приходу кадра.
         web::start_pump(cx);
 
         cx.spawn(async move |cx| {
+            let mut first = startup::before_the_window(&rx, cx).await.into_iter();
             let (window_bounds, display_id) = cx.update(|cx| window_place::restore(cx));
             let options = WindowOptions {
                 window_bounds: Some(window_bounds),
                 display_id,
                 focus: startup::focus(),
-                // Нативный хедер убит: frameless, титлбар рисуем сами
-                // (ui/titlebar). Заголовок всё равно задаём — им подписаны
-                // строки диспетчера задач и Alt+Tab.
+                // Frameless: титлбар рисуем сами (ui/titlebar), а заголовком
+                // подписаны строки диспетчера задач и Alt+Tab.
                 titlebar: Some(TitlebarOptions {
-                    title: Some("KaminIDE".into()),
+                    title: Some("KaminADE".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(gpui::point(px(9.0), px(9.0))),
                 }),
                 window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
                 ..Default::default()
             };
+            #[cfg(windows)]
+            let reveal = startup::waiting::opens();
             let mut view_slot = None;
             let view_tx = tx.clone();
             cx.open_window(options, |window, cx| {
@@ -196,6 +200,9 @@ fn main() {
                 // Заказы перерисовки на приход кадров CEF адресуем ЭТОМУ вью:
                 // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
                 web::attach_window(view.clone(), window, cx);
+                view.update(cx, |root, cx| {
+                    startup::before_the_first_frame(&mut first, &rx, root, cx);
+                });
                 // Фон окна рисует корневой канвас `RootView`: фон `Root`
                 // перекрывал бы его собственный слой (0.7.1: `Root` — `Styled`,
                 // свой стиль ложится поверх фона темы).
@@ -204,39 +211,17 @@ fn main() {
                 })
             })?;
 
+            #[cfg(windows)]
+            if let Some(first) = reveal {
+                startup::waiting::opened(first, cx);
+            }
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
+                for event in first {
+                    view.update(cx, |root, cx| startup::take(event, root, cx));
+                }
                 while let Ok(event) = rx.recv().await {
-                    view.update(cx, |v, cx| {
-                        // Имя — до `apply`, который забирает событие: в `[why]`
-                        // видно, какое событие хоста заказало кадр окна.
-                        let event_name = crate::web::diag_event_name::name(&event);
-                        let _held = crate::web::diag_held::event(event_name);
-                        let output = matches!(
-                            &event,
-                            crate::host_link::ShellEvent::Term(
-                                crate::events::TermEvent::TermWakeup { .. }
-                            )
-                        );
-                        let needs_frame = v.apply(event, cx);
-                        if needs_frame {
-                            crate::web::diag_why::tick(event_name);
-                        }
-                        // Пропсы компонентов обновляем ЗДЕСЬ, а не в
-                        // рендере: `notify` из фазы отрисовки не помечает
-                        // окно грязным и нового кадра не заказывает
-                        // (`vendor/gpui/src/window.rs:117-127`), то есть
-                        // проверка изменений молча не работала.
-                        if !output {
-                            v.sync_panels(cx);
-                        }
-                        // Холостые события (вывод терминала, доставка
-                        // страницам) кадра не заказывают; остальные — через
-                        // насос, в общем ритме кадров (`frame_rhythm`).
-                        if needs_frame {
-                            crate::web::repaint_requested();
-                        }
-                    });
+                    view.update(cx, |root, cx| startup::take(event, root, cx));
                 }
             }
             Ok::<_, anyhow::Error>(())

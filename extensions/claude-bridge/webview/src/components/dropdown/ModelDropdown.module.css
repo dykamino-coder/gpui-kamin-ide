@@ -1,35 +1,21 @@
 /* Group headings and status lines of the selector menus. */
 .groupLabel {
-  padding: 6px 12px 2px;
-  font-size: var(--fs-10);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 26px;
+  letter-spacing: 0.075em;
   color: var(--text-muted);
-  border-top: 1px solid var(--bg-mantle);
-}
-
-.groupLabel:first-child {
-  border-top: none;
 }
 
 .notice {
-  padding: 4px 12px 8px;
-  font-size: var(--fs-10);
+  padding: 4px 10px 8px;
+  font-size: 12.3px;
   color: var(--text-secondary);
   line-height: 1.4;
 }
 
 /* Inline link to the Bridge dashboard when no engine is signed in. */
-.noticeLink {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: var(--accent-blue);
-  text-decoration: underline;
-  cursor: pointer;
-}
 
 /* First level of the model selector: one row per engine. */
 .engineRow {
@@ -38,17 +24,16 @@
 
 /* The heading above the main-agent row: a clear break from the engines. */
 .settingsLabel {
-  margin-top: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--bg-overlay);
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ring-soft);
 }
 
 /* Once per submenu: what a pick there does to the chat. */
 .submenuNote {
-  padding: 6px 12px;
-  font-size: var(--fs-10);
+  padding: 6px 10px 8px;
+  font-size: 12.3px;
   color: var(--menu-row-desc);
-  border-bottom: 1px solid var(--bg-mantle);
 }
 
 /* The chat's model, on the row of the chat's engine. */
@@ -57,28 +42,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-sm);
+  font-size: 12.8px;
   /* Secondary text of the row: its colour follows the row's state. */
   color: var(--menu-row-secondary);
 }
 
 .chevron {
-  width: 12px;
+  width: 14px;
   text-align: center;
-  font-size: var(--fs-xxs);
+  font-size: 14px;
   color: var(--text-muted);
-}
-
-/* Second level beside the menu (SubmenuPanel places it on screen). */
-/* One width for every submenu: they open on the same side and line up. */
-.submenu {
-  width: min(320px, calc(100vw - 8px));
 }
 
 /* Second level in place, under its row, on a narrow screen. */
 .submenuInline {
   margin-left: 12px;
-  background: var(--bg-primary);
 }
 
 .submenu[hidden],

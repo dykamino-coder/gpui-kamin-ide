@@ -19,39 +19,23 @@ pub(crate) fn add_passive(
     // ВНУТРИ поповера/меню обязан лечь поверх самого поповера (скрин юзера:
     // подсказка кнопки layout-поповера пряталась под его картой).
     if !r.toasts.is_empty() {
-        // Обёртка НЕСЁТ размер (нулевой anchor давал интринсик-сжатие
-        // карт — тосты не кликались).
-        // Якорим ОТ ЛЕВОГО-ВЕРХНЕГО угла по размеру MAIN-вьюпорта:
-        // `bottom/right` резолвятся к вьюпорту overlay-окна, который
-        // после win32-ресайза бывает больше main — стопка уезжала за
-        // пределы окна и не показывалась вовсе.
-        let stack_w = crate::ui::toasts::TOAST_MAX_W;
-        // Слот до верха окна (отступ 8): многострочные тосты стопкой из 3–8
-        // в слот высотой 260 не помещались. Оверлей закрывает страницу в
-        // своих границах (`ui::overlay_cover`), поэтому слот — по высоте самих
-        // тостов, прижатый к низу: пустое место над ними нажатий не ест.
-        let stack_h = (vh - 36.0 - 8.0).max(0.0);
+        // Its place: `ui::toasts::stand`. The box has the width
+        // of a card and is as high as the cards: the free place above them takes
+        // no presses (`ui::overlay_cover`).
+        let at = r.toast_stand.last();
+        let width = crate::ui::toasts::TOAST_MAX_W;
         layer = layer.child(
             div()
                 .absolute()
-                .left(gpui::px((vw - kamin_metrics::SPACE_4 - stack_w).max(8.0)))
-                .bottom(gpui::px(36.0))
-                .max_h(gpui::px(stack_h))
+                .left(gpui::px((vw - at.right - width).max(8.0)))
+                .bottom(gpui::px(at.bottom))
+                .max_h(gpui::px((vh - at.bottom - 8.0).max(0.0)))
+                .w(gpui::px(width))
                 .flex()
                 .flex_col()
                 .justify_end()
-                // `.stack { right: var(--space-4) }`: бокс схлопнут по
-                // контенту и прижат ВПРАВО — узкие карты держатся
-                // правого края, а не левого края слота
+                // A narrow card stands at the right edge.
                 .items_end()
-                // Слот ФИКСИРОВАННОЙ ширины 360: у absolute-бокса без
-                // ширины она схлопывается по контенту и `items_end`
-                // выравнивать нечему — карта оставалась у левого края
-                // (правый зазор 245 вместо 16)
-                .w(gpui::px(stack_w))
-                // БЕЗ .relative(): он перезаписывал position=Absolute
-                // (последний вызов выигрывает) — тосты улетали в
-                // левый-верх потоком
                 .child(crate::ui::toasts::toasts(&r.toasts, &r.toast_timers, tx, p)),
         );
     }
@@ -75,7 +59,7 @@ pub(crate) fn add_passive(
                         crate::ui::sessions_list::project_actions_pill(
                             pid, &name, folder, count, tx, p,
                         ),
-                        crate::ui::sessions_list::project_actions_pill_width(
+                        crate::ui::sessions_list::actions_width(
                             folder.is_some_and(|f| !f.is_empty()),
                         ),
                     )
@@ -85,11 +69,9 @@ pub(crate) fn add_passive(
             r.sessions.as_ref().and_then(|snap| {
                 snap.sessions.iter().find(|s| s.id == hp).map(|s| {
                     // rename + [disconnect у открытой] + delete
-                    let n = if s.open { 3.0 } else { 2.0 };
                     (
                         crate::ui::sessions_list::session_actions_pill(s, tx, p),
-                        // buttons + gaps + padding 3×2 + border 1×2
-                        n * 24.0 + (n - 1.0) * 2.0 + 8.0,
+                        crate::ui::sessions_list::actions_width(s.open),
                     )
                 })
             })

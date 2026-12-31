@@ -1,3 +1,4 @@
+import { Choice } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { usePluginFeedback } from './PluginFeedback'
@@ -26,16 +27,16 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
 
   useEffect(() => { setLocalAutoUpdate(autoUpdate) }, [autoUpdate])
 
-  // Listen for background auto-refresh events — show a subtle spinner on
+  // Listen for background auto-refresh events вЂ” show a subtle spinner on
   // the matching chip so the user sees that refresh actually happened.
   useEffect(() => {
     return bridge.onMarketplaceUpdated((payload) => {
       if (payload.name !== name) return
       setUpdating(false)
-      // Фоновое обновление могло отказать: раньше исход до сюда не доезжал и
-      // чип гасил спиннер молча, будто обновление прошло (INC-2026-0041).
-      // `ok === undefined` — отправитель старого образца, исход неизвестен:
-      // выдавать его за отказ нельзя.
+      // Р¤РѕРЅРѕРІРѕРµ РѕР±РЅРѕРІР»РµРЅРёРµ РјРѕРіР»Рѕ РѕС‚РєР°Р·Р°С‚СЊ: СЂР°РЅСЊС€Рµ РёСЃС…РѕРґ РґРѕ СЃСЋРґР° РЅРµ РґРѕРµР·Р¶Р°Р» Рё
+      // С‡РёРї РіР°СЃРёР» СЃРїРёРЅРЅРµСЂ РјРѕР»С‡Р°, Р±СѓРґС‚Рѕ РѕР±РЅРѕРІР»РµРЅРёРµ РїСЂРѕС€Р»Рѕ (INC-2026-0041).
+      // `ok === undefined` вЂ” РѕС‚РїСЂР°РІРёС‚РµР»СЊ СЃС‚Р°СЂРѕРіРѕ РѕР±СЂР°Р·С†Р°, РёСЃС…РѕРґ РЅРµРёР·РІРµСЃС‚РµРЅ:
+      // РІС‹РґР°РІР°С‚СЊ РµРіРѕ Р·Р° РѕС‚РєР°Р· РЅРµР»СЊР·СЏ.
       if (payload.ok === false) {
         showToast({
           type: 'error',
@@ -53,7 +54,7 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
     try {
       const result = await ownErrors(bridge).updateMarketplace(name)
       if (result.ok) {
-        confirm(`${name} · ${result.changed ? 'Marketplace updated' : 'Already up to date'}`)
+        confirm(`${name} В· ${result.changed ? 'Marketplace updated' : 'Already up to date'}`)
         onRefresh()
       } else {
         showToast({
@@ -74,8 +75,8 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
   }
 
   async function handleToggleAutoUpdate(next: boolean): Promise<void> {
-    // Optimistic — flip locally, then persist. Revert on failure. Wrapped so
-    // an unimplemented channel (null → `null.ok` TypeError) reverts the toggle
+    // Optimistic вЂ” flip locally, then persist. Revert on failure. Wrapped so
+    // an unimplemented channel (null в†’ `null.ok` TypeError) reverts the toggle
     // instead of leaving it lying + throwing an unhandled rejection.
     setLocalAutoUpdate(next)
     try {
@@ -106,19 +107,21 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
   }
 
   return (
-    <div class={`${styles.chip} ${isActive ? styles.active : ''}`}>
-      <button type="button" class={styles.name} aria-pressed={isActive} onClick={onClick}>
-        {name}
-        {updating && <i class="fas fa-sync-alt fa-spin" aria-hidden="true" />}
-      </button>
-      <MarketplaceChipMenu
-        name={name}
-        autoUpdate={localAutoUpdate}
-        onUpdate={handleUpdate}
-        onToggleAutoUpdate={handleToggleAutoUpdate}
-        onSetToken={() => setTokenModalOpen(true)}
-        onRemove={handleRemove}
-      />
+    <>
+      <div class={styles.chip}>
+        <Choice class={styles.name} chosen={isActive} onClick={onClick}>
+          {name}
+          {updating && <i class="fas fa-sync-alt fa-spin" aria-hidden="true" />}
+        </Choice>
+        <MarketplaceChipMenu
+          name={name}
+          autoUpdate={localAutoUpdate}
+          onUpdate={handleUpdate}
+          onToggleAutoUpdate={handleToggleAutoUpdate}
+          onSetToken={() => setTokenModalOpen(true)}
+          onRemove={handleRemove}
+        />
+      </div>
       {tokenModalOpen && (
         <SetTokenModal
           marketplaceName={name}
@@ -126,6 +129,6 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
           onDone={() => onRefresh()}
         />
       )}
-    </div>
+    </>
   )
 }

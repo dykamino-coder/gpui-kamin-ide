@@ -67,7 +67,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       cli.session.pty.write('/auth\r')
       await exited(cli.session)
       const error = observed === false ? home.ANTIGRAVITY_SIGN_IN_REQUIRED : texts.ANTIGRAVITY_SIGN_IN_UNVERIFIED
-      expect(cli.messages).toContainEqual(expect.objectContaining({ type: 'session:error', error }))
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({
+          type: 'session:error',
+          error,
+          engineRefusal: observed === false ? 'sign-in' : 'unavailable',
+        }),
+      )
       expect(JSON.stringify(cli.messages)).not.toContain('accounts.google.com')
       expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
         expect.objectContaining({ trigger }),

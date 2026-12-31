@@ -1,105 +1,85 @@
-/* Theme-neutral tokens shared by all themes (spacing, radius, font scale,
-   line heights, z-index, transitions) plus the `color-mix`-derived
-   semantic tints that auto-adapt when the underlying accent/surface
-   tokens are overridden in `dark-theme.css` / `light-theme.css`.
+@import '@kamin/bridge-ui/design.css';
+@import '@kamin/bridge-ui/controls.css';
 
-   The actual colour palette (--bg-*, --text-*, --accent-*, --shadow-*,
-   alpha-black overlays) lives in the per-theme files — see
-   `dark-theme.css` and `light-theme.css`. The body element gets its
-   `data-theme` attribute set by `applyTheme()` in
-   `theme/apply-theme.ts` based on user preference.
+/* Tokens the themes share, and everything that follows from a theme's colours
+   (dark-theme.css, light-theme.css): only the colours themselves are there. */
 
-   The `:root` block below is the SAFETY FALLBACK used during the brief
-   window before theme application runs (initial paint). It mirrors
-   dark-theme.css. Once `[data-theme="dark"]` or `[data-theme="light"]`
-   is on the <html> element, the per-theme rules win by specificity. */
+/* A gate can follow the OS before the renderer sets the document theme.
+   Recompute the derived colours where the palette changes. */
+:root,
+:root:not([data-theme]) [data-system-light] {
+  /* Surfaces. The page is one sheet with its panel; what stands out of it is a
+     little lighter (raised), and lighter again under the pointer or inside a
+     raised thing (surface). */
+  /* In the program this is the flat colour the window puts its panel in place
+     of; in a browser the page is the sheet. What scrolls over the page takes it
+     too: Chromium keeps a layer for a scroller, and colour in the edges of its
+     letters, only when the scroller has an opaque ground. */
+  --page-ground: var(--kamin-page-ground, var(--bg-primary));
+  --bg-base: var(--bg-primary);
+  --bg-mantle: var(--bg-primary);
+  --bg-surface-hover: color-mix(in srgb, var(--text-primary) 4%, var(--bg-surface));
+  --bg-overlay-hover: color-mix(in srgb, var(--text-primary) 5%, var(--bg-overlay));
+  --bg-tint-red: color-mix(in srgb, var(--accent-red) 11%, var(--bg-primary));
+  --bg-tint-red-soft: color-mix(in srgb, var(--accent-red) 24%, var(--bg-primary));
+  --bg-tint-green: color-mix(in srgb, var(--accent-green) 11%, var(--bg-primary));
+  --bg-tint-green-soft: var(--bg-tint-green);
+  --bg-tint-orange: color-mix(in srgb, var(--accent-orange) 11%, var(--bg-primary));
+  --bg-tint-blue: color-mix(in srgb, var(--accent-blue) 11%, var(--bg-primary));
+  /* The line around a card inside the page. */
+  --ring-soft: color-mix(in srgb, var(--ring) 65%, transparent);
 
-:root {
-  /* ── Default palette (mirrors dark-theme.css) ─────────── */
-  --bg-primary: #313240;
-  --bg-base: #313240;
-  --bg-mantle: #262533;
-  --bg-sidebar: #1d1d28;
-  --bg-surface: #3d3f51;
-  --bg-overlay: #515567;
+  --text-subtext: var(--text-secondary);
+  --text-muted-2: var(--text-muted);
+  --text-muted-light: var(--text-secondary);
 
-  --text-primary: #cfd4e2;
-  --text-subtext: #afb6ca;
-  --text-secondary: #adb3c7;
-  --text-muted: #838aa0;
-  --text-disabled: #60667b;
+  /* An accent under the pointer goes towards the text, a pressed one away. */
+  --accent-blue-soft: color-mix(in srgb, var(--accent-blue) 80%, var(--text-primary));
+  --accent-blue-soft-2: var(--accent-blue-soft);
+  --accent-blue-soft-3: var(--accent-blue-soft);
+  --accent-purple-soft: color-mix(in srgb, var(--accent-purple) 80%, var(--text-primary));
+  --accent-green-soft: color-mix(in srgb, var(--accent-green) 80%, var(--text-primary));
+  --accent-red-dark: color-mix(in srgb, var(--accent-red) 84%, var(--bg-primary));
+  --accent-red-dark-2: var(--accent-red-dark);
+  --accent-red-dark-3: var(--accent-red-dark);
+  --accent-orange-dark: var(--accent-orange);
+  --accent-yellow-dark: var(--accent-yellow);
+  --accent-rosewater: var(--accent-maroon);
 
-  --accent-blue: #89b4fa;
-  --accent-sapphire: #74c7ec;
-  --accent-red: #f38ba8;
-  --accent-maroon: #eba0ac;
-  --accent-green: #a6e3a1;
-  --accent-yellow: #f9e2af;
-  --accent-pink: #f5c2e7;
-  --accent-purple: #cba6f7;
-  --accent-orange: #fab387;
-  --accent-teal: #94e2d5;
-  --accent-rosewater: #f5e0dc;
+  /* The main action of a view is the one filled thing in it. */
 
-  --overlay-modal: rgba(0, 0, 0, 0.5);
-  --overlay-soft: rgba(0, 0, 0, 0.35);
-  --overlay-deep: rgba(0, 0, 0, 0.6);
+  --overlay-modal: rgba(6, 6, 8, 0.42);
+  --overlay-soft: rgba(6, 6, 8, 0.28);
+  --overlay-deep: rgba(6, 6, 8, 0.56);
+  --shadow-lg: var(--shadow-pop);
+  --shadow-card: none;
+  --shadow-modal: var(--shadow-pop);
+  --shadow-tab: var(--shadow-pop);
+  --shadow-toast: var(--shadow-pop);
+  --shadow-dropdown: var(--shadow-pop);
+  --shadow-bar: var(--shadow-pop);
+  --shadow-card-popup: var(--shadow-pop);
 
-  --bg-surface-hover: #3b3b52;
-  --bg-overlay-hover: #3e3e56;
-  --bg-tint-red: #2e1e22;
-  --bg-tint-red-soft: #45283b;
-  --bg-tint-green: #1e2e1e;
-  --bg-tint-green-soft: #1e2e1e;
-  --bg-tint-orange: #2e1e1e;
-  --bg-tint-blue: #1a1a27;
-  --accent-blue-soft: #b4d0fb;
-  --accent-blue-soft-2: #b4befe;
-  --accent-blue-soft-3: #c0d3ff;
-  --accent-purple-soft: #b48bef;
-  --accent-green-soft: #94d899;
-  --accent-red-dark: #e06c8a;
-  --accent-red-dark-2: #e06c88;
-  --accent-red-dark-3: #e87c99;
-  --accent-orange-dark: #f9b36d;
-  --accent-yellow-dark: #8a7a2e;
-  --text-muted-2: #7f849c;
-  --text-muted-light: #acb2d2;
-
-  --accent-action: var(--accent-blue);
-  --accent-action-hover: var(--accent-sapphire);
-  --accent-action-fg: var(--bg-primary);
-
-  --shadow-lg: 0 8px 16px rgba(0, 0, 0, 0.3);
-  --shadow-card: 0 0 6px rgba(0, 0, 0, 0.2);
-  --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.5);
-  --shadow-tab: 0 6px 18px rgba(0, 0, 0, 0.45);
-  --shadow-toast: 0 10px 40px rgba(0, 0, 0, 0.4);
-  --shadow-dropdown: 0 4px 16px rgba(0, 0, 0, 0.5);
-  --shadow-mini: 0 2px 8px rgba(0, 0, 0, 0.3);
-  --shadow-bar: 0 -4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-card-popup: 0 8px 24px rgba(0, 0, 0, 0.5);
-
-  /* xterm fallback — mirrors dark-theme.css */
-  --term-bg: #1d1d28;
-  --term-fg: #cfd4e2;
-  --term-cursor: #f5e0dc;
-  --term-selection: #515567;
-  --term-black: #515567;
-  --term-red: #f38ba8;
-  --term-green: #a6e3a1;
-  --term-yellow: #f9e2af;
-  --term-blue: #89b4fa;
-  --term-magenta: #f5c2e7;
-  --term-cyan: #94e2d5;
-  --term-white: #afb6ca;
-  --term-bright-black: #60667b;
-  --term-bright-white: #adb3c7;
+  /* Consoles. xterm reads the values themselves (terminal-theme.ts), so there is
+     nothing to mix here. */
+  --term-bg: var(--page-ground);
+  --term-fg: var(--editor-fg);
+  --term-cursor: var(--accent-primary);
+  --term-selection: var(--bg-overlay);
+  --term-black: var(--bg-overlay);
+  --term-red: var(--accent-red);
+  --term-green: var(--accent-green);
+  --term-yellow: var(--accent-yellow);
+  --term-blue: var(--accent-blue);
+  --term-magenta: var(--accent-purple);
+  --term-cyan: var(--accent-sapphire);
+  --term-white: var(--text-secondary);
+  --term-bright-black: var(--text-muted);
+  --term-bright-white: var(--text-primary);
 
   /* The outline of a field, and of a button or a row of tabs that has nothing
-     else to show where it is. A mix of the text colour: it stands out on the
-     page of every theme, while --bg-surface and --bg-overlay are surfaces and
-     can be the colour of the page itself (kamin-bridge.css). */
+     else to show where it is: it stands out on every ground, while the surfaces
+     can be the colour of the ground itself. */
   --control-border: color-mix(in srgb, var(--text-primary) 22%, transparent);
 
   /* ── Semantic tints — derived via color-mix so they auto-adapt
@@ -116,23 +96,16 @@
   --tint-blue-border: color-mix(in srgb, var(--accent-blue) 25%, transparent);
   --tint-blue-border-strong: color-mix(in srgb, var(--accent-blue) 50%, transparent);
 
-  /* ── Semantic primary — `--accent-primary` (and family) is the
-        UI's brand-color slot. Dark theme inherits the existing blue
-        accent; light theme overrides it to warm orange so links,
-        focus rings, role labels and other "primary" UI cues feel
-        cohesive with the cream-paper surface. Components reference
-        these aliases instead of `--accent-blue` whenever the colour
-        is semantic-primary, not literal-blue. ───────────────────── */
-  --accent-primary: var(--accent-blue);
-  --accent-primary-soft: var(--accent-blue-soft);
-  --accent-primary-soft-2: var(--accent-blue-soft-2);
-  --accent-primary-soft-3: var(--accent-blue-soft-3);
+  /* `primary` is what links, focus and chosen marks wear. */
+  --accent-primary-soft: color-mix(in srgb, var(--accent-primary) 80%, var(--text-primary));
+  --accent-primary-soft-2: var(--accent-primary-soft);
+  --accent-primary-soft-3: var(--accent-primary-soft);
   --bg-tint-primary: var(--bg-tint-blue);
-  --tint-primary-soft: var(--tint-blue-soft);
-  --tint-primary-medium: var(--tint-blue-medium);
-  --tint-primary-strong: var(--tint-blue-strong);
-  --tint-primary-border: var(--tint-blue-border);
-  --tint-primary-border-strong: var(--tint-blue-border-strong);
+  --tint-primary-soft: color-mix(in srgb, var(--accent-primary) 6%, transparent);
+  --tint-primary-medium: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+  --tint-primary-strong: color-mix(in srgb, var(--accent-primary) 25%, transparent);
+  --tint-primary-border: color-mix(in srgb, var(--accent-primary) 25%, transparent);
+  --tint-primary-border-strong: color-mix(in srgb, var(--accent-primary) 50%, transparent);
   --tint-yellow-soft: color-mix(in srgb, var(--accent-yellow) 8%, transparent);
   --tint-yellow-medium: color-mix(in srgb, var(--accent-yellow) 12%, transparent);
   --tint-yellow-strong: color-mix(in srgb, var(--accent-yellow) 18%, transparent);
@@ -153,42 +126,20 @@
   --tint-surface-medium: color-mix(in srgb, var(--bg-surface) 55%, transparent);
   --tint-overlay-medium: color-mix(in srgb, var(--bg-overlay) 50%, transparent);
   --tint-overlay-strong: color-mix(in srgb, var(--bg-overlay) 80%, transparent);
-  --divider-soft: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --divider-soft: var(--line);
 
-  /* ── Spacing ──────────────────────────────────────────── */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-7: 28px;
-
-  /* ── Border radius — 4-step concentric scale anchored at 16px outer.
-        Rule of thumb: outer = inner + padding (so a 16-radius card with
-        4px padding wraps a 12-radius child cleanly; a 12-card with 4px
-        padding wraps an 8-radius grandchild). ──────────────────────── */
-  --radius-xs: 4px;   /* chips, badges, inline code, micro buttons */
-  --radius-sm: 8px;   /* cards inside cards: code blocks, tables, plugin grid items */
-  --radius-md: 12px;  /* level-1 cards: chat bubbles, button groups, capsule buttons */
-  --radius-lg: 16px;  /* level-0 panels: mainPanel, terminal panel, asst-merge container */
-  --radius-xl: 16px;  /* alias of --radius-lg (kept for legacy callers) */
+  --radius-xl: var(--radius-lg);
 
   /* ── Fonts ────────────────────────────────────────────── */
-  --font-sans: 'Bricolage Grotesque', -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+  --font-sans: 'Geist', system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, monospace;
 
   /* ── Font sizes — the Claude desktop scale, shared with the native shell
         (crates/metrics FS_*): 14 for labels, rows, tabs, menus, buttons and
         message text; 12 for secondary text (badges, timestamps, counters,
-        hints, status). sm is the label size, the same as md. Code keeps its
+        hints, status). sm labels, md titles. Code keeps its
         own 13. Older fine-grained tokens (fs-10, fs-base, fs-15, fs-18,
         fs-2xl, fs-xxs) remain as aliases into the canonical scale. ───── */
-  --fs-xs: 12px;
-  --fs-sm: 14px;
-  --fs-md: 14px;
-  --fs-lg: 16px;
-  --fs-xl: 20px;
   --fs-code: 13px;
   --fs-xxs: var(--fs-xs);
   --fs-10: var(--fs-xs);
@@ -205,11 +156,14 @@
   --lh-relaxed: 1.6;
 
   /* ── Surface layout tokens (chat, composer, sidebar) ──── */
-  --chat-max-width: 800px;
-  --chat-msg-gap: var(--space-3);
-  --chat-pad-x: var(--space-4);
+  --chat-max-width: 740px;
+  /* Above and below each message: two of them between two messages. */
+  --chat-msg-gap: 11px;
+  --chat-fs: 14.5px;
+  --chat-lh: 1.62;
+  --chat-pad-x: var(--space-6);
   /* Left of the feed's text column: the author icon of every assistant message. */
-  --chat-gutter: 24px;
+  --chat-gutter: 38px;
   --chat-pad-y: var(--space-3);
   --composer-radius: var(--radius-lg);
   --composer-min-h: 44px;
@@ -233,6 +187,4 @@
   --z-toast: 99999;
 
   /* ── Transitions ──────────────────────────────────────── */
-  --transition-fast: 150ms ease;
-  --transition-normal: 250ms ease;
 }

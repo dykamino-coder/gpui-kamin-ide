@@ -61,7 +61,7 @@ pub(crate) fn send_without_key(id: &str, ch: char) {
 /// и возьмёт текст (поле `character` он не читает, см. шапку).
 fn send_char(id: &str, ch: char, mods: u32) {
     use cef::sys::cef_key_event_type_t as T;
-    use cef::{ImplBrowserHost, KeyEvent, KeyEventType};
+    use cef::{KeyEvent, KeyEventType};
     let code = ch as u32 as u16;
     let event = KeyEvent {
         size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
@@ -74,7 +74,7 @@ fn send_char(id: &str, ch: char, mods: u32) {
         unmodified_character: code,
         focus_on_editable_field: 0,
     };
-    super::input::on_browser(id, move |host| host.send_key_event(Some(&event)));
+    super::held::key(id, event);
 }
 
 /// Вставить символ композицией: поставить и сразу подтвердить. Диапазон
@@ -82,7 +82,7 @@ fn send_char(id: &str, ch: char, mods: u32) {
 /// byref-параметры и с NULL молча выходит.
 fn commit_composition(id: &str, ch: char) {
     let text = ch.to_string();
-    super::input::on_browser(id, move |host| {
+    super::held::text(id, super::held::Said::Whole(text.clone()), move |host| {
         use cef::ImplBrowserHost;
         let s = cef::CefString::from(text.as_str());
         let none = cef::Range {

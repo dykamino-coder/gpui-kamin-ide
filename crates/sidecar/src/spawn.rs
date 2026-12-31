@@ -101,7 +101,21 @@ pub fn run_once(
         }
     };
 
+    // One shell lifetime can supervise several parents, each with several
+    // children. A cold start must never inherit a retained page's open tabs.
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static EPOCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let run = RUN.get_or_init(|| {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        format!("{}-{at}", std::process::id())
+    });
+    let epoch = EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     command
+        .env("KAMIN_SHELL_RUN", run)
+        .env("KAMIN_PARENT_EPOCH", epoch.to_string())
         .env("KAMIN_HOST_TRANSPORT", "stdio")
         .env("KAMIN_APP_VERSION", config.app_version)
         .arg(format!("--data-dir={}", config.data_dir.display()))
@@ -112,11 +126,19 @@ pub fn run_once(
     if let Some(folder) = &config.open_folder {
         command.arg(format!("--open-folder={}", folder.display()));
     }
-    let mut child = match start_owned(&mut command, crate::job::attach) {
+    let mut child = match start_owned(&mut command, |child| {
+        crate::job::attach(child)?;
+        #[cfg(windows)]
+        if let Some(file) = state.profile {
+            crate::job::hold_profile(child, file)?;
+        }
+        Ok(())
+    }) {
         Ok(child) => child,
         Err(reason) => {
             return Outcome {
                 ready_for: None,
+                clean: false,
                 reason,
             };
         }

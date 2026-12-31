@@ -46,12 +46,15 @@ export function carryAppended(from: Rows, to: Rows, added: ReadonlyMap<string, n
   })
 }
 
-/** `to` is `from` with rows before it; `added` holds the new answers' positions
+/** `to` is `from` with rows inserted at `at`; `added` holds the new answers' positions
  *  as if the rows had been added after it. */
-export function carryPrepended(from: Rows, to: Rows, added: ReadonlyMap<string, number>): void {
+export function carryInserted(from: Rows, to: Rows, added: ReadonlyMap<string, number>, at: number): void {
   handOver(from, to, (index) => {
-    for (const [id, i] of index) index.set(id, i + to.length - from.length)
-    for (const [id, i] of added) index.set(id, i - from.length)
+    const offset = to.length - from.length
+    // The index already holds the last position of every answer. Shift those
+    // positions without opening messages on pages the reader already has.
+    for (const [id, i] of index) if (i >= at) index.set(id, i + offset)
+    for (const [id, i] of added) index.set(id, at + i - from.length)
   })
 }
 

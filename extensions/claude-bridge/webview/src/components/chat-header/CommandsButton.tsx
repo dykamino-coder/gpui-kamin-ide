@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
@@ -7,17 +8,18 @@ import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { useChatPopup } from '../../hooks/useChatPopup'
 
-export function CommandsButton({ tabId, visible = true }: { tabId: string; visible?: boolean }): JSX.Element {
+interface Props {
+  tabId: string
+  onOpen?: () => void
+  returnFocus?: (outside?: boolean) => void
+}
+
+export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Element {
   const bridge = useBridge()
   const root = useRef<HTMLDivElement>(null)
   const popover = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState({
-    top: 0,
-    left: 8,
-    width: 520,
-    maxHeight: 520,
-  })
   const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [runningOpen, setRunningOpen] = useState(true)
@@ -27,9 +29,10 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
   const [serverAvailable, setServerAvailable] = useState(false)
   const close = () => {
     setOpen(false)
-    root.current?.querySelector('button')?.focus()
+    if (returnFocus) returnFocus()
+    else root.current?.querySelector('button')?.focus()
   }
-  useEffect(() => { if (!visible) setOpen(false) }, [visible])
+  useChatPopup(open, popover, 'header')
   useEscapeLayer(open, escapePriority.dialog, close, () => popover.current)
   // It ends with the button: a passive effect would hear the page for some time after.
   useLayoutEffect(() => {
@@ -60,7 +63,7 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
     }
   }, [bridge, tabId])
   // Running tasks show how long they have run: a local clock, no host request.
-  const ticking = visible && open && commands.some(isCommandActive)
+  const ticking = open && commands.some(isCommandActive)
   useEffect(() => {
     if (!ticking) return
     setNow(Date.now())
@@ -71,38 +74,15 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
   }, [ticking])
   useEffect(() => {
     if (!open) return
-    const place = () => {
-      const rect = root.current?.getBoundingClientRect()
-      if (!rect) return
-      const panel = root.current?.closest('.chat-panel')?.getBoundingClientRect()
-      const left = Math.max(8, (panel?.left ?? 0) + 8)
-      const right = Math.min(window.innerWidth - 8, (panel?.right ?? window.innerWidth) - 8)
-      const top = Math.max(8, rect.bottom + 6)
-      const available = Math.max(0, Math.min(window.innerHeight, panel?.bottom ?? window.innerHeight) - top - 8)
-      const width = Math.max(0, Math.min(expanded ? right - left : 520, right - left))
-      setPosition({
-        top,
-        left: Math.max(left, Math.min(rect.right - width, right - width)),
-        width,
-        maxHeight: expanded ? available : Math.min(520, available),
-      })
-    }
-    place()
-    window.addEventListener('resize', place)
-    const observer = new ResizeObserver(place)
-    const panel = root.current?.closest('.chat-panel')
-    if (panel) observer.observe(panel)
     const outside = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node))
+      if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node)) {
         setOpen(false)
+        returnFocus?.(true)
+      }
     }
     document.addEventListener('mousedown', outside)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', place)
-      document.removeEventListener('mousedown', outside)
-    }
-  }, [open, expanded])
+    return () => document.removeEventListener('mousedown', outside)
+  }, [open])
   useEffect(() => {
     if (open) popover.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
   }, [open])
@@ -111,35 +91,31 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
   const completed = commands.filter(command => !isCommandActive(command) && command.status !== 'indeterminate')
   return (
     <div class="commands-control" ref={root}>
-      <button
-        type="button"
-        class="header-btn commands-toggle"
-        data-tooltip="Background tasks"
-        aria-label="Background tasks"
+      <Button
+        class="commands-toggle"
+        headerLabel="Background tasks"
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open) onOpen?.()
+          setOpen(!open)
+        }}
       >
         <i class="fas fa-terminal" aria-hidden="true" />Background tasks
         {running.length > 0 && <span class="commands-badge">{running.length}</span>}
-      </button>
+      </Button>
       {open &&
         createPortal(
           <div
             class={`commands-popover${expanded ? ' commands-expanded' : ''}`}
             ref={popover}
-            style={{
-              ...position,
-              ...(expanded ? { height: position.maxHeight } : {}),
-            }}
             role="dialog"
             aria-label="Background tasks"
           >
             <div class="commands-heading">
               <span>Background tasks</span>
               <div class="commands-toolbar">
-                <button
-                  type="button"
+                <Button size="icon" variant="ghost"
                   class="commands-icon"
                   aria-label="Clear completed tasks"
                   title="Clear completed tasks"
@@ -147,26 +123,24 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                   onClick={() => bridge.commandAction(tabId, 'clear')}
                 >
                   <i class="far fa-trash-can" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button size="icon" variant="ghost"
                   class="commands-icon"
                   aria-label={expanded ? 'Restore popover size' : 'Expand popover'}
                   title={expanded ? 'Restore popover size' : 'Expand popover'}
                   aria-pressed={expanded}
                   onClick={() => setExpanded(!expanded)}
                 >
-                  <i class={`fas fa-${expanded ? 'compress' : 'expand'}`} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
+                  <i class={expanded ? 'fas fa-compress' : 'far fa-square'} aria-hidden="true" />
+                </Button>
+                <Button size="icon" variant="ghost"
                   class="commands-icon"
                   aria-label="Close background tasks"
                   title="Close"
                   onClick={close}
                 >
                   <i class="fas fa-xmark" aria-hidden="true" />
-                </button>
+                </Button>
               </div>
             </div>
             <div class="commands-body">
@@ -176,15 +150,14 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                 </p>
               )}
               <section class="commands-section" aria-label="Running tasks">
-                <button
-                  type="button"
+                <Button size="bare"
                   class="commands-section-toggle"
                   aria-expanded={runningOpen}
                   onClick={() => setRunningOpen(!runningOpen)}
                 >
                   <i class={`fas fa-caret-${runningOpen ? 'down' : 'right'}`} aria-hidden="true" />
                   Running <span>{running.length}</span>
-                </button>
+                </Button>
                 {runningOpen &&
                   (running.length ? (
                     running.map((command) => <CommandCard key={command.id} command={command} tabId={tabId} now={now} />)
@@ -199,15 +172,14 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
                 </section>
               )}
               <section class="commands-section" aria-label="Completed tasks">
-                <button
-                  type="button"
+                <Button size="bare"
                   class="commands-section-toggle"
                   aria-expanded={completedOpen}
                   onClick={() => setCompletedOpen(!completedOpen)}
                 >
                   <i class={`fas fa-caret-${completedOpen ? 'down' : 'right'}`} aria-hidden="true" />
                   Completed <span>{completed.length}</span>
-                </button>
+                </Button>
                 {completedOpen &&
                   (completed.length ? (
                     completed.map((command) => (
@@ -219,7 +191,7 @@ export function CommandsButton({ tabId, visible = true }: { tabId: string; visib
               </section>
             </div>
           </div>,
-          document.body,
+          root.current?.closest('.chat-header') ?? document.body,
         )}
     </div>
   )

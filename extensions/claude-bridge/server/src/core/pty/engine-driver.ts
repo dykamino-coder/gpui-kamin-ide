@@ -7,6 +7,7 @@ import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from '../types/pty'
 import type { ResumeSettings, SettingsChange, SettingsOutcome } from './engine-settings'
+import type { EngineModel, EngineModelCatalog } from './engine-models'
 import type { TerminalInputGrammar } from './terminal-input-screen'
 
 /** Configuration refusal is recoverable without discarding the transport. */
@@ -140,13 +141,13 @@ export interface EngineDriver {
   resumeSettings?(settingsDir: string, nativeId: string): ResumeSettings
   /** Prepares a native session that has no manifest; repairing its format is up to the engine. */
   prepareNativeResume?(settingsDir: string, nativeId: string): Promise<unknown>
-  /** Start the session. The driver must, as both current drivers do:
+  /** Start the session. Each driver must:
    *  - call `host.register(session)` once the session exists (the core then
    *    names its engine, maps it and releases admission); a start that fails
    *    after that is torn down by the core;
    *  - give it a `pty` whose `kill()` stops the engine politely, a second
-   *    `kill('SIGKILL')` hard, and whose exit calls `host.finalizeExit`;
-   *  - emit `session:created` on the event bus;
+   *    `kill('SIGKILL')` hard;
+   *  - call `wireInteractiveLifecycle` once ready to handle exit and publish `session:created`;
    *  - write the native transcript where `nativeTranscriptPath` of its
    *    settings directory and native id points (the segment pump and resume
    *    read it there), and set `attachTranscript` when the config defers it. */
@@ -201,6 +202,8 @@ export interface EngineDriver {
    *  for every driver before the directories go; a driver acts only on a
    *  conversation its own record in `settingsDir` names. */
   forgetNative?(settingsDir: string, nativeId: string): Promise<void>
+  /** Для спящего чата только уже известные лимиты, без запуска движка. */
+  sleepingUsage?(settings: ResumeSettings): import('@kamin/bridge-contracts/session-usage').SessionUsage | undefined
   /** The engine's models for the chat's model selector (ws `engine:models`).
    *  A driver may preview the available list while discovering its default.
    *  Return that same array if unchanged to avoid a duplicate reply. */
@@ -210,34 +213,7 @@ export interface EngineDriver {
   modelCatalog?(): Promise<EngineModelCatalog>
 }
 
-/** One model of an engine's selector list (the shape of the codex list). */
-export interface EngineModel {
-  /** Stable id of the entry (a model family for an engine with effort variants). */
-  id: string
-  /** The model id a pick sends with session:change-model. */
-  model: string
-  displayName: string
-  description: string
-  isDefault: boolean
-  defaultReasoningEffort: string | null
-  reasoningEfforts: string[]
-  capacity?: NativeCapacity
-  /** Font Awesome icon of the entry in the selector; absent: the engine's. */
-  icon?: string
-  /** The model id of each level, for an entry whose levels are variants of its
-   *  id: a pick of another entry keeps the chat's level this way. */
-  efforts?: Record<string, string>
-}
-
-/** ws `engine:models`: the list, or why the engine cannot run here. */
-export interface EngineModelCatalog {
-  models: EngineModel[]
-  /** This server cannot run the engine (not installed, does not start). */
-  unavailable?: string | null
-  /** The engine's account is not signed in: the reason the chat shows. */
-  signedOut?: string | null
-  error?: string
-}
+export type { EngineModel, EngineModelCatalog }
 
 /** Continuing a conversation its engine cannot resume: refused honestly
  *  instead of starting an empty chat under the old id. */

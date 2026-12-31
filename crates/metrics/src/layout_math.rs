@@ -27,7 +27,9 @@ pub fn ratio_from_width(width_px: f32, viewport_w: f32) -> f32 {
 /// 550: 550 участвует только в ratio-математике (side_area), но не ограничивает
 /// драг. `occupied_px` — сумма ширин ОСТАЛЬНЫХ фиксированных панелей.
 pub fn max_growth_width(viewport_w: f32, occupied_px: f32) -> f32 {
-    let chrome = crate::BODY_GUTTER_X * 2.0 + crate::ACTIVITY_BAR_WIDTH;
+    // The right rail is a part of the saved width of the right panel; each of
+    // the three panels beside the centre has a gap.
+    let chrome = crate::LEFT_RAIL_WIDTH + 3.0 * crate::gap();
     (viewport_w - chrome - occupied_px - crate::PANEL_MIN_SIZE)
         .max(crate::PANEL_MIN_SIZE)
         .round()
@@ -56,11 +58,11 @@ mod tests {
     fn growth_limit_is_centre_min_not_chat_min() {
         // vw 1400, заняты sidebar 256 + right 348 → центру остаётся 100
         let max_file = max_growth_width(1400.0, 256.0 + 348.0);
-        assert_eq!(max_file, 1400.0 - 56.0 - 604.0 - 100.0); // 640
+        assert_eq!(max_file, 1400.0 - 90.0 - 604.0 - 100.0); // 606
         // Ключ: предел НЕ равен старому «vw − CHAT_MIN 550»
         assert!(max_file > 1400.0 - 550.0 - 604.0);
         // Центр реально может ужаться до 100: панель + остальные + chrome
-        let centre = 1400.0 - 56.0 - 604.0 - max_file;
+        let centre = 1400.0 - 90.0 - 604.0 - max_file;
         assert_eq!(centre, crate::PANEL_MIN_SIZE);
     }
 

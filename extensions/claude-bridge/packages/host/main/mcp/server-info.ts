@@ -1,6 +1,7 @@
 // A connector as the page shows it.
 import type { ExternalMcpServerInfo } from '../../shared/types'
 import type { LazyTools } from './lazy-tools'
+import { serverIcon } from '../catalog-icons/registry'
 import { startReport } from './start-report'
 import type { McpServerState } from './transports/context'
 
@@ -24,6 +25,7 @@ function serverTools(s: McpServerState, cached: Cached): Pick<ExternalMcpServerI
 export function serverInfo(s: McpServerState, cached: Cached): ExternalMcpServerInfo {
   return {
     ...s.config,
+    iconKey: serverIcon(s),
     status: s.status,
     ...serverTools(s, cached),
     resources: s.resources,

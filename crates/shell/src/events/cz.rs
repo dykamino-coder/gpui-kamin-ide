@@ -58,20 +58,8 @@ pub enum CzEvent {
     DiagSet(Value),
     /// Contributed explorer/context пункты (из registry:snapshot).
     ExplorerMenuItems(Vec<crate::ui::file_menu::ContribMenuItem>),
-    /// Contributed темы из registry: (id, label, path, dark_ui).
-    ThemesList(Vec<(String, String, String, bool)>),
-    /// Применить contributed-тему: (id, путь к JSON, dark_ui).
-    SetContributedTheme(String, String, bool),
-    /// Хост прочитал тему: (id, dark_ui, собранная тема либо причина отказа).
-    ThemeRead(String, bool, Result<Value, String>),
     /// Contributed keybindings: (key, command, when) из registry.
     KeybindingsList(Vec<(String, String, String)>),
-    /// Contributed iconThemes из registry: (id, label, path).
-    IconThemesList(Vec<(String, String, String)>),
-    /// Выбор icon-темы: None = builtin Catppuccin.
-    SetIconTheme(Option<(String, String)>),
-    /// Тема загружена и распарсена (id) — активировать.
-    IconThemeLoaded(String, Box<crate::icon_theme::IconTheme>),
     /// Апдейтер: найдено обновление (version, url инсталлера).
     UpdateAvailable(crate::updater::UpdateInfo),
     /// Extensions-панель: открыть пикер VSIX для установки.

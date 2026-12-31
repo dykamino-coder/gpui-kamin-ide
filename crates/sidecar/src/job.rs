@@ -13,7 +13,7 @@ mod imp {
     use windows::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
+        SetInformationJobObject, TerminateJobObject,
     };
     use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
 
@@ -48,6 +48,39 @@ mod imp {
             *slot = Some(job.0 as isize);
             Ok(job)
         }
+    }
+
+    /// Ends every process of the job.
+    pub fn end() {
+        let slot = JOB
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(raw) = *slot {
+            // SAFETY: the job is never closed once kept.
+            let _ = unsafe { TerminateJobObject(HANDLE(raw as *mut _), 1) };
+        }
+    }
+
+    /// Job teardown and process handle cleanup can overlap. Keep the
+    /// deny-write share alive even if the shell dies before the host.
+    pub fn hold_profile(child: &std::process::Child, file: &std::fs::File) -> Result<(), String> {
+        use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle};
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let mut remote = HANDLE::default();
+        // SAFETY: both borrowed handles are live. The duplicate belongs to
+        // the suspended child, is not inheritable and closes at its exit.
+        unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                HANDLE(file.as_raw_handle()),
+                HANDLE(child.as_raw_handle()),
+                &mut remote,
+                0,
+                false,
+                DUPLICATE_SAME_ACCESS,
+            )
+        }
+        .map_err(|e| format!("cannot hold the host profile: {e}"))
     }
 
     pub fn attach(child: &std::process::Child) -> Result<(), String> {
@@ -92,7 +125,10 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{attach, resume};
+pub use imp::{attach, end, hold_profile, resume};
+
+#[cfg(not(windows))]
+pub fn end() {}
 
 #[cfg(not(windows))]
 pub fn attach(_child: &std::process::Child) -> Result<(), String> {

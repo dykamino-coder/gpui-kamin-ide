@@ -82,7 +82,7 @@ test('a compaction stream shows the Compacting indicator and no answer in IDE ch
     ['browser-shell', web, async frame => { for (const view of views) await view.postMessage(frame) }],
   ]
   for (const [name, page, push] of pages) {
-    await page.getByText('Earlier answer stays visible.').waitFor()
+    await page.locator('.chat-panel').getByText('Earlier answer stays visible.').waitFor()
     const bubbles = await page.locator('.jsonl-entry-assistant').count()
     await push({ kind: 'event', channel: 'streaming-entry', args: [tab.id, marker(true)] })
     const indicator = page.getByRole('status').filter({ hasText: 'Compacting conversation…' })

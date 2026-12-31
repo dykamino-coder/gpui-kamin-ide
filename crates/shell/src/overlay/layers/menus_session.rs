@@ -8,15 +8,10 @@ use crate::ui::overlay_cover::OverlayLayer;
 pub(crate) fn add_menus_session(
     mut layer: OverlayLayer,
     r: &RootView,
-    p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
-    vw: f32,
-    vh: f32,
 ) -> OverlayLayer {
     if let Some((nx, ny)) = r.new_session_menu {
-        layer = layer.child(crate::ui::new_session_menu::new_session_menu(
-            nx, ny, vw, vh, tx, p,
-        ));
+        layer = layer.child(crate::ui::new_session_menu::new_session_menu(nx, ny, tx));
     }
 
     if let Some((ox, oy)) = r.tabs_overflow_open {
@@ -35,7 +30,14 @@ pub(crate) fn add_menus_session(
             })
             .unwrap_or_default();
         layer = layer.child(crate::ui::session_tabs::tabs_overflow_menu(
-            &items, ox, oy, vw, vh, tx, p,
+            &items,
+            &r.sessions
+                .as_ref()
+                .map(crate::ui::session_tabs::TabNames::new)
+                .unwrap_or_default(),
+            ox,
+            oy,
+            tx,
         ));
     }
     layer

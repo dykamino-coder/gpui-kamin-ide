@@ -2,6 +2,7 @@ import { sessionClosing } from '../hooks/session-end'
 import { debugLog } from '../logging'
 import { interruptClaudeTurn } from './claude-turn'
 import { replayConsole } from './console-replay'
+import { interruptedTurn } from './restart-notice'
 import { leaveWork } from './session-absence'
 import { cancelPreparation } from './submission-expansion'
 import { cancelEndedSessionTasks } from './mcp-tasks'
@@ -29,9 +30,16 @@ export async function handleSessionEnd(ctx: SocketContext, msg: SocketMessage<'s
       debugLog('closed app: the end of its chat was not recorded', { error: (error as Error).message }),
     )
   }
+  // Состояние хода известно до передачи очереди, последняя запись — после остановки CLI.
+  const record = ending && !msg.leaving ? interruptedTurn(ending, 'chat_closed') : undefined
   const transferable = ending && !msg.leaving ? (sessionCliControl(ending)?.handoff() ?? []) : []
   ctx.retireBinding(msg.leaving ? 'app_closed' : 'explicit_end')
   void done.then(() => {
+    try {
+      record?.()
+    } catch (error) {
+      debugLog('closed chat: the end of its turn was not recorded', { error: String(error) })
+    }
     if (msg.handoff && ending)
       sendToClient(ctx.ws, {
         type: 'session:handoff',

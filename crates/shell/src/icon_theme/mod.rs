@@ -10,7 +10,10 @@ pub mod lang;
 pub mod maps;
 pub mod resolve;
 
-pub use crate::icon_theme::img::{file_img, folder_img, set_active};
+pub(crate) use crate::icon_theme::img::{
+    CATPPUCCIN, Icons, OUTLINE, SAMPLE, own_packs, path_img, sample_imgs, set_active,
+};
+pub use crate::icon_theme::img::{file_img, folder_img};
 pub use crate::icon_theme::maps::IconMaps;
 
 use std::collections::HashMap;

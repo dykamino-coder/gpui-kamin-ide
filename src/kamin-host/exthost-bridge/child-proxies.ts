@@ -5,6 +5,7 @@
 // the files of the project, sessions, the renderer link) cross the fork boundary as RPC.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { SessionsHost, StorageHost, WatchEvent, WorkspaceHost } from "../../exthost/host-services.js"
+import { trackWrite } from "../confirm-writes.js"
 import * as config from "../services/config.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
@@ -93,6 +94,9 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
 /** Identical to the in-process storage host: the storage service is a child
  *  singleton (it has its own fs); only secret seal/unseal relays to the renderer. */
 export function buildStorageHost(requestRenderer: SecretRelay): StorageHost {
+  // Only the latest seal for an extension/key may publish. Superseded
+  // requests must also stop holding up the child's final storage drain.
+  const pending = new Map<string, () => void>()
   return {
     globalGet: (extId, key) => storage.globalGet(extId, key),
     globalUpdate: (extId, key, value) => { storage.globalUpdate(extId, key, value) },
@@ -104,8 +108,27 @@ export function buildStorageHost(requestRenderer: SecretRelay): StorageHost {
       const stored = storage.secretGet(extId, key)
       return stored === undefined ? undefined : await unsealSecret(requestRenderer, stored)
     },
-    secretSet: async (extId, key, value) => { storage.secretSet(extId, key, await sealSecret(requestRenderer, value)) },
-    secretDelete: (extId, key) => { storage.secretDelete(extId, key) },
+    secretSet: (extId, key, value) => trackWrite(async () => {
+      const id = JSON.stringify([extId, key])
+      pending.get(id)?.()
+      let cancel!: () => void
+      const replaced = new Promise<void>(resolve => { cancel = resolve })
+      pending.set(id, cancel)
+      try {
+        const sealed = await Promise.race([sealSecret(requestRenderer, value), replaced])
+        // A replacement can arrive after the relay won the race but before
+        // this continuation runs, or from a synchronous change listener.
+        if (pending.get(id) === cancel && sealed !== undefined) storage.secretSet(extId, key, sealed)
+      } finally {
+        if (pending.get(id) === cancel) pending.delete(id)
+      }
+    }),
+    secretDelete: (extId, key) => {
+      const id = JSON.stringify([extId, key])
+      pending.get(id)?.()
+      pending.delete(id)
+      storage.secretDelete(extId, key)
+    },
     secretKeys: (extId) => storage.secretKeys(extId),
     onSecretChange: (extId, fn) => storage.onSecretChange(extId, fn),
     globalStorageDir: (extId) => storage.globalStorageDir(extId),
@@ -120,6 +143,8 @@ export function buildStorageHost(requestRenderer: SecretRelay): StorageHost {
 export function buildSessionsHost(deps: ChildDeps): SessionsHost {
   const { call } = deps
   return {
+    getEditorSelection: editors.getSessionEditor,
+    onEditorSelectionChange: editors.onSessionEditorChange,
     list: () => deps.sessions.snapshot(),
     getActive: () => deps.sessions.active(),
     onChange: (fn) => deps.sessions.onChange(fn),

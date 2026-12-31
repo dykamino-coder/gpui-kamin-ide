@@ -23,7 +23,7 @@ pub(crate) struct FrameCtx {
 impl RootView {
     pub(crate) fn frame_ctx(&mut self, window: &mut Window, cx: &mut Context<Self>) -> FrameCtx {
         self.keep_one_popover();
-        let p = self.theme.palette();
+        let p = self.theme.on_panel();
         // `:focus-within` у поля поиска логов — панели окна не видят
         let log_filter_focused =
             self.cz.log_filter_input.as_ref().is_some_and(|inp| {
@@ -34,6 +34,7 @@ impl RootView {
             self.cz.design_input.as_ref().is_some_and(|inp| {
                 gpui::Focusable::focus_handle(inp.read(cx), cx).is_focused(window)
             });
+        self.prepare_pages(window, cx);
         self.frame_focus(window, cx);
         self.frame_overlay();
         self.frame_webviews();

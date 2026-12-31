@@ -15,10 +15,14 @@ pub struct ActivitySlot {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LayoutSnapshot {
+    /// The look whose proportions the sizes of the panels follow; none in a
+    /// layout saved before the look had a number.
+    #[serde(default = "no_look")]
+    pub look: u32,
     pub sidebar_visible: bool,
     pub sidebar_width_px: f64,
     /// Viewport in logical pixels at the last explicit panel resize.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Write null too: a shallow save must clear a retired reference width.
     pub panel_viewport_width_px: Option<f64>,
     pub file_panel_visible: bool,
     /// The file block, the top card of its column. Like the right top card, it
@@ -50,6 +54,39 @@ pub struct LayoutSnapshot {
     pub activity_main_bottom: ActivitySlot,
 }
 
+/// The present look.
+const LOOK: u32 = 1;
+
+fn no_look() -> u32 {
+    0
+}
+
+impl LayoutSnapshot {
+    /// Before look 1 the four factory sizes were different. There is no
+    /// marker for a drag, so only an exact old default follows the new one.
+    pub fn in_this_look(mut self) -> Self {
+        if self.look >= LOOK {
+            return self;
+        }
+        let fresh = Self::default();
+        if self.sidebar_width_px == 241.0 {
+            self.sidebar_width_px = fresh.sidebar_width_px;
+        }
+        if self.right_panel_width_px == 415.0 {
+            self.right_panel_width_px = fresh.right_panel_width_px;
+        }
+        if self.file_panel_width_ratio == 0.478 {
+            self.file_panel_width_ratio = fresh.file_panel_width_ratio;
+        }
+        if self.file_panel_bottom_height_ratio == 0.449 {
+            self.file_panel_bottom_height_ratio = fresh.file_panel_bottom_height_ratio;
+        }
+        self.panel_viewport_width_px = None;
+        self.look = LOOK;
+        self
+    }
+}
+
 impl Default for LayoutSnapshot {
     fn default() -> Self {
         // DEFAULT_LAYOUT_SNAPSHOT — ДОСЛОВНО из src/config/default-layout.ts
@@ -61,18 +98,19 @@ impl Default for LayoutSnapshot {
             }
         }
         Self {
+            look: LOOK,
             sidebar_visible: true,
-            sidebar_width_px: 241.0,
+            sidebar_width_px: 290.0,
             panel_viewport_width_px: None,
             file_panel_visible: true,
             file_panel_top_visible: true,
             file_panel_mode: "files".into(),
-            file_panel_width_ratio: 0.478,
+            file_panel_width_ratio: 0.438,
             file_panel_bottom_visible: true,
-            file_panel_bottom_height_ratio: 0.449,
+            file_panel_bottom_height_ratio: 0.332,
             right_panel_visible: true,
             right_panel_top_visible: true,
-            right_panel_width_px: 415.0,
+            right_panel_width_px: 308.0,
             right_panel_bottom_visible: true,
             main_visible: true,
             main_bottom_visible: false,
@@ -150,6 +188,39 @@ mod tests {
         assert!(!hidden.right_panel_top_visible);
         let out = serde_json::to_value(&hidden).unwrap();
         assert_eq!(out.get("rightPanelTopVisible"), Some(&json!(false)));
+    }
+
+    #[test]
+    fn a_layout_of_an_earlier_look_takes_the_new_sizes_once() {
+        let saved = json!({"rightPanelWidthPx": 415, "sidebarWidthPx": 219,
+            "panelViewportWidthPx": 1600.0, "rightPanelBottomVisible": false});
+        let old: LayoutSnapshot = serde_json::from_value(saved).unwrap();
+        let mut new = old.in_this_look();
+        let fresh = LayoutSnapshot::default();
+        assert_eq!(new.right_panel_width_px, fresh.right_panel_width_px);
+        assert_eq!(new.sidebar_width_px, 219.0);
+        assert!(new.panel_viewport_width_px.is_none() && !new.right_panel_bottom_visible);
+        // From then on the sizes are the person's.
+        new.right_panel_width_px = 500.0;
+        let read: LayoutSnapshot =
+            serde_json::from_value(serde_json::to_value(&new).unwrap()).unwrap();
+        assert_eq!(read.in_this_look().right_panel_width_px, 500.0);
+    }
+
+    #[test]
+    fn only_old_defaults_follow_the_new_look() {
+        let old: LayoutSnapshot = serde_json::from_value(json!({
+            "sidebarWidthPx": 241, "rightPanelWidthPx": 415,
+            "filePanelWidthRatio": 0.478, "filePanelBottomHeightRatio": 0.449
+        }))
+        .unwrap();
+        assert_eq!(old.in_this_look(), LayoutSnapshot::default());
+        let picked = LayoutSnapshot {
+            sidebar_width_px: 241.0,
+            panel_viewport_width_px: Some(1600.0),
+            ..LayoutSnapshot::default()
+        };
+        assert_eq!(picked.clone().in_this_look(), picked);
     }
 
     #[test]

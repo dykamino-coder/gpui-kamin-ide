@@ -169,10 +169,8 @@ pub(crate) async fn flush_before(deadline: Instant, pause: &impl AsyncFn(Duratio
 }
 
 /// Для probe и завершающего сброса после остановки цикла GPUI.
-pub(crate) fn flush_now() {
-    if let Some(rx) = request_flush() {
-        let _ = rx.recv_timeout(Duration::from_millis(1500));
-    }
+pub(crate) fn flush_now() -> bool {
+    request_flush().is_none_or(|rx| rx.recv_timeout(Duration::from_millis(1500)) == Ok(true))
 }
 
 fn write_merged(path: &Path, patch: &Value) -> io::Result<()> {

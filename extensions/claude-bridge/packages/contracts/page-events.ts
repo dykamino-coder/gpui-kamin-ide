@@ -14,6 +14,7 @@ export const EVENT = {
   onTabClosed: 'tab:closed',
   onTabSwitched: 'tab:switched',
   onTabListChanged: 'tab:list-changed',
+  onOnePage: 'page:one',
   onLogEntry: 'logs:entry',
   onLogsCleared: 'logs:cleared',
   onConnectionStateChange: 'connection-state-changed',
@@ -29,6 +30,7 @@ export const EVENT = {
   onBoundaries: 'jsonl:boundaries-result',
   onSegmentPage: 'jsonl:segment-page',
   onJsonlStatus: 'jsonl-status',
+  onRowsMissed: 'jsonl-missed',
   onJsonlDownloadProgress: 'jsonl:download-progress',
   onJsonlDownloadAllProgress: 'jsonl:download-all-progress',
   onJsonlSubagentEntries: 'jsonl-subagent-entries',
@@ -94,8 +96,9 @@ export const EVENT = {
 type EventMethod = keyof typeof EVENT
 /** Events the page's bridge itself listens to, with no API method. */
 interface BridgeEvents {
-  /** The host's socket to the server is back: re-read what changed meanwhile. */
-  'bridge:reconnected': []
+  /** One chat's upstream socket returned. A workspace transport reconnect has no tab. */
+  'bridge:reconnected': [tabId?: string]
+  'bridge:console-check': []
   /** The workspace wire both sides speak, answering the page's first frame. */
   'workspace:wire': [version: number]
   /** The host cannot read the page's workspace wire; it closes the socket after this. */

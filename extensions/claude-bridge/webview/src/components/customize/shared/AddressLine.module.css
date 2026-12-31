@@ -5,8 +5,7 @@
   min-width: 0;
 }
 
-.value,
-.open {
+.value {
   padding: 0;
   border: 0;
   background: none;
@@ -23,8 +22,7 @@
   min-width: 0;
 }
 
-.value:hover,
-.open:hover {
+.value:hover {
   color: var(--text-primary);
 }
 
@@ -44,9 +42,4 @@
 .tail {
   flex: none;
   white-space: pre;
-}
-
-.open {
-  flex: none;
-  padding: 0 4px;
 }

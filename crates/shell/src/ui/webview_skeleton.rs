@@ -1,70 +1,72 @@
-//! Скелет загрузки вебвью-панели и терминальная ошибка загрузки.
-//!
-//! Визуал скелета = ЕДИНЫЙ брендовый лоадер (`chat_switch_skeleton::
-//! brand_loader`): раньше здесь жил собственный шиммер-скелет строк — светлее
-//! фоном, с прямыми углами и без отступов, «какая-то своя особенная загрузка»
-//! рядом с брендовой шторкой чата. Теперь загрузка везде выглядит одинаково;
-//! от старого остались только подпись ожидания (после трёх секунд — какой
-//! ретрай идёт) и карточка ошибки с Retry.
+//! One waiting sign for the panel, followed by a reason or a retry.
 
 use crate::events::TermEvent;
 use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons::{DsBtn, ds_btn};
+use crate::ui::icon::ui_icon;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
+use std::time::Duration;
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
 /// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
-const EXPLAIN_AFTER_S: u64 = 3;
+pub(crate) const EXPLAIN_AFTER_S: u64 = 3;
 
-/// fa-triangle-exclamation
-const WARNING: &str = "\u{f071}";
-
-fn card(p: &Palette) -> gpui::Div {
-    super::webview_body::panel_overlay()
-        .rounded(px(m::RADIUS_PANEL_BODY))
-        .overflow_hidden()
-        .bg(rgba(p.editor_bg))
+fn card(p: &'static Palette) -> gpui::Div {
+    super::webview_body::panel_overlay().child(crate::backdrop::panel_ground(p))
 }
 
-/// Скелет загрузки панели: брендовый лоадер + подпись ожидания.
-pub fn skeleton(seconds: u64, attempts: u32, p: &Palette) -> AnyElement {
-    let mut wrap = card(p).flex().flex_col().child(
-        div()
-            .relative()
-            .flex_1()
-            .min_h(px(0.))
-            .child(crate::ui::chat_switch_skeleton::brand_loader(p, "Loading…")),
-    );
-
-    if seconds >= EXPLAIN_AFTER_S {
-        let mut note = format!("Waiting for the extension host to open this panel · {seconds}s");
-        if attempts > 1 {
-            note.push_str(&format!(" · attempt {attempts}"));
-        }
-        wrap = wrap.child(
+/// The wait of the page `view`: at first the bare panel, then the sign, and
+/// under it, without moving it, why it takes so long.
+pub fn skeleton(view: &str, waited: Duration, attempts: u32, p: &'static Palette) -> AnyElement {
+    let card = card(p);
+    if waited < m::WAIT_QUIET {
+        return card.into_any_element();
+    }
+    let seconds = waited.as_secs();
+    let note = (seconds >= EXPLAIN_AFTER_S).then_some(if attempts == 0 {
+        "Waiting for the page to display"
+    } else {
+        "Waiting for the extension host to open this panel"
+    });
+    card.child(super::chat_switch_skeleton::page_sign(
+        view,
+        note.is_none(),
+        p,
+    ))
+    .when_some(note, |card, note| {
+        card.child(
             div()
-                .pb(px(m::SPACE_3))
+                .absolute()
+                .bottom(px(m::SPACE_3))
                 .w_full()
                 .text_center()
                 .text_size(px(m::FS_XS))
                 .text_color(rgba(p.text_disabled))
                 .child(note),
-        );
-    }
-    wrap.into_any_element()
+        )
+    })
+    .into_any_element()
+}
+pub(crate) fn page_error(id: &str, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
+    error_card(
+        "This page didn't start",
+        "KaminADE will try again. Retry reloads this page now.",
+        ShellEvent::Term(TermEvent::RetryView(id.to_string())),
+        tx,
+        p,
+    )
 }
 
-/// Терминальное состояние: бюджет resolve исчерпан.
-pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
+pub fn load_error(view_id: &str, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     error_card(
         "This panel didn't load",
-        "The extension host may still be starting up.",
+        "Waiting for the extension host. Retry asks for the panel now.",
         ShellEvent::Term(TermEvent::RetryView(view_id.to_string())),
         tx,
         p,
@@ -77,90 +79,67 @@ pub fn error_card(
     hint: &'static str,
     retry: ShellEvent,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
-    notice_card(WARNING, title, hint, ("wv-retry", "Retry", retry), tx, p).into_any_element()
+    notice_card(
+        "triangle-alert",
+        title,
+        hint,
+        Some(("wv-retry", "Retry", retry)),
+        tx,
+        p,
+    )
+    .into_any_element()
 }
 
-/// Панель без страницы: знак, что случилось, подсказка и одна кнопка
-/// (id, подпись, событие).
+/// Панель без страницы: знак, что случилось, подсказка и кнопка (id, подпись,
+/// событие), если человек может что-то сделать.
 pub fn notice_card(
-    glyph: &'static str,
+    icon: &'static str,
     title: &'static str,
     hint: impl Into<gpui::SharedString>,
-    (id, label, press): (&'static str, &'static str, ShellEvent),
+    press: Option<(&'static str, &'static str, ShellEvent)>,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> gpui::Div {
     let tx = tx.clone();
-    let hover_bg = tint(rgba(p.text_primary), 0.12);
     card(p)
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(m::SPACE_2))
-        .p(px(24.0))
+        .p(px(m::SPACE_6))
         .text_center()
-        .child(
-            // 22px accent-yellow @ .85; бокс = advance
-            // глифа, как у инлайнового `<i>` (icon::fa жёстко 16×16 — обрежет)
-            div()
-                .mb(px(m::SPACE_1))
-                .font_family(crate::ui::icon::FA_FAMILY)
-                .font_weight(gpui::FontWeight::BLACK)
-                .text_size(px(22.0))
-                .text_color(tint(rgba(p.accent_yellow), 0.85))
-                .child(glyph),
-        )
+        .child(ui_icon(icon, 22.0).text_color(rgba(p.accent_yellow)))
         .child(
             div()
-                .text_size(px(m::FS_MD))
+                .mt(px(m::SPACE_3))
+                .text_size(px(m::FS_TITLE))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(p.text_primary))
                 .child(title),
         )
         .child(
             div()
-                .max_w(px(280.0))
-                .text_size(px(m::FS_SM))
-                // `.errHint { line-height: 1.4 }`
-                .line_height(px(m::FS_SM * 1.4))
+                .mt(px(m::SPACE_1))
+                .max_w(px(300.0))
+                .text_size(px(m::FS_LINE))
+                .line_height(px(m::FS_LINE * 1.5))
                 .text_color(rgba(p.text_muted))
                 .child(hint.into()),
         )
-        .child(
-            div()
-                .id(id)
-                .focus_ring(id, 4.0, rgba(p.accent_primary))
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .px(px(16.0))
-                .py(px(6.0))
-                .rounded(px(m::RADIUS_SM))
-                .border_1()
-                // `--divider-soft` = text-primary 6 %; 14 % — CSS-fallback
-                // `.retry`, который никогда не срабатывает
-                .border_color(tint(rgba(p.text_primary), 0.06))
-                .bg(tint(rgba(p.text_primary), 0.06))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_primary))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .on_press(move |_, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(press.clone());
-                })
-                .child(crate::probe::registry::probe_area(id))
-                .child(
-                    // fa-rotate; кегль наследуется от кнопки (fs-sm)
-                    div()
-                        .font_family(crate::ui::icon::FA_FAMILY)
-                        .font_weight(gpui::FontWeight::BLACK)
-                        .child("\u{f2f1}"),
-                )
-                .child(label),
-        )
+        .when_some(press, |card, (id, label, press)| {
+            card.child(
+                ds_btn(DsBtn::Secondary, id, "", p)
+                    .relative()
+                    .mt(px(m::SPACE_4))
+                    .gap(px(m::SPACE_2))
+                    .child(crate::probe::registry::probe_area(id))
+                    .child(ui_icon("refresh-cw", 14.0).text_color(rgba(p.text_secondary)))
+                    .child(label)
+                    .on_press(move |_, _| {
+                        let _ = tx.try_send(press.clone());
+                    }),
+            )
+        })
 }

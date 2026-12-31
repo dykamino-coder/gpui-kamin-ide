@@ -12,6 +12,7 @@ import { EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE } from "./exthost-bridge/protocol.
 import { openChildPort } from "./port.js"
 import { EVT_FATAL } from "./protocol.js"
 import { monitorRpcActivity, RpcEndpoint } from "./rpc.js"
+import { monitorFiles } from "./slow-files.js"
 
 function argValue(name: string): string | null {
   const prefix = `--${name}=`
@@ -21,6 +22,8 @@ function argValue(name: string): string | null {
 
 const isChild = argValue(EXTHOST_ROLE_ARG) === EXTHOST_ROLE_VALUE
 
+const dataDir = argValue("data-dir")
+if (dataDir) monitorFiles(isChild ? "child" : "parent", dataDir)
 monitorRpcActivity(isChild ? "child" : "parent")
 const endpoint = new RpcEndpoint(openChildPort())
 

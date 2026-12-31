@@ -1,7 +1,7 @@
+import { eventHint } from './hook-condition'
 import { describe, expect, it } from 'vitest'
 import {
   approvalSelectionKey,
-  eventHint,
   formatHookDeclaration,
   formatReviewText,
   handlerSummary,

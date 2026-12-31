@@ -41,3 +41,19 @@ export function rangeError(input: Record<string, unknown>, fields: Bounds): stri
     }
   }
 }
+
+export const MEDIA_URI = 'bridge-media://'
+export const MESSAGE_FILE_URI = 'bridge-upload://'
+
+/** These two Read targets take bytes. Only the upload reader additionally
+ *  needs to keep UTF-8 characters whole. */
+export function attachmentRange(input: Record<string, unknown>, uri: typeof MEDIA_URI | typeof MESSAGE_FILE_URI) {
+  const invalid = rangeError(input, READ_MEDIA)
+  if (invalid) throw new Error('Invalid ' + (uri === MEDIA_URI ? 'media' : 'upload') + ' byte range: ' + invalid)
+  if (input.offset !== undefined || input.limit !== undefined)
+    throw new Error('Use byte_offset and byte_limit for ' + uri + ' attachments')
+  return {
+    offset: (input.byte_offset as number | undefined) ?? 0,
+    limit: (input.byte_limit as number | undefined) ?? READ_MEDIA_BYTES,
+  }
+}

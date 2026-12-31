@@ -11,7 +11,7 @@
 //! accent = самый НАСЫЩЕННЫЙ кандидат, muted/disabled — blend при отсутствии.
 
 mod components;
-mod scrollbar;
+pub(crate) mod scrollbar;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -48,29 +48,65 @@ pub(crate) fn theme_cache_path() -> std::path::PathBuf {
     cache.join("theme-cache.json")
 }
 
-/// Применить закэшированную contributed-тему на буте. true — применена;
-/// false — кэша нет/бит (бут остаётся на builtin-выборе).
-pub fn apply_cached_contributed(cx: &mut App) -> bool {
-    let id = crate::layout_store::load_raw_key("contributedThemeId")
-        .and_then(|v| v.as_str().map(str::to_string));
-    if id.is_none() {
-        return false;
-    }
-    let dark_ui = crate::layout_store::load_raw_key("contributedThemeDarkUi")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let cached = std::fs::read_to_string(theme_cache_path()).ok();
-    let theme = cached.as_deref().map(serde_json::from_str);
-    let Some(Ok(theme)) = theme else {
+/// The theme the last run was left in, unless it was one of the two palettes of
+/// the program: its id, whether it is dark, the whole document.
+pub(crate) fn kept_theme() -> Option<(String, bool, serde_json::Value)> {
+    theme_of(crate::layout_store::load_raw_key, kept_text)
+}
+
+/// The same as it is on the disk now.
+pub(crate) fn theme_on_disk(layout: &serde_json::Value) -> Option<(bool, serde_json::Value)> {
+    let text = || std::fs::read_to_string(theme_cache_path()).ok();
+    let (_, dark, theme) = theme_of(|key| layout.get(key).cloned(), text)?;
+    Some((dark, theme))
+}
+
+fn theme_of(
+    get: impl Fn(&str) -> Option<serde_json::Value>,
+    text: impl FnOnce() -> Option<String>,
+) -> Option<(String, bool, serde_json::Value)> {
+    let id = get("contributedThemeId")?.as_str()?.to_string();
+    let dark = get("contributedThemeDarkUi").and_then(|v| v.as_bool());
+    // Ours may be newer than what was kept of it.
+    let ours = crate::theme::skins::document_of(&id);
+    let kept = text().and_then(|text| serde_json::from_str(&text).ok());
+    Some((id, dark.unwrap_or(true), ours.or(kept)?))
+}
+
+/// Before the first frame. `false`: the palettes of the program are worn.
+pub fn apply_kept(cx: &mut App) -> bool {
+    let Some((_, dark, theme)) = kept_theme() else {
         return false;
     };
-    *CACHED.lock().unwrap_or_else(PoisonError::into_inner) = cached;
-    apply_contributed(&theme, dark_ui, cx);
+    apply_contributed(&theme, dark, cx);
     true
+}
+
+/// The colours of the whole window in a theme.
+pub(crate) fn palette_of(theme: &serde_json::Value, dark: bool) -> kamin_theme::Palette {
+    let base = if dark {
+        ThemeKind::Dark
+    } else {
+        ThemeKind::Light
+    };
+    let own = *base.palette_base();
+    crate::theme::skins::palette(theme, dark, own).unwrap_or_else(|| {
+        let colors = theme.get("colors").cloned().unwrap_or_default();
+        resolve_palette(&colors, dark, own)
+    })
 }
 
 /// Текст, который кэш темы держит или скоро получит.
 static CACHED: Mutex<Option<String>> = Mutex::new(None);
+
+/// What is kept for the next start; the file is read once.
+fn kept_text() -> Option<String> {
+    let mut cached = CACHED.lock().unwrap_or_else(PoisonError::into_inner);
+    if cached.is_none() {
+        *cached = std::fs::read_to_string(theme_cache_path()).ok();
+    }
+    cached.clone()
+}
 
 /// Запомнить тему для следующего старта. false — в кэше уже она.
 pub fn cache_contributed(theme: &serde_json::Value) -> bool {
@@ -104,7 +140,7 @@ pub fn apply_contributed(v: &serde_json::Value, dark_ui: bool, cx: &mut App) {
     } else {
         ThemeKind::Light
     };
-    let p = resolve_palette(&colors, dark_ui, *base.palette_base());
+    let p = palette_of(v, dark_ui);
     kamin_theme::set_contributed(Some(p));
     // Вебвью получают СЫРУЮ colors-семью темы поверх дефолтов (как оригинал
     // пробрасывает --vscode-* в webview) — рамп-палитра тут не годится:

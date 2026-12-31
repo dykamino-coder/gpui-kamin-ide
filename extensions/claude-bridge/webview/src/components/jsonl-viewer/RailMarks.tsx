@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { memo } from 'preact/compat'
 import { useLayoutEffect, useRef } from 'preact/hooks'
@@ -21,9 +22,8 @@ export const RailMarks = memo(function RailMarks({ segs, first, end, current, on
       {segs.slice(first, end).map((seg, i) => {
         const label = partLabel(segs, first + i)
         return (
-          <button
+          <Button size="bare"
             key={seg.key}
-            type="button"
             data-seg-key={seg.key}
             data-tooltip={label}
             data-tooltip-side="right"
@@ -32,7 +32,7 @@ export const RailMarks = memo(function RailMarks({ segs, first, end, current, on
             onClick={() => onPick(seg)}
           >
             <span />
-          </button>
+          </Button>
         )
       })}
     </>
@@ -55,9 +55,8 @@ export const RailGroup = memo(function RailGroup({ segs, first, current, onPick,
   }, [losesFocus])
   return (
     <div class={styles.group} data-rail-group={key}>
-      <button
-        ref={head}
-        type="button"
+      <Button size="bare"
+        buttonRef={head}
         class={styles.head}
         data-tooltip={label}
         data-tooltip-side="right"
@@ -67,7 +66,7 @@ export const RailGroup = memo(function RailGroup({ segs, first, current, onPick,
         onClick={() => onToggle(key)}
       >
         <span />
-      </button>
+      </Button>
       {open && (
         <div ref={parts} role="group" aria-label={label} class={styles.parts}>
           <RailMarks segs={segs} first={first} end={first + RAIL_GROUP} current={current} onPick={onPick} />

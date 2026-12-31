@@ -11,7 +11,7 @@ use std::sync::{LazyLock, Mutex};
 use cef::ImplBrowserHost;
 use gpui::{App, Bounds, InputHandler, Pixels, Point, UTF16Selection, Window};
 
-use super::input::on_browser;
+use super::held::{Said, text as send};
 
 #[derive(Clone, Default)]
 struct Field {
@@ -67,11 +67,12 @@ pub(super) fn forget_view(id: &str) {
     }
 }
 
+const fn range(from: u32, to: u32) -> cef::Range {
+    cef::Range { from, to }
+}
+
 /// `CefRange::InvalidRange()`: the text goes where the page's caret is.
-const AT_CARET: cef::Range = cef::Range {
-    from: u32::MAX,
-    to: u32::MAX,
-};
+const AT_CARET: cef::Range = range(u32::MAX, u32::MAX);
 
 /// Show `text` as being composed; empty text cancels the composition.
 pub(crate) fn compose(id: &str, text: &str, caret: Option<usize>) {
@@ -79,19 +80,16 @@ pub(crate) fn compose(id: &str, text: &str, caret: Option<usize>) {
     let was = with(id, |field| std::mem::replace(&mut field.marked, len));
     if len == 0 {
         if was.is_some_and(|len| len > 0) {
-            on_browser(id, |host| host.ime_cancel_composition());
+            send(id, Said::Cancelled, |host| host.ime_cancel_composition());
         }
         return;
     }
     let text = text.to_string();
     let caret = caret.map_or(len, |caret| caret.min(len)) as u32;
-    on_browser(id, move |host| {
+    send(id, Said::Shown(text.clone()), move |host| {
         let underline = cef::CompositionUnderline {
             size: std::mem::size_of::<cef::sys::_cef_composition_underline_t>(),
-            range: cef::Range {
-                from: 0,
-                to: len as u32,
-            },
+            range: range(0, len as u32),
             // Transparent: Chromium takes the colour of the text.
             color: 0,
             background_color: 0,
@@ -102,10 +100,7 @@ pub(crate) fn compose(id: &str, text: &str, caret: Option<usize>) {
             Some(&cef::CefString::from(text.as_str())),
             Some(&[underline]),
             Some(&AT_CARET),
-            Some(&cef::Range {
-                from: caret,
-                to: caret,
-            }),
+            Some(&range(caret, caret)),
         );
     });
 }
@@ -122,15 +117,16 @@ pub(crate) fn commit(id: &str, text: &str) {
             .for_each(|ch| super::typed::send_without_key(id, ch));
         return;
     }
-    let text = text.to_string();
-    on_browser(id, move |host| {
-        let text = cef::CefString::from(text.as_str());
+    let whole = text.to_string();
+    send(id, Said::Whole(text.to_string()), move |host| {
+        let text = cef::CefString::from(whole.as_str());
         host.ime_commit_text(Some(&text), Some(&AT_CARET), 0);
     });
 }
 
-/// Give the focused page an input handler for this frame.
-pub(super) fn register(
+/// Give the focused page an input handler for this frame. Without an id: the
+/// window itself, a chosen chat may be on its way (`focus/held.rs`).
+pub(crate) fn register(
     id: &str,
     focus: &gpui::FocusHandle,
     bounds: Bounds<Pixels>,
@@ -203,6 +199,9 @@ impl InputHandler for PageText {
         _: &mut Window,
         _: &mut App,
     ) {
+        if self.id.is_empty() {
+            return super::held::root_text(text);
+        }
         commit(&self.id, text);
     }
 
@@ -214,12 +213,16 @@ impl InputHandler for PageText {
         _: &mut Window,
         _: &mut App,
     ) {
-        compose(&self.id, text, selected.map(|range| range.end));
+        if !self.id.is_empty() {
+            compose(&self.id, text, selected.map(|range| range.end));
+        }
     }
 
     fn unmark_text(&mut self, _: &mut Window, _: &mut App) {
         if with(&self.id, |field| std::mem::take(&mut field.marked)).is_some_and(|len| len > 0) {
-            on_browser(&self.id, |host| host.ime_finish_composing_text(0));
+            send(&self.id, Said::Finished, |host| {
+                host.ime_finish_composing_text(0)
+            });
         }
     }
 

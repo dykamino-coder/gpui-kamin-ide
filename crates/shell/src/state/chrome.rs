@@ -1,110 +1,96 @@
-//! Хром окна: радиальный фон и титлбар.
+//! The strip with the session tabs at the top of the window.
 
 use crate::host_link::ShellEvent;
-use crate::state::consts::CHIP_W_RESERVE;
 use crate::state::model::RootView;
 use crate::ui::session_tabs::session_tabs;
 use crate::ui::titlebar::{TitlebarState, titlebar};
-use gpui::{Bounds, Window, px};
+use gpui::{AnyElement, IntoElement, Window};
 use kamin_theme::Palette;
 
 impl RootView {
-    pub(crate) fn with_chrome<E>(
+    pub(crate) fn top_strip(
         &mut self,
-        root: E,
         p: &'static Palette,
         window: &mut Window,
         viewport_w: f32,
-    ) -> E
-    where
-        E: gpui::ParentElement,
-    {
-        root.child(self.radial_bg.layers(Bounds {
-            origin: gpui::point(px(0.), px(0.)),
-            size: window.viewport_size(),
-        }))
-        .child(titlebar(
+        cx: &gpui::Context<Self>,
+    ) -> AnyElement {
+        let zen = self.zen_shown();
+        let sidebar = self.layout.sidebar_visible || self.cz.customize_open;
+        let sidebar_shown = !zen && sidebar;
+        // Only the tabs and the view switch may use the space Zen releases.
+        let panels =
+            crate::ui::titlebar::Room::new(viewport_w, sidebar.then(|| self.panel_widths().0));
+        let room = if zen {
+            crate::ui::titlebar::Room::new(viewport_w, None)
+        } else {
+            panels
+        };
+        titlebar(
             p,
             TitlebarState {
                 sidebar_visible: self.layout.sidebar_visible,
+                sidebar_shown,
+                room,
+                named_tools: panels.full(),
+                zen,
+                zen_console: self.zen.console,
+                switch_width: self.zen.switch.show(zen, window, cx),
                 layout_popover_open: self.layout_popover,
-                // sun f185 / moon f186 / circle-half-stroke f042.
-                // Contributed ПЕРЕБИВАЕТ: sun/moon по её uiTheme; half —
-                // только system БЕЗ contributed
-                theme_glyph: if self.contrib_theme_id.is_none() && self.theme_choice == "system" {
-                    "\u{f042}"
-                } else if self.theme == kamin_theme::ThemeKind::Light {
-                    "\u{f185}"
-                } else {
-                    "\u{f186}"
-                },
-                on_toggle_sidebar: {
-                    let tx = self.tx.clone();
-                    Box::new(move || {
-                        let _ = tx.try_send(ShellEvent::ToggleSidebar);
-                    })
-                },
-                on_open_palette: {
-                    let tx = self.tx.clone();
-                    Box::new(move || {
-                        let _ = tx.try_send(ShellEvent::TogglePalette);
-                    })
-                },
+                style_open: self.style_window,
                 tx: self.tx.clone(),
             },
-            match &self
-                .visible_list()
-                // Ноль открытых чипов → `SessionTabs` возвращает `null`
-                // целиком: ни стрипа, ни «+», ни спейсера
-                .filter(|snap| {
-                    !crate::ui::session_tabs::ordered_chips(&snap.sessions, &self.chip_order)
-                        .is_empty()
-                }) {
-                Some(snap) => Some({
-                    // Бюджет стрипа = ФАКТИЧЕСКАЯ ширина слота табов,
-                    // снятая probe-областью на предыдущем кадре. Константа
-                    // 580 занижала резерв на ~45 (реальный правый блок
-                    // 624.8 = 86 левый кластер + 452.8 до края окна + 24 px
-                    // слота + 38 «+» + 24 min спейсера), поэтому
-                    // «N ⌄» не появлялся вовсе, а последний чип клипался.
-                    // Слот сам сообщает свою ширину — резерв больше не
-                    // угадывается и не разъедется при смене кластеров.
-                    let slot_w = crate::probe::registry::bounds_of("tabs-slot")
-                        .map(|[_, _, w, _]| w - 24.0 - 38.0 - 24.0)
-                        .unwrap_or(viewport_w - 624.8);
-                    let tabs_w = slot_w.max(CHIP_W_RESERVE);
-                    let tx = self.tx.clone();
-                    session_tabs(
-                        &snap.sessions,
-                        snap.active_session_id.as_deref(),
-                        &self.chip_order,
-                        self.chip_drag
-                            .as_ref()
-                            .filter(|d| d.started)
-                            .and_then(|d| d.over.as_deref()),
-                        // .dndDragging: перетаскиваемый чип гасится до .4
-                        self.chip_drag
-                            .as_ref()
-                            .filter(|d| d.started)
-                            .map(|d| d.src.as_str()),
-                        self.switching_to.as_deref(),
-                        tabs_w,
-                        self.tabs_overflow_open.is_some(),
-                        self.session_select.store.waiting,
-                        {
-                            let tx = tx.clone();
-                            move |x, y| {
-                                let _ = tx.try_send(ShellEvent::ToggleTabsOverflow(x, y));
-                            }
-                        },
-                        &tx,
-                        p,
-                        window,
-                    )
-                }),
-                None => None,
-            },
+            self.tabs_row(p, room.full(), zen, cx),
             window,
+        )
+        .into_any_element()
+    }
+
+    fn tabs_row(
+        &self,
+        p: &'static Palette,
+        full: bool,
+        zen: bool,
+        cx: &gpui::Context<Self>,
+    ) -> Option<AnyElement> {
+        // No tabs and no "+" when no chat is open or pinned.
+        self.visible_list()?
+            .sessions
+            .iter()
+            .find(|s| s.open || s.pinned)?;
+        // Prepaint runs after render. Keep a handle instead of copying the
+        // layouts, open files and metadata of every chat on each frame.
+        let view = cx.entity();
+        let row = move |width: f32, window: &mut Window, cx: &gpui::App| {
+            let root = view.read(cx);
+            let Some(snapshot) = root.visible_list() else {
+                return gpui::div().into_any_element();
+            };
+            let drag = root.chip_drag.as_ref().filter(|d| d.started);
+            let tx = root.tx.clone();
+            session_tabs(
+                snapshot,
+                &root.chip_order,
+                drag.and_then(|d| d.over.as_deref()),
+                drag.map(|d| d.src.as_str()),
+                root.switching_to.as_deref(),
+                width,
+                root.tabs_overflow_open.is_some(),
+                zen,
+                root.session_select.store.waiting,
+                move |x, y| {
+                    let _ = tx.try_send(ShellEvent::ToggleTabsOverflow(x, y));
+                },
+                &root.tx,
+                p,
+                window,
+            )
+        };
+        Some(crate::ui::titlebar_content::tabs_row(
+            p,
+            self.tx.clone(),
+            full,
+            row,
         ))
     }
 }

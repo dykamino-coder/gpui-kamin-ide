@@ -1,5 +1,6 @@
+import { Button } from '../ui/Button'
 import type { PermissionDecision, PermissionRequest } from '@kamin/bridge-contracts/types'
-import { submitQuestion } from '../../signals/widgets'
+import { answerCard } from './answer-card'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -35,7 +36,7 @@ export function PermissionWidget({ tabId, request, answered }: PermissionWidgetP
   // (permission-resolved); a lost answer is not a vanished request.
   function answer(decision: PermissionDecision) {
     if (answered) return
-    submitQuestion(tabId, 'permission', request.requestId, () =>
+    answerCard(tabId, 'permission', request.requestId, () =>
       bridge.respondPermission(request.requestId, decision, tabId))
   }
   const handleAllowOnce = () => answer('allow_once')
@@ -57,9 +58,9 @@ export function PermissionWidget({ tabId, request, answered }: PermissionWidgetP
         <PermissionInputSummary key={request.requestId} input={request.input} />
       </WidgetBody>
       <WidgetActions>
-        <button class="widget-btn accept" onClick={handleAllowOnce} disabled={answered}>Allow</button>
-        <button class={`widget-btn accept ${styles.allowAlways}`} onClick={handleAllowSession} disabled={answered}>Always</button>
-        <button class="widget-btn deny" onClick={handleDeny} disabled={answered}>Deny</button>
+        <Button variant="primary" class="widget-btn accept" onClick={handleAllowOnce} disabled={answered}>Allow</Button>
+        <Button class="widget-btn" onClick={handleAllowSession} disabled={answered}>Always</Button>
+        <Button variant="danger" class="widget-btn deny" onClick={handleDeny} disabled={answered}>Deny</Button>
       </WidgetActions>
     </div>
   )

@@ -2,6 +2,7 @@
 //! сгенерированы в assets/icons/*.svg). gpui svg() красит currentColor
 //! через .text_color() — как <ToolIcon> в kamin-ide.
 
+use crate::ui::icons::{CAT_ICONS, UI_ICONS};
 use std::borrow::Cow;
 
 use anyhow::Result;
@@ -26,7 +27,8 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("terminal"),
     icon!("gear"),
     icon!("panel-left"),
-    icon!("kaminoid"),
+    icon!("shield-dark"),
+    icon!("shield-light"),
     icon!("panel-slot-main"),
     icon!("panel-slot-main-bottom"),
     icon!("panel-slot-center"),
@@ -47,19 +49,19 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("case-sensitive"),
 ];
 
+fn all() -> impl Iterator<Item = &'static (&'static str, &'static [u8])> {
+    ICONS.iter().chain(UI_ICONS).chain(CAT_ICONS)
+}
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(ICONS
-            .iter()
-            .chain(crate::ui::icons::CAT_ICONS.iter())
+        Ok(all()
             .find(|(p, _)| *p == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<SharedString>> {
-        Ok(ICONS
-            .iter()
-            .chain(crate::ui::icons::CAT_ICONS.iter())
+        Ok(all()
             .filter(|(p, _)| p.starts_with(prefix))
             .map(|(p, _)| SharedString::from(*p))
             .collect())

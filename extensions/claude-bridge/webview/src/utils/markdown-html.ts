@@ -3,6 +3,7 @@
 // innerHTML, and the model may only be echoing what somebody else wrote.
 import type { Tokens } from 'marked'
 import { highlightCode } from './code-languages'
+import { groupCodeLines } from './code-lines'
 
 export function escapeHtml(s: string): string {
   return s
@@ -15,29 +16,30 @@ export function escapeHtml(s: string): string {
 
 const H = 'color:var(--text-primary);'
 export const STYLE = {
-  paragraph: 'margin:4px 0;line-height:1.55;',
-  rule: 'border:none;border-top:1px solid var(--bg-surface);margin:12px 0;',
+  paragraph: 'margin:0;',
+  rule: 'border:none;border-top:1px solid var(--line);margin:18px 0;',
   heading: [
-    `font-size:var(--fs-xl);${H}margin:12px 0 6px;font-weight:700;`,
-    `font-size:var(--fs-lg);${H}margin:12px 0 5px;font-weight:700;`,
-    `font-size:var(--fs-md);${H}margin:10px 0 4px;font-weight:700;`,
-    `font-size:var(--fs-sm);${H}margin:8px 0 2px;`,
-    `font-size:var(--fs-sm);${H}margin:8px 0 2px;`,
-    `font-size:var(--fs-sm);color:var(--text-secondary);margin:8px 0 2px;`,
+    `font-size:1.32em;${H}margin:20px 0 8px;`,
+    `font-size:1.17em;${H}margin:18px 0 6px;`,
+    `font-size:1.04em;${H}margin:16px 0 4px;`,
+    `font-size:1em;${H}margin:14px 0 2px;`,
+    `font-size:1em;${H}margin:14px 0 2px;`,
+    `font-size:1em;color:var(--text-secondary);margin:14px 0 2px;`,
   ],
 } as const
 
 const CODE_STYLE =
-  'font-family:var(--font-mono);font-size:var(--fs-code);color:var(--markdown-inline-code);background:var(--bg-surface);padding:2px 10px;border-radius:var(--radius-xs);'
+  'font:500 .87em var(--font-mono);color:var(--markdown-inline-code);background:var(--bg-raised);padding:2px 5px;border-radius:5px;'
 
 const COPY_BUTTON =
-  '<button type="button" class="hljs-copy-btn" aria-label="Copy code" data-tooltip="Copy" style="width:26px;height:22px;display:inline-flex;align-items:center;justify-content:center;background:var(--bg-surface);color:var(--text-secondary);border:1px solid var(--bg-overlay);border-radius:var(--radius-xs);cursor:pointer;font-size:11px;padding:0;flex:none"><i class="fas fa-copy" style="pointer-events:none"></i></button>'
+  '<button type="button" class="hljs-copy-btn" aria-label="Copy code" data-tooltip="Copy" style="width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--text-muted);border:none;border-radius:7px;cursor:pointer;font-size:14px;padding:0;flex:none"><i class="fas fa-copy" style="pointer-events:none"></i></button>'
 
 /** Only a named language is highlighted: an unlabelled block is often a log,
  *  and trying every grammar on it can block scrolling for a frame. */
 function highlighted(code: string, lang: string): string {
   try {
-    return highlightCode(code, lang) ?? escapeHtml(code)
+    const html = highlightCode(code, lang)
+    return html ? groupCodeLines(html) : escapeHtml(code)
   } catch {
     return escapeHtml(code)
   }
@@ -51,10 +53,10 @@ export function codeHtml(text: string, info = '', growing = false): string {
   const code = text.replace(/\n+$/, '')
   // Without a name there is no bar: its copy button lies over the block's corner.
   const bar = lang
-    ? 'justify-content:space-between;gap:8px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--bg-surface);min-height:22px'
+    ? 'justify-content:space-between;gap:8px;padding:0 6px 0 14px;border-bottom:1px solid var(--line);height:34px'
     : 'position:absolute;top:6px;right:8px'
-  const header = `<div class="hljs-header" style="display:flex;align-items:center;${bar}"><span style="font-size:var(--fs-xs);color:var(--text-muted);font-family:monospace;text-transform:lowercase">${escapeHtml(lang)}</span>${COPY_BUTTON}</div>`
-  return `<pre class="hljs-block" style="position:relative;background:var(--bg-mantle);overflow-x:auto;font-size:var(--fs-code);margin:8px 0;padding:0 0 10px;border-radius:var(--radius-sm);">${header}<code class="hljs" style="display:block;background:var(--bg-mantle);color:var(--text-primary);font-family:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;line-height:1.5;padding:8px 16px 0">${growing ? escapeHtml(code) : highlighted(code, lang)}</code></pre>`
+  const header = `<div class="hljs-header" style="display:flex;align-items:center;${bar}"><span style="font-size:var(--fs-xs);color:var(--text-muted);font-family:var(--font-mono);text-transform:lowercase">${escapeHtml(lang)}</span>${COPY_BUTTON}</div>`
+  return `<pre class="hljs-block" style="position:relative;background:var(--bg-raised);box-shadow:inset 0 0 0 1px var(--ring-soft);overflow-x:auto;font-size:var(--fs-code);margin:12px 0;padding:0 0 10px;border-radius:var(--radius-md);">${header}<code class="hljs" style="display:block;background:transparent;color:var(--editor-fg);font-family:var(--font-mono);line-height:1.65;padding:9px 16px 0">${growing ? escapeHtml(code) : highlighted(code, lang)}</code></pre>`
 }
 
 const WEB = /^(?:https?:\/\/|mailto:)/i
@@ -92,14 +94,19 @@ export function linkHtml(href: string, label: string, raw: string, workspaceLink
 }
 
 export function listHtml(list: Tokens.List, items: string, nested: boolean): string {
-  const margin = nested ? '2px 0' : '6px 0'
+  const margin = nested ? '4px 0' : '10px 0'
   if (!list.ordered) return `<ul style="margin:${margin};padding-left:20px;">${items}</ul>`
   const start = typeof list.start === 'number' && list.start !== 1 ? ` start="${list.start}"` : ''
-  return `<ol${start} style="margin:${margin};padding-left:24px;">${items}</ol>`
+  // Measure in digits of the actual font. Leave room for the period and
+  // space, including when a list crosses a power of ten or is nested.
+  const first = typeof list.start === 'number' ? list.start : 1
+  const digits = String(first + list.items.length - 1).length
+  const indent = digits === 1 ? '24px' : 'calc(' + digits + 'ch + 1em)'
+  return `<ol${start} style="margin:${margin};padding-inline-start:${indent};">${items}</ol>`
 }
 
 export function itemHtml(item: Tokens.ListItem, body: string): string {
-  return `<li style="margin-top:2px;${item.task ? 'list-style:none;margin-left:-20px;' : ''}">${body}</li>`
+  return `<li style="margin-top:4px;${item.task ? 'list-style:none;margin-left:-20px;' : ''}">${body}</li>`
 }
 
 export function checkboxHtml(checked: boolean): string {
@@ -109,13 +116,11 @@ export function checkboxHtml(checked: boolean): string {
 export function cellHtml(cell: Tokens.TableCell, body: string): string {
   const align = cell.align ?? 'left'
   return cell.header
-    ? `<th style="padding:10px 14px;background:var(--bg-surface);color:var(--text-primary);text-align:${align};font-weight:600;border-bottom:1px solid var(--bg-overlay);white-space:nowrap;">${body}</th>`
-    : `<td style="padding:8px 14px;border-top:1px solid color-mix(in srgb, var(--bg-surface) 50%, transparent);text-align:${align};">${body}</td>`
+    ? `<th style="padding:8px 14px;color:var(--text-secondary);text-align:${align};font-weight:500;white-space:nowrap;">${body}</th>`
+    : `<td style="padding:8px 14px;border-top:1px solid var(--line);text-align:${align};">${body}</td>`
 }
 
 export function tableHtml(header: string, rows: string[]): string {
-  const body = rows
-    .map((row, i) => `<tr style="background:${i % 2 ? 'color-mix(in srgb, var(--bg-surface) 35%, transparent)' : 'transparent'}">${row}</tr>`)
-    .join('')
-  return `<table style="border-collapse:separate;border-spacing:0;width:max-content;margin:8px 0;font-size:var(--fs-sm);background:var(--bg-mantle);border-radius:var(--radius-sm);"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`
+  const body = rows.map((row) => `<tr>${row}</tr>`).join('')
+  return `<table style="border-collapse:separate;border-spacing:0;width:max-content;margin:12px 0;font-size:.93em;background:var(--bg-raised);box-shadow:inset 0 0 0 1px var(--ring-soft);border-radius:var(--radius-md);"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`
 }

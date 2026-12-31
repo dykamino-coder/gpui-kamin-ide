@@ -125,6 +125,17 @@ pub(super) fn track(id: String, hitbox: Hitbox, window: &mut gpui::Window) {
     });
 }
 
+/// The program takes over what the person began on the page: the page gets the
+/// release outside of itself, so it is no click there.
+pub(crate) fn let_go(id: &str) {
+    let held = pointer().held_buttons(id);
+    for button in held {
+        let far = gpui::point(gpui::px(-9999.), gpui::px(-9999.));
+        released(id, far, button, 1, &gpui::Modifiers::default());
+    }
+    left(id);
+}
+
 /// Страница закрыта: её положение и кнопки больше никому не принадлежат.
 pub(super) fn forget(id: &str) {
     pointer().forget(id);

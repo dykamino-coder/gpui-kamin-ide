@@ -71,11 +71,24 @@ impl RootView {
             if let Some(cmd) = this.contrib_keys.command(&norm, context).map(str::to_owned) {
                 cx.stop_propagation();
                 crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
+            } else if this.focus_handle.is_focused(window)
+                && crate::web::held::root_key(&ev.keystroke)
+            {
+                cx.stop_propagation();
             }
         }))
         .on_action(cx.listener(
             |this, _: &crate::actions::RenameActiveSession, window, cx| {
                 if this.rename_tree_row(window, cx) {
+                    return;
+                }
+                // A chat that has the keyboard is the active one.
+                let in_chat = (window.context_stack().iter()).any(|keys| keys.contains("Chat"));
+                if in_chat || this.zen_shown() {
+                    let snap = this.sessions.as_ref();
+                    if let Some(id) = snap.and_then(|snap| snap.active_session_id.clone()) {
+                        let _ = this.tx.try_send(ShellEvent::BeginRename(id));
+                    }
                     return;
                 }
                 // `onKeyDown` висит на САМОЙ строке (`SessionItem.tsx:98`):
@@ -138,7 +151,7 @@ impl RootView {
                 this.palette_input = None;
                 this.palette_sub = None;
             } else if this.session_menu.is_some() {
-                this.session_menu = None;
+                this.close_session_menu();
             } else if this.file_menu.is_some() {
                 this.file_menu = None;
             } else if this.tool_picker.is_some() || this.file_panel_menu.is_some() {
@@ -158,13 +171,13 @@ impl RootView {
                 this.ed.editor_tab_menu = None;
             } else if this.ed.file_tabs_overflow_open {
                 this.ed.file_tabs_overflow_open = false;
-            } else if this.layout_popover || this.appearance_popover {
+            } else if this.layout_popover || this.style_window {
                 this.layout_popover = false;
-                this.appearance_popover = false;
+                this.style_window = false;
             } else if let Some(id) = this.renaming_session.take() {
                 this.rename_input = None;
                 // Как Enter: фокус возвращается строке, а не мёртвому инпуту.
-                this.modal_focus_return = Some(format!("srow:{id}"));
+                this.leave_rename(&id);
             }
             cx.notify();
         }))

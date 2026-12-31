@@ -12,6 +12,7 @@ vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
   ConnectionManager: class {
     status = 'disconnected'
     connect = vi.fn()
+    reconnect = () => this.connect()
     setRendererMuted = vi.fn()
     getState = () => ({ status: this.status, authority: 'session', revision: 1 })
     getExtendedState = () => ({ status: this.status })
@@ -57,6 +58,32 @@ describe('respawn keeps dormant tabs dormant', () => {
     expect(after.isDormant(id)).toBe(true)
     after.switchTab(id)
     expect(after.getConnection(id)!.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe('a respawn while several chats are on the screen', () => {
+  it('each of them comes back when its page is seen, but not one the person disconnected', async () => {
+    process.env.KAMIN_EXTHOST_GENERATION = '1'
+    const before = new TabManager(window())
+    const open = (n: number) => before.resumeSession({ ...cfg(), cwd: '/p', conversationId: `conv-${n}` }, { background: true })
+    const [front, beside, off] = [open(1), open(2), open(3)] as [string, string, string]
+    before.switchTab(front)
+    before.getConnection(off)!.disconnectForRebind = vi.fn()
+    before.disconnectTab(off)
+    await new NativeRespawnState(storage, before, cfg, new Map(), new Map(), () => undefined).save()
+
+    process.env.KAMIN_EXTHOST_GENERATION = '2'
+    const after = new TabManager(window())
+    new NativeRespawnState(storage, after, cfg, new Map(), new Map(), () => undefined).restore([], undefined)
+    const connected = () => [front, beside, off].map((id) => vi.mocked(after.getConnection(id)!.connect).mock.calls.length)
+    expect(connected()).toEqual([1, 0, 0])
+    for (const id of [front, beside, off]) after.attachDormant(id, true) // its page is on the screen
+    expect(connected()).toEqual([1, 1, 0])
+    after.switchTab(off)
+    expect(connected()).toEqual([1, 1, 0])
+    expect(after.listTabs().find(tab => tab.id === off)?.manuallyDisconnected).toBe(true)
+    after.reconnectTab(off)
+    expect(connected()).toEqual([1, 1, 1])
   })
 })
 

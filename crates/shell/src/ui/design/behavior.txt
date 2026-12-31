@@ -1,0 +1,39 @@
+# Key | movement owner | short description | behavior and exceptions
+read|static|No independent animation|Values appear with their source. Interpolating text or numbers would show a value the source never supplied.
+immediate|static|Immediate feedback|Focus and hit targets must point to the current destination on the first frame. They never trail the pointer.
+mark|shared|Follows the item|Keep identity and colour stable while the row or tab moves. Only the activity indicator needs a clock while working.
+command|shared|Button feedback|The command runs on activation. Hover and press are visual feedback only. A pending state lasts until the operation answers.
+progress|cycle|Runs only while busy|Progress reflects actual work. A repeating indicator has no completion duration. Stop it when the result arrives.
+skeleton|cycle|Loading placeholder|Reserve space until real content arrives. Any shimmer belongs to the waiting state, with no timed delay before replacement.
+hover|shared|Strip highlight|The pointer moves independently of the selected ground. A hover over the chosen item blends into its ground.
+chat|motion|Chat tab highlight|The tab and overflow control share a pointer track. Selection stays put. Returning from overflow tests the reverse path.
+rows|motion|Rows and quick actions|Row actions follow the same spring as the pointer highlight. First entry is immediate and leaving both clears the actions.
+list|shared|List highlight|Adjacent rows share pointer feedback. The selected row keeps its own ground. The chat list is a reference for this part only.
+segment|motion|Selection and hover|The selected ground follows the value, while hover follows the pointer. The choice takes effect on activation.
+toggle|motion|Switch feedback|Commit the value immediately. The track and thumb show the change and can reverse before the transition finishes.
+open|shared|Opening transition|Open at the target position. The shared entrance runs on hardware. Dismiss immediately so focus returns without delay.
+tools|motion|Tool menu entrance|The menu settles at its final size. Software rendering skips the large entrance. Dismissal is immediate.
+palette|motion|Command window entrance|The window opens around its anchor. Accept input during entry. Skip large transitions in software and close immediately.
+tip|motion|Tooltip entrance|The reading delay precedes the entrance. Show immediately after that delay in software. Hide as soon as the target changes.
+notice|motion|Brief notification|The message lifetime is reading time. Measure the entrance separately from that wait.
+layout|motion|Layout change|One progress value moves the panel edges and spacing. Reverse from the current position. Software switches directly.
+style|motion|Appearance controls|Switches respond on press. Keep the short content swap separate from the cost of moving the entire workspace.
+drag|direct|Tracks the pointer|Follow the pointer directly to keep the handle or preview under it. A timed glide would add input lag.
+host|direct|Content controls its own frames|The host keeps the document or terminal at its native scale. Its update rate follows the content, with no host fade.
+edit|direct|Direct editing|Replace the label in place. Caret and selection respond to keys immediately. A focused caret may blink at rest.
+input|direct|Direct input|Text, selection and validation follow input. The field can change colour on focus, without delaying a keystroke.
+compose|direct|Direct typing|Keep insertion and selection synchronous. Sending and pending work have their own button and indicator.
+pagepopup|motion|Page overlay|Keep actions available during entry. Dismiss without a closing animation so keyboard focus can return immediately.
+update|direct|Follows incoming data|Render new content when available. There is no fixed duration for a stream. User-controlled expansion is a separate transition.
+scroll|direct|Follows the viewport|Scrolling follows actual input. No second animation is added to wheel or trackpad movement.
+container|shared|Uses child controls|The container has no independent timer. Inspect the buttons, lists and fields inside it. A shared measurement covers just the named action.
+toplayer|motion|Native page dialog|The browser owns cancellation and focus return so address popups stay in the dialog’s top layer. Closing is immediate.
+results|static|Current values|Show the latest count and status together. Intermediate values could suggest work that did not happen.
+lifetime|static|Reading time|Show the notice immediately. Its timeout gives people time to read and does not schedule an animation.
+prompt|static|Immediate prompt|New actions and information appear immediately so a keyboard user can act on the current request. Controls inside have their own feedback.
+substrip|shared|Selection inside the view|The strip moves its highlight and selection. The rest of the view has no transition of its own. The measurement applies only to the strip.
+subpopup|shared|Uses the shared overlay|The menu or dialog handles the entrance and focus. The content adds no second transition. Closing restores focus immediately.
+quantity|shared|Change in usage|The shared bar follows changes in the fraction used. The value itself updates without interpolation.
+zen|motion|Zen brush stroke|Draw the circle in 460 ms on entry. Restore the icon immediately when leaving Zen. Reduced motion shows the complete circle at once.
+divider|motion|Direct resize|Follow the pointer or keyboard without easing. Fade just the grip on hover or focus. Reduced motion skips the fade.
+hint|direct|Live hint|Show the current text immediately. Update a countdown on the next time boundary. Hide on Escape, click, scroll or loss of focus.

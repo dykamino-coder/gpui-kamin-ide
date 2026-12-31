@@ -88,6 +88,49 @@ describe("sessions service", () => {
     expect(snap.activeSessionId).toBe(snap.sessions[0]?.id)
   })
 
+  it("prefers an open sibling over both an earlier project and a closed sibling", () => {
+    sessions.newNoFolderSession()
+    const closed = sessions.newSessionInFolder("C:\\proj\\a")
+    const sibling = sessions.newSession()
+    const active = sessions.newSession()
+    sessions.deactivateSession(closed.id)
+    expect(sessions.deleteSession(active.id).activeSessionId).toBe(sibling.id)
+  })
+
+  it.each(["session", "project", "unpinned"])("removing the active %s skips closed pins in the published selection", kind => {
+    const closed = sessions.newNoFolderSession()
+    sessions.setSessionPinned(closed.id, true)
+    sessions.deactivateSession(closed.id)
+    const other = sessions.newSessionInFolder("C:\\proj\\b")
+    sessions.setSessionPinned(other.id, true)
+    const active = sessions.newSessionInFolder("C:\\proj\\a")
+    const onActive = vi.fn()
+    const sub = sessions.onActiveSessionChange(onActive)
+    try {
+      bc.mockClear()
+      const snap = kind === "session" ? sessions.deleteSession(active.id)
+        : kind === "project" ? sessions.deleteProject(active.projectId) : sessions.closeUnpinned()
+      expect(snap.activeSessionId).toBe(other.id)
+      expect(bc).toHaveBeenCalledExactlyOnceWith("kamin:sessions:changed", snap)
+      expect(onActive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: other.id, open: true }))
+      expect(sessions.deleteSession(other.id).activeSessionId).toBeNull()
+      expect(onActive).toHaveBeenLastCalledWith(null)
+      sessions.updateSession(closed.id, { metadata: { bridgeStatus: "connected" } })
+      expect(sessions.getActiveSession()).toBeNull()
+      expect(sessions.listSessions().sessions.find(row => row.id === closed.id)?.open).toBe(false)
+    } finally {
+      sub.dispose()
+    }
+  })
+
+  it("deleting the last open project leaves the other project's closed chats alone", () => {
+    const closed = sessions.newNoFolderSession()
+    const active = sessions.newSessionInFolder("C:\\proj\\a")
+    sessions.deactivateSession(closed.id)
+    expect(sessions.deleteProject(active.projectId).activeSessionId).toBeNull()
+    expect(sessions.closeUnpinned().activeSessionId).toBeNull()
+  })
+
   it("fires the in-process buses (onSessionsChange + onActiveSessionChange)", () => {
     const onChange = vi.fn()
     const onActive = vi.fn()
@@ -129,7 +172,7 @@ describe("sessions service", () => {
     const choices = { bridge: { engine: "antigravity", conversationId: "c" }, bridgeModel: "gemini-4-carbon-high", bridgeEffort: "high" }
     const rows = ["active", "background", "sleeping"].map(id => ({
       id, projectId: "p", name: id, open: id !== "sleeping", pinned: true,
-      metadata: { ...choices, bridgeWorking: true, bridgeStatus: "connected", bridgeAsks: true },
+      metadata: { ...choices, bridgeWorking: true, bridgeStatus: "error", bridgeProblem: "Signed out", bridgeAsks: true },
     }))
     writeFileSync(join(bootDir, "sessions.json"), JSON.stringify({
       projects: [{ id: "p", name: "Project", folderPath: null }], sessions: rows,
@@ -206,4 +249,36 @@ describe("sessions service", () => {
     const got = sessions.listSessions().sessions.find((x) => x.id === s.id)
     expect(got?.metadata).toEqual({ conv: "abc", model: "opus" })
   })
+})
+
+it("closes only open unpinned sessions in one snapshot and reassesses pins at execution", () => {
+  const first = sessions.newSession(undefined, "First")
+  const pin = sessions.newSession(undefined, "Pinned")
+  const sleeping = sessions.newSession(undefined, "Asleep")
+  sessions.deactivateSession(sleeping.id)
+  const active = sessions.newSession(undefined, "Last")
+  sessions.updateSession(active.id, { metadata: { bridgeWorking: true } })
+  sessions.setSessionPinned(pin.id, true)
+  bc.mockClear()
+  const snap = sessions.closeUnpinned()
+  expect(snap.activeSessionId).toBe(pin.id)
+  expect(snap.sessions.filter(s => s.open).map(s => s.id)).toEqual([pin.id])
+  expect(snap.sessions).toHaveLength(4)
+  const row = (id: string) => snap.sessions.find(s => s.id === id)
+  expect(row(active.id)).toMatchObject({ open: false, metadata: { bridgeWorking: true } })
+  expect(row(first.id)?.open).toBe(false)
+  expect(row(sleeping.id)).toEqual({ ...sleeping, open: false })
+  sessions.closeUnpinned()
+  expect(bc).toHaveBeenCalledTimes(1)
+
+})
+
+it("leaves no selection without open pins and keeps an active pinned chat", () => {
+  const row = sessions.newSession()
+  sessions.newSession()
+  sessions.setSessionPinned(row.id, true)
+  sessions.setActiveSession(row.id)
+  expect(sessions.closeUnpinned().activeSessionId).toBe(row.id)
+  sessions.setSessionPinned(row.id, false)
+  expect(sessions.closeUnpinned().activeSessionId).toBeNull()
 })

@@ -4,10 +4,13 @@ import { activeTabId } from '../signals/tabs'
 import type { FileAttachment } from '../signals/ui'
 import { storage } from './storage'
 import { inputDraftPort } from './input-draft-port'
+import { noteEarly, receiveDraft, forgetEarly } from './early-draft'
+import { draftSaveFailures, noteFailure } from './draft-save-failure'
 import { emptyDraft, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
 import { ReturnOnce, withReturned, type ReturnedBlock } from '@kamin/bridge-submissions'
 
+export { draftSaveFailures }
 export interface DraftOwner { readonly tabId: string; readonly generation: number }
 interface OwnedValue {
   owner: DraftOwner; value: WorkspaceDraft; applied: Set<string>
@@ -28,18 +31,6 @@ const entries = new Map<string, Entry>()
 const states = new Map<DraftOwner, OwnedValue>()
 let retained: Set<string> | undefined
 export const draftOperations = signal<DraftOperation[]>([])
-/** A native draft whose save or restore failed, per tab — shown by the composer
- *  (Retry writes it again). Cleared by the next successful save. */
-export interface DraftSaveFailure { kind: 'save' | 'read'; reason: string }
-export const draftSaveFailures = signal<ReadonlyMap<string, DraftSaveFailure>>(new Map())
-function noteFailure(tabId: string, failure: DraftSaveFailure | null): void {
-  const current = draftSaveFailures.peek()
-  if (!failure && !current.has(tabId)) return
-  const next = new Map(current)
-  if (failure) next.set(tabId, failure)
-  else next.delete(tabId)
-  draftSaveFailures.value = next
-}
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 function publish(): void {
   draftOperations.value = [...draftOperations.peek()]
@@ -58,6 +49,7 @@ function release(tabId: string): void {
   const e = entries.get(tabId)
   if (!e || !retained || retained.has(tabId) || e.listeners.size) return
   flushOwnedDraft(e.current.owner)
+  forgetEarly(tabId)
   // Remove first so cancellation cannot re-enter release for this entry.
   entries.delete(tabId)
   for (const op of draftOperations.peek().filter(op => op.owner.tabId === tabId)) op.discard()
@@ -113,12 +105,13 @@ function entry(tabId: string): Entry {
   entries.set(tabId, e)
   if (port) {
     e.loading = new Promise(resolve => {
-      e.unwatch = port.watch(tabId, value => {
+      const current = () => entries.get(tabId) === e ? e.current.value : undefined
+      e.unwatch = port.watch(tabId, receiveDraft(tabId, current, value => {
         e.loaded = true
-        e.current.value = { text: value.text, attachments: value.attachments }
+        e.current.value = value
         project(e)
         resolve()
-      })
+      }, () => save(e)))
     })
   }
   return e
@@ -212,7 +205,7 @@ export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => 
   return () => { e.listeners.delete(apply); release(tabId) }
 }
 export function resetOwnedDraft(tabId: string): void {
-  blocks.delete(tabId)
+  blocks.delete(tabId); noteEarly(tabId, '')
   const e = entry(tabId)
   for (const op of draftOperations.peek().filter(op => op.owner === e.current.owner)) op.discard()
   forget(e.current)

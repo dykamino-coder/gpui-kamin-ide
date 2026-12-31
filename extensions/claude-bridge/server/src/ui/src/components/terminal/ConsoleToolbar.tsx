@@ -1,3 +1,4 @@
+import { action } from '../shared/controls'
 import type { ServerConsole } from './server-console'
 import styles from './Terminal.module.css'
 
@@ -24,13 +25,13 @@ export function ConsoleToolbar({ terminal }: { terminal: ServerConsole }) {
       </div>
       <div class={styles.toolbarRight}>
         {status === 'connected' && (
-          <button class={styles.reconnectBtn} onClick={() => terminal.redraw()} title="Force TUI redraw (SIGWINCH)">
+          <button class={action.compact} onClick={() => terminal.redraw()} title="Force TUI redraw (SIGWINCH)">
             <i class="fa-solid fa-arrows-rotate" />
             Refresh
           </button>
         )}
         {ended && (
-          <button class={styles.reconnectBtn} onClick={() => terminal.reconnect()}>
+          <button class={action.compact} onClick={() => terminal.reconnect()}>
             <i class="fa-solid fa-rotate" />
             Reconnect
           </button>

@@ -2,6 +2,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { flushHookNotices } from '../hooks/hook-notices'
 import { startMcpTaskDelivery } from './mcp-tasks'
+import { handedOverAliases } from './session-conversation-owner'
 import { continueConversationIdentity } from './session-conversation-identity'
 import { seedResumedSessionTitle } from './session-title-resume'
 
@@ -19,6 +20,7 @@ export function registerStartingSession(
   signal?.throwIfAborted()
   session.engine = engine
   if (config.replaces) continueConversationIdentity(session, config.replaces)
+  const aliases = handedOverAliases(session.tokenId, config)
   // Drivers have copied the catalogs and identity. Their callbacks keep the
   // original config alive; both it and the restart snapshot must release the
   // retired session (or sleeping chat) once the handoff has been consumed.
@@ -30,6 +32,7 @@ export function registerStartingSession(
   session.conversationAliases = [
     ...new Set(
       [
+        ...aliases,
         ...(session.conversationAliases ?? []),
         ...(resumeNotFound ? [] : [requestedResumeId]),
         config.resumeConversationId,

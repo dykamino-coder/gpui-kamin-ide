@@ -102,8 +102,8 @@ try {
     foreach ($key in @('Directory\shell','Directory\Background\shell')) {
         $menu = Get-Item "HKCU:\Software\Classes\$key\OpenWithKaminIDE"
         $command = Get-Item (Join-Path $menu.PSPath 'command')
-        if ($menu.GetValue('') -ne 'Open with KaminIDE' -or $command.GetValue('') -ne ('"' + $exe + '" "%V"')) {
-            throw 'Open with KaminIDE registration mismatch'
+        if ($menu.GetValue('') -ne 'Open with KaminADE' -or $command.GetValue('') -ne ('"' + $exe + '" "%V"')) {
+            throw 'Open with KaminADE registration mismatch'
         }
     }
     $checks.explorerRegistration = $true

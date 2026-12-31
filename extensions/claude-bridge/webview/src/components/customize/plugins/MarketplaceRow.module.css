@@ -6,4 +6,7 @@
   flex-shrink: 0;
   flex-wrap: wrap;
   position: relative;
+  /* Choices isolates its strip. Lift the whole row above the cards' paint
+     containment so the open menu owns both the pixels and the pointer. */
+  z-index: var(--z-dropdown);
 }

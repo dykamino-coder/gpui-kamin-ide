@@ -120,7 +120,7 @@ export function createApp() {
 <html lang="en"><head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>KaminIDE — Download</title>
+<title>KaminADE — Download</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box }
@@ -168,7 +168,7 @@ export function createApp() {
 </style>
 </head><body>
 <div class="card">
-  <h1>KaminIDE</h1>
+  <h1>KaminADE</h1>
   <p class="sub">Native code editor with Claude built in — connects to this server and drives a Claude CLI session over PTY, with a full extension host, terminal, and folder workspaces. Available for Windows.</p>
   <div class="meta">
     <span>Server <b>v${v}</b></span>
@@ -180,7 +180,7 @@ export function createApp() {
       : `<button class="btn btn-disabled" disabled>Installer not available on this server</button>`
   }
   <div class="hint">
-    After install: open KaminIDE, set the server URL <b>${c.req.url.replace(/\/download.*$/, '')}</b> and an API token (managed in the dashboard). Right-click any folder in Explorer → <b>Open with KaminIDE</b> to start a workspace.
+    After install: open KaminADE, set the server URL <b>${c.req.url.replace(/\/download.*$/, '')}</b> and an API token (managed in the dashboard). Right-click any folder in Explorer → <b>Open with KaminADE</b> to start a workspace.
   </div>
   <div class="footer">
     <a href="/ui">Dashboard</a> · <a href="/health">Health</a>

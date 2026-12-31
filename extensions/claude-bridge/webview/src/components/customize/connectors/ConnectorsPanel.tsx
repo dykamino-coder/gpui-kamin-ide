@@ -83,7 +83,7 @@ export function ConnectorsPanel(): JSX.Element {
     : servers.find((s) => s.id === selectedId) ?? null
 
   return (
-    <ThreeColumnPanel>
+    <ThreeColumnPanel stackOnNarrow>
       <ThreeColumnList
         title="Connectors"
         searchValue={filter}

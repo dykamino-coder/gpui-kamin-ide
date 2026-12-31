@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
@@ -15,7 +18,10 @@ vi.mock('./ws/kaminide-tab', () => ({ ConnectionManager: class {
   getExtendedState = () => ({ status: this.status })
 } }))
 vi.mock('./sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
-vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
+vi.mock('fs', async (original) => ({
+  ...await original<typeof import('node:fs')>(),
+  default: { appendFileSync: vi.fn() },
+}))
 import { TabManager } from './tab-manager'
 import { resetSyncTimers, syncUserData, syncProjectData, type SyncResult } from './sync/sync-client'
 import type { ConnectionConfig } from '../shared/types'
@@ -25,9 +31,43 @@ afterEach(() => {
   vi.mocked(syncUserData).mockReset()
   vi.mocked(syncProjectData).mockReset()
 })
-function manager() {
-  return new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
+function manager(storage?: string) {
+  return new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any, storage)
 }
+
+it('keeps a manual disconnect across switches, Zen, wake requests and restarts until explicit reconnect', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tab-choice-'))
+  try {
+    const cfg = { ...config, conversationId: 'ours', token: 'one' }
+    const first = manager(root)
+    const a = first.resumeSession(cfg, { background: true })
+    first.disconnectTab(a)
+    first.switchTab(a)
+    expect(first.getConnection(a)!.connect).not.toHaveBeenCalled()
+    first.dispose()
+    const next = manager(root)
+    const b = next.resumeSession(cfg)
+    next.acts.showBeside(b, true)
+    next.switchTab(b)
+    next.attachDormant(b, true)
+    next.acts.warmSession(b)
+    expect(next.listTabs()[0]).toMatchObject({ manuallyDisconnected: true })
+    expect(next.getConnection(b)!.connect).not.toHaveBeenCalled()
+    for (const other of [{ ...cfg, token: 'two' }, { ...cfg, conversationId: 'other' }]) {
+      const separate = manager(root)
+      const id = separate.resumeSession(other)
+      expect(separate.getConnection(id)!.connect).toHaveBeenCalledOnce()
+      separate.dispose()
+    }
+    next.reconnectTab(b)
+    expect(next.getConnection(b)!.connect).toHaveBeenCalledOnce()
+    next.dispose()
+    const last = manager(root)
+    const c = last.resumeSession(cfg)
+    expect(last.getConnection(c)!.connect).toHaveBeenCalledOnce()
+    last.dispose()
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 describe('tab-owned close cleanup', () => {
   for (const conversationId of [undefined, 'known-conversation']) {
@@ -95,7 +135,7 @@ describe('initial connection ownership', () => {
     expect(syncProjectData).toHaveBeenLastCalledWith(cfg.serverUrl, cfg.token, cfg.cwd, { force: false })
   })
 
-  it('collects both hook scopes concurrently and waits for both before starting a new chat', async () => {
+  it('opens the socket while collecting both hook scopes and leaves create to the handshake', async () => {
     let finish!: () => void
     vi.mocked(syncUserData).mockRejectedValueOnce(new Error('unreadable user configuration'))
     vi.mocked(syncProjectData).mockImplementationOnce(() => new Promise<SyncResult>(resolve => {
@@ -106,9 +146,10 @@ describe('initial connection ownership', () => {
     const connection = tabs.getConnection(id)!
     expect(syncProjectData).toHaveBeenCalledExactlyOnceWith('http://synthetic.invalid', 'synthetic-token', config.cwd, { force: true })
     await new Promise(resolve => setImmediate(resolve))
-    expect(connection.connect).not.toHaveBeenCalled()
+    expect(connection.connect).toHaveBeenCalledTimes(1)
     finish()
-    await vi.waitFor(() => expect(connection.connect).toHaveBeenCalledTimes(1))
+    await new Promise(resolve => setImmediate(resolve))
+    expect(connection.connect).toHaveBeenCalledTimes(1)
   })
 
   for (const resume of [false, true]) {
@@ -124,8 +165,7 @@ describe('initial connection ownership', () => {
         tabs.switchTab(id)
         tabs.switchTab(id)
         expect(tabs.getActiveTabId()).toBe(id)
-        // A reopened chat connects at once (its CLI waits on the server).
-        expect(connection.connect).toHaveBeenCalledTimes(resume ? 1 : 0)
+        expect(connection.connect).toHaveBeenCalledTimes(1)
         finish()
         await vi.waitFor(() => expect(connection.connect).toHaveBeenCalledTimes(1))
         tabs.switchTab(id)
@@ -149,7 +189,7 @@ describe('initial connection ownership', () => {
         finish()
         // Flush both sync stages and their completion callback.
         await new Promise(resolve => setTimeout(resolve, 0))
-        expect(connection.connect).toHaveBeenCalledTimes((resume ? 1 : 0) + (action === 'reconnect' ? 1 : 0))
+        expect(connection.connect).toHaveBeenCalledTimes(action === 'reconnect' ? 2 : 1)
       })
     }
   }
@@ -229,14 +269,14 @@ describe('tab labels', () => {
 // The hook upload no longer holds a reopened chat's socket: the resume goes
 // out with configPending and the upload result follows (connection-manager).
 describe('connecting around the hook upload', () => {
-  it('a reopened chat connects before the upload ends; a new one after it', async () => {
+  it('connects both sockets before the upload ends and never reconnects on completion', async () => {
     let finish!: (result: SyncResult) => void
     vi.mocked(syncUserData).mockReturnValue(new Promise<SyncResult>((resolve) => (finish = resolve)))
     const tabs = manager()
     const reopened = tabs.resumeSession({ ...config, conversationId: 'known' })
     const fresh = tabs.createTab(config)
     expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)
-    expect(tabs.getConnection(fresh)!.connect).not.toHaveBeenCalled()
+    expect(tabs.getConnection(fresh)!.connect).toHaveBeenCalledTimes(1)
     finish({ ok: true })
     await vi.waitFor(() => expect(tabs.getConnection(fresh)!.connect).toHaveBeenCalledTimes(1))
     expect(tabs.getConnection(reopened)!.connect).toHaveBeenCalledTimes(1)

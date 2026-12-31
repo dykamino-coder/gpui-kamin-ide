@@ -10,7 +10,7 @@
   "contributes": {
     "commands": [
       { "command": "welcome.openWelcome", "title": "Open Welcome", "category": "Welcome" },
-      { "command": "welcome.about", "title": "About KaminIDE", "category": "Welcome" }
+      { "command": "welcome.about", "title": "About KaminADE", "category": "Welcome" }
     ]
   }
 }

@@ -72,6 +72,9 @@ pub enum ModalAction {
         disk: Option<crate::editor_file::Revision>,
     },
     DeleteSession(String),
+    CloseUnpinned,
+    /// Новое имя — из prompt-инпута.
+    RenameSession(String),
     DeleteProject(String),
     /// Создать файл/папку в dir (имя — из prompt-инпута).
     CreateEntry {

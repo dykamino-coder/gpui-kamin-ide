@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-
+vi.mock('../shared/Strip', () => ({ Strip: 'strip' }))
 // INC-2026-0015: a quick change of the period left "Yearly" over the hourly
 // answer of an older request. The component itself renders here: its own
 // buttons, its own fetches; answers come in the order the test gives them.
@@ -48,7 +48,7 @@ function shown() {
   effects.length = 0
   const classed = (name: string) => all.filter((n) => String(n.props.class ?? '').includes(name))
   return {
-    period: textOf(classed('active')[0]!),
+    period: textOf(all.find((n) => n.props['aria-pressed'] === true)!),
     loading: classed('fa-spinner').length > 0,
     empty: all.some((n) => textOf(n) === 'No usage data'),
     failed: all.some((n) => n.props.role === 'alert'),

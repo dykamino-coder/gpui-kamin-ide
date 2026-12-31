@@ -165,15 +165,22 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   return state().sessions.find((s) => s.id === id) ?? null
 }
 
+/** Only an explicit selection can reopen a closed chat. */
+function nextOpen(rows: readonly KaminSession[], preferredProject?: string): string | null {
+  let first: string | null = null
+  for (const row of rows) {
+    if (!row.open) continue
+    if (preferredProject === undefined || row.projectId === preferredProject) return row.id
+    first ??= row.id
+  }
+  return first
+}
+
 export function deleteSession(id: string): SessionsSnapshot {
   const wasActive = state().activeSessionId === id
   const victim = state().sessions.find((s) => s.id === id)
   state().sessions = state().sessions.filter((s) => s.id !== id)
-  if (wasActive) {
-    // Fall back to another session in the same project, else any, else none.
-    const sameProject = victim ? state().sessions.find((s) => s.projectId === victim.projectId) : undefined
-    state().activeSessionId = (sameProject ?? state().sessions[0])?.id ?? null
-  }
+  if (wasActive) state().activeSessionId = nextOpen(state().sessions, victim?.projectId)
   emit(wasActive)
   return snapshot()
 }
@@ -185,7 +192,7 @@ export function deleteProject(projectId: string): SessionsSnapshot {
   const removedActive = active?.projectId === projectId
   state().sessions = state().sessions.filter((s) => s.projectId !== projectId)
   state().projects = state().projects.filter((p) => p.id !== projectId)
-  if (removedActive) state().activeSessionId = state().sessions[0]?.id ?? null
+  if (removedActive) state().activeSessionId = nextOpen(state().sessions)
   emit(removedActive)
   return snapshot()
 }
@@ -219,16 +226,19 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
   return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
 }
 
-/** Deactivate a session: free it from memory (no longer a tab) but keep it
- *  saved. A pinned session stays a "sleeping" tab. If it was the selected one,
- *  selection falls back to another open session (or null). */
-export function deactivateSession(id: string): SessionsSnapshot {
-  patchSession(id, { open: false })
-  const wasActive = state().activeSessionId === id
-  if (wasActive) {
-    const next = state().sessions.find((s) => s.id !== id && s.open)
-    state().activeSessionId = next?.id ?? null
-  }
-  emit(wasActive)
+/** Publish one strip change and one selection. Bridge owns SessionEnd for
+ *  each open → closed transition, whether the user chose one chat or many. */
+function closeTabs(match: (row: KaminSession) => boolean): SessionsSnapshot {
+  const current = state()
+  const closing = new Set(current.sessions.filter(match).map(row => row.id))
+  if (!closing.size) return snapshot()
+  const switchTab = current.activeSessionId !== null && closing.has(current.activeSessionId)
+  const rows = current.sessions.map(row => closing.has(row.id) ? { ...row, open: false } : row)
+  current.sessions = rows
+  if (switchTab) current.activeSessionId = nextOpen(rows)
+  emit(switchTab)
   return snapshot()
 }
+
+export const deactivateSession = (id: string): SessionsSnapshot => closeTabs(row => row.id === id)
+export const closeUnpinned = (): SessionsSnapshot => closeTabs(row => !!row.open && !row.pinned)

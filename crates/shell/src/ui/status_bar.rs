@@ -1,12 +1,9 @@
-//! Статус-бар (StatusBar 1:1): прозрачный фон, fs-xs text-muted, слева группа
-//! счётчиков расширений/команд (circle-filled ok, warning, circle-slash,
-//! symbol-keyword), справа — бренд-пилюля «KaminIDE {version}» accent-primary.
-//! Contributed-items + encoding/EOL (editor-scoped) — на фазе редактора/VSIX.
+//! The status bar: extensions and commands on the left, the open file and the
+//! version on the right.
 
 use crate::events::CzEvent;
-use crate::ui::activate::Activate;
 pub use crate::ui::status::contrib::ContribItem;
-use crate::ui::status::item::{CIRCLE_FILLED, CIRCLE_SLASH, SYMBOL_KEYWORD, WARNING, item};
+use crate::ui::status::item::{SIDE, Sign, item};
 
 use crate::ui::status::contrib::contrib;
 use gpui::prelude::*;
@@ -40,32 +37,32 @@ pub fn status_bar(
     contrib_items: Vec<ContribItem>,
     // Открыт ли файл вообще: `UTF-8` рисуется по нему, а не по `eol`
     has_file: bool,
+    // Line and column of the caret, from 1
+    place: Option<(u32, u32)>,
     eol: Option<&'static str>,
     version: &str,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
     let has_update = update.is_some();
-    // align-items: stretch — пилюли на всю высоту 24
-    let mut left = div().flex().gap(px(2.0)).child(item(
-        Some(CIRCLE_FILLED),
+    let send = |event: ShellEvent| -> Option<Box<dyn Fn()>> {
+        let tx = tx.clone();
+        Some(Box::new(move || {
+            let _ = tx.try_send(event.clone());
+        }))
+    };
+    let muted = rgba(p.text_muted);
+    let mut left = div().flex().h_full().child(item(
+        Sign::Dot(rgba(p.accent_green)),
         format!("{} active", counts.ext_active),
-        rgba(p.accent_green),
         "Active extensions",
         p,
-        Some(Box::new({
-            let tx = tx.clone();
-            move || {
-                // Раздел Extensions Customize-режима
-                let _ = tx.try_send(ShellEvent::Cz(CzEvent::OpenCustomizePanel("extensions")));
-            }
-        })),
+        send(ShellEvent::Cz(CzEvent::OpenCustomizePanel("extensions"))),
     ));
     if counts.ext_failed > 0 {
         left = left.child(item(
-            Some(WARNING),
+            Sign::Icon("triangle-alert", rgba(p.accent_yellow)),
             format!("{} failed", counts.ext_failed),
-            rgba(p.accent_yellow),
             "Failed activations",
             p,
             None,
@@ -73,26 +70,19 @@ pub fn status_bar(
     }
     if counts.ext_disabled > 0 {
         left = left.child(item(
-            Some(CIRCLE_SLASH),
+            Sign::Icon("circle-slash", muted),
             format!("{} off", counts.ext_disabled),
-            rgba(p.text_muted),
             "Disabled extensions",
             p,
             None,
         ));
     }
     left = left.child(item(
-        Some(SYMBOL_KEYWORD),
-        format!("{} cmds", counts.cmd_count),
-        rgba(p.text_muted),
+        Sign::Icon("terminal", muted),
+        format!("{} commands", counts.cmd_count),
         "Registered commands",
         p,
-        Some(Box::new({
-            let tx = tx.clone();
-            move || {
-                let _ = tx.try_send(ShellEvent::TogglePalette);
-            }
-        })),
+        send(ShellEvent::TogglePalette),
     ));
     // Contributed items (alignment=1 Left) — по убыванию priority
     let mut items: Vec<&ContribItem> = contrib_items.iter().filter(|i| i.visible).collect();
@@ -101,60 +91,49 @@ pub fn status_bar(
         left = left.child(contrib(it, p));
     }
 
-    // Правая группа: бренд-пилюля версии (accent-primary, weight 500)
-    // Оригинал: бренд, пилюля апдейта и прогресс — ТРИ ВЗАИМОИСКЛЮЧАЮЩИХ
-    // состояния; idle-бренд кликабелен («Check for updates»).
-    let brand_hover = {
-        let mut c = rgba(p.bg_surface);
-        c.a = 0.6;
-        c
+    // The version, the update and its progress take the same place.
+    let checking = crate::update_check::is_checking();
+    let version_text = if checking {
+        "Checking for updates…".to_string()
+    } else {
+        format!("KaminADE {version}")
     };
     let tx_check = tx.clone();
-    let brand = div()
-        .id("status-brand")
-        .relative()
-        .child(probe_area("status-version"))
-        .flex()
-        .items_center()
-        .px(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_XS))
-        .text_size(px(m::FS_XS))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(rgba(p.accent_primary))
-        .cursor_pointer()
-        // `.item:hover { color: text-primary }` (0,1,1) перебивает
-        // `.brand { color: accent-primary }` (0,1,0) — цвет тоже поднимается
-        .hover(move |st| st.bg(brand_hover).text_color(rgba(p.text_primary)))
-        .tooltip(crate::ui::tooltip::tooltip("Check for updates"))
-        .on_press(move |_, cx| {
-            cx.stop_propagation();
+    let brand = item(
+        Sign::None,
+        version_text,
+        "Check for updates",
+        p,
+        Some(Box::new(move || {
             if !crate::update_check::is_checking() {
                 let _ = tx_check.try_send(ShellEvent::Cz(CzEvent::CheckForUpdates));
             }
-        })
-        .child(if crate::update_check::is_checking() {
-            "Checking for updates…".to_string()
-        } else {
-            format!("KaminIDE {version}")
-        });
+        })),
+    );
+    let brand = (div().relative().flex().h_full())
+        .child(probe_area("status-version"))
+        .child(brand);
 
     div()
         .id("status-bar")
         .relative()
         .flex_shrink_0()
-        .h(px(m::STATUS_BAR_HEIGHT))
-        .w_full()
+        .h(px(m::status_height()))
+        .ml(px(m::gap()))
         .flex()
-        .px(px(m::SPACE_2))
-        .gap(px(m::SPACE_1))
-        .text_size(px(m::FS_XS))
+        .items_center()
+        .px(px(18.0 - SIDE))
+        .text_size(px(crate::ui::status::item::FONT))
+        .whitespace_nowrap()
         .text_color(rgba(p.text_muted))
+        .child(crate::ui::card::bar(p, crate::ui::card::Bar::Status))
         .child(probe_area("status-bar"))
+        .child(crate::ui::status::item::STATUS.ground())
         .child(left)
         .child(
             div()
                 .flex()
-                .gap(px(2.0))
+                .h_full()
                 .ml_auto()
                 .children({
                     // Правая группа: priority ASC (левая — desc)
@@ -167,25 +146,20 @@ pub fn status_bar(
                         .collect::<Vec<_>>()
                 })
                 // Порядок: contributed → encoding/EOL → update → brand
-                // `UTF-8` рисуется при ЛЮБОМ открытом файле, а строка EOL —
-                // только когда он известен (`StatusBar.tsx:55-63`); общий
-                // `when_some` гасил и кодировку
+                .when_some(place, |row, (line, column)| {
+                    let text = format!("Ln {line}, Col {column}");
+                    row.child(item(Sign::None, text, "Line and column", p, None))
+                })
+                // The encoding is known for every file, the end of line is not.
                 .when(has_file, |row| {
                     row.child(
-                        div()
-                            .relative()
-                            // Обёртка обязана ТЯНУТЬСЯ: у группы статус-бара
-                            // `align-items: stretch`, и без `flex + h_full`
-                            // пилюля UTF-8 схлопывалась по контенту и стала
-                            // ниже соседей (баг найден юзером)
-                            .flex()
-                            .h_full()
+                        (div().relative().flex().h_full())
                             .child(probe_area("status-encoding"))
-                            .child(item(None, "UTF-8", rgba(p.text_muted), "Encoding", p, None)),
+                            .child(item(Sign::None, "UTF-8", "Encoding", p, None)),
                     )
                 })
                 .when_some(eol, |row, eol| {
-                    row.child(item(None, eol, rgba(p.text_muted), "End of line", p, None))
+                    row.child(item(Sign::None, eol, "End of line", p, None))
                 })
                 .when_some(update, |row, ver| {
                     row.child(crate::ui::status_update_pill::update_pill(
@@ -198,5 +172,6 @@ pub fn status_bar(
                 })
                 .when(!has_update, |row| row.child(brand)),
         )
+        .child(crate::ui::status::item::STATUS.layer())
         .into_any_element()
 }

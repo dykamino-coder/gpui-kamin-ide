@@ -1,3 +1,10 @@
+// A CLI start costs about a second of CPU. Twenty chats woken at once would
+// all take several seconds; a bounded pool lets the first ones through fast.
+// A wake for a message someone already sent goes before a warm-up (the user
+// is typing in a sleeping chat), and warm-ups never take the last slot, so a
+// burst of them cannot hold up a waiting message. A queued warm-up whose
+// message arrives is promoted in place (`ticket.urgent = true`).
+
 import { runtimeCounter } from '../utils/runtime-counters'
 export interface WakeTicket {
   urgent: boolean

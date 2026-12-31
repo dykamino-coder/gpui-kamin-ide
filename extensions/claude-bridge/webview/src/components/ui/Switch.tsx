@@ -1,4 +1,7 @@
 import type { JSX, ComponentChildren } from 'preact'
+import { useId } from 'preact/hooks'
+import { switchButton } from '@kamin/bridge-ui/switch'
+import { Button } from './Button'
 import styles from './Switch.module.css'
 
 interface Props {
@@ -9,28 +12,29 @@ interface Props {
   /** Optional secondary line under the label. */
   description?: ComponentChildren
   disabled?: boolean
+  inline?: boolean
+  tooltip?: string
 }
 
-/** Accessible toggle switch (role=switch). The whole row is one button, so it's
- *  keyboard-operable and has a single hit target — the premium replacement for a
- *  raw checkbox + hand-rolled label markup. */
-export function Switch({ checked, onChange, label, description, disabled }: Props): JSX.Element {
+/** The row is one hit target. Read the description as help, not as part
+ *  of the name every time the checked state changes. */
+export function Switch({ checked, onChange, label, description, disabled, inline, tooltip }: Props): JSX.Element {
+  const id = useId()
+  const help = description ? id + '-help' : undefined
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => { if (!disabled) onChange(!checked) }}
-      class={`${styles.row}${disabled ? ` ${styles.disabled}` : ''}`}
+    <Button
+      {...switchButton(checked, !!disabled, onChange)}
+      size="bare"
+      data-tooltip={tooltip}
+      aria-labelledby={id}
+      aria-describedby={help}
+      class={[styles.row, inline && styles.inline].filter(Boolean).join(' ')}
     >
-      <span class={`${styles.track}${checked ? ` ${styles.on}` : ''}`}>
-        <span class={styles.thumb} />
-      </span>
+      <span class="ade-track" aria-hidden="true" />
       <span class={styles.body}>
-        <span class={styles.label}>{label}</span>
-        {description ? <span class={styles.desc}>{description}</span> : null}
+        <span id={id} class={styles.label}>{label}</span>
+        {description ? <span id={help} class={styles.desc}>{description}</span> : null}
       </span>
-    </button>
+    </Button>
   )
 }

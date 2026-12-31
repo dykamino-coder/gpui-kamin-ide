@@ -2,9 +2,9 @@
 
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
-use crate::ui::modal::render_modal;
+use crate::ui::modal::{Field, render_modal};
 use gpui::prelude::*;
-use gpui::{Context, Focusable as _, div};
+use gpui::{Context, Focusable as _};
 
 use crate::ui::overlay_cover::OverlayLayer;
 
@@ -17,7 +17,6 @@ impl RootView {
         modal: Option<crate::ui::modal::Modal>,
         p: &'static kamin_theme::Palette,
         tx: &smol::channel::Sender<ShellEvent>,
-        modal_age_ms: u128,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> OverlayLayer {
@@ -45,7 +44,7 @@ impl RootView {
                         }
                     });
                     self.modal_input_sub = Some(sub);
-                    window.focus(&input.read(cx).focus_handle(cx), cx);
+                    input.update(cx, |field, cx| field.focus(window, cx));
                     // `inputRef.current?.select()` при открытии
                     // (`PromptModal.tsx:42-45`): предложенное имя выделено
                     // целиком, ввод сразу заменяет его
@@ -56,11 +55,9 @@ impl RootView {
                 self.modal_input = None;
                 self.modal_input_sub = None;
             }
-            // Модалка — модальная: скрим свой, на всё окно.
             let tx_cancel = tx.clone();
             let tx_confirm = tx.clone();
             let input_for_confirm = self.modal_input.clone();
-            layer = layer.child(div().absolute().top_0().left_0().size_full());
             // `validate` гоняется на каждый ввод (`PromptModal.tsx:64`)
             let modal_error = modal.validate.and_then(|f| {
                 let value = self
@@ -70,16 +67,15 @@ impl RootView {
                     .unwrap_or_default();
                 f(&value).map(gpui::SharedString::from)
             });
+            let field = self.modal_input.as_ref().map(|input| Field {
+                input,
+                focused: input.read(cx).focus_handle(cx).is_focused(window),
+                error: modal_error,
+            });
             layer = layer.child(render_modal(
                 &modal,
-                self.modal_input.as_ref(),
+                field,
                 p,
-                modal_error,
-                // `.input:focus` — читаем состояние фокуса самого инпута
-                self.modal_input
-                    .as_ref()
-                    .is_some_and(|inp| inp.read(cx).focus_handle(cx).is_focused(window)),
-                modal_age_ms,
                 crate::ui::typo::ui_font(),
                 move |_, _| {
                     let _ = tx_cancel.try_send(ShellEvent::CloseModal);

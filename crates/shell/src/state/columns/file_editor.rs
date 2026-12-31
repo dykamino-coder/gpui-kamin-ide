@@ -1,132 +1,78 @@
-//! Верх файловой колонки: редактор с табами.
+//! Файлы в файловой колонке: их табы и открытый файл.
 
-use crate::colors::rgba;
+use crate::probe::registry::{bounds_of, probe_area};
 use crate::state::model::RootView;
+use crate::ui::editor_tabs::{base_name, editor_tabs_bar, tab_width};
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Window, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
 impl RootView {
-    pub(crate) fn file_top_editor(
+    /// The tabs of the open files. `shown`: one of them is on the screen, not a
+    /// page of the browser.
+    pub(crate) fn file_tabs(
         &mut self,
         window: &mut Window,
-        cx: &mut Context<Self>,
         p: &'static Palette,
-        viewport_h: f32,
+        shown: bool,
     ) -> AnyElement {
-        // РЕДАКТОР: полоса файл-табов + активный code_editor + Save
-        let tabs_meta: Vec<(String, bool, bool)> = self
+        let tabs: Vec<(String, bool, bool)> = self
             .ed
             .editor_tabs
             .iter()
             .map(|t| (t.path.clone(), t.dirty, t.pinned))
             .collect();
         // Ширины табов меряем шейпером — переполнение стрипа должно
-        // считаться по реальному тексту, а не по «символы × 6.5»
-        let tab_widths: Vec<f32> = tabs_meta
+        // считаться по реальному тексту
+        let widths: Vec<f32> = tabs
             .iter()
-            .map(|(path, dirty, pinned)| {
-                crate::ui::editor_tabs::tab_width(
-                    &crate::ui::editor_tabs::base_name(path),
-                    *pinned,
-                    *dirty,
-                    window,
-                )
-            })
+            .map(|(path, dirty, pinned)| tab_width(&base_name(path), *pinned, *dirty, window))
             .collect();
+        let active = self.ed.editor_active.min(tabs.len().saturating_sub(1));
+        let drag = self.ed.tab_drag.as_ref().filter(|d| d.started);
+        let (over, src) = (drag.and_then(|d| d.over), drag.map(|d| d.src));
+        div()
+            .relative()
+            .flex_1()
+            .min_w(px(0.))
+            .child(probe_area("file-tabs"))
+            .child(editor_tabs_bar(
+                &tabs,
+                &widths,
+                shown.then_some(active),
+                over,
+                src,
+                bounds_of("file-tabs").map_or(f32::MAX, |[_, _, w, _]| w),
+                self.ed.file_tabs_overflow_open,
+                &self.ed.tabs_scroll,
+                std::mem::take(&mut self.ed.tabs_reveal_active),
+                &self.tx,
+                p,
+            ))
+            .into_any_element()
+    }
+
+    pub(crate) fn file_top_editor(
+        &mut self,
+        cx: &mut Context<Self>,
+        p: &'static Palette,
+    ) -> AnyElement {
         let active = self.ed.editor_active.min(self.ed.editor_tabs.len() - 1);
-        let input = &self.ed.editor_tabs[active].input;
-        let dirty = self.ed.editor_tabs[active].dirty;
+        let tab = &self.ed.editor_tabs[active];
+        let (input, path) = (tab.input.clone(), tab.path.clone());
+        let (readonly, source) = (tab.base.is_none(), (tab.revision(), tab.indent));
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
-            // Досье 108 — КАРТА целиком; `file-tabs` это её полоса
-            // табов, общий регион давал один кроп
-            .child(crate::probe::registry::probe_area("file-viewer-wrapper"))
-            .bg(rgba(p.bg_mantle))
-            .rounded(px(m::RADIUS_PANEL_BODY))
+            .relative()
+            .child(probe_area("file-viewer-wrapper"))
+            .rounded_b(px(m::panel_body_radius()))
             .overflow_hidden()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(crate::probe::registry::probe_area("file-tabs"))
-                            .child(crate::ui::editor_tabs::editor_tabs_bar(
-                                &tabs_meta,
-                                &tab_widths,
-                                active,
-                                self.ed
-                                    .tab_drag
-                                    .as_ref()
-                                    .filter(|d| d.started)
-                                    .and_then(|d| d.over),
-                                self.ed
-                                    .tab_drag
-                                    .as_ref()
-                                    .filter(|d| d.started)
-                                    .map(|d| d.src),
-                                crate::probe::registry::bounds_of("file-tabs")
-                                    .map(|[_, _, w, _]| w - 16.0)
-                                    .unwrap_or(f32::MAX),
-                                f32::from(window.viewport_size().width),
-                                viewport_h,
-                                self.ed.file_tabs_overflow_open,
-                                &self.ed.tabs_scroll,
-                                std::mem::take(&mut self.ed.tabs_reveal_active),
-                                &self.tx,
-                                p,
-                            )),
-                    )
-                    .when(dirty, |d| {
-                        d.child(
-                            div()
-                                .id("editor-save")
-                                .flex_shrink_0()
-                                .mx(px(m::SPACE_2))
-                                .px(px(m::SPACE_3))
-                                .py(px(3.0))
-                                .rounded(px(m::RADIUS_SM))
-                                .bg(rgba(p.accent_action))
-                                .text_size(px(m::FS_XS))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(rgba(p.accent_action_fg))
-                                .cursor_pointer()
-                                .hover(|s| s.opacity(0.9))
-                                .on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.save_editor(cx);
-                                    }),
-                                )
-                                .child("Save  Ctrl+S"),
-                        )
-                    }),
-            )
-            .child({
-                let apath = self.ed.editor_tabs[active].path.clone();
-                let input = input.clone();
-                self.file_editor_body(
-                    &input,
-                    apath,
-                    self.ed.editor_tabs[active].base.is_none(),
-                    {
-                        let tab = &self.ed.editor_tabs[active];
-                        (tab.revision(), tab.indent)
-                    },
-                    cx,
-                    p,
-                )
-            })
+            .child(self.file_editor_body(&input, path, readonly, source, cx, p))
             .into_any_element()
     }
 }

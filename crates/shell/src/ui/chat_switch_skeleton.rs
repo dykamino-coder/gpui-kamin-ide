@@ -1,22 +1,10 @@
-//! Накрывашка переключения сессии (`ChatSwitchSkeleton.tsx` + `.module.css`,
-//! элементы 72/76). Спокойное брендовое ожидание: марка KaminIDE со
-//! статичным свечением над тонкой бегущей полосой — вместо пустой панели.
-//!
-//! Анимирована только полоса, и та — шагами общего такта `anim_tick`
-//! (10 кадров окна в секунду): каждый шаг любой анимации перерисовывает всё
-//! окно, а «дыхание» свечения и «парение» логотипа держали окно на 60 кадрах
-//! всю загрузку. Свечение застыло на середине прежнего
-//! «дыхания» (непрозрачность 0,75).
-//!
-//! Ограничения gpui и обходы:
-//! - нет `filter: blur/drop-shadow` → свечение собрано из колец, тень
-//!   логотипа не воспроизводится;
-//! - бегунок полосы — абсолютный бокс, чей `left` едет от −100 % до +100 %,
-//!   градиент собран из двух двухстоповых половин (у `linear_gradient` в gpui
-//!   ровно два стопа).
+//! The cover while a chat or a page loads: the mark, what is awaited, and a thin
+//! moving bar. Only the bar moves, in the steps of the common tick
+//! (`anim_tick`, ten a second); its light is two halves of a gradient, since a
+//! `linear_gradient` has two stops.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, img, linear_color_stop, linear_gradient, px};
+use gpui::{AnyElement, div, linear_color_stop, linear_gradient, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -26,87 +14,54 @@ use crate::colors::{rgba, tint};
 const SWEEP_MS: u64 = 1150;
 /// Шаг бегунка по общему такту (~10 положений в секунду).
 const SWEEP_STEP_MS: u64 = 100;
-/// `.brand { width: 96px; height: 96px }`
-const BRAND: f32 = 96.0;
-/// `.glow { width: 150px; height: 150px }`
-const GLOW: f32 = 150.0;
-/// `.logo { width: 64px; height: 64px }`
-const LOGO: f32 = 64.0;
-/// `.bar { width: 180px; height: 3px }`
-const BAR_W: f32 = 180.0;
 pub(crate) const BAR_H: f32 = 3.0;
 
-/// Шторка переключения чата — брендовый лоадер с подписью по умолчанию.
-pub fn chat_switch_skeleton(p: &Palette) -> AnyElement {
-    brand_loader(p, "Loading conversation…")
+/// The sign of a wait has the size, the place and the text of the one in the
+/// page (`WaitingCue.tsx`), which goes on with the same wait.
+struct Sign {
+    text: &'static str,
+    mark: f32,
+    gap: f32,
+    bar: f32,
+    /// Below it the page of a chat has the input.
+    foot: f32,
 }
 
-/// Единый брендовый лоадер (марка + свечение + бегущая полоса).
-/// Используется шторкой чата И скелетом загрузки вебвью-панелей — загрузка
-/// везде выглядит одинаково, а не зоопарком разных плейсхолдеров.
-pub fn brand_loader(p: &Palette, caption: &'static str) -> AnyElement {
-    let reduced = crate::win_integration::reduce_motion();
+const CHAT: Sign = Sign {
+    text: "Loading conversation…",
+    mark: 60.0,
+    gap: 12.0,
+    bar: 180.0,
+    foot: 113.0,
+};
+const PANEL: Sign = Sign {
+    text: "Loading…",
+    mark: 40.0,
+    gap: 8.0,
+    bar: 140.0,
+    foot: 0.0,
+};
+const CONSOLE: Sign = Sign {
+    text: "Connecting to session…",
+    ..PANEL
+};
+
+/// The wait of the page `view`, over the whole of its panel.
+pub fn waiting_sign(view: &str, p: &'static Palette) -> AnyElement {
+    page_sign(view, true, p)
+}
+
+/// Long waits settle to a still sign so they need no animation clock.
+pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyElement {
+    let of = match view {
+        crate::host::webview_documents::CHAT_VIEW_ID => &CHAT,
+        "claudeBridgeConsoleView" => &CONSOLE,
+        _ => &PANEL,
+    };
+    let reduced = !animate || crate::win_integration::reduce_motion();
     let accent = rgba(p.accent_primary);
     let clear = tint(accent, 0.0);
 
-    // `.glow`: радиальный градиент — ВЕКТОРНО, концентрическими полупрозрачными
-    // кругами, БЕЗ запечённого спрайта. Спрайт живёт в общем атласе картинок, а
-    // GPU-путь CEF копирует кадры вью в те же атласные текстуры и перезаписывал
-    // регион спрайта чужим содержимым — вокруг логотипа рисовался квадрат с
-    // куском другой панели вместо свечения.
-    let glow = div()
-        .absolute()
-        .child({
-            let mut stack = div().relative().size_full();
-            // Много тонких колец с приращениями по smoothstep-профилю —
-            // суммарная альфа к центру повторяет радиальный градиент без
-            // видимых ступеней (3-4 круга читались как «кольца»).
-            const RINGS: usize = 14;
-            const PEAK: f32 = 0.26;
-            let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
-            let mut cum = 0.0f32;
-            for i in 0..RINGS {
-                let t = (i + 1) as f32 / RINGS as f32;
-                let target = PEAK * smooth(t);
-                // Поправка композитинга: кольцо добавляет ровно недостающую
-                // до целевой суммарную альфу поверх уже наложенных.
-                let a = ((target - cum) / (1.0 - cum)).max(0.0);
-                cum = target;
-                let k = 1.0 - 0.88 * t; // радиус от 100 % до 12 %
-                let size = GLOW * k;
-                let off = (GLOW - size) / 2.0;
-                stack = stack.child(
-                    div()
-                        .absolute()
-                        .left(px(off))
-                        .top(px(off))
-                        .w(px(size))
-                        .h(px(size))
-                        .rounded(px(size / 2.0))
-                        .bg(tint(accent, a)),
-                );
-            }
-            stack
-        })
-        .w(px(GLOW))
-        .h(px(GLOW))
-        .left(px((BRAND - GLOW) / 2.0))
-        .top(px((BRAND - GLOW) / 2.0));
-    // Середина прежнего «дыхания» 0.5→1→0.5.
-    let glow = glow.opacity(0.75);
-
-    // `.logo` — 64×64, неподвижен
-    let logo = div()
-        .absolute()
-        .w(px(LOGO))
-        .h(px(LOGO))
-        .left(px((BRAND - LOGO) / 2.0))
-        .child(
-            img(SharedString::from("icons/kaminoid.svg"))
-                .w(px(LOGO))
-                .h(px(LOGO)),
-        )
-        .top(px((BRAND - LOGO) / 2.0));
     // `.barFill`: три стопа (transparent → accent → transparent) двумя половинами
     let sweep = div()
         .absolute()
@@ -141,36 +96,26 @@ pub fn brand_loader(p: &Palette, caption: &'static str) -> AnyElement {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(18.0))
-        .p(px(24.0))
+        .gap(px(of.gap))
+        .pb(px(of.foot))
         .overflow_hidden()
         // Шторка лежит поверх области вебвью — у той скруглённые углы
-        // (RADIUS_PANEL_BODY, см. webview_body); без своего скругления её прямые
+        // (`panel_body_radius`, см. webview_body); без своего скругления её прямые
         // углы торчали за карточку панели.
-        .rounded(px(m::RADIUS_PANEL_BODY))
-        .bg(rgba(p.editor_bg))
+        .rounded(px(m::panel_body_radius()))
+        .child(crate::backdrop::panel_ground(p))
+        .child(crate::ui::icon::mark(of.mark))
         .child(
-            // `.brand` — 96×96, свечение позади марки и вне потока
             div()
-                .relative()
-                .w(px(BRAND))
-                .h(px(BRAND))
-                .child(glow)
-                .child(logo),
-        )
-        .child(
-            // `.caption` — fs-sm, text-muted, трекинг .01em
-            div()
-                .text_size(px(m::FS_SM))
-                .letter_spacing(px(m::FS_SM * 0.01))
+                .text_size(px(m::FS_MD))
+                .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgba(p.text_muted))
-                .child(caption),
+                .child(of.text),
         )
         .child(
-            // `.bar` — 180×3, r 999, подложка text-primary 8 %
             div()
                 .relative()
-                .w(px(BAR_W))
+                .w(px(of.bar))
                 .h(px(BAR_H))
                 .rounded(px(999.0))
                 .overflow_hidden()

@@ -13,39 +13,7 @@
 .section {
   display: flex;
   flex-direction: column;
-}
-
-.input {
-  background: var(--bg-surface);
-  border: 1px solid var(--control-border);
-  color: var(--text-primary);
-  padding: 6px 10px;
-  border-radius: var(--radius-xs);
-  width: 100%;
-  margin: 4px 0 10px 0;
-  font-size: var(--fs-sm);
-  outline: none;
-}
-
-.input:focus {
-  border-color: var(--accent-primary);
-}
-
-.textarea {
-  background: var(--bg-surface);
-  border: 1px solid var(--control-border);
-  color: var(--text-primary);
-  padding: 6px 10px;
-  border-radius: var(--radius-xs);
-  width: 100%;
-  margin: 4px 0 10px 0;
-  font-size: var(--fs-sm);
-  outline: none;
-  resize: vertical;
-}
-
-.textarea:focus {
-  border-color: var(--accent-primary);
+  gap: var(--space-2);
 }
 
 .buttons {

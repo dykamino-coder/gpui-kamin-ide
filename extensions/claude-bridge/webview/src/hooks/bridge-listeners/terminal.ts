@@ -1,3 +1,7 @@
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
+import { ConsoleContext } from './console-context'
+import { tabs } from '../../signals/tabs'
+import { engineInfo } from '../../signals/agent'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
 import { askHost } from '../../lib/page-shown'
 import {
@@ -46,9 +50,19 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   const unsubMissed = bridge.onOutputMissed?.(consolesMissed)
 
   // Batch PTY writes while ensuring hidden documents also advance the parser.
+  const contexts = new Map<string, ConsoleContext>()
   const unsubOutput = bridge.onOutput((tabId: string, data: string, mark?: number, screen?: boolean) => {
     if (isClosedTab(tabId)) return
     const entry = terminalRegistry.get(tabId)
+    if (screen || entry?.needsClear) contexts.delete(tabId)
+    if (contexts.has(tabId) || data.includes('<')) {
+      const filter = contexts.get(tabId) ?? new ConsoleContext()
+      const log = engineInfo(tabs.peek().find(t => t.id === tabId)?.engine).consoleLogOnly
+      // NUL is ignored by xterm but its parser still acknowledges the mark.
+      data = filter.read(data, !!log) || '\x00'
+      if (filter.incomplete) contexts.set(tabId, filter)
+      else contexts.delete(tabId)
+    }
     if (screen) {
       // The whole console: what this view holds of it is in there.
       terminalSnapshots.reset(tabId)
@@ -92,6 +106,8 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   // PTY exit
   const unsubExit = bridge.onExit((tabId: string, code: number) => {
     if (isClosedTab(tabId)) return
+    contexts.delete(tabId)
+    pauseStreamingForTab(tabId)
     forgetActivitySource(tabId)
     const entry = terminalRegistry.get(tabId)
     if (entry) {
@@ -115,6 +131,7 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   // in-webview call would never reach it (see resetConsoleForReconnect).
   const unsubConsoleReset = bridge.onConsoleReset((tabId: string) => {
     if (isClosedTab(tabId)) return
+    contexts.delete(tabId)
     resetConsoleForReconnect(tabId)
   })
 

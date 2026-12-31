@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { foldTurnSteps, isTurnSteps, type TurnStepsEntry, type ChatRow } from '../../chat-view.js'
+import { workedMs, foldTurnSteps, isTurnSteps, type TurnStepsEntry, type ChatRow } from '../../chat-view.js'
 
 // Where a turn begins must not depend on which rows happen to be loaded: the
 // record chain says which prompt a step answers, and the server's segment index
@@ -84,4 +84,21 @@ describe('turn cut by a compaction', () => {
     expect(split[0]!._turnSteps).toMatchObject({ startMs: Date.parse(at(110)), endMs: Date.parse(at(170)) })
     expect(split[0]!._stepEntries.map(row => row.uuid)).toEqual(['sum', 'tool-group-a', 'edit', 'tool-group-b'])
   })
+})
+
+it('combines adjacent folds without charging a missing page as work or changing the loaded key', () => {
+  const a = tools('early', 1, 'a')
+  const b = tools('late', 3001, 'b')
+  const narrow = foldTurnSteps([b], { working: true })
+  const joined = foldTurnSteps([a, b], { working: true, known: storeOf(), previous: narrow.folds })
+  const [group] = folds(joined.rows)
+  expect(joined.rows).toHaveLength(1)
+  expect(group!.uuid).toBe(narrow.rows[0]!.uuid)
+  expect(group!._stepEntries).toEqual([a, b])
+  expect(group!._turnSteps).toMatchObject({ running: true, tools: 2, steps: 2 })
+  expect(workedMs(group!._turnSteps, Date.parse(at(3005)))).toBe(5000)
+  const split = foldTurnSteps([a, prompt('b', 3000), b], { working: false, previous: joined.folds })
+  expect(split.rows.map(r => r.uuid)).toEqual(['steps-tool-group-early', 'b', group!.uuid])
+  const loaded = foldTurnSteps([a, b], { working: false, known: storeOf('b'), previous: joined.folds })
+  expect(loaded.rows[0]!.uuid).toBe(group!.uuid)
 })

@@ -33,6 +33,8 @@ pub enum EdEvent {
     /// Файл-табы редактора: закрыть/выбрать/закрыть-другие/направо/все.
     CloseEditorTab(usize),
     SelectEditorTab(usize),
+    /// The button over the open file.
+    SaveFile,
     CloseOtherEditorTabs(usize),
     CloseEditorTabsRight(usize),
     CloseAllEditorTabs,

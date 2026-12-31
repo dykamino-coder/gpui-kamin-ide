@@ -16,7 +16,7 @@ it('names the file that lies where a folder is needed, and keeps the words of th
 
 it.each([
   ['ENOENT', '~/.claude/skills/a is no longer there.'],
-  ['EACCES', 'Bridge has no access to ~/.claude/skills/a.'],
+  ['EACCES', 'KBridge has no access to ~/.claude/skills/a.'],
   ['EBUSY', '~/.claude/skills/a is in use by another program.'],
   ['ENOSPC', 'The disk is full.'],
 ])('says %s in words', (code, error) => {

@@ -7,6 +7,7 @@
 // files/editor/terminal/themes are all KaminIDE-native.
 // See docs/BRIDGE_VSIX_INTEGRATION.md.
 import * as vscode from "vscode"
+import { ConfigStore } from "@kamin/bridge-host/main/config/store"
 import { flushStateWrites } from "@kamin/bridge-host/state-writer"
 import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
@@ -16,6 +17,7 @@ import { loadWebviewHtml, PAGES_DIR } from "./webview-html"
 import { BridgeHost, type WebviewRole } from "./bridge-host"
 import { installEditorContext } from "./editor-context"
 import { installMcpStatusBar } from "./mcp-status-bar"
+import { transferStatusBar } from './transfer-status-bar'
 import { SessionsBridge } from "./sessions-bridge"
 import { installNativeSessionTitles } from "./native-session-titles"
 import type { INVOKE } from '@kamin/bridge-contracts/page-channels'
@@ -25,12 +27,12 @@ import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-h
 import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
 import { CUSTOMIZE_VIEW_IDS } from "./customize-views"
+import { ProgramQuestions } from "./program-questions"
+import { ChatViews } from "./chat-views"
+import { typedCommands } from "./typed-commands"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
-// Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
-// each, independently pinnable). All load the one `tools.html`; it reads its view
-// id from the iframe URL and renders only that section. Console shows the raw
-// Claude CLI terminal for the active session. Match contributes.views.
+// Each tool has its own container. The shared tools.html chooses by view id.
 const TOOLS_VIEWS = new Map([
   ["claudeBridgePlanView", "Plan"],
   ["claudeBridgeTodosView", "Todos"],
@@ -39,7 +41,7 @@ const TOOLS_VIEWS = new Map([
   ["claudeBridgeToolsUsageView", "Tools"],
 ])
 
-export function activate(context: vscode.ExtensionContext): void {
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // Saved Bash/PowerShell outputs from earlier runs are bounded by age and
   // total size; clear the leftovers off the startup path.
   setTimeout(() => sweepOutputDirectory(), 0).unref?.()
@@ -67,13 +69,18 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   const openTools = (): void => { void vscode.commands.executeCommand('claudeBridgePlanView.focus') }
 
+  const transfer = transferStatusBar()
+  context.subscriptions.push(transfer)
   const host = new BridgeHost(context, {
+    openedConfig: await ConfigStore.open(context.globalStorageUri.fsPath),
+    onTransfer: transfer.show,
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
     onOpenChat: openChat,
     onOpenPermissionConsole: id => permissionConsole.request(id),
     onRegenerateTitle: tabId => sessionsBridge.regenerateTitleByTab(tabId),
   })
+  const questions = new ProgramQuestions(kWindow, host, context)
   const permissionConsole = new PermissionConsoleFocus(
     id => {
       const tabs = host.getTabManager()
@@ -97,14 +104,13 @@ export function activate(context: vscode.ExtensionContext): void {
   const dispose = (leaving?: Leaving) => {
     if (disposed) return
     disposed = true
+    questions.dispose()
     sessionsBridge.dispose()
     host.dispose(leaving)
   }
   stopHost = dispose
   context.subscriptions.push({ dispose: () => dispose() })
-  // Push the host Monaco editor's active file + selection to the composer's
-  // "attach file" toggle (editor-context on send).
-  context.subscriptions.push(installEditorContext(host))
+  context.subscriptions.push(installEditorContext(host, sessionsBridge))
   // Status-bar item: MCP servers connected/errored → click opens the MCP page.
   context.subscriptions.push(installMcpStatusBar(host.getMcpManager()))
 
@@ -116,21 +122,21 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(viewLifetimes)
   // A panel that refused its catch-up again and again is not fed snapshots
   // forever: the user is told, and Reload starts its page over.
-  const reloads = new WeakMap<vscode.Webview, { name: string; reload: () => void; warned?: boolean }>()
+  const reloads = new WeakMap<vscode.Webview, { name: string; visible: () => boolean; reload: () => void; warned?: boolean }>()
   host.setResyncStalledHandler(async webview => {
     const panel = reloads.get(webview)
-    if (!panel || panel.warned) return
+    if (!panel?.visible() || panel.warned) return
     panel.warned = true
     try {
       const choice = await vscode.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, 'Reload')
-      if (choice === 'Reload' && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload()
+      if (choice === 'Reload' && panel.visible() && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload()
     } catch (error) {
       console.warn('[bridge] panel recovery failed', error)
     } finally {
       panel.warned = false
     }
   })
-  const registerView = (viewId: string, htmlFile: string, role: WebviewRole): void => {
+  const registerView = (viewId: string, htmlFile: string, role: WebviewRole, sessionId?: string): vscode.Disposable => {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
         console.log(`[bridge] resolveWebviewView ${viewId}`)
@@ -140,12 +146,14 @@ export function activate(context: vscode.ExtensionContext): void {
         let loads = 0
         // A changed document is what makes the host load the page again.
         const load = (): void => {
-          const html = loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString())
-          view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : html
+          const html = questions.mark(loadWebviewHtml(context.extensionPath, htmlFile, view.webview.asWebviewUri(pages).toString()))
+          const lineage = role === "chat" && sessionsBridge.pageLineage
+          const first = lineage ? `${html}<!-- kamin-chat:${lineage} -->` : html
+          view.webview.html = loads++ ? `${html}<!-- reload ${loads} -->` : first
         }
         load()
         const webview = view.webview
-        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, reload: load })
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, visible: () => view.visible, reload: load })
         // The role withholds the per-session firehose (jsonl/streaming/pty) from
         // panels that render none of it — the customize sections get none, the
         // tools panels keep only a projected slice on the webview side. This is
@@ -153,6 +161,7 @@ export function activate(context: vscode.ExtensionContext): void {
         // Only the Console panel draws a chat's terminal; the others get no output of a chat with hooks.
         const attached = host.attach(view.webview, role, {
           untilReady: true, agents: viewId === "claudeBridgeAgentsView", console: viewId === "claudeBridgeConsoleView",
+          ...(sessionId ? { one: chatViews.of(sessionId) } : {}),
         })
         if (viewId === 'claudeBridgeConsoleView') permissionConsole.attach(view)
         // Tie the fan-out registration to THIS view's lifetime, not the
@@ -160,27 +169,27 @@ export function activate(context: vscode.ExtensionContext): void {
         // visibility/stale bookkeeping) rather than linger as a dead target,
         // and nothing of it stays in the extension's subscriptions
         // (view-lifetime.ts; extension teardown disposes the live views).
-        const owned: { dispose(): unknown }[] = [attached, { dispose: () => reloads.delete(webview) }]
+        const owned: { dispose(): unknown }[] = [attached, questions.listen(webview), { dispose: () => reloads.delete(webview) }]
         // Customize also receives replayable tab events. Showing a page
         // flushes deferred replies and recovers any missed state once.
         const visibility = () => host.setWebviewVisible(view.webview, view.visible)
+        if (sessionId) owned.push(chatViews.show(sessionId, view))
         visibility()
         owned.push(view.onDidChangeVisibility(visibility))
         viewLifetimes.bind(view, ...owned)
       },
     }
-    context.subscriptions.push(
-      vscode.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } }),
-    )
+    return vscode.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
   }
+  const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId))
   host.setResyncHandler(views => sessionsBridge.resyncActive(views))
-  registerView(CHAT_VIEW_ID, "chat.html", "chat")
+  context.subscriptions.push(chatViews, registerView(CHAT_VIEW_ID, "chat.html", "chat"))
   // Tools panels consume the session stream too and also drop posts while hidden,
   // so each gets the same resync-on-reveal as chat.
-  for (const id of TOOLS_VIEWS.keys()) registerView(id, "tools.html", "tools")
+  for (const id of TOOLS_VIEWS.keys()) context.subscriptions.push(registerView(id, "tools.html", "tools"))
   // Bridge's Settings/Skills/MCP/… pages, hosted inside KaminIDE's Customize as a
   // tree of separate pages. Each selects its section from the iframe URL.
-  for (const id of CUSTOMIZE_VIEW_IDS) registerView(id, "customize.html", "customize")
+  for (const id of CUSTOMIZE_VIEW_IDS) context.subscriptions.push(registerView(id, "customize.html", "customize"))
 
   context.subscriptions.push(
     vscode.commands.registerCommand("claude-bridge.openChat", openChat),
@@ -212,6 +221,7 @@ export function activate(context: vscode.ExtensionContext): void {
       })),
     vscode.commands.registerCommand("claude-bridge.activateSession", async (kaminId: unknown) =>
       typeof kaminId === "string" ? await kaminide.sessions.setActiveSession(kaminId) : false),
+    ...typedCommands(host, sessionsBridge),
     vscode.commands.registerCommand("claude-bridge.closeSession", (expectedTabId?: unknown) => host.cmdCloseSession(expectedTabId)),
     vscode.commands.registerCommand("claude-bridge.deleteSession", (kaminId: unknown) =>
       typeof kaminId === "string" && kaminId

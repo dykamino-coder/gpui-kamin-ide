@@ -59,7 +59,7 @@ describe("viewer replay subscription and request lifecycle", () => {
       });
       const cleanup = fixture.layout.map((effect) => effect());
       fixture.passive.forEach((effect) => effect());
-      expect(bridge.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith("a");
+      expect(bridge.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith("a", "open");
       expect(done.has("a")).toBe(true);
       expect(replaying).toBeNull();
       expect(fixture.bound.value).toBe("a");
