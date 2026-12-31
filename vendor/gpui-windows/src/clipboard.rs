@@ -18,6 +18,9 @@ use windows::Win32::{
 };
 use windows::core::{Owned, PCWSTR};
 
+#[cfg(test)]
+pub(crate) mod private_station;
+
 use gpui::{
     ClipboardEntry, ClipboardItem, ClipboardString, ExternalPaths, Image, ImageFormat, hash,
 };
@@ -69,6 +72,9 @@ fn get_clipboard_data(format: u32) -> Option<LockedGlobal> {
 
 /// KaminADE: a caller holding the only copy must know whether Windows took it.
 pub fn try_write_clipboard_text(text: &str) -> bool {
+    // KaminIDE patch: never the real clipboard from a test.
+    #[cfg(test)]
+    private_station::assert_private();
     let owner = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() };
     if owner.is_invalid() || text.contains('\0') || unsafe { OpenClipboard(Some(owner)) }.is_err() {
         return false;
@@ -358,6 +364,9 @@ struct ClipboardGuard;
 
 impl ClipboardGuard {
     fn open() -> Option<Self> {
+        // KaminIDE patch: never the real clipboard from a test.
+        #[cfg(test)]
+        private_station::assert_private();
         match unsafe { OpenClipboard(None) } {
             Ok(()) => Some(Self),
             Err(e) => {
