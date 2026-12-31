@@ -165,7 +165,7 @@ export class TabManager {
   /** Close any tab, active or not. Idempotent: an id this host does not hold
    *  still gets `tab:closed`, so a view that kept a row the host had already
    *  dropped (a child respawn, a lost event) converges instead of keeping it. */
-  closeTab(tabId: string): void {
+  closeTab(tabId: string, owner: 'workspace' | 'native' = 'workspace'): void {
     const { byId, window } = this.open
     const tab = byId.get(tabId)
     if (!tab) {
@@ -184,7 +184,8 @@ export class TabManager {
     closeOwnedNotices(tabNoticeOwner(tabId))
     byId.delete(tabId)
     if (this.open.activeId === tabId) {
-      this.open.activeId = [...byId.keys()].at(-1) ?? null
+      // The native strip chooses once, even when the next session has no tab yet.
+      this.open.activeId = owner === 'native' ? null : [...byId.keys()].at(-1) ?? null
       if (this.open.activeId) this.switchTab(this.open.activeId)
       // The last tab closed: every view (webview, browser SDK, workspace)
       // learns it from the same sequenced switch, not by guessing.

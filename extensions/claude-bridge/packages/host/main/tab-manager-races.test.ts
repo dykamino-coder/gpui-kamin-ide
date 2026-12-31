@@ -85,3 +85,16 @@ it('registers each restored chat before admission and releases its folder only o
   tabs.closeTab(other)
   expect(closed.mock.calls).toEqual([[config.cwd]])
 })
+
+it('leaves the native neighbour to the strip while a workspace chooses its own', () => {
+  const { tabs } = manager()
+  const a = tabs.createTab(config)
+  const b = tabs.createTab(config)
+  const c = tabs.createTab(config)
+  tabs.switchTab(a)
+  tabs.closeTab(a, 'native')
+  expect(tabs.getActiveTabId()).toBeNull()
+  tabs.switchTab(b)
+  tabs.closeTab(b)
+  expect(tabs.getActiveTabId()).toBe(c)
+})

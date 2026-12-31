@@ -93,13 +93,11 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     }
     if (ownsPins) scheduleSaveTabsState()
     hasTabSnapshot = true
+    // A hidden page can receive the list before the current switch. Dropping
+    // a chat cannot manufacture a click on the last item in insertion order.
     if (activeTabId.value === tabId) {
-      if (remaining.length > 0) {
-        switchTabLocal(remaining[remaining.length - 1].id)
-      } else {
-        switchTabLocal(null)
-        sidebarMode.value = 'sessions'
-      }
+      switchTabLocal(null)
+      if (!remaining.length) sidebarMode.value = 'sessions'
     }
   }
 

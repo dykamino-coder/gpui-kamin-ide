@@ -261,7 +261,7 @@ export class SessionsBridge {
       if (i >= 0) close.push(...close.splice(i, 1))
     }
     for (const tabId of close) {
-      tm.closeTab(tabId)
+      tm.closeTab(tabId, 'native')
       this.forgetTab(tabId)
     }
     for (const s of e.removed) this.closedSessions.delete(s.id)

@@ -56,7 +56,19 @@ it('a tab missing from the host tab list is released like a closed tab', () => {
   expect(tabs.value.map(t => t.id)).toEqual(['kept'])
   expect(jsonlEntriesByTab.value.has('gone')).toBe(false)
   expect(activeWidgets.value).toEqual([])
+  expect(activeTabId.value).toBeNull()
+  emit('onTabSwitched', 'kept', 21, 0)
   expect(activeTabId.value).toBe('kept')
+})
+
+it('returns from Zen to the host choice, regardless of the last row in the list', () => {
+  const emit = listen()
+  for (const id of ['a', 'b', 'c']) emit('onTabCreated', tab(id))
+  emit('onTabSwitched', 'a', 22, 0)
+  emit('onTabListChanged', [tab('b'), tab('c')])
+  expect(activeTabId.value).toBeNull()
+  emit('onTabSwitched', 'b', 23, 0)
+  expect(activeTabId.value).toBe('b')
 })
 
 it('keeps startup readiness with the right tab across rapid switches and a late event after close', () => {
