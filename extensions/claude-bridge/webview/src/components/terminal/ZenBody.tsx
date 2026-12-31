@@ -8,6 +8,7 @@ import { useKeysOfLine } from './console-keys'
 import { useConsoleSession } from './console-session'
 import { noteConsolesMissed } from '../../signals/terminal-cold'
 import { useBridge } from '../../hooks/useBridge'
+import { choseField } from '../../lib/chat-focus'
 import { askHost } from '../../lib/page-shown'
 import { TerminalContainer } from './TerminalContainer'
 import styles from './ZenBody.module.css'
@@ -51,9 +52,9 @@ function CanvasBody({ tabId, feed, children }: Body) {
   const body = useRef<HTMLDivElement>(null)
   // Whoever turns to the console with nothing written means its line.
   useLayoutEffect(() => {
-    if (showConsole) keep(!!body.current?.querySelector<HTMLTextAreaElement>('#prompt-input')?.value)
-  }, [showConsole])
-  useKeysOfLine(body, showConsole && live, full, log)
+    if (showConsole) keep(choseField(tabId) || !!body.current?.querySelector<HTMLTextAreaElement>('#prompt-input')?.value)
+  }, [showConsole, tabId])
+  useKeysOfLine(showConsole && live, showConsole && live && ready, log)
   return (
     <div ref={body} class={styles.body}>
       <div class={styles.feed} style={full ? 'position:static' : undefined}>

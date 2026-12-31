@@ -12,6 +12,7 @@
 // retry must not pull their keystrokes into the chat.
 
 import { useEffect, useRef } from 'preact/hooks'
+import { chatWriter } from '../../lib/chat-focus'
 import { activeTabId } from '../../signals/tabs'
 
 export function useAutoFocusOnTabSwitch(
@@ -49,7 +50,9 @@ export function useAutoFocusOnTabSwitch(
         if (!el || el.disabled) return
         lastAutoFocusedTabRef.current = targetTab
         stop()
-        el.focus()
+        if (doc.querySelector('[aria-modal="true"]')) return
+        const writer = chatWriter() ?? el
+        writer.focus()
       }, d))
     }
     return stop

@@ -50,7 +50,7 @@ async function click(selector: string) {
 
 beforeEach(async () => {
   document.body.append(root)
-  tabs.value = [{ id: 'a', label: 'A', status: 'connected' } as never]
+  tabs.value = [{ id: 'a', nativeSessionId: 'native-a', label: 'A', status: 'connected' } as never]
   activeTabId.value = 'a'
   await act(async () => render(<>
     <ChatHeaderStrip />
@@ -171,7 +171,7 @@ it('keeps the clicked editor on outside dismissal, or the writer if a blank area
 
 it('keeps an active draft, but falls back from the title to the selected Zen console', () => {
   const off = listenForChatReturn()
-  const resume = () => window.dispatchEvent(new CustomEvent('kamin-resume-chat', { detail: 'a' }))
+  const resume = () => window.dispatchEvent(new CustomEvent('kamin-resume-chat', { detail: 'native-a' }))
   try {
     line().parentElement!.dataset.chatConsole = 'zen'
     seed(line())
@@ -193,16 +193,16 @@ it('returns after a native question only in the matching chat, without taking a 
     button(title).focus()
     resume('b')
     expect(document.activeElement).toBe(button(title))
-    resume('a')
+    resume('native-a')
     check(draft())
     await click(title)
     const item = document.activeElement
-    resume('a')
+    resume('native-a')
     expect(document.activeElement).toBe(item)
     await press('Escape')
     draft().parentElement!.setAttribute('inert', '')
     button(title).focus()
-    resume('a')
+    resume('native-a')
     expect(document.activeElement).toBe(line())
   } finally { off() }
 })

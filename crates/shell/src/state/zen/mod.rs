@@ -114,6 +114,9 @@ impl RootView {
             ZenEvent::Console(console) => {
                 if self.zen_shown() && self.zen.console != console {
                     self.zen.console = console;
+                    if let Some(chat) = self.active_session() {
+                        crate::web::page_head::switched_writer(&chat_view_of(chat), console);
+                    }
                     // The press on the switch took the keyboard from the chat
                     // the person writes in. A page that asks itself has it.
                     if held::nobody() {

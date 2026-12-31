@@ -1,20 +1,65 @@
 // Chat actions may release the keyboard. Incoming requests must never take
 // it from an active editor, a menu, or a field on another card.
-import { activeTabId } from '../signals/tabs'
+import { activeTabId, tabs } from '../signals/tabs'
 
 function available(node: Element | null): node is HTMLElement {
   return node instanceof HTMLElement && node !== document.body && node.isConnected &&
     !node.matches(':disabled') && !node.closest('[inert],[hidden]')
 }
 
-/** In Zen a draft or an attachment can keep the composer visible alongside
- * the live console. With no prior writer, use the selected console. */
+// In Zen a draft or an attachment can keep both lines visible. Only an
+// actual edit or press counts. The shell changes the switch number on a
+// deliberate press, never when the same card comes back into view.
+function switchNumber(): number {
+  return (window as Window & { __kaminWriterSwitch?: number }).__kaminWriterSwitch ?? 0
+}
+
+// Store only a departure from the last switch. A negative number means
+// Chat, a positive one Console. Zero follows the currently visible view.
+function writerKey(tab: string): string {
+  return 'bridge-writer:' + tab
+}
+
+export function choseField(tab: string): boolean {
+  const turn = switchNumber()
+  try {
+    if (localStorage.getItem(writerKey(tab)) === String(turn)) return turn >= 0
+  } catch { /* Use the switch when storage is unavailable. */ }
+  return turn < 0
+}
+
+export function rememberWriter(tab: string, field: boolean): void {
+  if (field === choseField(tab)) return
+  const turn = switchNumber()
+  try {
+    if (field === (turn < 0)) localStorage.removeItem(writerKey(tab))
+    else localStorage.setItem(writerKey(tab), String(turn))
+  } catch { /* The current caret still belongs to the person. */ }
+}
+
+function recordWriter(event: Event): void {
+  const tab = activeTabId.peek()
+  const at = event.target
+  if (!tab || 'draftRestore' in event || !(at instanceof Element) || at.closest('[inert]')) return
+  if (at.id === 'prompt-input') rememberWriter(tab, true)
+  else if (at.closest('[data-chat-console]')) rememberWriter(tab, false)
+}
+
 export function chatWriter(): HTMLElement | null {
+  if (document.querySelector('[aria-modal="true"]')) return null
   const input = document.getElementById('prompt-input')
   const consoleLine = document.querySelector('[data-chat-console] textarea')
-  if (available(consoleLine) && consoleLine.closest('[data-chat-console="zen"]')) return consoleLine
-  if (available(input)) return input
-  return available(consoleLine) ? consoleLine : null
+  if (!available(input) || input.matches('textarea[readonly]')) return available(consoleLine) ? consoleLine : null
+  if (!available(consoleLine) || !consoleLine.closest('[data-chat-console="zen"]')) return input
+  const tab = activeTabId.peek()
+  return tab && choseField(tab) ? input : consoleLine
+}
+
+export function writerFree(): boolean {
+  const at = document.activeElement
+  if (available(at)) return false
+  return !document.querySelector('[aria-modal="true"]') &&
+    ![...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(open => !open.closest('[inert]'))
 }
 
 export function returnTarget(before: Element | null): HTMLElement | null {
@@ -41,12 +86,36 @@ export function resumeChat(): void {
  * it. A rename can start with no writer, or with the mouse on the title. */
 export function listenForChatReturn(): () => void {
   const resume = (event: Event) => {
-    if (!(event instanceof CustomEvent) || event.detail !== activeTabId.peek()) return
+    const tab = activeTabId.peek()
+    const session = tabs.peek().find(t => t.id === tab)?.nativeSessionId
+    if (!session || !(event instanceof CustomEvent) || event.detail !== session) return
     if (document.activeElement?.closest('[role=menu],[role=dialog],dialog,.session-actions')) return
     resumeChat()
   }
+  const find = (event: Event) => {
+    if (!(event instanceof CustomEvent) || !event.detail) return
+    const writer = chatWriter()
+    if (!writer) return
+    const active = document.activeElement
+    const title = active?.matches('.session-title:not([aria-expanded=true])')
+    // A field can still have the page's initial caret as a console appears.
+    // A name or search field may keep focus but cannot take the letters.
+    if (writerFree() || title || active?.matches('#prompt-input,.xterm-helper-textarea,[data-chat-console] textarea')) {
+      writer.focus({ preventScroll: true })
+      if (document.activeElement !== writer) return
+    }
+    if (available(document.activeElement)) event.detail.line = document.activeElement === writer
+  }
+  document.addEventListener('pointerdown', recordWriter, true)
+  document.addEventListener('input', recordWriter, true)
+  window.addEventListener('kamin-find-writer', find)
   window.addEventListener('kamin-resume-chat', resume)
-  return () => window.removeEventListener('kamin-resume-chat', resume)
+  return () => {
+    document.removeEventListener('pointerdown', recordWriter, true)
+    document.removeEventListener('input', recordWriter, true)
+    window.removeEventListener('kamin-find-writer', find)
+    window.removeEventListener('kamin-resume-chat', resume)
+  }
 }
 
 export function focusUnclaimed(field: HTMLElement | null): void {
