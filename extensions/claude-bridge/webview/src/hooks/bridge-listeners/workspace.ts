@@ -1,7 +1,7 @@
 import { installWorkspaceFilePanel } from '../../signals/workspace-file-panel'
 import { askHost } from '../../lib/page-shown'
 import { installEngineSwitch } from '../../signals/engine-switch'
-import { activeTabId } from '../../signals/tabs'
+import { activeTabId, pendingPick } from '../../signals/tabs'
 import { showToast } from '../../signals/toasts'
 import { beginQuestionSnapshot, cardTab, endQuestionSnapshot, settleQuestion, QUESTION_KINDS } from '../../signals/widgets'
 import { returnLeft, returnTyped } from '../../lib/question-leave'
@@ -39,14 +39,15 @@ export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
       shownRecovery = message
       showToast({ type: 'error', title: 'Not everything was opened again', message, duration: 0 })
     }
+    pendingPick.value = null
     snapshotOf = typeof active === 'string' ? active : undefined
     if (snapshotOf) {
       const tab = snapshotOf
       // Also a chat whose own connection came back asks for a snapshot: its rows
       // stay on the screen until the ones of the snapshot are here.
       replaceTranscript(tab, rows => { if (rows.length) storeRows(role, tab, rows) }, true)
-      activeTabId.value = tab
     }
+    activeTabId.value = snapshotOf ?? null
   }) ?? (() => {})
 
   const unsubWorkspaceQuestion = vscodeApi.onHostMessage?.((frame: unknown) => {

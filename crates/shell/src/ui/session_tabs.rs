@@ -156,9 +156,12 @@ pub fn session_tabs(
             p,
         ));
     }
-    row.when(disabled, |el| {
-        el.opacity(0.55).child(div().absolute().inset_0().occlude())
-    })
+    // The host may be starting while the chat and its strip are still alive.
+    // Mutations stay disabled in the dispatcher, open chats remain selectable.
+    row.when(
+        disabled && !snapshot.sessions.iter().any(|s| s.open),
+        |el| el.opacity(0.55).child(div().absolute().inset_0().occlude()),
+    )
     .into_any_element()
 }
 

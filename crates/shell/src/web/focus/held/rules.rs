@@ -21,6 +21,7 @@ pub(super) struct Held {
     /// The Bridge may be asked about it, and has said that the page has the chat.
     asked: bool,
     pub(super) there: bool,
+    pub(super) tab: Option<String>,
     /// The part of the text its page has not said yet that it has, and how much
     /// it has.
     pub(super) given: Option<u64>,
@@ -32,6 +33,8 @@ pub(super) struct Held {
 pub(super) struct State {
     pub(super) held: Option<Held>,
     pub(super) owed: Owed,
+    pub(super) pending: Vec<(u64, String)>,
+    pub(super) uncopied: String,
     pub(super) numbers: u64,
     /// The chat of the page all chats share.
     usual: Option<String>,
@@ -52,6 +55,8 @@ impl State {
         Self {
             held: None,
             owed: Owed::new(),
+            pending: Vec::new(),
+            uncopied: String::new(),
             numbers: 0,
             usual: None,
             handed: None,
@@ -79,7 +84,9 @@ impl State {
             return None;
         }
         self.leave();
-        if view == CHAT_VIEW_ID {
+        if view == TO_COME {
+            self.usual = None;
+        } else if view == CHAT_VIEW_ID {
             self.usual = Some(chat.to_owned());
         }
         let number = self.number();
@@ -91,6 +98,7 @@ impl State {
             asked: false,
             // Its own page shows no other chat.
             there: view != CHAT_VIEW_ID,
+            tab: None,
             given: None,
             has: 0,
             clicks,
@@ -155,8 +163,26 @@ impl State {
             return;
         };
         let text = held.line.take();
-        let chat = held.chat.clone();
-        self.owed.write(chat, text);
+        if held.chat.is_empty() {
+            if !text.is_empty() {
+                self.pending.push((held.number, text));
+            }
+        } else {
+            self.owed.write(held.chat.clone(), text);
+        }
+    }
+
+    /// A recipient reply can still turn a line into a draft. The draft worker
+    /// alone cannot tell the window when it is safe to quit.
+    pub(super) fn unaddressed(&self) -> bool {
+        !self.pending.is_empty() || !self.early.is_empty()
+    }
+
+    pub(super) fn return_text(&mut self, text: &str) {
+        if !self.uncopied.is_empty() {
+            self.uncopied.push('\n');
+        }
+        self.uncopied.push_str(text);
     }
 
     /// Nothing is chosen: the chat this page shows.

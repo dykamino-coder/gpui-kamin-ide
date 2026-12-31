@@ -217,6 +217,21 @@
     }
     fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminWheel:e.deltaY,__view:V,document:d})}).catch(function(){});
   },{passive:true});
+  // Only a switch delivered to this document can lift the window's cover.
+  // The extension matched the shell session to its (different) Bridge tab.
+  var selected=null;
+  if(V==='claudeBridgeChat')window.__kaminShown=function(tab,seq,generation){
+    if(!selected||failed||sealed!==null||!target)return;
+    if(tab!==selected[0]||seq!==selected[1]||generation!==selected[2])return;
+    var choice=selected[3];selected=null;
+    window.__kaminPainted(choice.session,choice.choice,tab);
+  };
+  if(V==='claudeBridgeChat')window.__kaminPainted=function(session,number,tab){
+    if(!session||!number||failed||sealed!==null||!target)return;
+    var choice={session:session,choice:number,tab:tab};
+    fetch('/__ipc',{method:'POST',body:JSON.stringify({__view:V,document:d,
+      __kaminShown:choice,owner:target.owner,page:target.document})}).catch(function(){});
+  };
   var q=[],qBytes=0,ready=document.readyState!=='loading';
   // ACKs have their own lane: they never wait behind this page's frames, and one
   // request carries every ACK gathered while the previous one was in flight.
@@ -245,7 +260,7 @@
     if(e.resumeChat===true){
       if(target&&e.owner===target.owner&&e.document!==target.document){
         target=window.__kaminTarget={owner:e.owner,document:e.document};delivered=0;
-        window.dispatchEvent(new Event('kamin-host-replaced'));
+        selected=null;window.dispatchEvent(new Event('kamin-host-replaced'));
       }
       if(matches(e))alive(e.document);
       return;
@@ -255,6 +270,10 @@
     // confirmed. The host numbers its posts increasingly for a document's life.
     if(e.sequence<=delivered){ack(e,true);return}
     delivered=e.sequence;
+    if(V==='claudeBridgeChat'&&e.msg&&e.msg.channel==='tab:switched'){
+      var args=e.msg.args;
+      selected=args&&args[3]&&args[3].session?args:null;
+    }
     window.dispatchEvent(new MessageEvent('message',{data:e.msg}));ack(e,true);
   }
   if(!ready){document.addEventListener('DOMContentLoaded',function(){

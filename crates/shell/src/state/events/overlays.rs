@@ -142,6 +142,19 @@ impl RootView {
             ShellEvent::OwnedToast(t, owner) => self.push_owned_toast(t, &owner),
             ShellEvent::CloseOwnedToasts(owner) => self.close_owned_toasts(&owner),
             ShellEvent::ToastAction(id, label) => {
+                if id == crate::ui::toasts::Toast::UNSENT_ID && label == "Copy text" {
+                    #[cfg(windows)]
+                    self.copy_unsent(gpui_windows::try_write_clipboard_text);
+                    #[cfg(not(windows))]
+                    self.copy_unsent(|text| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
+                        cx.read_from_clipboard()
+                            .and_then(|item| item.text())
+                            .as_deref()
+                            == Some(text)
+                    });
+                    return;
+                }
                 if let Some(req_id) = pending_shell_reply(&id, false) {
                     self.answered_toasts.insert(id.clone());
                     respond_to_host(req_id, serde_json::json!(label));

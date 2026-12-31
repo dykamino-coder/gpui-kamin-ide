@@ -2,10 +2,15 @@
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { JsonStore } from "../json-store.js"
 import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
-import { appendSession, projectFor } from "./session-records.js"
+import { appendSession, nextOpen, projectFor } from "./session-records.js"
+import { ordered } from "./strip-action.js"
 
 let store: JsonStore<Persisted>
+// Through which shell click the current decision is ordered, even when
+// closing the last session left no session to carry the answer.
+let shellThrough: number | undefined
 const state = (): Persisted => store.get()
+export const strip = ordered(() => store)
 export const sessionsAvailable = (): boolean => store.available
 let broadcast: (channel: string, payload: unknown) => void = () => { /* set in initSessions */ }
 
@@ -15,6 +20,7 @@ const activeListeners = new Set<(session: KaminSession | null) => void>()
 export function initSessions(dataDir: string, bc: (channel: string, payload: unknown) => void): void {
   const source = loadSessions(dataDir)
   store = source
+  shellThrough = undefined
   broadcast = bc
   const start = (late: boolean) => {
     if (source !== store) return
@@ -45,23 +51,30 @@ export function reimportBridgeSessions(): number {
 }
 
 function snapshot(): SessionsSnapshot {
-  return { projects: state().projects, sessions: state().sessions, activeSessionId: state().activeSessionId }
+  const { projects, sessions, activeSessionId, activeRevision = 0 } = state()
+  return { projects, sessions, activeSessionId, activeRevision }
 }
 
-function emit(activeChanged: boolean): void {
+function emit(activeChanged: boolean, choice?: number): void {
+  if (activeChanged) state().activeRevision = (state().activeRevision ?? 0) + 1
   store.set(state())
-  publish(activeChanged)
+  publish(activeChanged, choice)
 }
 
 // The shell listens over WS. The extension host also needs both in-process
 // buses, including an active selection after a delayed initial snapshot.
-function publish(activeChanged: boolean): void {
+function publish(activeChanged: boolean, choice?: number): void {
   const snap = snapshot()
-  broadcast("kamin:sessions:changed", snap)
+  broadcast("kamin:sessions:changed", choice ? { ...snap, shellChoice: choice } : snap)
   for (const fn of changeListeners) fn(snap)
   if (activeChanged) {
     const active = getActiveSession()
-    for (const fn of activeListeners) fn(active)
+    // Only the activation carries the shell click. Never persist it in a session.
+    if (choice) shellThrough = choice
+    const event = active && shellThrough
+      ? { ...active, ...(choice ? { shellChoice: choice } : { shellThrough }) }
+      : active
+    for (const fn of activeListeners) fn(event)
   }
 }
 
@@ -165,17 +178,6 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   return state().sessions.find((s) => s.id === id) ?? null
 }
 
-/** Only an explicit selection can reopen a closed chat. */
-function nextOpen(rows: readonly KaminSession[], preferredProject?: string): string | null {
-  let first: string | null = null
-  for (const row of rows) {
-    if (!row.open) continue
-    if (preferredProject === undefined || row.projectId === preferredProject) return row.id
-    first ??= row.id
-  }
-  return first
-}
-
 export function deleteSession(id: string): SessionsSnapshot {
   const wasActive = state().activeSessionId === id
   const victim = state().sessions.find((s) => s.id === id)
@@ -215,15 +217,24 @@ export function moveSessionBefore(id: string, beforeId: string | null): Sessions
 // The shell receives the full list through sessions:changed and needs only the selection in the reply.
 // `again` (Retry of a switch the chat never confirmed) re-announces the active session to its owner.
 export function setActiveSession(id: string | null): SessionsSnapshot
-export function setActiveSession(id: string | null, reply: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId">
-export function setActiveSession(id: string | null, reply?: unknown, again?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
+export function setActiveSession(id: string | null, reply: unknown, again?: unknown, choice?: unknown): Pick<SessionsSnapshot, "activeSessionId">
+export function setActiveSession(id: string | null, reply?: unknown, again?: unknown, choice?: unknown): Pick<SessionsSnapshot, "activeSessionId"> {
   const session = id === null ? null : state().sessions.find((s) => s.id === id)
-  if (session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
+  // Legacy callers explicitly activate a session. Numbered shell clicks
+  // distinguish opening a closed row from selecting an already open tab.
+  const allowed = !session || session.open === true || again === "open" || choice === undefined
+  if (allowed && session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
-    emit(true)
+    emit(true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined)
+  } else if (typeof choice === "number" && Number.isSafeInteger(choice)) {
+    // Refused click on a session that has closed. Re-announce the decision
+    // to its page without recording a different selection or opening a tab.
+    publish(true, choice)
   }
-  return reply === "active-only" ? { activeSessionId: state().activeSessionId } : snapshot()
+  const { activeSessionId, activeRevision } = snapshot()
+  const answer = choice === undefined ? { activeSessionId } : { activeSessionId, activeRevision }
+  return reply === "active-only" ? answer : snapshot()
 }
 
 /** Publish one strip change and one selection. Bridge owns SessionEnd for

@@ -1,0 +1,1 @@
+Expose a checked plain text write with a window owner so a busy clipboard cannot silently discard the only copy of unsent chat text.

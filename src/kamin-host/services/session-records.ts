@@ -27,3 +27,14 @@ export function appendSession(state: Persisted, projectId: string, name?: string
   state.activeSessionId = session.id
   return session
 }
+
+/** Only an explicit selection can reopen a closed chat. */
+export function nextOpen(rows: readonly KaminSession[], preferredProject?: string): string | null {
+  let first: string | null = null
+  for (const row of rows) {
+    if (!row.open) continue
+    if (preferredProject === undefined || row.projectId === preferredProject) return row.id
+    first ??= row.id
+  }
+  return first
+}

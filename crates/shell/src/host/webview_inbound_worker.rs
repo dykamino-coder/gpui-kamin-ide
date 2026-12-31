@@ -149,7 +149,7 @@ fn send(address: &Address, entry: &mut Entry, generation: u64, client: &kamin_ws
         .iter()
         .take(count)
         .map(|job| {
-            crate::host::webview_documents::inbound_activity(&address.0, &job.id, &job.msg);
+            crate::host::webview_documents::inbound_activity(&address.0, &job.id);
             // It must not count as a word of the page that took its place.
             if entry.left && address.1 != super::REPLAY {
                 json!({"__kaminLeft":true,"msg":&*job.msg})

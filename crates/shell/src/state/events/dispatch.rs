@@ -38,6 +38,8 @@ impl crate::root::RootView {
             | ShellEvent::PressReleased
             | ShellEvent::ChatBound(_)
             | ShellEvent::Chosen(_)
+            | ShellEvent::SessionTextLeft
+            | ShellEvent::SessionRecipient(..)
             | ShellEvent::SessionSelectSettled(..)
             | ShellEvent::RetryChatSwitch => self.apply_sessions(event, cx),
             ShellEvent::Ed(EdEvent::LocateSelectedFile)

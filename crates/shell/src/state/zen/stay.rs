@@ -15,21 +15,14 @@ use std::time::{Duration, Instant};
 /// The pages wait this long for the next visit. They draw nothing meanwhile.
 const KEEP: Duration = Duration::from_secs(30 * 60);
 
-/// A page that failed takes nothing: the keys wait until it was tried again.
 fn ready(view: &str) -> bool {
     has_html(view) && crate::web::panel_load(view) == PanelLoad::Ready
 }
 
 impl Zen {
-    /// A page that was started again has to say anew that its chat is there.
     pub(super) fn forget_dead_pages(&mut self) {
-        let same = |view: &String, page: &mut _| held::page(view).as_ref() == Some(page);
-        self.there.retain(same);
-    }
-
-    pub(super) fn stands(&self, view: &str) -> bool {
-        let page = self.there.get(view);
-        page.is_some() && page == held::page(view).as_ref()
+        self.there
+            .retain(|view, page| held::page(view).as_ref() == Some(page));
     }
 
     /// Keep the nearest visited pages on either side. After a jump the

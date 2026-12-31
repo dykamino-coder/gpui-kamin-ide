@@ -52,7 +52,6 @@ pub(super) fn mutation(event: &ShellEvent) -> bool {
         event,
         ShellEvent::ActivateSession(_)
             | ShellEvent::ToggleProjectCollapse(_)
-            | ShellEvent::ToggleTabsOverflow(..)
             | ShellEvent::LocalSessionClosed(_)
             | ShellEvent::LocalSessionPinned(..)
             | ShellEvent::NewEmptySession
@@ -86,7 +85,9 @@ impl RootView {
         self.session_menu = None;
         self.new_session_menu = None;
         self.tabs_overflow_open = None;
-        self.chip_drag = None;
+        if self.chip_drag.as_ref().is_some_and(|drag| drag.started) {
+            self.chip_drag = None;
+        }
     }
     /// Only the store itself can say that its file is unreadable. A timeout or a
     /// host that is still starting is a wait, not a reason to alarm the person.

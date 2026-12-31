@@ -3,6 +3,9 @@
 use crate::{output_log::OutputChannels, root::RootView, ui::toasts::Toast};
 
 fn record(output: &mut OutputChannels, toast: &Toast) {
+    if toast.id == Toast::UNSENT_ID {
+        return;
+    }
     let title = toast.title.as_deref().unwrap_or("Notification");
     let text = format!("[{}] {title}\n{}\n\n", toast.severity, toast.message);
     output.apply("shell", "Notifications", "append", Some(&text));

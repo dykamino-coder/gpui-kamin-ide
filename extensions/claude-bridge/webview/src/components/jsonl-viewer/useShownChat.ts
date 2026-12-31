@@ -6,7 +6,7 @@ import { markOpen } from '../../signals/open-timeline'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { boundTabId, shownTabId } from '../../signals/session-binding'
 import { failTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
-import { appliedSwitch } from '../../signals/tabs'
+import { appliedSwitch, pendingPick } from '../../signals/tabs'
 import { useJsonlReplay } from './useJsonlReplay'
 
 // A host can omit completion, or the preparation of the first rows can stall.
@@ -44,15 +44,26 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   const shown = shownTabId.value
   const applied = appliedSwitch.value
   const connection = reconnectNonce.value
+  const pick = pendingPick.value
   useLayoutEffect(() => {
-    if (!shown || shown !== tab) return
+    if (pick?.choice && pick.session && pick.tab && shown === pick.tab && shown === tab) {
+      const shell = window as Window & { __kaminPainted?: (session: string, choice: number, tab: string) => void }
+      shell.__kaminPainted?.(pick.session, pick.choice, shown)
+    }
+  }, [shown, tab, pick])
+  useLayoutEffect(() => {
+    if (pick || !shown || shown !== tab) return
     try {
-      if (applied?.tabId === shown) bridge.reportBoundTab?.(shown, applied.seq, applied.generation)
-      else bridge.reportBoundTab?.(shown)
+      if (applied?.tabId === shown) {
+        // The shell can retire its visual cover before the ordered host report.
+        const shell = window as Window & { __kaminShown?: (id: string, seq: number, generation: number) => void }
+        shell.__kaminShown?.(shown, applied.seq, applied.generation)
+        bridge.reportBoundTab?.(shown, applied.seq, applied.generation)
+      } else bridge.reportBoundTab?.(shown)
     } catch {
       /* older host without the channel */
     }
-  }, [shown, tab, applied, connection])
+  }, [shown, tab, applied, connection, pick])
 
   // A missing conversation already has recovery actions in the composer.
   // A retry clears the failure. Give it a new deadline even if the first

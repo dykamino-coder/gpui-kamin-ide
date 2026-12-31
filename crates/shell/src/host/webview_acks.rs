@@ -37,6 +37,14 @@ pub(crate) fn forward(value: &Value) -> &'static str {
 /// a chat not named is waited for only so long.
 pub(super) fn place(value: &Value) -> Option<&'static str> {
     let view = value["__view"].as_str()?;
+    if let Some(shown) = value.get("__kaminShown") {
+        if let Some(proof) = super::shown::Confirmation::from_page(view, value, shown)
+            && let Some(tx) = crate::host_link::event_tx()
+        {
+            let _ = tx.try_send(crate::events::ShellEvent::ChatBound(proof));
+        }
+        return Some("ok");
+    }
     if let Some(handled) = value["__kaminEscape"].as_bool() {
         let owner = value["owner"].as_str()?;
         if super::webview_page::editor_owner(view).as_deref() == Some(owner)
@@ -66,12 +74,11 @@ pub(super) fn place(value: &Value) -> Option<&'static str> {
     } else if value["__kaminShowConsoles"] == true && view.starts_with("claudeBridgeChat.") {
         ZenEvent::Console(true)
     } else if value["__kaminStands"] == true {
-        let document = value["document"].as_u64()?;
-        if !super::webview_state::accepts_document(view, document) {
+        if !super::webview_state::accepts_document(view, value["document"].as_u64()?) {
             return Some("cancelled");
         }
         crate::web::held::nudge(view);
-        ZenEvent::Stands(view.to_owned(), document)
+        ZenEvent::Stands(view.to_owned(), value["document"].as_u64()?)
     } else {
         return None;
     };

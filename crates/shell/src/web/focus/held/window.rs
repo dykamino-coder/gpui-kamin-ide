@@ -48,7 +48,26 @@ pub(crate) fn unsaved() -> Vec<String> {
         .chain(state.owed.words.iter().map(|it| &it.chat))
         .cloned()
         .collect();
+    if state.unaddressed() || !state.uncopied.is_empty() {
+        chats.push(String::new());
+    }
     chats.sort_unstable();
     chats.dedup();
     chats
+}
+
+/// A missing recipient can still answer. A refused one needs the person's
+/// decision, so ask immediately instead of polling an unclaimed line.
+pub(crate) async fn put_away(
+    deadline: std::time::Instant,
+    pause: &impl AsyncFn(std::time::Duration),
+) -> Vec<String> {
+    loop {
+        let chats = unsaved();
+        if chats.is_empty() || !state().uncopied.is_empty() || std::time::Instant::now() >= deadline
+        {
+            return chats;
+        }
+        pause(std::time::Duration::from_millis(20)).await;
+    }
 }

@@ -27,6 +27,7 @@ mod vsync;
 mod window;
 mod wrapper;
 
+pub use clipboard::try_write_clipboard_text;
 pub(crate) use clipboard::*;
 pub(crate) use destination_list::*;
 pub(crate) use direct_write::*;

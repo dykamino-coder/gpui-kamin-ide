@@ -1,13 +1,9 @@
-//! Retry из ошибки шторки переключения чата. Шторку снимает только протокол
-//! bridgeShowing false→true активной сессии (`events/sessions.rs`), поэтому
-//! повтор обязан вызвать его заново, а не ждать тот же ответ ещё раз.
-//!
-//! Повторный выбор уже активной сессии хост считал no-op: ни события
-//! владельцу, ни снапшота — и «This chat didn't open» возвращалась без конца
-//! над живой сессией (живой случай 18.12, 1.0.182). Теперь повтор просит хост
-//! объявить активную сессию заново (`again`); второй повтор подряд ещё и
-//! перезагружает страницу чата: страница, переставшая сообщать, что показывает,
-//! иначе так и не ответит.
+//! Retry asks the host for a fresh switch, even for the active session.
+//! Snapshots mark acceptance. The current page or a settled host query
+//! confirms that the requested chat is on screen.
+//! A second retry also reloads a page that may have stopped answering.
+
+mod watch;
 
 use super::model::RootView;
 use crate::events::TermEvent;
@@ -103,7 +99,12 @@ impl RootView {
         }
         self.schedule_loader_tick(cx);
         let generation = self.session_select.begin(&target);
-        crate::host::session_select::select(generation, target, active);
+        crate::host::session_select::select(
+            generation,
+            target,
+            Some("again"),
+            self.session_select.numbered(),
+        );
     }
 }
 
@@ -168,7 +169,10 @@ mod tests {
                 assert!(!revealed(root), "a true left from before is not A's answer");
                 root.apply(snapshot("chat-a", false), cx);
                 root.apply(snapshot("chat-a", true), cx);
-                assert!(revealed(root), "A recovers on its own false then true");
+                assert!(
+                    !revealed(root),
+                    "an old false/true pair cannot reveal another A"
+                );
             });
         });
     }
@@ -240,7 +244,7 @@ mod tests {
                 assert_eq!(root.cover_retries, 2);
                 root.apply(snapshot("chat-a", false), cx);
                 root.apply(snapshot("chat-a", true), cx);
-                assert!(revealed(root));
+                assert!(!revealed(root), "retry still needs its own receipt");
                 root.apply(ShellEvent::ActivateSession("chat-b".into()), cx);
                 assert_eq!(root.cover_retries, 0);
                 assert!(!root.cover_skip_grace);

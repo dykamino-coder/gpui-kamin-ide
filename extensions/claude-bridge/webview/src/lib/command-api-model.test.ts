@@ -34,7 +34,7 @@ it('selects an existing tab in both host and view and rejects a superseded wait'
   tabs.value = [{ id: 'a' }, { id: 'b' }] as typeof tabs.value
   const pending = win.bridgeCmd.switchTab('b')
   expect(activeTabId.value).toBe('b')
-  expect(switchTab).toHaveBeenCalledExactlyOnceWith('b')
+  expect(switchTab).toHaveBeenCalledExactlyOnceWith('b', expect.any(String))
   const rejected = expect(pending).rejects.toThrow(/active tab changed/i)
   state.activeTabId = 'a'
   await vi.advanceTimersByTimeAsync(200)

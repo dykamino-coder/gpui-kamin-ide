@@ -32,19 +32,22 @@ pub(super) fn toast_card(
         .text_ellipsis()
         .child(t.message.clone());
     let actions = std::iter::once("Details").chain(t.actions.iter().map(String::as_str));
-    let actions = actions.enumerate().map(|(i, label)| {
-        // The first answer of the program is the likely one.
-        let kind = if i == 1 { Kind::Main } else { Kind::Quiet };
-        let event = if i == 0 {
-            ShellEvent::ShowToastDetails(t.id.clone())
-        } else {
-            ShellEvent::ToastAction(t.id.clone(), label.to_string())
-        };
-        let (id, tx) = (format!("toast-act-{}-{label}", t.id), tx.clone());
-        button(id, label.to_string(), kind, false, p, move |_, _| {
-            let _ = tx.try_send(event.clone());
-        })
-    });
+    let actions = actions
+        .enumerate()
+        .skip(usize::from(t.id == Toast::UNSENT_ID))
+        .map(|(i, label)| {
+            // The first answer of the program is the likely one.
+            let kind = if i == 1 { Kind::Main } else { Kind::Quiet };
+            let event = if i == 0 {
+                ShellEvent::ShowToastDetails(t.id.clone())
+            } else {
+                ShellEvent::ToastAction(t.id.clone(), label.to_string())
+            };
+            let (id, tx) = (format!("toast-act-{}-{label}", t.id), tx.clone());
+            button(id, label.to_string(), kind, false, p, move |_, _| {
+                let _ = tx.try_send(event.clone());
+            })
+        });
     let content = div()
         .flex_1()
         .min_w(px(0.))

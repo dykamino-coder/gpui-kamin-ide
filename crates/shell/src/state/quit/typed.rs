@@ -14,18 +14,18 @@ pub(super) async fn unsaved(
     deadline: Instant,
     pause: &impl AsyncFn(Duration),
 ) -> Vec<String> {
-    let mut chats = crate::web::held::unsaved();
-    while !chats.is_empty() && Instant::now() < deadline {
-        pause(Duration::from_millis(20)).await;
-        chats = crate::web::held::unsaved();
-    }
+    let mut chats = crate::web::held::put_away(deadline, pause).await;
     let Some(host) = host else { return chats };
+    let mut waiting = false;
     loop {
         let kept = vec![json!("claude-bridge.typedIsKept")];
         let request = host.request_pending("kamin:command:execute", kept);
-        // Without the Bridge there is nothing it could still have.
-        if reply(request, deadline, pause).await != Some(Value::Bool(false)) {
-            return chats;
+        match reply(request, deadline, pause).await {
+            Some(Value::Bool(false)) => waiting = true,
+            Some(Value::Bool(true)) => return chats,
+            // An earlier "still waiting" is not undone by a timeout.
+            _ if !waiting && Instant::now() < deadline => return chats,
+            _ => (),
         }
         if Instant::now() >= deadline {
             chats.push(A_CHAT.into());

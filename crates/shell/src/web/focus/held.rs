@@ -26,8 +26,10 @@ mod key;
 mod line;
 mod owed;
 mod parts;
+mod recipient;
 mod rules;
 mod window;
+pub(crate) use recipient::{await_recipient, copy_uncopied, preview, recipient};
 
 pub(crate) use super::nobody;
 #[cfg(test)]
@@ -38,7 +40,7 @@ pub(crate) use owed::Page;
 use rules::{State, TO_COME};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 pub(in crate::web) use window::{drops_click, root_text};
-pub(crate) use window::{expect_first, first, root_key, unsaved};
+pub(crate) use window::{expect_first, first, put_away, root_key, unsaved};
 
 fn state() -> MutexGuard<'static, State> {
     #[cfg(not(test))]
@@ -83,6 +85,22 @@ fn choose(view: &str, chat: &str, clicks: bool) {
     }
 }
 
+/// The window accepted the current document. Only the caret remains.
+pub(crate) fn shown(chat: &str, tab: Option<String>) {
+    let mut state = state();
+    let Some(held) = state
+        .held
+        .as_mut()
+        .filter(|h| h.chat == chat && h.view == crate::host::webview_documents::CHAT_VIEW_ID)
+    else {
+        return;
+    };
+    held.there = tab.is_some();
+    held.tab = tab;
+    drop(state);
+    ask();
+}
+
 /// Every earlier choice has passed the Bridge: it may be asked about this one.
 pub(crate) fn ask() {
     let asked = state().to_ask();
@@ -108,7 +126,7 @@ pub(crate) fn nudge(view: &str) {
     let state = state();
     let held = state.held.as_ref();
     if let Some(held) = held.filter(|held| held.there && held.view == view) {
-        errands::ask_page(view, held.number);
+        errands::ask_page(view, held.number, held.tab.as_deref());
     }
 }
 

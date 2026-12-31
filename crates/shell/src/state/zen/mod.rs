@@ -82,6 +82,11 @@ impl Zen {
         }
     }
 
+    fn stands(&self, view: &str) -> bool {
+        let page = self.there.get(view);
+        page.is_some() && page == held::page(view).as_ref()
+    }
+
     fn scrolled(&self) -> f32 {
         -f32::from(self.scroll.offset().y)
     }
@@ -147,8 +152,9 @@ impl RootView {
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
             ZenEvent::Stands(view, document) => {
-                let page = held::page(&view).filter(|page| page.1 == document);
-                if let Some(page) = page.filter(|_| self.zen.all.contains(&view)) {
+                if self.zen.all.contains(&view)
+                    && let Some(page) = held::page(&view).filter(|page| page.1 == document)
+                {
                     self.zen.there.insert(view, page);
                 }
             }
@@ -179,18 +185,6 @@ impl RootView {
         let _ = self.tx.try_send(ShellEvent::Chosen(press));
     }
 
-    /// Whether the page of the usual layout shows the active chat.
-    fn usual_page_follows(&self) -> bool {
-        let shows = self.sessions.as_ref().is_some_and(|snap| {
-            snap.sessions
-                .iter()
-                .find(|session| Some(&session.id) == snap.active_session_id.as_ref())
-                .and_then(|session| session.metadata.as_ref()?.get("bridgeShowing")?.as_bool())
-                .unwrap_or(false)
-        });
-        shows && !self.cover_expect_fresh
-    }
-
     fn set_zen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.zen.on == on {
             return;
@@ -212,14 +206,13 @@ impl RootView {
             if let Some(chat) = active {
                 held::begin(&chat_view_of(&chat), &chat);
             }
-        } else if let Some(chat) = active.as_ref().filter(|_| self.usual_page_follows()) {
-            held::begin(CHAT_VIEW_ID, chat);
         } else if let Some(chat) = active {
             // It is told already, and shows another chat until it has this one.
             self.chat_comes(&chat);
             self.reset_cover_retry();
             self.cover_target = Some(chat);
             self.schedule_loader_tick(cx);
+            self.watch_chat_cover(cx);
         }
         self.ask_for_chat();
         crate::layout_store::save_patch(serde_json::json!({ "zen": on }));

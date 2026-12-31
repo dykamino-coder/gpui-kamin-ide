@@ -4,8 +4,30 @@ use gpui::Context;
 use kamin_model::SessionsSnapshot;
 impl RootView {
     pub(super) fn session_snapshot(&mut self, value: serde_json::Value, cx: &mut Context<Self>) {
+        if !self.session_select.accepts(&value) {
+            return;
+        }
+        // A list may carry an explicit receipt, also before the RPC returns.
+        // Matching names alone say nothing about which click was answered.
+        let receipt = value["shellChoice"].as_u64().map(|choice| (choice, serde_json::json!({
+            "activeSessionId":value["activeSessionId"],"activeRevision":value["activeRevision"]
+        })));
         match serde_json::from_value::<SessionsSnapshot>(value) {
             Ok(mut snap) => {
+                if let Some((choice, reply)) = receipt {
+                    self.pick_settled(choice, Ok(reply), cx);
+                }
+                if self.session_select.store.waiting
+                    && let Some((generation, id)) = self.session_select.pending()
+                {
+                    // Restore only an open selection. Never reopen a chat on recovery.
+                    crate::host::session_select::select(
+                        generation,
+                        id,
+                        Some("again"),
+                        self.session_select.numbered(),
+                    );
+                }
                 self.session_select.store.ready();
                 // Снапшот прежнего клика не возвращает к нему, пока
                 // хост не подтвердил последний (`session_select`).
@@ -29,11 +51,9 @@ impl RootView {
                         crate::host_link::resolve_webview((*view).to_string());
                     }
                 }
-                // Протокол шторки — как chat-switch-cover.ts оригинала:
-                // расширение публикует bridgeShowing на активной сессии.
-                // false = свитч принят (гейт открыт); true ПОСЛЕ false =
-                // чат реально показывает новую сессию → шторка гаснет.
-                // Свежий true отличаем от залежавшегося флагом expect_fresh.
+                // A snapshot can tell us the switch was accepted. Even a
+                // false/true pair can belong to the previous A in A-B-A.
+                // Only ChatBound identifies the document and the choice.
                 let showing = snap
                     .active_session_id
                     .as_deref()
@@ -42,12 +62,8 @@ impl RootView {
                     .and_then(|m| m.get("bridgeShowing"))
                     .and_then(serde_json::Value::as_bool)
                     .and_then(crate::state::chat_switch_retry::switch_signal);
-                match showing.filter(|_| snap.active_session_id == self.cover_target) {
-                    Some(false) => self.cover_expect_fresh = false,
-                    Some(true) if !self.cover_expect_fresh => {
-                        self.chat_is_there();
-                    }
-                    _ => {}
+                if showing == Some(false) && snap.active_session_id == self.cover_target {
+                    self.cover_expect_fresh = false;
                 }
                 let starts = self.sessions.is_none();
                 if self.sessions.as_ref() != Some(&snap) {
@@ -57,7 +73,7 @@ impl RootView {
                         self.zen.switch = Default::default();
                         self.first_chat_takes_keys();
                     } else if let Some(before) = before {
-                        self.keys_follow(before.active_session_id.as_deref());
+                        self.keys_follow(before.active_session_id.as_deref(), cx);
                     }
                     self.sync_editor_owner(cx);
                     if self.ed.owners.dirty_since_checkpoint {

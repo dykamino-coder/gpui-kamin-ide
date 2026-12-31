@@ -101,9 +101,10 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // No loop: the host's onActive calls `TabManager.switchTab` directly rather
   // than coming back through this channel, and `setActiveSession` is a no-op
   // when the session is already active.
-  ipcMain.on('tab:switch', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.switchTab(tabId)
-    activateSessionForTab(tabId)
+  ipcMain.on('tab:switch', (_event: IpcMainEvent, tabId: string, request?: unknown) => {
+    const tabs = tm()
+    tabs?.switchTab(tabId, typeof request === 'string' && request.length <= 64 ? request : undefined)
+    if (tabs?.getTab(tabId)) activateSessionForTab(tabId)
   })
 
   // The chat reporting what it has on screen. See displayed-tab.ts — a fact,
@@ -140,7 +141,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     const tabs = tm()?.listTabs() ?? []
     return {
       config, layout: forTabs(ctx.configStore.getLayout(), tabs), tabs, persisted, activeTabId: active?.tabId ?? null,
-      ...(active ? { activeSwitch: { seq: active.seq, generation: active.generation } } : {}),
+      ...(active ? { activeSwitch: { seq: active.seq, generation: active.generation, receipt: active.receipt } } : {}),
     }
   })
 

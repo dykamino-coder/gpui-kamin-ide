@@ -164,7 +164,11 @@ impl RootView {
                     }
                     return;
                 }
-                let typed = this.unsaved_chats(typed);
+                let mut typed = this.unsaved_chats(typed);
+                // The recipient or new text may have arrived during the independent saves.
+                if typed.is_empty() && !crate::web::held::unsaved().is_empty() {
+                    typed.push(String::new());
+                }
                 if saved
                     && local
                     && typed.is_empty()
@@ -186,6 +190,7 @@ impl RootView {
                     typed.is_empty()
                 ));
                 if !this.abort_update() && this.modal.is_none() {
+                    this.offer_unsent();
                     let _ = this.tx.try_send(ShellEvent::OpenModal(typed_warning(&typed)));
                 }
             });

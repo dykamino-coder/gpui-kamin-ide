@@ -48,6 +48,9 @@ pub struct Toast {
 }
 
 impl Toast {
+    /// A draft preview is private to the window and has no log entry.
+    pub(crate) const UNSENT_ID: &'static str = "session-unsent";
+
     /// Время жизни не-sticky тоста без ховер-пауз.
     pub fn life_ms(&self) -> u32 {
         self.duration_ms.unwrap_or(TOAST_MS)

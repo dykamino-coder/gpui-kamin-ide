@@ -3,15 +3,12 @@
 
 use super::owed::Given;
 use super::{page, state};
-use crate::host::webview_documents::CHAT_VIEW_ID;
-use crate::host_link::ShellEvent;
 use serde_json::json;
 use std::sync::Mutex;
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
-/// A page that is there and does not say for so long that the chat is on it is
-/// not going to: from then on it gets what is typed as it is.
+/// Persist the draft periodically. Time alone never grants input to a page.
 const PATIENCE: Duration = Duration::from_secs(180);
 const SOON: Duration = Duration::from_millis(100);
 
@@ -25,8 +22,8 @@ fn command(name: &str, args: &[&str]) -> Result<serde_json::Value, String> {
 }
 
 /// The page answers with `answered` when its caret stands in a line, or cannot.
-pub(super) fn ask_page(view: &str, number: u64) {
-    let js = format!("window.__kaminTakes&&__kaminTakes({number})");
+pub(super) fn ask_page(view: &str, number: u64, tab: Option<&str>) {
+    let js = format!("window.__kaminTakes&&__kaminTakes({number},{})", json!(tab));
     crate::web::execute_script(view, &js);
 }
 
@@ -49,36 +46,39 @@ pub(super) fn wait_for(number: u64, view: &str, chat: &str) {
     thread::spawn(move || {
         let (mut began, mut pause) = (Instant::now(), SOON);
         loop {
-            let there = state().waiting(number).map(|held| held.there);
-            let Some(mut there) = there else { return };
-            // Its answer comes after every earlier choice has passed the
-            // Bridge: none of them can take the page away again.
-            if !there && command("claude-bridge.showsSession", &[&chat]) == Ok(json!(true)) {
-                there = true;
-                if let Some(held) = state().waiting(number) {
+            let Some(there) = state().waiting(number).map(|held| held.there) else {
+                return;
+            };
+            if !there && let Ok(value) = command("claude-bridge.showsSession", &[&chat, "tab"]) {
+                let mut state = state();
+                let Some(held) = state.waiting(number) else {
+                    return;
+                };
+                if let Some(tab) = value.as_str() {
+                    held.tab = Some(tab.to_owned());
                     held.there = true;
-                }
-                if view == CHAT_VIEW_ID
-                    && let Some(tx) = crate::host_link::event_tx()
-                {
-                    let _ = tx.try_send(ShellEvent::ChatBound(chat.clone()));
+                } else if value == true {
+                    // An older extension can confirm the display only. Return text as a draft.
+                    state.leave();
+                    drop(state);
+                    settle();
+                    return;
                 }
             }
-            if there {
-                ask_page(&view, number);
+            let target = state()
+                .waiting(number)
+                .filter(|held| held.there)
+                .map(|held| held.tab.clone());
+            if let Some(tab) = target {
+                ask_page(&view, number, tab.as_deref());
             }
             if began.elapsed() > PATIENCE {
                 let mut state = state();
                 if state.waiting(number).is_none() {
                     return;
                 }
-                if page(&view).is_some() {
-                    state.leave();
-                } else {
-                    // It still has to start. The text is safe meanwhile.
-                    state.write_down();
-                    began = Instant::now();
-                }
+                state.write_down();
+                began = Instant::now();
                 drop(state);
                 settle();
             }
@@ -127,8 +127,19 @@ fn work() {
         }
         while let Some(words) = { state().owed.to_store() } {
             let id = format!("typed:{}:{}", *RUN, words.number);
-            let answer = command("claude-bridge.keepTyped", &[&words.chat, &id, &words.text]);
-            let stored = answer == Ok(json!(true));
+            let answer = command(
+                "claude-bridge.keepTyped",
+                &[&words.chat, &id, &words.text, "recipient"],
+            );
+            let returned = answer == Ok(json!("missing"));
+            if returned {
+                // Keep it before retiring the write. Quit may run before the UI event.
+                state().return_text(&words.text);
+                if let Some(tx) = crate::host_link::event_tx() {
+                    let _ = tx.try_send(crate::events::ShellEvent::SessionTextLeft);
+                }
+            }
+            let stored = returned || answer == Ok(json!(true));
             // Without an answer the Bridge may have it. It takes a number once.
             state().owed.stored(words.number, stored, answer.is_err());
             if !stored {

@@ -153,10 +153,12 @@ pub enum ShellEvent {
     ActivateSession(String),
     Chosen(u64), // this press has done all it does (`web/focus/held.rs`)
     /// Страница показывает этот чат: шторку можно снять, не дожидаясь снапшота.
-    ChatBound(String),
+    ChatBound(crate::host::shown::Confirmation),
     /// Хост ответил на выбор сессии этого поколения: его активная сессия
     /// после запроса либо отказ (или хоста нет).
-    SessionSelectSettled(u64, Result<Option<String>, String>),
+    SessionTextLeft,
+    SessionRecipient(u64, Option<String>),
+    SessionSelectSettled(u64, Result<serde_json::Value, String>),
     /// Повтор переключения чата, не подтверждённого в срок (H06).
     RetryChatSwitch,
     /// Открыть контекст-меню сессии в точке (x, y).

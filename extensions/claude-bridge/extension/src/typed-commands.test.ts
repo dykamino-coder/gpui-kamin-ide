@@ -180,6 +180,7 @@ it('a chat that is closed and opened again shows what came meanwhile', async () 
   await settle()
   expect(draft(tm.getActiveTabId()!)).toBe('for A')
   expect(await command('keepTyped', 'nobody', 'typed:1:4', 'lost')).toBe(false)
+  expect(await command('keepTyped', 'nobody', 'typed:1:4', 'lost', 'recipient')).toBe('missing')
 })
 
 it.each([0, 450])('keys a console could not send stay with A, closed %d ms later', async delay => {

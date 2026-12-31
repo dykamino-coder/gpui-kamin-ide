@@ -104,11 +104,10 @@ impl RootView {
                 kamin_metrics::WAIT_QUIET
             },
         );
-        let covers_chat = d.id == crate::host::webview_documents::CHAT_VIEW_ID;
+        let covers_chat = can_cover_chat(&d.id, alive, panel);
         let cover_hint = cover_failure_hint(self.cover_expect_fresh, self.cover_retries);
         #[cfg(debug_assertions)]
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
-        let covers_chat = covers_chat && alive && panel == CoverFrame::Hidden;
         let pending_chat = covers_chat
             && matches!(self.chat_cover, Some((_, None)))
             && chat_cover != CoverFrame::Failed;
@@ -167,6 +166,10 @@ impl RootView {
             )
             .into_any_element()
     }
+}
+
+fn can_cover_chat(view: &str, alive: bool, panel: CoverFrame) -> bool {
+    view == crate::host::webview_documents::CHAT_VIEW_ID && alive && panel == CoverFrame::Hidden
 }
 
 /// Причина на карточке: переключение не принято (хост/расширение не ответили)
