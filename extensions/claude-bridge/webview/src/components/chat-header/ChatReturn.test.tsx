@@ -129,6 +129,22 @@ it('keeps the clicked editor on outside dismissal, or the writer if a blank area
   }
 })
 
+it('keeps an active draft, but falls back from the title to the selected Zen console', () => {
+  const off = listenForChatReturn()
+  const resume = () => window.dispatchEvent(new CustomEvent('kamin-resume-chat', { detail: 'a' }))
+  try {
+    line().parentElement!.dataset.chatConsole = 'zen'
+    seed(line())
+    seed(draft())
+    resume()
+    check(draft())
+    button(title).focus()
+    resume()
+    check(line())
+    expect(draft().value).toBe('some text')
+  } finally { off() }
+})
+
 it('returns after a native question only in the matching chat, without taking a new menu', async () => {
   const off = listenForChatReturn()
   const resume = (detail: string) => window.dispatchEvent(new CustomEvent('kamin-resume-chat', { detail }))

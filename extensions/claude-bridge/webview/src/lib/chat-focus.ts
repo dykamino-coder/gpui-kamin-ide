@@ -7,11 +7,13 @@ function available(node: Element | null): node is HTMLElement {
     !node.matches(':disabled') && !node.closest('[inert],[hidden]')
 }
 
-/** Zen keeps the draft mounted but inert when the live console owns the line. */
+/** In Zen a draft or an attachment can keep the composer visible alongside
+ * the live console. With no prior writer, use the selected console. */
 export function chatWriter(): HTMLElement | null {
   const input = document.getElementById('prompt-input')
-  if (available(input)) return input
   const consoleLine = document.querySelector('[data-chat-console] textarea')
+  if (available(consoleLine) && consoleLine.closest('[data-chat-console="zen"]')) return consoleLine
+  if (available(input)) return input
   return available(consoleLine) ? consoleLine : null
 }
 
