@@ -44,7 +44,9 @@ export class TurnSender {
     if (this.turn.id) return this.steer(input, submissionId, context)
     const threadId = this.requireThread()
     // Only a new turn carries the context: a steer joins a turn that already has it.
-    const extra = await context?.()
+    // A ready turn must reach turn/start before the next model choice.
+    const prepared = context?.()
+    const extra = prepared && 'then' in prepared ? await prepared : prepared
     if (this.requireThread() !== threadId) throw new Error('Thread changed while preparing the turn')
     const { effort, model, params, taken } = this.settings.forTurn()
     // Counted from the attempt: a turn codex took before failing still saved it.
