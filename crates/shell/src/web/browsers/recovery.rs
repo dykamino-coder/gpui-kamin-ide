@@ -24,10 +24,7 @@ pub(in crate::web) fn failed(id: &str, token: u64, reason: Failure) {
         let now = Instant::now();
         // Между обходом и захватом замка мог прийти первый кадр
         // или начаться новая навигация того же экземпляра.
-        if matches!(reason, Failure::Deadline)
-            && (phase == Phase::Ready
-                || now.saturating_duration_since(e.started) < web::runtime::DEADLINE)
-        {
+        if matches!(reason, Failure::Deadline) && e.end().is_none_or(|end| now < end) {
             return;
         }
         let browser = r.failure(id, token, now);
@@ -52,9 +49,9 @@ pub(in crate::web) fn watchdog() {
             if entry.phase == Phase::Loading && sleeping.contains(id) {
                 continue;
             }
-            if matches!(entry.phase, Phase::Requested | Phase::Loading) {
-                web::respawn::RECOVERY.at(entry.started + web::runtime::DEADLINE);
-            } else if entry.phase == Phase::Retry && entry.retry_at > now {
+            if let Some(end) = entry.end().filter(|end| *end > now) {
+                web::respawn::RECOVERY.at(end);
+            } else if matches!(entry.phase, Phase::Retry | Phase::Failed) && entry.retry_at > now {
                 web::respawn::RECOVERY.at(entry.retry_at);
             }
         }
@@ -68,7 +65,7 @@ pub(in crate::web) fn watchdog() {
         .unwrap()
         .entries
         .values()
-        .any(|e| e.phase == Phase::Retry && e.retry_due(Instant::now()))
+        .any(|e| e.retry_due(Instant::now()))
     {
         web::repaint_requested();
     }

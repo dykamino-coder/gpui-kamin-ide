@@ -3,9 +3,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-pub(super) const DEADLINE: Duration = Duration::from_secs(12);
-const STABLE: Duration = Duration::from_secs(60);
-const RETRIES: u8 = 2;
+pub(super) const DEADLINE: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -38,8 +36,15 @@ pub(super) struct Entry<T> {
     /// The document its page was served with.
     pub document: Option<u64>,
     pub frame: bool,
+    painted: bool,
     pub external: bool,
+    /// Time of the last distinct step in this page load.
     pub started: Instant,
+    /// Its process is up.
+    answered: bool,
+    loaded: bool,
+    /// Cleared by a successful page even when crash backoff is still in force.
+    card: bool,
     paused: bool,
     ready_at: Option<Instant>,
     pub(super) retry_at: Instant,
@@ -48,11 +53,6 @@ pub(super) struct Entry<T> {
     keyed_mutex: Option<bool>,
 }
 
-impl<T> Entry<T> {
-    pub fn retry_due(&self, now: Instant) -> bool {
-        self.phase == Phase::Retry && now >= self.retry_at
-    }
-}
 pub(super) struct Runtime<T> {
     pub entries: HashMap<String, Entry<T>>,
     serial: u64,
@@ -67,11 +67,18 @@ impl<T> Default for Runtime<T> {
 }
 impl<T> Runtime<T> {
     pub fn panel_load(&self, id: &str) -> PanelLoad {
-        match self.entries.get(id).map(|e| e.phase) {
-            None | Some(Phase::Suspended) => PanelLoad::Untracked,
-            Some(Phase::Requested | Phase::Loading | Phase::Retry) => PanelLoad::Loading,
-            Some(Phase::Ready) => PanelLoad::Ready,
-            Some(Phase::Failed) => PanelLoad::Failed,
+        let Some(e) = self.entries.get(id) else {
+            return PanelLoad::Untracked;
+        };
+        match e.phase {
+            Phase::Suspended => PanelLoad::Untracked,
+            Phase::Ready => PanelLoad::Ready,
+            // A site can stream indefinitely. Keep the address bar and the
+            // last frame usable during subsequent navigations too.
+            Phase::Loading if e.external && e.painted => PanelLoad::Ready,
+            // The card stays while it is tried again behind it.
+            _ if e.card => PanelLoad::Failed,
+            _ => PanelLoad::Loading,
         }
     }
     pub fn current(&self, id: &str, incarnation: u64) -> bool {
@@ -90,11 +97,8 @@ impl<T> Runtime<T> {
     ) -> Option<u64> {
         if let Some(e) = self.entries.get(id) {
             if e.owner != owner
-                || matches!(
-                    e.phase,
-                    Phase::Requested | Phase::Loading | Phase::Ready | Phase::Failed
-                )
-                || (e.phase == Phase::Retry && now < e.retry_at)
+                || matches!(e.phase, Phase::Requested | Phase::Loading | Phase::Ready)
+                || (e.phase != Phase::Suspended && now < e.retry_at)
             {
                 return None;
             }
@@ -112,8 +116,12 @@ impl<T> Runtime<T> {
             js: false,
             document: None,
             frame: false,
+            painted: false,
             external: false,
             started: now,
+            answered: false,
+            loaded: false,
+            card: false,
             paused: false,
             ready_at: None,
             retry_at: now,
@@ -124,11 +132,14 @@ impl<T> Runtime<T> {
         e.incarnation = token;
         e.phase = Phase::Requested;
         e.paused = false;
+        e.answered = false;
+        e.loaded = false;
         e.started = now;
         e.revision = revision;
         e.document = None;
         e.js = false;
         e.frame = false;
+        e.painted = false;
         e.ready_at = None;
         #[cfg(debug_assertions)]
         {
@@ -143,50 +154,50 @@ impl<T> Runtime<T> {
         let e = self.entries.get_mut(id).unwrap();
         super::respawn::VIEWS.changed();
         e.browser = Some(browser);
+        e.started = now;
         e.phase = if e.js && e.frame {
             e.ready_at = Some(now);
             Phase::Ready
         } else {
             Phase::Loading
         };
+        if e.phase == Phase::Ready {
+            e.card = false;
+        }
         Ok(())
+    }
+    pub fn answered(&mut self, id: &str, token: u64, now: Instant) -> Option<Duration> {
+        if !self.current(id, token) {
+            return None;
+        }
+        let e = self.entries.get_mut(id)?;
+        if std::mem::replace(&mut e.answered, true) {
+            return None;
+        }
+        super::respawn::RECOVERY.changed();
+        Some(now.saturating_duration_since(std::mem::replace(&mut e.started, now)))
     }
     pub fn proof(&mut self, id: &str, token: u64, js: bool, frame: bool, now: Instant) {
         if !self.current(id, token) {
             return;
         }
         let e = self.entries.get_mut(id).unwrap();
+        if !e.answered || (js && !e.js) || (frame && !e.frame) {
+            super::respawn::RECOVERY.changed();
+            e.started = now;
+        }
+        e.answered = true;
         e.js |= js;
         e.frame |= frame;
+        e.painted |= frame;
+        if e.external && frame {
+            e.card = false;
+        }
         if e.browser.is_some() && e.js && e.frame && e.phase != Phase::Ready {
             e.phase = Phase::Ready;
             e.ready_at = Some(now);
+            e.card = false;
         }
-    }
-    pub fn failure(&mut self, id: &str, token: u64, now: Instant) -> Option<T> {
-        if !self.current(id, token) {
-            return None;
-        }
-        self.serial += 1;
-        let e = self.entries.get_mut(id).unwrap();
-        if e.ready_at
-            .is_some_and(|at| now.saturating_duration_since(at) >= STABLE)
-        {
-            e.attempts = 0;
-        }
-        e.incarnation = self.serial;
-        e.attempts += 1;
-        e.phase = if e.attempts <= RETRIES {
-            Phase::Retry
-        } else {
-            Phase::Failed
-        };
-        e.retry_at = now + Duration::from_secs(u64::from(e.attempts));
-        super::respawn::RECOVERY.at(e.retry_at);
-        e.accelerated = false;
-        e.js = false;
-        e.frame = false;
-        e.browser.take()
     }
     pub fn suspend(&mut self, id: &str) -> Option<T> {
         self.serial += 1;
@@ -214,16 +225,6 @@ impl<T> Runtime<T> {
     pub fn changed(&self, id: &str, revision: Option<u64>, _now: Instant) -> bool {
         self.entries.get(id).is_some_and(|e| e.revision != revision)
     }
-    pub fn overdue(&self, now: Instant) -> Vec<(String, u64)> {
-        self.entries
-            .iter()
-            .filter(|(_, e)| {
-                matches!(e.phase, Phase::Requested | Phase::Loading)
-                    && now.saturating_duration_since(e.started) >= DEADLINE
-            })
-            .map(|(id, e)| (id.clone(), e.incarnation))
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -237,6 +238,13 @@ mod recovery_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "runtime_observation_tests.rs"]
 mod observation_tests;
+
+#[cfg(test)]
+#[path = "runtime_late_tests.rs"]
+mod late_tests;
+
+#[path = "runtime_retry.rs"]
+mod retry;
 
 #[path = "runtime_navigation.rs"]
 mod navigation;

@@ -89,8 +89,19 @@ impl ViewResolution {
         ));
         // A late failure cannot retire a new visit's request for the same key.
         // HTML is also proof of success if the RPC response itself timed out.
-        if result.is_err() && self.requested.get(id) == Some(&claim) && !self.html.contains_key(id)
-        {
+        if self.requested.get(id) == Some(&claim) && !self.html.contains_key(id) {
+            if result.is_err() {
+                self.requested.remove(id);
+            } else {
+                // The RPC ended but its HTML may still be in transit. Keep the
+                // claim through the normal wait, then allow an explicit retry.
+                self.requested.insert(id.into(), 0);
+            }
+        }
+    }
+
+    pub(crate) fn retry_missing(&mut self, id: &str) {
+        if self.requested.get(id) == Some(&0) && !self.html.contains_key(id) {
             self.requested.remove(id);
         }
     }
@@ -141,6 +152,22 @@ pub(crate) fn request_once(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_only_reopens_completed_requests_without_a_page() {
+        let mut state = ViewResolution::default();
+        let first = state.claim("a").unwrap();
+        state.retry_missing("a");
+        assert!(state.claim("a").is_none());
+        state.finish("a", first, Ok(()));
+        assert!(state.claim("a").is_none());
+        state.retry_missing("a");
+        let second = state.claim("a").unwrap();
+        state.finish("a", second, Ok(()));
+        state.accept_html("a", "late page");
+        state.retry_missing("a");
+        assert!(state.claim("a").is_none());
+    }
 
     #[test]
     fn registry_update_burst_before_html_requests_each_view_once() {

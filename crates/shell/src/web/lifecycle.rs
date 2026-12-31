@@ -93,10 +93,11 @@ pub fn ensure_html_view(view_id: &str) {
         let (w, h) = element::last_size(id).unwrap_or((800.0, 600.0));
         let scale = browsers::scale_of(id);
         let scale = if scale > 0.1 { scale } else { 1.0 };
-        open(id, &url, w.round() as i32, h.round() as i32, scale);
-        // Вью поднялось (первый показ или возврат после reap) — сообщаем
-        // exthost, иначе он считает его скрытым и не шлёт посты.
-        visibility::notify_view_state(id, true);
+        // Redraws while creation is pending must not flood the host with
+        // duplicate visibility messages.
+        if browsers::open(id, &url, w.round() as i32, h.round() as i32, scale) {
+            visibility::notify_view_state(id, true);
+        }
         return;
     }
     // Стор обновился — перечитываем ту же страницу: обработчик схемы отдаст

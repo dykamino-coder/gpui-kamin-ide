@@ -71,7 +71,7 @@ impl RootView {
                     crate::host_link::view_resolution()
                         .lock()
                         .unwrap()
-                        .forget(&id);
+                        .retry_missing(&id);
                 }
                 // Сброс бюджета: следующий кадр отправит resolve заново
                 self.view_resolve_tries.remove(&id);

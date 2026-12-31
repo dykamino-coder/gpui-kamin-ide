@@ -29,6 +29,7 @@ impl RootView {
                 "browser",
                 crate::ui::webview_body::under_head(),
             ))
+            .children(self.page_overlay("browser", true, p, cx))
             .when_some(crate::web::unavailable(), |el, state| {
                 el.child(crate::ui::web_unavailable::card(state, &self.tx, p))
             })

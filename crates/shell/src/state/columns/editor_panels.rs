@@ -14,10 +14,11 @@ impl RootView {
             let content = match selected {
                 crate::state::editor_panels::Selection::Files => files.take().unwrap(),
                 crate::state::editor_panels::Selection::Panel(id) => {
-                    crate::ui::webview_body::webview_body_dyn(
+                    let has_html = crate::host::webview_documents::has_html(&id);
+                    let body = crate::ui::webview_body::webview_body_dyn(
                         id.clone(),
                         true,
-                        crate::host::webview_documents::has_html(&id),
+                        has_html,
                         (
                             "Panel",
                             crate::ui::panel_placeholder::SlotIcon::CenterBottom,
@@ -25,8 +26,15 @@ impl RootView {
                         None,
                         &self.tx,
                         p,
-                    )
-                    .into_any_element()
+                    );
+                    div()
+                        .relative()
+                        .size_full()
+                        .when(has_html || crate::web::unavailable().is_some(), |el| {
+                            el.child(body)
+                        })
+                        .children(self.page_overlay(&id, has_html, p, cx))
+                        .into_any_element()
                 }
             };
             groups = groups.child(
