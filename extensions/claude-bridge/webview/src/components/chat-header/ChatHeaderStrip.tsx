@@ -3,6 +3,7 @@ import type { JSX } from 'preact'
 import { useBridge } from '../../hooks/useBridge'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { ConnectionStatusBadge } from './ConnectionStatusBadge'
+import { lostLink } from '../../signals/lost-link'
 import { tabWaiting } from '../../signals/ui'
 import { hasPendingQuestion } from '../../signals/widgets'
 import { WaitingMark } from '../common/WaitingMark'
@@ -25,7 +26,8 @@ export function ChatHeaderStrip(): JSX.Element | null {
   const status = (activeTab?.status ?? 'disconnected') as 'connected' | 'connecting' | 'disconnected' | 'error'
   const connected = status === 'connected' || status === 'connecting'
   const waiting = canShowTurnActivity.value && (activeTab?.asks || tabWaiting.value.get(tabId) || hasPendingQuestion(tabId))
-  const retryReason = status !== 'connecting' ? undefined
+  const lost = lostLink.value
+  const retryReason = status !== 'connecting' && lost?.to !== 'server' ? undefined
     : activeTab?.refusal === 'session-limit' ? 'Session limit'
     : activeTab?.transportFailure ? shortFailureLabel(activeTab.transportFailure) : undefined
   // `sessionTitle` is the CLI's auto-generated topic ("Fix auth bug") and only
@@ -41,7 +43,8 @@ export function ChatHeaderStrip(): JSX.Element | null {
       <div class="chat-header-row">
         <div class="chat-controls">
           {waiting ? <WaitingMark /> : <ConnectionStatusBadge
-            status={status}
+            status={lost && status === 'connected' ? 'connecting' : status}
+            lost={lost?.to}
             error={activeTab?.error}
             nextRetryAt={activeTab?.nextRetryAt}
             retryAttempt={activeTab?.retryAttempt}

@@ -43,7 +43,7 @@ Files that are not listed are internal.
 | Frames between client and server | `client-frame-reader`, `client-frames`, `client-frames-transfer`, `http-routes`, `mcp-protocol`, `server-unreachable`, `session-create-message`, `tls-trust`, `transport-failure`, `wire-versions` |
 | Tools the client runs | `call-end`, `client-tools`, `file-tool-contract`, `mcp-report`, `mcp-revisions`, `mcp-timing`, `mcp-tools`, `mcp-tools-plan`, `mcp-tools-shell`, `permission-policy`, `shell-limits`, `tool-guide` |
 | Hooks | `api-hooks`, `hook-decision`, `hook-events`, `hook-operations` |
-| Pages and their host: channels, events, limits | `api-app`, `api-prompts`, `browser-file-limits`, `chat-preview`, `file-panel-state`, `invoke-policy`, `page-channels`, `page-events`, `renderer-sample`, `socket-limits`, `tab-types`, `terminal-colors`, `workspace-draft`, `workspace-protocol`, `workspace-shell` |
+| Pages and their host: channels, events, limits | `api-app`, `api-prompts`, `browser-file-limits`, `chat-preview`, `file-panel-state`, `invoke-policy`, `page-channels`, `page-events`, `renderer-sample`, `socket-limits`, `tab-types`, `terminal-colors`, `typed-keys`, `workspace-draft`, `workspace-protocol`, `workspace-shell` |
 | Commands and menus of a chat | `antigravity-chat-commands`, `attention`, `bridge-prompt-commands`, `chat-menu`, `claude-chat-commands`, `codex-chat-commands`, `commands`, `session-commands`, `session-menu`, `session-settings`, `skill-item` |
 | Bringing things from other programs | `extension-source` |
 | Import and plugin approval dialogs | `program-question` |

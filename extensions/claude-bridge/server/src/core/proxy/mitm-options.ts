@@ -2,7 +2,10 @@
 import type { CompactionWindow } from './compaction-window'
 import type { SynthAssistantEntry } from './entry-synthesizer'
 
-type Answer = Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'>
+type Answer = Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> & {
+  /** The person asked for it, though the CLI asks the model beside the chat. */
+  asked?: boolean
+}
 
 export interface NativeMitmOptions {
   /** Diagnostics inspect redirects instead of following them. CLI default stays unchanged. */
@@ -20,8 +23,9 @@ export interface NativeMitmOptions {
   /** The answer calls a tool; `rules`: what the context it came from has (rule-marks.ts). */
   onToolUse?: (id: string, rules: Set<string>, agent?: string) => void
   /** Bind before waiting for the body, pool or response. Only a callback
-   * needs the request inspected; a settled answer skips buffering entirely. */
-  onMessagesRequest?: () => Answer | ((lastMessage: unknown) => Answer) | undefined
+   * needs the request inspected; a settled answer skips buffering entirely.
+   * `side`: the CLI asks for itself (mitm-live-view.ts). */
+  onMessagesRequest?: (side?: boolean) => Answer | ((lastMessage: unknown) => Answer) | undefined
   onEntryUpdate: (entry: SynthAssistantEntry, isSideQuest: boolean) => void
   /** Rate-limit / overload surfaced to the client so the chat can show
    *  "retrying in Ns" instead of stalling silently during CLI backoff. */

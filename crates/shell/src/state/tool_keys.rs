@@ -41,10 +41,11 @@ impl RootView {
     }
 
     /// The person has gone to a tab with the keyboard and types: a letter is for
-    /// the tool this tab shows.
-    pub(crate) fn letter_on_tab(&mut self, window: &mut Window, cx: &mut App) {
+    /// the tool this tab shows. True: the terminal has the keyboard now, and its
+    /// first letter has to be handed to it.
+    pub(crate) fn letter_on_tab(&mut self, window: &mut Window, cx: &mut App) -> bool {
         let Some(at) = crate::ui::focus_ring::focused_now(window, cx) else {
-            return;
+            return false;
         };
         let shown = PanelSlot::ALL.into_iter().find_map(|slot| {
             let tool = self.activity.state(slot).active.as_deref()?;
@@ -52,9 +53,17 @@ impl RootView {
             let here = at == format!("st:{name}:{tool}") || at == format!("rail-{name}-{tool}");
             here.then(|| tool.to_owned())
         });
-        if let Some(tool) = shown.filter(|tool| page_of(tool).is_some()) {
-            crate::web::give_back_keys(window, cx);
-            self.tool_takes_keys(&tool);
+        match shown {
+            Some(tool) if tool == TERMINAL => {
+                window.focus(&self.terminal_focus, cx);
+                true
+            }
+            Some(tool) if page_of(&tool).is_some() => {
+                crate::web::give_back_keys(window, cx);
+                self.tool_takes_keys(&tool);
+                false
+            }
+            _ => false,
         }
     }
 }

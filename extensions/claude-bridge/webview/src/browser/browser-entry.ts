@@ -2,6 +2,7 @@ import '../lib/page-ending' // its listener comes before the one that closes the
 import { h, render } from 'preact'
 import { Mark } from '../components/common/Mark'
 import { workspaceOnline } from '../signals/connection'
+import { workspaceLink } from '../signals/lost-link'
 import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
 import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
@@ -81,8 +82,10 @@ function connection(state: ConnectionState): void {
     locked('Session ended. Sign in again.', true)
   } else if (state === 'closed') {
     locked('Workspace connection stopped. Reload to try again.')
-  } else {
-    locked(state === 'connecting' ? 'Connecting to workspace…' : 'Connection lost. Reconnecting; pending operations may already have run.')
+  } else if (!mounted) {
+    // An open workspace stays: it can be read and written in, and says itself that
+    // it has no connection (signals/lost-link.ts).
+    locked(state === 'connecting' ? 'Connecting to workspace…' : 'Connection lost. Reconnecting…')
   }
 }
 
@@ -131,8 +134,13 @@ function start(): void {
     },
     onState(state) {
       workspaceOnline.value = state === 'connected'
+      workspaceLink(workspaceOnline.peek() ? 'open' : 'closed')
       returning?.state(state)
       connection(state)
+    },
+    onSilent(silent) {
+      workspaceLink(silent ? 'silent' : 'open')
+      returning?.silent(silent)
     },
     onWireRefused(refusal) {
       // This page and the workspace host do not speak one wire: say which to update.
@@ -140,7 +148,7 @@ function start(): void {
     },
   })
   transport = socket
-  returning = watchReturn({ answers, connect: socket.connect })
+  returning = watchReturn({ answers, connect: socket.connect, check: socket.check })
   installBrowserApi(socket)
   installBrowserEffects(socket)
   disposePreview = installPreviewPanel(socket)

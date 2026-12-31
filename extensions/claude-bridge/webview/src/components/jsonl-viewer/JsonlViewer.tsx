@@ -2,6 +2,7 @@ import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
+import { useLongWait } from '../../lib/wait-clock'
 import { renderCommitted } from '../../lib/chat-perf'
 import { firstScreenShown } from '../../lib/first-screen'
 import { activeSegmentIdx, activeSegmentTsByTab, compactSegments } from '../../signals/compact-segments'
@@ -51,6 +52,9 @@ import styles from './JsonlViewer.module.css'
 const CAP_SHRINK_DELAY_MS = 3000
 const NO_ROWS: ReturnType<typeof getJsonlEntries> = []
 
+/** A history that takes longer no longer hides what the person has sent. */
+const HISTORY_LATE_MS = 3_000
+
 /** The chat: a sliding window of rows around the reading position. */
 export function JsonlViewer(): JSX.Element {
   const renderStart = performance.now()
@@ -58,6 +62,7 @@ export function JsonlViewer(): JSX.Element {
   const currentTabId = activeTabId.value
   const missing = activeResumeMissing.value
   const edge = useMemo(archiveEdge, [currentTabId])
+  const openedAt = useMemo(() => Date.now(), [currentTabId])
   const rows = useRowWindow()
   // A mounted vnode links back to its siblings and their DOM. Cache the row's
   // render function instead; a stable draw prop lets Preact skip unchanged rows.
@@ -150,8 +155,12 @@ export function JsonlViewer(): JSX.Element {
   // operation). It is not empty while the older ones are still being read.
   const unread = !missing && timeline.rows.length === 0 && older.above()
   // A receipt arriving between two frames belongs with the finished
-  // history. It must not replace the old screen on its own.
-  const empty = opening || first.preparing || ((onScreen.length === 0 || unread) && !hasPending)
+  // history. It must not replace the old screen on its own. Neither may one
+  // from before this chat was opened stand for a history still being read,
+  // unless that history is late: the server may be out of reach.
+  const late = useLongWait(hasPending && loadingUnderway && (currentTabId ?? ''), HISTORY_LATE_MS)
+  const unsent = hasPending && (!loadingUnderway || late || !!missing || !!receipts?.some(item => Date.parse(item.timestamp) >= openedAt))
+  const empty = opening || first.preparing || ((onScreen.length === 0 || unread) && !unsent)
   // ONE loading rule: the cover shows only when there is NOTHING to paint. Rows
   // held here or in the disk mirror always win, and the network replay tops them
   // up silently: a painted conversation is never hidden behind a loader again.

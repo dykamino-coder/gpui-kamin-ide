@@ -93,8 +93,10 @@ impl RootView {
             return false;
         }
         // Space chooses the tab once more.
-        if !(paste || sends || stroke.key == "space") {
-            self.letter_on_tab(window, cx);
+        if !(paste || sends || stroke.key == "space") && self.letter_on_tab(window, cx) {
+            self.term_key_down(event, window, cx);
+            // What the system composes comes as text, a frame later.
+            return !crate::dead_key::left_to_system(event);
         }
         let root = &self.focus_handle;
         let zen = self.zen_free();

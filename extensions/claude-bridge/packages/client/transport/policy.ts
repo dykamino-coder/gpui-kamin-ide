@@ -32,6 +32,11 @@ export const SESSION_ESTABLISH_TIMEOUT_MS = 25_000
  *  the link fall back to protocol pings, where the transport has them. */
 export const HEARTBEAT_INTERVAL_MS = 10_000
 export const HEARTBEAT_DEAD_MS = 25_000
+/** A stream that stops, and a message without a reply, are asked about after this pause. */
+export const HEARTBEAT_QUIET_MS = 3_000
+/** A question without an answer by then: the person is told that there is no
+ *  connection. Longer than a hiccup of the network or of a busy server. */
+export const HEARTBEAT_ANSWER_MS = 4_000
 export const PING_FRAME = { type: 'session:ping' } as const
 export const PONG_TYPE = 'session:pong'
 

@@ -44,7 +44,8 @@ impl Render for Shell {
                 .track_focus(&root.focus_handle)
                 .capture_key_down(keys)
                 .on_key_down(left);
-            root.bind_mouse(pane, cx).children(tabs)
+            let terminal = div().track_focus(&root.terminal_focus).size(px(40.));
+            root.bind_mouse(pane, cx).children(tabs).child(terminal)
         })
     }
 }
@@ -168,6 +169,29 @@ fn whoever_chooses_with_the_keyboard_stays_on_the_tab_until_a_letter(cx: &mut Te
     root.update(cx, |root, _| {
         assert_eq!(root.pending_keyboard_view.as_deref(), Some(CONSOLE_VIEW_ID));
     });
+}
+
+#[gpui::test]
+fn the_first_letter_on_the_terminals_tab_is_for_the_terminal(cx: &mut TestAppContext) {
+    let _scope = test_scope::isolate(cx);
+    let (root, _rx, cx) = open(cx);
+    root.update(cx, |root, _| {
+        root.activity.pin(PanelSlot::MainBottom, "terminal");
+    });
+    let tab = format!("st:{}:terminal", PanelSlot::MainBottom.as_str());
+    cx.update(|window, cx| focus_ring::focus_id(&tab, window, cx));
+    draw(cx);
+    let in_terminal = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| root.read(cx).terminal_focus.is_focused(window))
+    };
+    assert!(!in_terminal(cx), "the keyboard is on the tab");
+    let (session, job) = crate::term::spawn::tests::fixture();
+    root.update(cx, |root, _| root.term.terminals.push(session));
+    letter(cx, "7");
+    assert!(in_terminal(cx));
+    let writes = crate::term::spawn::tests::writes(&job);
+    assert_eq!(writes, 1, "the letter that has brought the keyboard");
+    assert!(!held::waits(), "no page waits for it");
 }
 
 /// The console has not said yet that it is ready, and the person goes on in the

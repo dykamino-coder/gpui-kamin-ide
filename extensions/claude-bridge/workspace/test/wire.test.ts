@@ -39,10 +39,21 @@ test('a page naming its wire is answered with the agreed one; a 1.0.182 page (no
     socket.send(JSON.stringify({ kind: 'send', channel: 'fixture', args: [] }))
     await settle()
     assert.deepEqual(frames.filter(f => f.channel === 'workspace:wire'),
-      wire === undefined ? [] : [{ kind: 'event', channel: 'workspace:wire', args: [WIRE.workspace] }])
+      wire === undefined ? [] : [{ kind: 'event', channel: 'workspace:wire', args: [WIRE.workspace], pings: true }])
     assert.equal(received.length, 2)
     socket.close()
   }
+})
+
+test('a page that asks whether the host answers hears it at once, and nothing runs for it', async t => {
+  const received: ClientFrame[] = []
+  const { socket, frames } = await connect(t, received)
+  socket.send(JSON.stringify({ kind: 'send', channel: 'fixture', args: [], wire: WIRE.workspace }))
+  socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:ping', args: [] }))
+  await settle()
+  assert.deepEqual(frames.filter(f => f.channel === 'workspace:pong'), [{ kind: 'event', channel: 'workspace:pong', args: [] }])
+  assert.equal(received.length, 1)
+  socket.close()
 })
 
 test('a page wire the host cannot read is refused, typed and readable, and its command never runs', async t => {

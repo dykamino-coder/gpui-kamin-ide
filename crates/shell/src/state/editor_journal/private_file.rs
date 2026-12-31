@@ -66,8 +66,9 @@ pub(crate) fn create(path: &Path) -> io::Result<File> {
         fn LocalFree(ptr: *mut c_void) -> *mut c_void;
     }
     let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
-    // Protected DACL, no inherited entries. OW means the file owner.
-    let acl: Vec<_> = "D:P(A;;FA;;;OW)".encode_utf16().chain([0]).collect();
+    // Protected DACL, no inherited entries.
+    let acl = format!("D:P(A;;FA;;;{})", account()?);
+    let acl: Vec<_> = acl.encode_utf16().chain([0]).collect();
     let mut security = SecurityAttributes {
         length: size_of::<SecurityAttributes>() as u32,
         descriptor: ptr::null_mut(),
@@ -101,5 +102,64 @@ pub(crate) fn create(path: &Path) -> io::Result<File> {
         } else {
             Ok(File::from_raw_handle(handle))
         }
+    }
+}
+
+/// The person's account. Not the owner of the file: with the rights of an
+/// administrator that is the group, and the next usual start of the program
+/// could not open its own file.
+#[cfg(windows)]
+fn account() -> io::Result<String> {
+    use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::core::{Owned, PWSTR};
+    // Room for the structure and the longest SID behind it, aligned for both.
+    let mut user = [0u64; 16];
+    let mut size = 0;
+    let mut text = PWSTR::null();
+    // SAFETY: the token is closed by its owner, the SID points into `user`, and the
+    // text is copied before it is freed.
+    unsafe {
+        let mut token = Owned::new(HANDLE::default());
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut *token)?;
+        GetTokenInformation(
+            *token,
+            TokenUser,
+            Some(user.as_mut_ptr().cast()),
+            size_of_val(&user) as u32,
+            &mut size,
+        )?;
+        let sid = (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        ConvertSidToStringSidW(sid, &mut text)?;
+        let account = text.to_string();
+        LocalFree(Some(HLOCAL(text.0.cast())));
+        account.map_err(io::Error::other)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// Also when the tests run with the rights of an administrator.
+    #[test]
+    fn a_private_file_belongs_to_the_account_and_to_nobody_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("private.json");
+        replace(&path, b"text").unwrap();
+        let icacls = |args: &[&str]| {
+            let out = std::process::Command::new("icacls")
+                .arg(&path)
+                .args(args)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        let mine = icacls(&["/findsid", &format!("*{}", account().unwrap())]);
+        assert!(mine.contains("private.json"), "{mine}");
+        assert_eq!(icacls(&[]).matches(":(").count(), 1, "one right only");
+        assert_eq!(fs::read(&path).unwrap(), b"text");
     }
 }

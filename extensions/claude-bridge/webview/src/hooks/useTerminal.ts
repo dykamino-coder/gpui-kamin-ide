@@ -10,8 +10,8 @@ import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { consoleClipboard } from '../lib/clipboard'
 import { rememberWriter } from '../lib/chat-focus'
-import { keepConsoleKeys } from '../components/terminal/ConsoleKeys'
 import { askHost } from '../lib/page-shown'
+import { sendKeys } from '../lib/console-input'
 import { useBridge } from './useBridge'
 import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
 import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/terminal-cold'
@@ -20,20 +20,7 @@ import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
 import { followConsoleFont } from './terminal-font'
 import { enableTerminalRenderer } from './terminal-renderer'
-
-/** True once the terminal buffer holds ANY non-blank line — used to keep the
- *  "Connecting…" overlay up until the console actually has something to show
- *  (an empty black panel reads as "frozen"). Cheap: scans only until the first
- *  non-empty line, and it's only called before the first real content lands. */
-function terminalHasVisibleContent(term: Terminal): boolean {
-  const buf = term.buffer.active
-  const len = buf.length
-  for (let i = 0; i < len; i++) {
-    const line = buf.getLine(i)
-    if (line && line.translateToString(true).trim() !== '') return true
-  }
-  return false
-}
+import { whenFirstScreenRests } from './terminal-first-screen'
 
 export interface TerminalRefs {
   containerRef: { current: HTMLDivElement | null }
@@ -96,17 +83,8 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     })
     fitAddon.fit()
 
-    // Clear the "Connecting…" overlay only once the terminal has REAL visible
-    // content (restored snapshot or actual PTY output). Gate on visible text —
-    // NOT on any write (a bare cursor-move/clear escape carries no text) and NOT
-    // on a timer: an empty black console reads as "frozen", so the spinner must
-    // stay up until something actually paints (a spinning overlay looks like
-    // loading; a blank panel looks hung). onWriteParsed is a read-only observer.
-    const firstOutput = terminal.onWriteParsed(() => {
-      if (!terminalHasVisibleContent(terminal)) return
-      setHasOutput(true)
-      firstOutput.dispose()
-    })
+    let restored = false
+    const firstScreen = whenFirstScreenRests(terminal, () => logOnly || restored, () => setHasOutput(true))
 
     // Output that arrived while this console had no live terminal (W12). Past
     // its bound the held text and the snapshot are gone: the CLI redraws.
@@ -117,7 +95,7 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     try {
       const stored = held?.lost ? undefined : terminalSnapshots.get(tabId)
       // Restore application mouse modes together with the screen contents.
-      if (stored) terminal.write(stored)
+      if (stored) { restored = true; terminal.write(stored) }
     } catch { /* malformed historical snapshot */ }
 
     // Все видимые чаты Zen вместе обходятся без контекстов WebGL.
@@ -139,7 +117,7 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     // Forward terminal input to server. The terminal also answers the CLI by itself.
     terminal.onData((data: string) => {
       if ((zen || logOnly) && (document.hidden || activeTabId.peek() !== tabId || (logOnly && data !== '\x03'))) return
-      askHost(() => bridge.sendInput(tabId, data))
+      sendKeys(bridge, tabId, data)
     })
 
     // Forward terminal resize to server
@@ -192,11 +170,10 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     }
 
     return () => {
-      if (activeTabId.peek() === tabId) keepConsoleKeys(container)
       snapshotDirty.dispose()
       snapshot?.detach() // close invalidates the owner before this cleanup
 
-      try { firstOutput.dispose() } catch { /* already disposed */ }
+      firstScreen()
       if (redrawTimer) clearTimeout(redrawTimer)
       // Output not handed to xterm yet waits for the next mount (W12).
       if (terminalRegistry.get(tabId) === entry && entry.pendingOutput.length && consolesHosted())

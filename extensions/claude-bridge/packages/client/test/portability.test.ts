@@ -53,7 +53,8 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // this unminified entry. Keeping queued asks with their conversation and
   // withdrawing abandoned asks adds about 1,700 characters. Release tarball
   // and gzip limits are checked separately.
-  expect(entry.text.length).toBeLessThan(123_500)
+  // Telling that a server has stopped answering, before its link is dropped, adds about 2 kB.
+    expect(entry.text.length).toBeLessThan(126_000)
 }, 30_000)
 
 it('type-checks with neither Node nor DOM types', () => {

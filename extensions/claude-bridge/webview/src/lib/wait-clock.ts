@@ -27,13 +27,15 @@ export function useWait(since?: number): number {
 }
 
 
-/** A short refresh keeps its original icon and never starts an animation. */
-export function useLongWait(busy: boolean): boolean {
+/** A short refresh keeps its original icon and never starts an animation.
+ *  `busy` may name what is waited for: another name is another wait. */
+export function useLongWait(busy: boolean | string, after = QUIET_MS): boolean {
   const [long, setLong] = useState(false)
   useLayoutEffect(() => {
-    if (!busy) { setLong(false); return }
-    const timer = setTimeout(() => setLong(true), QUIET_MS)
+    setLong(false)
+    if (!busy) return
+    const timer = setTimeout(() => setLong(true), after)
     return () => clearTimeout(timer)
-  }, [busy])
-  return busy && long
+  }, [busy, after])
+  return !!busy && long
 }

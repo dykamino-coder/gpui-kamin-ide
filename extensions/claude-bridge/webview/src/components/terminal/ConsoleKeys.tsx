@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { focusUnclaimed } from '../../lib/chat-focus'
-import { askHost } from '../../lib/page-shown'
+import { sendKeys } from '../../lib/console-input'
 import { TextArea } from '../ui/Field'
 import styles from './ConsoleKeys.module.css'
 
@@ -44,7 +44,7 @@ export function ConsoleKeys({ tabId }: { tabId: string }) {
     panel?.addEventListener('click', pressed)
     return () => panel?.removeEventListener('click', pressed)
   }, [])
-  const send = (keys: string) => askHost(() => bridge.sendInput(tabId, keys))
+  const send = (keys: string) => sendKeys(bridge, tabId, keys)
   const pass = (field: HTMLTextAreaElement) => {
     // Whoever puts text here looks whether the field has it (`typed-text.ts`).
     queueMicrotask(() => {

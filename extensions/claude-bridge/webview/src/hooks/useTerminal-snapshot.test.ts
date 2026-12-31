@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   paste: vi.fn(),
   effects: [] as Array<() => void>,
   ref: 0,
+  shown: false,
   serialize: vi.fn(() => 'screen'),
   terminals: [] as any[],
   writes: vi.fn(),
@@ -23,7 +24,7 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock('preact/hooks', () => ({
   useRef: () => ({ current: h.ref++ % 3 === 0 ? h.container : null }),
-  useState: () => [false, () => {}],
+  useState: () => [false, (on: boolean) => { h.shown = on }],
   useEffect: (fn: () => (() => void) | undefined) => {
     const end = fn()
     if (end) h.effects.push(end)
@@ -139,6 +140,29 @@ afterEach(() => {
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+describe('the first screen of a console', () => {
+  const draws = () => h.terminals[0].write('x')
+  it('is shown when it rests, not between two widths', () => {
+    useTerminal('new')
+    draws()
+    vi.advanceTimersByTime(150)
+    draws()
+    vi.advanceTimersByTime(150)
+    expect(h.shown).toBe(false)
+    vi.advanceTimersByTime(50)
+    expect(h.shown).toBe(true)
+  })
+  it('does not wait for a CLI that never stops writing', () => {
+    useTerminal('busy')
+    for (let i = 0; i < 7; i++) { draws(); vi.advanceTimersByTime(100) }
+    expect(h.shown).toBe(true)
+  })
+  it('of a log is shown at once', () => {
+    useTerminal('log', false, true)
+    draws()
+    expect(h.shown).toBe(true)
+  })
 })
 describe('INC-2026-0010 terminal snapshot integration', () => {
   it.each(['normal', 'alternate'])(

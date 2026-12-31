@@ -15,6 +15,7 @@ import { returnInto, withReturned, type ReturnedBlock } from '@kamin/bridge-subm
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId, tabs } from '../signals/tabs'
+import { lostLink } from '../signals/lost-link'
 import { errorText } from '../lib/own-errors'
 import { keepEarlyIn } from '../lib/early-draft'
 import { choiceWarning, draftChoices, earlyWords, leaveEarlyWords, openEarlyWords, retainChoices } from './draft-choices'
@@ -222,7 +223,8 @@ export function DraftNotice() {
   const recovery = recovered.get(id)
   const reason = choiceWarning(id) + (recovery && notice === recovery.text ? selectionWarning(id, recovery.selection) + notice : notice ?? '')
   const status = client.status(id)
-  const problem = status === 'conflict' || status === 'unsaved'
+  // Without a connection nothing can be saved: that is said once, and it is saved after it.
+  const problem = status === 'conflict' || status === 'unsaved' && lostLink.value?.to !== 'workspace'
   if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
     <Button size="compact" onClick={() => dismissNotice(id)}>Dismiss</Button></div>

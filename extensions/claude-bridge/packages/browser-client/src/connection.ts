@@ -14,7 +14,7 @@ export interface ChannelPort {
   on(channel: string, listener: Listener): Dispose
 }
 
-interface ConnectionHost extends Omit<BridgeSocketOptions, 'onState'> {
+interface ConnectionHost extends Omit<BridgeSocketOptions, 'onState' | 'onSilent'> {
   /** The port the transport reads and writes instead of the bare socket. */
   port(socket: BridgeSocket): Parameters<typeof createBridgeTransport>[0]
   /** Nothing is connected now. */
@@ -87,9 +87,9 @@ export function hostConnection({ port, lost, over, answers, ...socketOptions }: 
       opening = deferred<void>()
       const ready = opening.promise
       if (!socket) {
-        const opened = createBrowserSocket({ ...socketOptions, onState: setState })
+        const opened = createBrowserSocket({ ...socketOptions, onState: setState, onSilent: now => returning?.silent(now) })
         socket = opened
-        returning = watchReturn({ answers, connect: opened.connect })
+        returning = watchReturn({ answers, connect: opened.connect, check: opened.check })
         transport = createBridgeTransport(port(socket))
         for (const entry of subscriptions) entry.dispose = transport.sub(entry.channel, entry.listener)
         socket.connect()

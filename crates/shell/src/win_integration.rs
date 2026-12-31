@@ -219,16 +219,9 @@ pub fn reduce_motion() -> bool {
 
 /// Offer the launch only to a window that is staying open.
 pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
-    let mut sent = None;
+    let mut asked = None;
     crate::shutdown::forward(probe_port(), || {
-        let Some(to) = instance::last() else {
-            return false;
-        };
-        // A lost reply must not enqueue the folder twice in one instance.
-        if sent.as_ref() == Some(&to.key) {
-            return false;
-        }
-        forward::offer(&to, folder, &mut sent)
+        instance::last().is_some_and(|to| forward::offer(&to, folder, &mut asked))
     })
 }
 

@@ -113,6 +113,11 @@ pub(crate) fn fixture() -> (TermSession, Job) {
     TermSession::reserve(&profile, None, tx)
 }
 
+/// How often the terminal of this job was written to since the last look.
+pub(crate) fn writes(job: &Job) -> usize {
+    job.input.try_iter().count()
+}
+
 #[test]
 fn review_resize_collapses_before_stop_and_exit() {
     let (mut session, job) = fixture();

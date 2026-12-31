@@ -15,9 +15,10 @@ import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
 import { noteToolContext } from './claude-call-context'
 import { streamDelta, streamEntry } from './stream-delivery'
-import { bindRequest, questionAtDispatch, type Origin } from './interrupted-preview'
+import { bindRequest, questionAtDispatch, userText, type Origin } from './interrupted-preview'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
+import { lastOutcomes } from './submission-receipts'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.claude-live-stream')
 /** Between two whole copies of one answer for an old client. */
@@ -57,7 +58,8 @@ export class LiveAnswerFrames {
     onDelta: (delta) => {
       if (this.isCurrent()) streamDelta(this.session(), delta)
     },
-    onMessagesRequest: () => {
+    onMessagesRequest: (side) => {
+      if (side) return (last) => ({ ...this.answer({ reason: 'request-not-inspected' }), asked: this.askedAside(last) })
       const origin = questionAtDispatch(this.session())
       if ('reason' in origin) return this.answer(origin)
       return (last) => this.answer(bindRequest(origin, last))
@@ -75,6 +77,16 @@ export class LiveAnswerFrames {
         if (!this.isCurrent() && !isHidden(entry, this.settings)) this.copy(entry, origin)
       },
     }
+  }
+
+  /** The chat's own `/btw`: the CLI stores neither the question nor the answer,
+   *  so this copy is the only one the chat gets. */
+  private askedAside(message: unknown): boolean {
+    const question = userText(message)?.trim()
+    if (!question) return false
+    return lastOutcomes(this.session()).some(
+      ({ text, state, rejected }) => !rejected && state !== 'queued' && text?.trim() === `/btw ${question}`,
+    )
   }
 
   private isCurrent(): boolean {

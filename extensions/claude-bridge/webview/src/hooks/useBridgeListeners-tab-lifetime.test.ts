@@ -97,6 +97,17 @@ it('clears model and effort on engine change and drops tab-local picks on close'
   expect(pickedEffortByTab.peek().has(id)).toBe(false)
 })
 
+it('an engine that starts again for a sleeping chat is no work of the agent', () => {
+  const emit = listen()
+  emit('onTabCreated', tab('waking'))
+  emit('onSessionActivity', 'waking', { hookDriven: true, isWorking: true, waiting: false, rawTitle: 'Waking up the session…', hibernation: 'waking' })
+  expect(tabHibernation.peek().get('waking')).toBe('waking')
+  expect(tabActivity.peek().get('waking')?.isWorking).toBe(false)
+  expect(tabPromptReady.peek().get('waking')).toBe(true)
+  emit('onSessionActivity', 'waking', { hookDriven: true, isWorking: true })
+  expect(tabActivity.peek().get('waking')?.isWorking).toBe(true)
+  emit('onTabClosed', 'waking')
+})
 it('ignores an old MCP status when the host reconnects or emits a newer state', async () => {
   const previous = mcpLoading.value
   try {

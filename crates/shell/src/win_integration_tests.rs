@@ -108,3 +108,27 @@ fn a_stranger_on_the_port_does_not_swallow_the_launch() {
         served.join().unwrap();
     }
 }
+
+#[test]
+fn a_program_that_hung_is_asked_once_and_heard_when_it_is_back() {
+    let live = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = at(live.local_addr().unwrap());
+    let (wake, asleep) = std::sync::mpsc::channel::<()>();
+    let served = std::thread::spawn(move || {
+        asleep.recv().unwrap();
+        let (stream, _) = live.accept().unwrap();
+        let mut heard = std::io::BufReader::new(&stream);
+        heard.read_line(&mut String::new()).unwrap();
+        writeln!(&stream, "{{\"ok\":true,\"instance\":\"ours\"}}").unwrap();
+        live.set_nonblocking(true).unwrap();
+        assert!(live.accept().is_err(), "the folder came once");
+    });
+    let mut asked = None;
+    let folder = Some(Path::new("proj"));
+    assert!(!super::forward::offer(&to, folder, &mut asked));
+    assert!(!super::forward::offer(&to, folder, &mut asked));
+    wake.send(()).unwrap();
+    let mut looks = 0..40;
+    assert!(looks.any(|_| super::forward::offer(&to, folder, &mut asked)));
+    served.join().unwrap();
+}

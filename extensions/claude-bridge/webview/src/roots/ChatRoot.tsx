@@ -26,6 +26,7 @@ import { LiveLoopWarning } from '../components/chat-header/LoopWarning'
 import { CliPanelNotice } from '../components/chat-header/CliPanelNotice'
 import { PluginUpdateNotice } from '../components/chat-header/PluginUpdateNotice'
 import { CliLinkNotice } from '../components/chat-header/CliLinkNotice'
+import { LostLinkNotice } from '../components/chat-header/LostLinkNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
 import { ZenBody } from '../components/terminal/ZenBody'
 import { InputBar } from '../components/input-bar/InputBar'
@@ -126,6 +127,7 @@ export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { 
           <CliPanelNotice bridge={bridge} tabId={tabId} />
           <PluginUpdateNotice tabId={tabId} />
           <CliLinkNotice tabId={tabId} />
+          <LostLinkNotice place="chat" />
           <WidgetsPanel />
           <InputBar>{renderAboveInput?.()}</InputBar>
         </ZenBody>
