@@ -114,7 +114,7 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) -> 
         let Some(token) = r.request(id, &owner, revision, super::sw_mode(), Instant::now()) else {
             return false;
         };
-        r.navigating(id, token, url, Instant::now());
+        r.target(id, url);
         token
     };
     super::browser_size::begin(id, width, height, scale);

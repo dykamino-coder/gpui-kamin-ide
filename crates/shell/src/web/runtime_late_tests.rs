@@ -61,6 +61,14 @@ fn no_network_deadline_or_second_cover_for_a_slow_site() {
     let mut r = Runtime::default();
     let now = Instant::now();
     let token = start(&mut r, "a", now);
+    r.target("a", "https://example.org/");
+    r.proof("a", token, false, true, now);
+    assert_eq!(
+        r.panel_load("a"),
+        PanelLoad::Loading,
+        "blank CEF background"
+    );
+    assert!(r.overdue(now + DEADLINE * 50).is_empty());
     r.navigating("a", token, "https://example.org/", now);
     assert!(r.overdue(now + DEADLINE * 50).is_empty());
     assert_eq!(r.panel_load("a"), PanelLoad::Loading);

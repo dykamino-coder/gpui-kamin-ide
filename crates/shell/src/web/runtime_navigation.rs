@@ -17,13 +17,19 @@ impl<T> Runtime<T> {
             self.proof(id, token, true, false, now);
         }
     }
+    // Classify the URL before creation. Only CEF's main-frame OnLoadStart
+    // commits a document. Earlier paints can be the empty browser background.
+    pub fn target(&mut self, id: &str, url: &str) {
+        self.entries.get_mut(id).unwrap().external = !(url.starts_with("http://kamin.localhost/")
+            || url.starts_with("https://kamin.localhost/"));
+    }
     pub fn navigating(&mut self, id: &str, token: u64, url: &str, now: Instant) {
         if !self.current(id, token) {
             return;
         }
+        self.target(id, url);
         let e = self.entries.get_mut(id).unwrap();
-        e.external = !(url.starts_with("http://kamin.localhost/")
-            || url.starts_with("https://kamin.localhost/"));
+        e.committed = true;
         if !e.external {
             e.painted = false;
         }

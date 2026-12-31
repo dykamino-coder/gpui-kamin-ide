@@ -2,7 +2,6 @@
 //! отказ одного владельца не меняет renderer и бюджет соседнего.
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-
 pub(super) const DEADLINE: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,8 +14,6 @@ pub(super) enum Phase {
     Suspended,
 }
 
-/// The shell times out only a missing renderer. CEF owns the deadline of
-/// each actual attempt and the backoff between attempts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PanelLoad {
     Untracked,
@@ -36,6 +33,7 @@ pub(super) struct Entry<T> {
     /// The document its page was served with.
     pub document: Option<u64>,
     pub frame: bool,
+    committed: bool,
     painted: bool,
     pub external: bool,
     /// Time of the last distinct step in this page load.
@@ -116,6 +114,7 @@ impl<T> Runtime<T> {
             js: false,
             document: None,
             frame: false,
+            committed: false,
             painted: false,
             external: false,
             started: now,
@@ -139,6 +138,7 @@ impl<T> Runtime<T> {
         e.document = None;
         e.js = false;
         e.frame = false;
+        e.committed = false;
         e.painted = false;
         e.ready_at = None;
         #[cfg(debug_assertions)]
@@ -189,8 +189,8 @@ impl<T> Runtime<T> {
         e.answered = true;
         e.js |= js;
         e.frame |= frame;
-        e.painted |= frame;
-        if e.external && frame {
+        if e.external && frame && e.committed {
+            e.painted = true;
             e.card = false;
         }
         if e.browser.is_some() && e.js && e.frame && e.phase != Phase::Ready {
