@@ -15,6 +15,9 @@ const context = new Set((
 export function contextOnly(type: string | undefined, text: string, attachment?: Record<string, unknown>) {
   if (type === 'claude_app_notice') return !attachment?.message && !attachment?.text
   if (type && context.has(type)) return true
+  // Written when a hook lets the call go on, also to the card that asks the person:
+  // it is not the answer. What was allowed shows by its own result.
+  if (type === 'hook_permission_decision' && attachment?.decision === 'allow') return true
   return /^(?:Base directory for this skill:|<(?:tick|local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env)(?=[\s>]))/.test(text)
     && !/<(?:local-command-std|command-name|task-notification|bash-input)/.test(text)
 }
@@ -24,11 +27,7 @@ export function attachmentNotice(type: string, filename?: string, decision?: unk
     case 'edited_text_file': return plainNotice(typeof filename === 'string' && filename.split(/[\\/]/).pop(), 'A file') + ' changed outside the chat'
     case 'hook_blocking_error': return 'A hook blocked the action'
     case 'hook_non_blocking_error': return 'A hook failed'
-    // The same relay records replies from the permission card and automatic decisions.
-    case 'hook_permission_decision':
-      if (decision === 'allow') return 'Action allowed'
-      if (decision === 'deny') return 'Action denied'
-      return 'Permission request answered'
+    case 'hook_permission_decision': return decision === 'deny' ? 'Action denied' : 'Permission request answered'
     case 'output_limit_note': return 'The reply reached its output limit'
     case 'tool_results_cut': return 'Tool output was shortened'
     case 'agent_ask_notice': return 'An agent has a question'

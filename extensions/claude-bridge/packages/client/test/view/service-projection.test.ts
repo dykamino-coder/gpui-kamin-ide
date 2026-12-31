@@ -37,14 +37,20 @@ it.each([
   ['{"id":"secret"', 'System update'],
 ])('cleans unknown notices %s', (raw, expected) => expect(plainNotice(raw)).toBe(expected))
 
-it.each([['allow', 'Action allowed'], ['deny', 'Action denied'], [undefined, 'Permission request answered']] as const)(
+it.each([['deny', 'Action denied'], [undefined, 'Permission request answered']] as const)(
   'reports %s without guessing who answered the permission card', (decision, expected) => {
     for (const toolName of ['Bash', 'ExitPlanMode']) {
       const attachment = { type: 'hook_permission_decision', toolName, decision }
       expect(serviceLabel({ type: 'attachment', attachment })).toBe(expected)
+      expect(hiddenContext({ type: 'attachment', attachment })).toBe(false)
     }
   },
 )
+
+it('does not tell that an action was allowed when the person has denied it on the card', () => {
+  // The hook lets the call go on to the card, and the refusal comes after that.
+  expect(hiddenContext({ type: 'attachment', attachment: { type: 'hook_permission_decision', decision: 'allow', hookEvent: 'PermissionRequest' } })).toBe(true)
+})
 
 it('reads settings warnings, decisions and subagent outcomes without their transport data', () => {
   expect(serviceLabel({ type: 'system', subtype: 'configWarning', content: '{"message":"Rules were not applied"}' })).toBe('Rules were not applied')
