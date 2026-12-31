@@ -29,18 +29,26 @@ impl RootView {
     }
 
     pub(super) fn return_unsent(&mut self, text: String) {
-        // Toast messages are logged. Keep the actual words in the window only.
         let kept = &mut self.session_select.uncopied;
         if !kept.is_empty() {
             kept.push('\n');
         }
         kept.push_str(&text);
+        let mut chars = kept.chars();
+        let mut preview: String = chars
+            .by_ref()
+            .take(60)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        if chars.next().is_some() {
+            preview.push_str("...");
+        }
         self.push_toast(Toast {
-            id: "session-unsent".into(),
+            id: Toast::UNSENT_ID.into(),
             sticky: true,
             severity: "warning".into(),
-            title: Some("Your text has no chat".into()),
-            message: "Nothing was sent. Copy your text before closing this window.".into(),
+            title: Some("Your text was not sent".into()),
+            message: format!("Copy it before closing this window.\n\"{preview}\""),
             actions: vec!["Copy text".into()],
             ..Default::default()
         });

@@ -133,8 +133,25 @@ fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContex
         root.accept_recipient(close, None);
         assert_eq!(root.session_select.uncopied, "private words");
         let toast = root.toasts.last().unwrap();
-        assert!(toast.sticky && !toast.message.contains("private words"));
+        assert!(toast.sticky && toast.message.contains("private words"));
         assert_eq!(toast.actions, ["Copy text"]);
+        assert!(
+            root.output
+                .channels
+                .iter()
+                .all(|log| !log.buffer.contains("private words"))
+        );
+        root.apply_overlays(
+            ShellEvent::ToastAction(toast.id.clone(), "Copy text".into()),
+            cx,
+        );
+        assert_eq!(
+            cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("private words")
+        );
+        assert!(root.session_select.uncopied.is_empty());
         assert!(held::drafts().is_empty());
     });
 }

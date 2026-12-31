@@ -142,7 +142,7 @@ impl RootView {
             ShellEvent::OwnedToast(t, owner) => self.push_owned_toast(t, &owner),
             ShellEvent::CloseOwnedToasts(owner) => self.close_owned_toasts(&owner),
             ShellEvent::ToastAction(id, label) => {
-                if id == "session-unsent"
+                if id == crate::ui::toasts::Toast::UNSENT_ID
                     && label == "Copy text"
                     && !self.session_select.uncopied.is_empty()
                 {
