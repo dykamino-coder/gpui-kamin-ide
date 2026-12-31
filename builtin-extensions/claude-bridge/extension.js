@@ -75661,7 +75661,7 @@ function registerSessionsIPC(ctx) {
       tabs: tabs2,
       persisted,
       activeTabId: active4?.tabId ?? null,
-      ...active4 ? { activeSwitch: { seq: active4.seq, generation: active4.generation } } : {}
+      ...active4 ? { activeSwitch: { seq: active4.seq, generation: active4.generation, receipt: active4.receipt } } : {}
     };
   });
   ipcMain.on("connect", (_event, config) => {
@@ -76546,7 +76546,8 @@ var OpenTabs = class {
   // win across the fork-IPC boundary and render the wrong conversation. Assigned
   // here because the extension consumes host activeChange events in order, so seq
   // order == intent order regardless of how the IPC frames race downstream.
-  switchSeq = 0;
+  selection;
+  last = { tabId: null, seq: 0 };
   generation = hostOrder();
   /** Numbers every list a view is sent: a view takes the newest one, whether
    *  it came as a change event or as the snapshot it asked for. */
@@ -76601,13 +76602,30 @@ var OpenTabs = class {
     else this.beside.delete(tabId);
     if (drawn !== this.isDrawn(tabId)) this.byId.get(tabId)?.connection.setRendererMuted(drawn);
   }
-  /** The last switch every view has been told, to repeat it to a view that
-   *  missed it (same sequence number: nothing switches again). */
+  reset() {
+    this.byId.clear();
+    this.activeId = null;
+    this.last = { tabId: null, seq: this.last.seq };
+  }
+  /** One synchronous activation, including the first switch of a newly opened tab. */
+  selecting(selection2, show) {
+    const previous = this.selection;
+    this.selection = selection2;
+    try {
+      show();
+    } finally {
+      this.selection = previous;
+    }
+  }
+  /** A revealed page must learn the same choice as one that heard it live. */
   lastSwitch() {
-    return { tabId: this.activeId, seq: this.switchSeq, generation: this.generation };
+    return { ...this.last, generation: this.generation };
   }
   tellSwitched(tabId, request2) {
-    emitPageEvent(this.window.webContents, "tab:switched", tabId, ++this.switchSeq, this.generation, ...request2 ? [{ request: request2 }] : []);
+    const seq = this.last.seq + 1;
+    this.last = { tabId, seq, ...this.selection && { receipt: this.selection } };
+    const receipt = request2 ? { request: request2 } : this.selection;
+    emitPageEvent(this.window.webContents, "tab:switched", tabId, seq, this.generation, ...receipt ? [receipt] : []);
     this.announce();
   }
   list() {
@@ -77016,8 +77034,7 @@ var TabManager = class {
       closeOwnedNotices(tabNoticeOwner(id));
       tab.connection.dispose({ leaving: leaving2 });
     }
-    byId.clear();
-    this.open.activeId = null;
+    this.open.reset();
     if (leaving2 !== "closed") closeSessionEndTransports();
   }
   get size() {
@@ -77046,6 +77063,9 @@ var TabManager = class {
   }
   tabListSnapshot() {
     return this.open.snapshot();
+  }
+  selecting(session, choice, show) {
+    this.open.selecting({ session, choice }, show);
   }
   activeSwitch() {
     return this.open.lastSwitch();
@@ -80662,8 +80682,8 @@ function catchUp(host, views, parts, sink) {
   if (parts.bracket) send("workspace:snapshot-start", list2.tabs, tabs2.activeSwitch().tabId, parts.bracket.recovery);
   if (list2) send("tab:list-changed", list2.tabs, list2.revision, list2.generation);
   if (parts.switched) {
-    const { tabId, seq, generation: generation4 } = tabs2.activeSwitch();
-    send("tab:switched", tabId, seq, generation4);
+    const { tabId, seq, generation: generation4, receipt } = tabs2.activeSwitch();
+    send("tab:switched", tabId, seq, generation4, ...receipt ? [receipt] : []);
   }
   const missed = host.takeMissed?.(views);
   if (missed?.consoles.length) send("pty-missed", missed.consoles);
@@ -85877,19 +85897,7 @@ var BridgeHost2 = class extends BridgeHost {
     });
     if (onOpenChat) ipcMain.on("bridge:open-chat", () => onOpenChat());
   }
-  selection;
-  /** One synchronous activation, including the first switch of a newly opened tab. */
-  selecting(session, choice, show) {
-    const previous = this.selection;
-    this.selection = { session, choice };
-    try {
-      show();
-    } finally {
-      this.selection = previous;
-    }
-  }
   broadcast(channel, ...args) {
-    if (channel === "tab:switched" && this.selection) args.push(this.selection);
     super.broadcast(channel, ...args);
     if (channel === "sources:progress") this.onTransfer?.(args[0]);
   }
@@ -87088,7 +87096,7 @@ var SessionsBridge = class {
     if (!s) return;
     const show = () => {
       const choice = s.shellChoice;
-      if (choice && userOpened) this.host.selecting(s.id, choice, () => this.show(s, true));
+      if (choice && userOpened) this.host.getTabManager().selecting(s.id, choice, () => this.show(s, true));
       else this.show(s, userOpened);
     };
     if (!this.adoption.deferSelection(show)) show();
