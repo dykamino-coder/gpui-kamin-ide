@@ -124,3 +124,37 @@ describe('an answer that is being written', () => {
     expect(growing.render(`${F}js\nconst a = 1\n${F}\n`).join('')).toContain('hljs-keyword')
   })
 })
+
+describe('provisional Markdown stays out of the layout', () => {
+  it.each([
+    ['> ', F], ['> > ', F + '`'], ['', F + '`'], ['', '~~~~~'], ['  ', '~~~~'],
+  ])('waits for the entire closing line in "%s" with %s', (prefix, fence) => {
+    const growing = new GrowingMarkdown()
+    const code = prefix + fence + 'js\n' + prefix + 'const a = 1\n'
+    const before = growing.render(code)
+    for (let i = 0; i < fence.length; i++) expect(growing.render(code + prefix + fence.slice(0, i))).toEqual(before)
+    const closed = code + prefix + fence
+    expect(growing.render(closed).join('')).toBe(renderMarkdown(closed))
+  })
+
+  it('restores a literal on divergence and on stopping', () => {
+    const growing = new GrowingMarkdown()
+    const list = '1. First\n2. Second\n\n'
+    for (const dash of ['-', '--']) expect(growing.render(list + dash).join('')).toBe(renderMarkdown(list))
+    for (const end of ['---', '--flag', '- item']) {
+      expect(growing.render(list + end).join('')).toBe(renderMarkdown(list + end))
+    }
+    expect(renderMarkdown(list + '--')).toContain('--')
+  })
+
+  it('waits for the destination, keeping the label visible and code literal', () => {
+    const growing = new GrowingMarkdown()
+    const link = 'Please see [my source](https://example.org/' + 'abc/'.repeat(55) + '(source)'
+    const closed = link + ') for details.'
+    expect(growing.render(link).join('')).toBe(renderMarkdown('Please see my source'))
+    expect(growing.render(closed).join('')).toBe(renderMarkdown(closed))
+    expect(growing.render(link + '\n').join('')).toBe(renderMarkdown(link + '\n'))
+    expect(growing.render(F + 'text\n' + link).join('')).toContain('abc/')
+    expect(growing.render('`[a](b`').join('')).toBe(renderMarkdown('`[a](b`'))
+  })
+})

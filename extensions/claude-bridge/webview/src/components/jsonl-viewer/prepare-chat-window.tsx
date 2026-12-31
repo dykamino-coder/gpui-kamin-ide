@@ -40,7 +40,12 @@ export function prepareChatWindow(
     if (isApiErrorEntry(e) && i + 1 < total && isApiErrorEntry(displayedEntries[i + 1]!)) return null
     const cacheKey = e.uuid ?? e.message?.id
     const prose = isSettledProse(e)
-    const cacheable = prose || (i < liveCutoff && !e.__streaming)
+    // A renewed stream retains its unchanged prose parts by identity.
+    // Still invalidate on a new entry or revision, including the handoff.
+    const content = e.message?.content
+    const liveProse = e.__streaming && e.type === 'assistant' && Array.isArray(content) &&
+      content.length === 1 && content[0]?.type === 'text' && e.__streamingActiveBlock === undefined
+    const cacheable = liveProse || prose || (i < liveCutoff && !e.__streaming)
     let draw: ReturnType<typeof prepareJsonlRow>
     if (cacheable && cacheKey != null) {
       usedCacheKeys.add(cacheKey)

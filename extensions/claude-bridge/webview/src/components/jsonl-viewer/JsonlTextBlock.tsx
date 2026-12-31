@@ -26,7 +26,7 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
   // Delimiters can arrive with the first word of the next block. Rendering
   // those newlines as a plain tail for even one frame adds phantom lines.
   // Keep the token animation for a single prose paragraph.
-  const plain = !text.includes('\n') && !/^ {0,3}(?:[#>~`*+-]|\d+[.)])/.test(text)
+  const plain = !text.includes('\n') && !text.includes('](') && !/^ {0,3}(?:[#>~`*+-]|\d+[.)])/.test(text)
   growing.current ??= new GrowingMarkdown()
   return (
     <div class="block-text streaming-text">

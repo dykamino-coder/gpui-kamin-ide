@@ -303,7 +303,7 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 .turn-steps-body div:has(> .assistant-message) { margin-left: 0; padding-left: 0; }
 .turn-steps-body .assistant-author-icon,
 .turn-steps-body .assistant-name,
-.turn-steps-body .assistant-message:not(:has(> .block-text)) > .assistant-caption { display: none; }
+.turn-steps-body .assistant-caption:not(:has(~ .block-text)) { display: none; }
 /* An open group lists its calls, so their count by name goes. */
 .tool-burst-expanded .tool-group-chips { display: none; }
 /* A call is a quiet row; open, it is a card with what it did. */

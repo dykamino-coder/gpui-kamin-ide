@@ -7,6 +7,7 @@ import { isBrowserHost } from '../lib/webview-api'
 import { timedMarkdown } from '../lib/chat-perf'
 import { codeHtml, escapeHtml } from './markdown-html'
 import { markdownParser } from './markdown-parser'
+import { isOpenFence, visibleTail } from './streaming-markdown'
 import { cacheGet, cacheSet } from './render-markdown-cache'
 
 /** Longer than any answer; a file this big is shown as the text it is. */
@@ -73,8 +74,8 @@ export class GrowingMarkdown {
   private grow(rest: string, workspaceLinks: boolean): string[] {
     let blocks: Token[]
     try {
-      const lexer = new Lexer(markdownParser(workspaceLinks).defaults)
-      blocks = lexer.blockTokens(visibleTail(rest), [])
+      const lex = (text: string) => new Lexer(markdownParser(workspaceLinks).defaults).blockTokens(text, [])
+      blocks = lex(visibleTail(rest, lex))
     } catch {
       return [...this.done, plain(rest)]
     }
@@ -102,20 +103,4 @@ export class GrowingMarkdown {
     }
     return [...this.done, ...open]
   }
-}
-
-// Wait for the rest of an opening or closing fence before giving it a
-// line. Do this before lexing so fences nested in a list behave the same.
-// A literal prefix is restored with the next character or on completion.
-function visibleTail(text: string): string {
-  const start = text.lastIndexOf('\n') + 1
-  const line = text.slice(start)
-  if (/^[ \t]*(?:`{1,2}|~{1,2})?$/.test(line)) return text.slice(0, start)
-  // The first star of a bold item would start a nested empty list.
-  return /^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+\*$/.test(line) ? text.slice(0, -1) : text
-}
-
-/** A code block whose closing line is not written yet: highlighted once, when it is whole. */
-function isOpenFence(token: Token): token is Token & { type: 'code' } {
-  return token.type === 'code' && token.codeBlockStyle !== 'indented' && !/\n {0,3}(?:`{3,}|~{3,})[ \t]*\n*$/.test(token.raw)
 }
