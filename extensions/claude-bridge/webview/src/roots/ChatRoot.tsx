@@ -1,6 +1,7 @@
 import { Fragment } from 'preact'
 import type { ComponentChildren, JSX } from 'preact'
-import { useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
+import { listenForChatReturn } from '../lib/chat-focus'
 import { useSignal } from '@preact/signals'
 
 import { activeTabId } from '../signals/tabs'
@@ -64,6 +65,7 @@ export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { 
 
   useBridgeListeners(bridge, promptDebounceTimers, vscodeAvailable, 'chat')
   useGlobalEscapeCancel(bridge)
+  useLayoutEffect(listenForChatReturn, [])
   useCodeCopyButtons()
   useMcpElicitationPrompt(bridge)
   useThemeHotkey()

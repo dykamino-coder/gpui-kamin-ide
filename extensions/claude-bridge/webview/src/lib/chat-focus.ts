@@ -2,10 +2,65 @@
 // it from an active editor, a menu, or a field on another card.
 import { activeTabId } from '../signals/tabs'
 
+function available(node: Element | null): node is HTMLElement {
+  return node instanceof HTMLElement && node !== document.body && node.isConnected &&
+    !node.matches(':disabled') && !node.closest('[inert],[hidden]')
+}
+
+/** Zen keeps the draft mounted but inert when the live console owns the line. */
+export function chatWriter(): HTMLElement | null {
+  const input = document.getElementById('prompt-input')
+  if (available(input)) return input
+  const consoleLine = document.querySelector('[data-chat-console] textarea')
+  return available(consoleLine) ? consoleLine : null
+}
+
+export function returnTarget(before: Element | null): HTMLElement | null {
+  return available(before) ? before : chatWriter()
+}
+
+/** A pointer press must not replace the writer with the button before the
+ * popup saves its opener. Tab + Enter/Space has no mousedown and keeps it. */
+export function keepChatWriter(event: MouseEvent, button = 0): void {
+  if (event.button !== button) return
+  event.preventDefault()
+  if (event.target instanceof Element && event.target.closest('button')?.getAttribute('aria-expanded') === 'true') return
+  resumeChat()
+}
+
+export function resumeChat(): void {
+  const active = document.activeElement
+  if (available(active) && active.matches('input,textarea,[contenteditable=true]') &&
+    active.closest('.input-bar,[data-chat-console],.chat-header,[role=dialog],dialog')) return
+  chatWriter()?.focus({ preventScroll: true })
+}
+
+/** Giving a native view the keyboard does not change which DOM element had
+ * it. A rename can start with no writer, or with the mouse on the title. */
+export function listenForChatReturn(): () => void {
+  const resume = (event: Event) => {
+    if (!(event instanceof CustomEvent) || event.detail !== activeTabId.peek()) return
+    if (document.activeElement?.closest('[role=menu],[role=dialog],dialog,.session-actions')) return
+    resumeChat()
+  }
+  window.addEventListener('kamin-resume-chat', resume)
+  return () => window.removeEventListener('kamin-resume-chat', resume)
+}
+
 export function focusUnclaimed(field: HTMLElement | null): void {
   if (!field) return
   const doc = field.ownerDocument
   if (!doc.activeElement || doc.activeElement === doc.body) field.focus({ preventScroll: true })
+}
+
+/** A press on the page can dismiss a menu before the browser has put the
+ * caret at the point clicked. Only take a focus left on the document itself. */
+export function afterChatDismiss(): void {
+  const tab = activeTabId.peek()
+  if (!tab) return
+  setTimeout(() => {
+    if (!document.hidden && activeTabId.peek() === tab) focusUnclaimed(chatWriter())
+  }, 0)
 }
 
 /** Call synchronously with the click, before an acknowledgement can arrive.

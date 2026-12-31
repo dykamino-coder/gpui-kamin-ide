@@ -1,5 +1,5 @@
 import { Button } from '../ui/Button'
-import type { JSX, RefObject } from 'preact'
+import type { JSX } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
@@ -9,11 +9,12 @@ import { CommandCard, isCommandActive } from './CommandCard'
 import './commands.css'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { useChatPopup } from '../../hooks/useChatPopup'
+import { afterChatDismiss } from '../../lib/chat-focus'
 
 interface Props {
   tabId: string
   onOpen?: () => void
-  returnFocus?: RefObject<HTMLButtonElement | null>
+  returnFocus?: () => void
 }
 
 export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Element {
@@ -29,8 +30,8 @@ export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Eleme
   const [serverAvailable, setServerAvailable] = useState(false)
   const close = () => {
     setOpen(false)
-    const target = returnFocus?.current ?? root.current?.querySelector('button')
-    target?.focus()
+    if (returnFocus) returnFocus()
+    else root.current?.querySelector('button')?.focus()
   }
   useChatPopup(open, popover, 'header')
   useEscapeLayer(open, escapePriority.dialog, close, () => popover.current)
@@ -75,8 +76,10 @@ export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Eleme
   useEffect(() => {
     if (!open) return
     const outside = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node))
+      if (!root.current?.contains(event.target as Node) && !popover.current?.contains(event.target as Node)) {
         setOpen(false)
+        afterChatDismiss()
+      }
     }
     document.addEventListener('mousedown', outside)
     return () => document.removeEventListener('mousedown', outside)

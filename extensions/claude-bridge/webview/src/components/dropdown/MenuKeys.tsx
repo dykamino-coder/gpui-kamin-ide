@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { returnTarget } from '../../lib/chat-focus'
 
 interface Props {
   open: boolean
@@ -18,14 +19,6 @@ function step(list: HTMLElement[], from: Element | null, delta: number): HTMLEle
   if (!list.length) return undefined
   const index = from ? list.indexOf(from as HTMLElement) : -1
   return list[(index + delta + list.length) % list.length]
-}
-
-/** Where the focus goes back when the menu closes and nothing else took it:
- *  the element focused before the menu opened, else the chat's input. */
-function returnTarget(before: Element | null): HTMLElement | null {
-  if (before instanceof HTMLElement && before !== document.body && before.isConnected) return before
-  const input = document.getElementById('prompt-input')
-  return input instanceof HTMLElement && !(input as HTMLTextAreaElement).disabled ? input : null
 }
 
 /** Flat and two-level menus share navigation and focus restoration. ↑/↓ (and Tab / Shift+Tab) move between rows

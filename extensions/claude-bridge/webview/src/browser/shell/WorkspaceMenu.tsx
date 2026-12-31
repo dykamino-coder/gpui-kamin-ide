@@ -17,7 +17,8 @@ export function WorkspaceMenu({ class: cls, label, opener, close, style, childre
   const box = useRef<HTMLDivElement>(null)
   useEscapeLayer(true, escapePriority.menu, () => {
     close()
-    opener?.focus({ preventScroll: true })
+    // Session tabs also open by right click. ActionMenu remembers the writer or keyboard opener.
+    if (opener?.getAttribute('role') !== 'tab') opener?.focus({ preventScroll: true })
   }, () => box.current)
   useLayoutEffect(() => {
     function outside(e: PointerEvent) {

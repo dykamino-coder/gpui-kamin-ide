@@ -2,6 +2,7 @@ import { Button } from '../ui/Button'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { useChatPopup } from '../../hooks/useChatPopup'
+import { afterChatDismiss, keepChatWriter, returnTarget } from '../../lib/chat-focus'
 import { useBridge } from '../../hooks/useBridge'
 import { isBrowserHost } from '../../lib/webview-api'
 import { copyWithFeedback } from '../../lib/clipboard'
@@ -37,7 +38,13 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   const choices = useMenuSection(targets)
   const [state, setState] = useState<{ pinned?: boolean; hasFolder?: boolean }>({})
   const pinned = browser ? pinnedTabs.value.has(tabId) : state.pinned
-  const close = () => { setOpen(false); setTargets(false); trigger.current?.focus() }
+  const before = useRef<Element | null>(null)
+  const show = () => { before.current = document.activeElement; setOpen(true) }
+  const restore = () => {
+    if (activeTabId.peek() === tabId)
+      (returnTarget(before.current) ?? trigger.current)?.focus({ preventScroll: true })
+  }
+  const close = () => { setOpen(false); setTargets(false); restore() }
   useChatPopup(open, panel, 'header')
   useEscapeLayer(open, escapePriority.menu, () => {
     if (targets) { setTargets(false); panel.current?.querySelector<HTMLButtonElement>('.open-project')?.focus() }
@@ -59,6 +66,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     const outside = (e: Event) => {
       const el = e.target as Element
       if (panel.current?.contains(el) || trigger.current?.contains(el)) return
+      if (e.type === 'pointerdown') afterChatDismiss()
       setOpen(false)
       setTargets(false)
     }
@@ -95,8 +103,8 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
 
   return <>
     <Button size="bare" class="session-title" aria-label={title} data-tooltip={title} buttonRef={trigger} aria-expanded={open}
-      onClick={() => open ? close() : setOpen(true)}
-      onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}>
+      onMouseDown={keepChatWriter} onClick={() => open ? close() : show()}
+      onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); show() } }}>
       <span>{title}</span><span class="session-folder" /><i class="fas fa-chevron-down" aria-hidden="true" />
     </Button>
     <div class="session-actions" role="group" aria-label="Session actions" ref={panel} hidden={!open}
@@ -135,7 +143,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         </div>}
       </>}
       <hr />
-      <CommandsButton tabId={tabId} onOpen={close} returnFocus={trigger} />
+      <CommandsButton tabId={tabId} onOpen={close} returnFocus={restore} />
       {open && <MemoryInfoButton />}
       {open && <ChatStatistics key={tabId} tabId={tabId} />}
       <hr />
