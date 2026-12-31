@@ -26,6 +26,10 @@ pub(crate) struct SessionSelection {
 }
 
 impl SessionSelection {
+    pub(super) fn pending(&self) -> Option<(u64, String)> {
+        self.intent.clone()
+    }
+
     /// A click on `id`: its generation, to send with the request.
     pub(crate) fn begin(&mut self, id: &str) -> u64 {
         self.generation += 1;

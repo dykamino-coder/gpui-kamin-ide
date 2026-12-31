@@ -9,6 +9,12 @@ impl RootView {
         }
         match serde_json::from_value::<SessionsSnapshot>(value) {
             Ok(mut snap) => {
+                if self.session_select.store.waiting
+                    && let Some((generation, id)) = self.session_select.pending()
+                {
+                    // Restore only an open selection. Never reopen a chat on recovery.
+                    crate::host::session_select::select(generation, id, Some("again"));
+                }
                 self.session_select.store.ready();
                 // Снапшот прежнего клика не возвращает к нему, пока
                 // хост не подтвердил последний (`session_select`).

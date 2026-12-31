@@ -224,6 +224,11 @@
     if(!selected||failed||sealed!==null||!target)return;
     if(tab!==selected[0]||seq!==selected[1]||generation!==selected[2])return;
     var choice=selected[3];selected=null;
+    window.__kaminPainted(choice.session,choice.choice);
+  };
+  if(V==='claudeBridgeChat')window.__kaminPainted=function(session,number){
+    if(!session||!number||failed||sealed!==null||!target)return;
+    var choice={session:session,choice:number};
     fetch('/__ipc',{method:'POST',body:JSON.stringify({__view:V,document:d,
       __kaminShown:choice,owner:target.owner,page:target.document})}).catch(function(){});
   };

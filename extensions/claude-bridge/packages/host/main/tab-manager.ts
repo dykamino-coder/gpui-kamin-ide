@@ -109,12 +109,15 @@ export class TabManager {
   }
 
   /** Show a tab; one that was only warmed attaches to its session now. */
-  switchTab(tabId: string): void {
+  switchTab(tabId: string, request?: string): void {
     const tab = this.open.byId.get(tabId)
-    if (!tab) return
+    if (!tab) {
+      if (request) this.open.tellSwitched(this.open.activeId, request)
+      return
+    }
     this.open.show(tab)
     if (!tab.waits && tab.connection.getExtendedState().status === 'disconnected') tab.connection.connect()
-    this.open.tellSwitched(tabId)
+    this.open.tellSwitched(tabId, request)
   }
 
   /** A dormant tab attaches to its conversation without a user act (restored

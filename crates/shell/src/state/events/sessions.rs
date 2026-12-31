@@ -2,6 +2,7 @@
 use crate::host_link::ShellEvent;
 use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
+mod activation;
 mod choice;
 mod retry;
 mod snapshot;
@@ -12,7 +13,12 @@ impl RootView {
     /// Сессии: пины, переименование, активация, создание, порядок чипов.
     pub(crate) fn apply_sessions(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         if self.session_select.store.waiting && super::super::session_store::mutation(&event) {
-            return;
+            // Reconnecting with a live page still permits a local choice.
+            if !matches!(&event, ShellEvent::ActivateSession(id) if self.sessions.as_ref()
+                .is_some_and(|snap| snap.sessions.iter().any(|s| s.id == *id && s.open)))
+            {
+                return;
+            }
         }
         match event {
             ShellEvent::LocalSessionPinned(id, pinned) => self.optimistic_session(id, Some(pinned)),
@@ -32,102 +38,15 @@ impl RootView {
                     self.expanded_projects.insert(pid);
                 }
             }
-            ShellEvent::ActivateSession(id) => {
-                self.cz.customize_open = false;
-                // Closed sessions show a spinner until the host reports them open.
-                let is_closed = self
-                    .sessions
-                    .as_ref()
-                    .and_then(|s| s.sessions.iter().find(|x| x.id == id))
-                    .is_some_and(|s| !s.open);
-                if is_closed {
-                    self.switching_to = Some(id.clone());
-                }
-                let prev = self
-                    .sessions
-                    .as_ref()
-                    .and_then(|s| s.active_session_id.clone());
-                if self.zen_shown() {
-                    self.zen_front(&id);
-                } else if prev.as_ref().is_some_and(|pv| *pv != id) {
-                    self.chat_comes(&id);
-                } else {
-                    self.chat_again(prev.is_none(), &id);
-                }
-                if let Some(snap) = self.sessions.as_mut() {
-                    snap.active_session_id = Some(id.clone());
-                }
-                self.sync_editor_owner(cx);
-                let at = crate::host_link::t0().elapsed().as_secs_f32();
-                eprintln!("[switch] activate {} t+{at:.2}s", &id[..8.min(id.len())]);
-                // The chat that is chosen already answers nothing new.
-                self.cover_expect_fresh |= is_closed || prev.as_ref() != Some(&id);
-                self.reset_cover_retry();
-                self.cover_target = Some(id.clone());
-                self.pending_view_resolve = true;
-                self.schedule_loader_tick(cx);
-                let generation = self.session_select.begin(&id);
-                // A second click while waiting invalidates the earlier receipt.
-                // Ask for a fresh one even if the host has taken the first click.
-                let again =
-                    prev.as_ref() == Some(&id) && matches!(self.chat_cover, Some((_, None)));
-                let action = if is_closed {
-                    Some("open")
-                } else {
-                    again.then_some("again")
-                };
-                crate::host::session_select::select(generation, id, action);
-            }
+            ShellEvent::ActivateSession(id) => self.pick_chat(id, cx),
             ShellEvent::SessionSelectSettled(generation, answer) => {
-                if answer.is_err() && generation == self.session_select.generation {
-                    crate::host::rpc::toast(
-                        &self.tx,
-                        "error",
-                        "Could not switch sessions. Your previous session is still selected."
-                            .into(),
-                    );
-                }
-                let decision = answer
-                    .ok()
-                    .and_then(|reply| self.session_select.answer(reply));
-                if let Some(active) = self.session_select.settled(generation, decision) {
-                    if let Some(snap) = self.sessions.as_mut() {
-                        snap.active_session_id = active;
-                    }
-                    self.sync_editor_owner(cx);
-                    self.switching_to = None;
-                    self.chat_before_again(cx);
-                    self.pending_view_resolve = false;
-                    return;
-                }
-                self.ask_for_chat();
-                if generation == self.session_select.generation {
-                    self.watch_chat_cover(cx);
-                }
+                self.pick_settled(generation, answer, cx)
             }
             ShellEvent::Chosen(press) => crate::web::held::decided(press),
             // Повтор из ошибки шторки: заново вызвать подтверждение, а не
             // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
             ShellEvent::RetryChatSwitch => self.retry_chat_switch(cx),
-            ShellEvent::ChatBound(proof) => {
-                let Some((began, None)) = self.chat_cover else {
-                    return;
-                };
-                if !proof.matches(
-                    self.cover_target.as_deref(),
-                    self.session_select.choice_since(began),
-                    began,
-                ) || !proof.current_document()
-                    || crate::state::chat_switch_retry::switch_signal(true).is_none()
-                {
-                    return;
-                }
-                self.cover_expect_fresh = false;
-                self.chat_is_there();
-                if let Some(chat) = self.cover_target.as_deref() {
-                    crate::web::held::shown(chat);
-                }
-            }
+            ShellEvent::ChatBound(proof) => self.accept_chat(proof),
             ShellEvent::OpenSessionMenu(data, x, y) => {
                 self.session_menu = Some(crate::ui::context_menu::SessionMenu { data, x, y });
             }

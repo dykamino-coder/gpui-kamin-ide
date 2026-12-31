@@ -180,18 +180,6 @@ impl RootView {
         let _ = self.tx.try_send(ShellEvent::Chosen(press));
     }
 
-    /// Whether the page of the usual layout shows the active chat.
-    fn usual_page_follows(&self) -> bool {
-        let shows = self.sessions.as_ref().is_some_and(|snap| {
-            snap.sessions
-                .iter()
-                .find(|session| Some(&session.id) == snap.active_session_id.as_ref())
-                .and_then(|session| session.metadata.as_ref()?.get("bridgeShowing")?.as_bool())
-                .unwrap_or(false)
-        });
-        shows && !self.cover_expect_fresh
-    }
-
     fn set_zen(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.zen.on == on {
             return;
@@ -213,8 +201,6 @@ impl RootView {
             if let Some(chat) = active {
                 held::begin(&chat_view_of(&chat), &chat);
             }
-        } else if let Some(chat) = active.as_ref().filter(|_| self.usual_page_follows()) {
-            held::begin(CHAT_VIEW_ID, chat);
         } else if let Some(chat) = active {
             // It is told already, and shows another chat until it has this one.
             self.chat_comes(&chat);

@@ -12,14 +12,14 @@ export interface TabsApi {
   retryStoredConversation(tabId: string): void
   /** VSIX-only: ask the CLI to regenerate this session's AI title from chat. */
   regenerateTitle(tabId: string): void
-  switchTab(tabId: string): void
+  switchTab(tabId: string, request?: string): void
   listTabs(): Promise<TabInfo[]>
   /** The host's whole tab list with its revision (absent on an older host). */
   listTabSnapshot?(): Promise<{ revision: number; generation?: number; tabs: TabInfo[] }>
   getActiveTab(): Promise<string | null>
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
-  onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
+  onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number, receipt?: { choice?: number; request?: string }) => void): () => void
   /** `revision`: the host's list revision (tab:list-snapshot numbers the same list);
    *  `generation` orders the lists of a restarted host after those of the old one. */
   /** For a page of one chat: the chat it stands for has changed its place. */

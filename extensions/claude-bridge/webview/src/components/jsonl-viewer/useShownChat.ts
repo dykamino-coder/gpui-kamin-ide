@@ -6,7 +6,7 @@ import { markOpen } from '../../signals/open-timeline'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { boundTabId, shownTabId } from '../../signals/session-binding'
 import { failTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
-import { appliedSwitch } from '../../signals/tabs'
+import { appliedSwitch, pendingPick } from '../../signals/tabs'
 import { useJsonlReplay } from './useJsonlReplay'
 
 // A host can omit completion, or the preparation of the first rows can stall.
@@ -44,6 +44,13 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   const shown = shownTabId.value
   const applied = appliedSwitch.value
   const connection = reconnectNonce.value
+  const pick = pendingPick.value
+  useLayoutEffect(() => {
+    if (pick?.choice && shown === pick.tab && shown === tab) {
+      const shell = window as Window & { __kaminPainted?: (session: string, choice: number) => void }
+      shell.__kaminPainted?.(pick.session!, pick.choice)
+    }
+  }, [shown, tab, pick])
   useLayoutEffect(() => {
     if (!shown || shown !== tab) return
     try {

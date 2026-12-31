@@ -85,8 +85,8 @@ export class OpenTabs {
     return { tabId: this.activeId, seq: this.switchSeq, generation: this.generation }
   }
 
-  tellSwitched(tabId: string | null): void {
-    emitPageEvent(this.window.webContents, 'tab:switched', tabId, ++this.switchSeq, this.generation)
+  tellSwitched(tabId: string | null, request?: string): void {
+    emitPageEvent(this.window.webContents, 'tab:switched', tabId, ++this.switchSeq, this.generation, ...(request ? [{ request }] as const : []))
     this.announce()
   }
 

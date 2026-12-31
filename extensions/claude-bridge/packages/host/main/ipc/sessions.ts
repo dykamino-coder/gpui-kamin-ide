@@ -101,8 +101,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // No loop: the host's onActive calls `TabManager.switchTab` directly rather
   // than coming back through this channel, and `setActiveSession` is a no-op
   // when the session is already active.
-  ipcMain.on('tab:switch', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.switchTab(tabId)
+  ipcMain.on('tab:switch', (_event: IpcMainEvent, tabId: string, request?: unknown) => {
+    tm()?.switchTab(tabId, typeof request === 'string' && request.length <= 64 ? request : undefined)
     activateSessionForTab(tabId)
   })
 
