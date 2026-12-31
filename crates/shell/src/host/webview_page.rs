@@ -96,8 +96,11 @@ pub(crate) fn document_of(owner: &str) -> Option<String> {
 /// ordered link, so it stops posting to that document instead of learning
 /// from refused deliveries.
 pub(crate) fn closing(id: &str) {
-    let owner = super::webview_owner::key(id);
-    let (Some(client), Some(document)) = (crate::host_link::client(), document_of(&owner)) else {
+    closing_for(id, &super::webview_owner::key(id));
+}
+
+pub(crate) fn closing_for(id: &str, owner: &str) {
+    let (Some(client), Some(document)) = (crate::host_link::client(), document_of(owner)) else {
         return;
     };
     let notice = json!({"__kaminClosing":true,"document":document});

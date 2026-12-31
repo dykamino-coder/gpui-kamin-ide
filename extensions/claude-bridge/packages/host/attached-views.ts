@@ -127,8 +127,11 @@ export class AttachedViews {
   /** Запоздалые команды после перепривязки не должны попасть в другой PTY. */
   acceptsTerminal(view: vscode.Webview, channel: string, args: unknown[]): boolean {
     const page = this.attached.get(view)
-    if (!page?.one) return true
     const [id, mark] = args
+    // The old tab must be releasable even after the page has changed chats.
+    if (channel === 'pty-visible')
+      return mark === false || !!(page?.console || page?.shell || (page?.one && page.one.chat() === id))
+    if (!page?.one) return true
     if (channel === 'pty-drawn' && mark === null) {
       if (page.terminal === id) page.terminal = undefined
       return true

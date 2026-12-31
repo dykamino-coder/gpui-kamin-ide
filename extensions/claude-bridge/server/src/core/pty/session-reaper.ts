@@ -9,6 +9,7 @@ import { destroySession } from './session-core'
 import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionWork } from './session-work'
+import type { SessionUse } from './session-use'
 import type { PtySession, SessionAgentInput } from '../types/pty'
 import { followSessionPolicies, sessionDeadline } from './session-policy'
 
@@ -64,13 +65,10 @@ export function stopSessionReaper(): void {
  */
 export type ReapReason = 'startup_timeout' | 'idle_timeout' | 'max_lifetime' | null
 
-export interface ReapableSession {
-  id: string
+export interface ReapableSession extends SessionUse {
   state: string
   mcpEndpoint?: { id: string }
   isSubAgent?: boolean
-  createdAt: Date
-  lastActivityAt: Date
   agentInput?: SessionAgentInput
 }
 
@@ -100,12 +98,22 @@ export function decideReap(
 
   const maxLifetimeMs = DEFAULT_MAX_LIFETIME_MIN * 60_000
   if (ageMs > maxLifetimeMs) return 'max_lifetime'
+  if (session.consoleVisible) return null
 
   const idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MIN * 60_000
   const effectiveIdleMs = session.isSubAgent ? SUB_AGENT_IDLE_TIMEOUT_MS : idleTimeoutMs
   if (idleMs > effectiveIdleMs) return 'idle_timeout'
 
   return null
+}
+
+function nextDeadline(session: ReapableSession): number {
+  const started = session.createdAt.getTime()
+  if (session.state === 'starting') return started + STARTUP_TIMEOUT_MS + 1
+  const lifetime = started + DEFAULT_MAX_LIFETIME_MIN * 60_000 + 1
+  if (session.consoleVisible) return lifetime
+  const idle = session.isSubAgent ? SUB_AGENT_IDLE_TIMEOUT_MS : DEFAULT_IDLE_TIMEOUT_MIN * 60_000
+  return Math.min(lifetime, session.lastActivityAt.getTime() + idle + 1)
 }
 
 function reapSession(session: PtySession, now: number): number | undefined {
@@ -117,15 +125,7 @@ function reapSession(session: PtySession, now: number): number | undefined {
     const reason = decideReap(session, now)
     if (!reason) {
       if (session.state === 'exited' || session.state === 'exiting') return
-      const due =
-        session.state === 'starting'
-          ? session.createdAt.getTime() + STARTUP_TIMEOUT_MS + 1
-          : Math.min(
-              session.createdAt.getTime() + DEFAULT_MAX_LIFETIME_MIN * 60_000 + 1,
-              session.lastActivityAt.getTime() +
-                (session.isSubAgent ? SUB_AGENT_IDLE_TIMEOUT_MS : DEFAULT_IDLE_TIMEOUT_MIN * 60_000) +
-                1,
-            )
+      const due = nextDeadline(session)
       // An expired but protected session waits for turn/tool completion.
       return due > now ? due : undefined
     }
