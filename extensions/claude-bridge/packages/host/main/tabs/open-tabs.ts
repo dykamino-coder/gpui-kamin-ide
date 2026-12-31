@@ -5,6 +5,8 @@ import type { TabInfo } from '../../shared/types'
 import { hostOrder } from '../host-generation'
 import { tabInfo, type Tab } from './tab'
 
+type Selection = { session: string; choice: number }
+
 export class OpenTabs {
   readonly byId = new Map<string, Tab>()
   activeId: string | null = null
@@ -14,7 +16,8 @@ export class OpenTabs {
   // win across the fork-IPC boundary and render the wrong conversation. Assigned
   // here because the extension consumes host activeChange events in order, so seq
   // order == intent order regardless of how the IPC frames race downstream.
-  private switchSeq = 0
+  private selection?: Selection
+  private last: { tabId: string | null; seq: number; receipt?: Selection } = { tabId: null, seq: 0 }
   private readonly generation = hostOrder()
   /** Numbers every list a view is sent: a view takes the newest one, whether
    *  it came as a change event or as the snapshot it asked for. */
@@ -79,14 +82,29 @@ export class OpenTabs {
     if (drawn !== this.isDrawn(tabId)) this.byId.get(tabId)?.connection.setRendererMuted(drawn)
   }
 
-  /** The last switch every view has been told, to repeat it to a view that
-   *  missed it (same sequence number: nothing switches again). */
-  lastSwitch(): { tabId: string | null; seq: number; generation: number } {
-    return { tabId: this.activeId, seq: this.switchSeq, generation: this.generation }
+  reset(): void {
+    this.byId.clear()
+    this.activeId = null
+    this.last = { tabId: null, seq: this.last.seq }
+  }
+
+  /** One synchronous activation, including the first switch of a newly opened tab. */
+  selecting(selection: Selection, show: () => void): void {
+    const previous = this.selection
+    this.selection = selection
+    try { show() } finally { this.selection = previous }
+  }
+
+  /** A revealed page must learn the same choice as one that heard it live. */
+  lastSwitch() {
+    return { ...this.last, generation: this.generation }
   }
 
   tellSwitched(tabId: string | null, request?: string): void {
-    emitPageEvent(this.window.webContents, 'tab:switched', tabId, ++this.switchSeq, this.generation, ...(request ? [{ request }] as const : []))
+    const seq = this.last.seq + 1
+    this.last = { tabId, seq, ...(this.selection && { receipt: this.selection }) }
+    const receipt = request ? { request } : this.selection
+    emitPageEvent(this.window.webContents, 'tab:switched', tabId, seq, this.generation, ...(receipt ? [receipt] as const : []))
     this.announce()
   }
 

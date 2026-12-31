@@ -46,7 +46,7 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   const connection = reconnectNonce.value
   const pick = pendingPick.value
   useLayoutEffect(() => {
-    if (pick?.choice && pick.session && shown === pick.tab && shown === tab) {
+    if (pick?.choice && pick.session && pick.tab && shown === pick.tab && shown === tab) {
       const shell = window as Window & { __kaminPainted?: (session: string, choice: number, tab: string) => void }
       shell.__kaminPainted?.(pick.session, pick.choice, shown)
     }

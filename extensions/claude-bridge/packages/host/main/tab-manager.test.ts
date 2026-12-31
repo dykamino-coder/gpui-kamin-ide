@@ -23,6 +23,7 @@ vi.mock('fs', async (original) => ({
   default: { appendFileSync: vi.fn() },
 }))
 import { TabManager } from './tab-manager'
+import { catchUp, resyncParts } from '../catch-up'
 import { resetSyncTimers, syncUserData, syncProjectData, type SyncResult } from './sync/sync-client'
 import type { ConnectionConfig } from '../shared/types'
 
@@ -234,6 +235,21 @@ describe('only the shown tab forwards its live transcript', () => {
     tabs.switchTab(b)
     expect(muteA).not.toHaveBeenCalled()
     expect(muteB).toHaveBeenLastCalledWith(false)
+  })
+
+  it('replays exactly the native switch missed in Zen, without stamping the following switch', () => {
+    const send = vi.fn()
+    const tabs = new TabManager({ isDestroyed: () => false, webContents: { send } } as never)
+    const [a, b, c] = ['a', 'b', 'c'].map(() => tabs.createTab(config))
+    tabs.selecting('native-b', 4, () => tabs.switchTab(b))
+    tabs.selecting('native-c', 5, () => tabs.switchTab(c))
+    const live = send.mock.calls.filter(([channel]) => channel === 'tab:switched').at(-1)!
+    expect(live).toEqual(['tab:switched', c, expect.any(Number), expect.any(Number), { session: 'native-c', choice: 5 }])
+    const replay = vi.fn()
+    catchUp({ getTabManager: () => tabs, catchUpSink: () => replay }, [], resyncParts(null))
+    expect(replay).toHaveBeenCalledWith(...live)
+    tabs.switchTab(a)
+    expect(tabs.activeSwitch()).not.toHaveProperty('receipt')
   })
 
   it('repeats the last switch with its own sequence number without switching', () => {

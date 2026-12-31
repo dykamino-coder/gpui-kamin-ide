@@ -5,7 +5,7 @@ vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.
 // A real save is a 200 ms debounce that reads `window` (none here) and would fire after the test.
 vi.mock('../lib/tabs-persist', async original => ({ ...await original<object>(), scheduleSaveTabsState: vi.fn() }))
 import { useBridgeListeners } from './useBridgeListeners'
-import { activeTabId, switchTabLocal, tabs } from '../signals/tabs'
+import { activeTabId, previewChat, switchTabLocal, tabs } from '../signals/tabs'
 import { tabPromptReady } from '../signals/connection'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { activeWidgets, showQuestion } from '../signals/widgets'
@@ -89,4 +89,19 @@ it('keeps startup readiness with the right tab across rapid switches and a late 
   emit('onTabClosed', 'alpha')
   emit('onSessionActivity', 'alpha', { hookDriven: true, promptReady: true })
   expect(tabPromptReady.value.has('alpha')).toBe(false)
+})
+
+it('dropping the preview from a list cannot settle the next cold click', () => {
+  const emit = listen()
+  const confirmed = tab('confirmed')
+  emit('onTabCreated', confirmed)
+  emit('onTabCreated', { ...tab('preview'), chatKey: 'warm' })
+  emit('onTabSwitched', 'confirmed', 33, 0)
+  previewChat('warm', 'preview', 1)
+  expect(activeTabId.peek()).toBe('preview')
+  previewChat(null, 'cold', 2)
+  emit('onTabListChanged', [confirmed])
+  expect(activeTabId.peek()).toBeNull()
+  previewChat(null, null, 2)
+  expect(activeTabId.peek()).toBe('confirmed')
 })

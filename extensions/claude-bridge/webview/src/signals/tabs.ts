@@ -25,12 +25,13 @@ export const activeSessionTitle = computed<string | undefined>(() => {
 // dropped instead of clobbering activeTabId (the overtake bug: "went back to A,
 // the iframe finished loading B").
 const order = new TabSwitchOrder()
-let lastChoice = 0
+// The window numbers clicks across extension restarts, including those without a preview.
+let latestChoice = 0
 /** The switch of the host the page has applied last. What the page reports with
  *  it answers this switch and none before it. */
-export const appliedSwitch = signal<{ tabId: string | null; seq: number; generation: number } | null>(null)
-// The preview is the pending action itself. A list never creates an action.
-type Picked = { tab: string; request?: string; session?: string; choice?: number }
+export const appliedSwitch = signal<{ tabId: string | null; seq: number; generation: number; choice?: number } | null>(null)
+// A cold chat has a choice number too, even without a tab to paint.
+type Picked = { tab: string | null; request?: string; session?: string; choice?: number }
 export const pendingPick = signal<Picked | null>(null)
 
 export function switchTabLocal(tab: string | null): void {
@@ -41,24 +42,19 @@ export function switchTabLocal(tab: string | null): void {
 /** An open native chat already has a stable key in both the strip and the page.
  *  Never guess by title or folder, or use a record with two possible owners. */
 export function previewChat(key: string | null, session: string | null, choice: number): void {
-  if (choice <= lastChoice) return
+  if (choice < latestChoice) return
+  if (choice === latestChoice && (session || pendingPick.peek()?.choice !== choice)) return
+  latestChoice = choice
   if (!session) {
-    if (pendingPick.peek()?.choice === choice) {
-      pendingPick.value = null
-      activeTabId.value = appliedSwitch.peek()?.tabId ?? null
-    }
-    lastChoice = choice
+    pendingPick.value = null
+    const confirmed = appliedSwitch.peek()?.tabId
+    activeTabId.value = confirmed && tabs.peek().some(t => t.id === confirmed) ? confirmed : null
     return
   }
   const matches = key ? tabs.peek().filter(t => t.chatKey === key) : []
-  if (matches.length !== 1) {
-    if ((pendingPick.peek()?.choice ?? Infinity) <= choice) pendingPick.value = null
-    return
-  }
-  if ((pendingPick.peek()?.choice ?? 0) > choice) return
-  const tab = matches[0].id
+  const tab = matches.length === 1 ? matches[0].id : null
   pendingPick.value = { tab, session, choice }
-  activeTabId.value = tab
+  if (tab) activeTabId.value = tab
 }
 
 export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: string): void {
@@ -82,16 +78,20 @@ type Receipt = { choice?: number; request?: string }
 /** Only the answer to this action settles it. Older peers echo only the tab. */
 export function applyTabSwitch(tabId: string | null, seq?: number, generation = 0, receipt?: Receipt): boolean {
   const pick = generation > order.generation ? null : pendingPick.peek()
-  if (pick?.choice && receipt?.choice) {
-    if (receipt.choice < pick.choice) return false
+  if (receipt?.choice) {
+    if (receipt.choice < latestChoice) return false
+  } else if (pick?.choice) {
+    // Older hosts only repeat a sequence. An unnumbered startup read (seq 0)
+    // or a switch missing a known host's receipt cannot override a click.
+    if ((!seq || appliedSwitch.peek()?.choice) && pick.tab !== tabId) return false
   } else if (pick?.request && receipt?.request) {
     if (receipt.request !== pick.request) return false
   } else if (pick && pick.tab !== tabId) return false
   if (!order.take(seq, generation)) return false
-  if (receipt?.choice) lastChoice = Math.max(lastChoice, receipt.choice)
+  if (receipt?.choice) latestChoice = receipt.choice
   pendingPick.value = null
   if (typeof seq === 'number') {
-    appliedSwitch.value = { tabId, seq, generation }
+    appliedSwitch.value = { tabId, seq, generation, choice: receipt?.choice }
   }
   activeTabId.value = tabId
   return true

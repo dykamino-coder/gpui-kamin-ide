@@ -312,7 +312,7 @@ export class SessionsBridge {
     if (!s) return
     const show = () => {
       const choice = (s as KaminSession & { shellChoice?: number }).shellChoice
-      if (choice && userOpened) this.host.selecting(s.id, choice, () => this.show(s, true))
+      if (choice && userOpened) this.host.getTabManager().selecting(s.id, choice, () => this.show(s, true))
       else this.show(s, userOpened)
     }
     if (!this.adoption.deferSelection(show)) show()

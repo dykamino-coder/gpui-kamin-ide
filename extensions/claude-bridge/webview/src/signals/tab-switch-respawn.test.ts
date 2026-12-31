@@ -52,6 +52,38 @@ it('a refusal restores the shown tab and an already answered preview cannot arri
   expect(pendingPick.value).toBeNull()
 })
 
+it('accepts the choice made in Zen over a preview, but never over a still newer click', async () => {
+  const { activeTabId, applyTabSwitch, previewChat, tabs, pendingPick } = await import('./tabs')
+  tabs.value = ['a', 'b', 'c', 'd'].map(id => ({ id, chatKey: id }) as never)
+  applyTabSwitch('a', 41, 2, { choice: 3 })
+  previewChat('b', 'native-b', 4)
+  expect(activeTabId.peek()).toBe('b')
+  expect(applyTabSwitch('c', 43, 2, { choice: 5 })).toBe(true)
+  expect(activeTabId.peek()).toBe('c')
+  expect(pendingPick.peek()).toBeNull()
+  previewChat('b', 'native-b', 6)
+  previewChat('d', 'native-d', 8)
+  expect(applyTabSwitch('c', 45, 2, { choice: 7 })).toBe(false)
+  expect(activeTabId.peek()).toBe('d')
+  expect(applyTabSwitch('d', 46, 2, { choice: 8 })).toBe(true)
+})
+
+it('a refused cold pick restores the confirmed chat even if a warm preview preceded it', async () => {
+  const { activeTabId, applyTabSwitch, previewChat, tabs, pendingPick } = await import('./tabs')
+  tabs.value = ['a', 'b'].map(id => ({ id, chatKey: id }) as never)
+  applyTabSwitch('a', 45, 2)
+  previewChat('b', 'native-b', 7)
+  previewChat(null, 'native-c', 8)
+  expect(pendingPick.peek()).toMatchObject({ choice: 8, tab: null })
+  expect(applyTabSwitch('b', 46, 2, { choice: 7 })).toBe(false)
+  previewChat(null, null, 8)
+  expect(activeTabId.peek()).toBe('a')
+  expect(pendingPick.peek()).toBeNull()
+  expect(applyTabSwitch('b', 46, 2, { choice: 7 })).toBe(false)
+  previewChat('b', 'native-b', 7)
+  expect(activeTabId.peek()).toBe('a')
+})
+
 it('a failed send cannot strand a preview or discard the earlier click still in flight', async () => {
   const { activeTabId, applyTabSwitch, pendingPick, selectChatTab } = await import('./tabs')
   applyTabSwitch('a', 1, 2)

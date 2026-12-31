@@ -50,17 +50,7 @@ export class BridgeHost extends BridgeHostCore {
     if (onOpenChat) ipcMain.on("bridge:open-chat", () => onOpenChat())
   }
 
-  private selection?: { session: string; choice: number }
-
-  /** One synchronous activation, including the first switch of a newly opened tab. */
-  selecting(session: string, choice: number, show: () => void): void {
-    const previous = this.selection
-    this.selection = { session, choice }
-    try { show() } finally { this.selection = previous }
-  }
-
   override broadcast(channel: string, ...args: unknown[]): void {
-    if (channel === 'tab:switched' && this.selection) args.push(this.selection)
     super.broadcast(channel, ...args)
     if (channel === 'sources:progress') this.onTransfer?.(args[0] as SourceProgress)
   }

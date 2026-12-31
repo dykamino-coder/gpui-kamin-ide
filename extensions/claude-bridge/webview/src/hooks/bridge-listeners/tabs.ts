@@ -4,7 +4,7 @@ import { askHost } from '../../lib/page-shown'
 import { setGeneratingImage } from '../../signals/image-generation'
 import { forgetCompaction } from '../../signals/compaction'
 import { type TabInfo } from '@kamin/bridge-contracts/types'
-import { tabs, activeTabId, pinnedTabs, applyTabSwitch, switchTabLocal, previewChat } from '../../signals/tabs'
+import { tabs, activeTabId, pendingPick, pinnedTabs, applyTabSwitch, switchTabLocal, previewChat } from '../../signals/tabs'
 import { scheduleSaveTabsState, ghostifyClosedPinned, reclaimGhostIfMatch } from '../../lib/tabs-persist'
 import { tabPromptReady } from '../../signals/connection'
 import { sidebarMode, activeCustomizePanel } from '../../signals/ui'
@@ -97,7 +97,10 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     // A hidden page can receive the list before the current switch. Dropping
     // a chat cannot manufacture a click on the last item in insertion order.
     if (activeTabId.value === tabId) {
-      switchTabLocal(null)
+      // The visible tab can still be the previous preview while a cold click waits.
+      const pick = pendingPick.peek()
+      if (pick?.choice && pick.tab !== tabId) activeTabId.value = null
+      else switchTabLocal(null)
       if (!remaining.length) sidebarMode.value = 'sessions'
     }
   }

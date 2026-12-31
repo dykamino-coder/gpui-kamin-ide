@@ -1,6 +1,6 @@
 import { useEffect } from 'preact/hooks'
 
-import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '@kamin/bridge-contracts/types'
+import type { KaminBridgeApi, LayoutState, PersistedTabState, StartState, TabInfo } from '@kamin/bridge-contracts/types'
 
 import { subagentTileState, tabJsonlLive } from '../signals/agents'
 import { jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
@@ -88,7 +88,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // From the one start reply, used once; undefined = read it on its own.
     let persisted: PersistedTabState[] | null | undefined
     let startActive: string | null | undefined
-    let startSwitch: { seq: number; generation: number } | undefined
+    let startSwitch: StartState['activeSwitch']
     let startedOnce = false
     let stopHistory: (() => void) | undefined
     let disposed = false
@@ -192,7 +192,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         // A switch during init outranks its older reply. The reply wins
         // over an older one: a page hidden during a switch to another folder's chat
         // learns of it here. Without a number (0) it loses to any real switch.
-        if (startSwitch) applyTabSwitch(activeId ?? null, startSwitch.seq, startSwitch.generation)
+        if (startSwitch) applyTabSwitch(activeId ?? null, startSwitch.seq, startSwitch.generation, startSwitch.receipt)
         else applyTabSwitch(activeId ?? null, 0)
         startSwitch = undefined
         // The chat viewer handles cold start. Refresh its visible tab on folder changes.

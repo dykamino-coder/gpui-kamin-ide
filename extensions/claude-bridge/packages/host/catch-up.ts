@@ -95,8 +95,8 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
   if (parts.bracket) send('workspace:snapshot-start', list!.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery)
   if (list) send('tab:list-changed', list.tabs, list.revision, list.generation)
   if (parts.switched) {
-    const { tabId, seq, generation } = tabs.activeSwitch()
-    send('tab:switched', tabId, seq, generation)
+    const { tabId, seq, generation, receipt } = tabs.activeSwitch()
+    send('tab:switched', tabId, seq, generation, ...(receipt ? [receipt] : []))
   }
   // The server holds the text: the page asks for the consoles it draws.
   const missed = host.takeMissed?.(views)

@@ -217,8 +217,7 @@ export class TabManager {
       closeOwnedNotices(tabNoticeOwner(id))
       tab.connection.dispose({ leaving })
     }
-    byId.clear()
-    this.open.activeId = null
+    this.open.reset()
     if (leaving !== 'closed') closeSessionEndTransports()
   }
 
@@ -257,7 +256,11 @@ export class TabManager {
     return this.open.snapshot()
   }
 
-  activeSwitch(): { tabId: string | null; seq: number; generation: number } {
+  selecting(session: string, choice: number, show: () => void): void {
+    this.open.selecting({ session, choice }, show)
+  }
+
+  activeSwitch(): ReturnType<OpenTabs['lastSwitch']> {
     return this.open.lastSwitch()
   }
 
