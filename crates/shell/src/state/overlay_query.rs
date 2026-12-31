@@ -198,7 +198,7 @@ impl RootView {
             .take(CASCADE_CAP)
             .collect();
         // ОДНОЙ мутацией на весь каскад: `tree_mut` на каждую из 2000
-        // директорий давал 2000 уведомлений панели на один клик (ревью).
+        // директорий давал 2000 уведомлений панели на один клик.
         let requests = self.tree_mut(cx, |tree| {
             let mut requests = Vec::new();
             for path in dirs {

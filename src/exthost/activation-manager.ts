@@ -1,4 +1,4 @@
-// Activation engine (B3). Holds extensions that declare `activationEvents`
+// Activation engine. Holds extensions that declare `activationEvents`
 // and defers their `activate()` until a matching trigger fires — replacing the
 // Phase-A "activate everything at startup" behaviour. The loader registers
 // each extension with its (already-normalised) event list and an idempotent

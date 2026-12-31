@@ -1,7 +1,7 @@
-// `vscode.workspace` document surface (B5): textDocuments, openTextDocument,
+// `vscode.workspace` document surface: textDocuments, openTextDocument,
 // and the onDid{Open,Close,Change,Save}TextDocument events. Split from
 // ns-workspace.ts to hold the 250-LOC ceiling. Backed by the host document
-// mirror (DocumentHost) which the renderer's Monaco doc-sync feeds.
+// mirror (DocumentHost) which the renderer's document sync feeds.
 import { URI } from "vscode-uri"
 import type { HostDocument } from "../host-services.js"
 import { Range } from "./classes-core.js"
@@ -11,7 +11,7 @@ import { EventEmitter } from "./shared.js"
 import { TextDocument } from "./text-document.js"
 import { pathOf } from "./workspace-resources.js"
 
-/** vscode.TextDocumentContentChangeEvent (B5b) — real incremental changes. */
+/** vscode.TextDocumentContentChangeEvent — real incremental changes. */
 interface ContentChange {
   range: Range
   rangeOffset: number
@@ -95,7 +95,7 @@ export function buildDocuments(h: NsHooks) {
 
   return {
     /** Shared TextDocument-by-uri lookup so `window.activeTextEditor.document`
-     *  has the same identity as `workspace.textDocuments` (B5b-2a). */
+     *  has the same identity as `workspace.textDocuments`. */
     docFor,
     list: (): TextDocument[] => docHost.list().map((d) => docFor(d.uri)),
     openTextDocument,

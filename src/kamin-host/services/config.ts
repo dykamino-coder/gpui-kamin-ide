@@ -1,4 +1,4 @@
-// Configuration layers backing `vscode.workspace.getConfiguration` (B2).
+// Configuration layers backing `vscode.workspace.getConfiguration`.
 // Merge order: contributed default ← global (user) ← workspace. Defaults
 // come from extensions' `contributes.configuration`; the global layer
 // persists in `config.json`; the workspace layer is the open folder's

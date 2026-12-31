@@ -1,4 +1,4 @@
-// Extension persistence (B9) backing ExtensionContext.globalState /
+// Extension persistence backing ExtensionContext.globalState /
 // workspaceState / secrets + the storage/global-storage/log directories.
 //
 // Layout under <dataDir>:

@@ -39,7 +39,7 @@ const TARGET_VSCODE_API_VERSION = "1.95.0"
 export function createVscodeApi(hooks: ExtHostHooks, extensionId: string) {
   // Build the document registry ONCE and share it so that
   // `window.activeTextEditor.document` is the same TextDocument identity as
-  // `workspace.textDocuments` (B5b-2a).
+  // `workspace.textDocuments`.
   const documents = buildDocuments(hooks)
   const editors = buildEditors(hooks, documents)
   const workspace = buildWorkspace(hooks, documents, extensionId)

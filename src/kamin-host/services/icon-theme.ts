@@ -1,4 +1,4 @@
-// File icon theme loading (B10) — reads a VS Code `contributes.iconThemes`
+// File icon theme loading — reads a VS Code `contributes.iconThemes`
 // JSON document. The resolution (name → definition id) happens in the shell; the
 // host parses the document and resolves icon paths to absolute. Matches VS Code's iconTheme JSON
 // shape (iconDefinitions + file/folder/*Names/*Extensions/languageIds maps +

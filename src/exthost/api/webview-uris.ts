@@ -4,7 +4,7 @@
 import type { URI } from "vscode-uri"
 import { Uri } from "./shared.js"
 
-// B7c-2: webviews are served from this custom-protocol origin (see
+// webviews are served from this custom-protocol origin (see
 // src-tauri/src/webview.rs). asWebviewUri maps a local file to a same-origin
 // `/__resource/<id>/…` URL, and cspSource is this origin so the extension's own
 // CSP meta tag permits those resources.

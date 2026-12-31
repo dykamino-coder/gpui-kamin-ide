@@ -1,4 +1,4 @@
-// `vscode.TextDocument` (B5) — line/offset maths over the live mirrored
+// `vscode.TextDocument` — line/offset maths over the live mirrored
 // content. Reads the host document state lazily via `read()` so version/content
 // always reflect the latest editor buffer; a document that left the mirror is
 // closed and reads as it was left. EOL is detected from content (CRLF vs LF).

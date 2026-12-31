@@ -150,7 +150,7 @@ pub fn apply_contributed(v: &serde_json::Value, dark_ui: bool, cx: &mut App) {
             .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
             .collect()
     }));
-    // tokenColors → подсветка gpui-редактора (#71); apply() ниже вольёт
+    // tokenColors → подсветка gpui-редактора; apply() ниже вольёт
     // оверлей в highlight-тему.
     set_contrib_syntax(token_colors_to_syntax(v));
     apply(base, cx);

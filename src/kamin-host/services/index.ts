@@ -112,7 +112,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     if (folder) sessions.newSessionInFolder(folder)
   }
 
-  // Sessions/Projects (Phase 2). Switching the active session re-roots the tree
+  // Sessions/Projects. Switching the active session re-roots the tree
   // to its project folder via the chokepoint above.
   sessions.initSessions(opts.dataDir, broadcast)
   workspace.onWorkspaceRecovery(() => {

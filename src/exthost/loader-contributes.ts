@@ -1,4 +1,4 @@
-// Applying manifest `contributes` to the registry (B3/B4). Split from
+// Applying manifest `contributes` to the registry. Split from
 // loader.ts to stay under the 250-LOC ceiling. Two phases, by timing:
 //   - STATIC (menus, keybindings, submenus, view containers, views, themes)
 //     — registered at load, visible without activating the extension.
@@ -109,7 +109,7 @@ function strArray(v: unknown): string[] | undefined {
 }
 
 /** `contributes.languages` — `{ id, extensions, filenames, aliases, firstLine }`.
- *  Feeds the renderer's Monaco language registry so contributed languages (e.g.
+ *  Feeds the renderer's language registry so contributed languages (e.g.
  *  Vue's `.vue`) resolve to their real id and their LSP selectors match. */
 function applyLanguages(registry: Registry, contributes: Record<string, unknown>, out: Disposable[]): void {
   const langs = contributes.languages

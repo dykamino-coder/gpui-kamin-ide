@@ -1,6 +1,6 @@
 // One polled data set of the dashboard: at most one request in flight, an
 // answer applied only if it still owns the request, and the time
-// of the last success kept for display (audit J3).
+// of the last success kept for display.
 import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface PollState {

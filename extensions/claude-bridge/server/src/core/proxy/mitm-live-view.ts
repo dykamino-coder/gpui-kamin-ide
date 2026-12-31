@@ -46,7 +46,7 @@ export class LiveView {
   private readonly parser = new SseStreamParser()
   private readonly decoder = new StringDecoder('utf8')
   private readonly tee = new PassThrough()
-  // Accounting (#73): a completed answer with 0 events fed is the parser's
+  // Accounting: a completed answer with 0 events fed is the parser's
   // fault; with events and an empty chat the break is downstream.
   bytes = 0
   events = 0

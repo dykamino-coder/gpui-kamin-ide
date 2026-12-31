@@ -20,7 +20,7 @@ export interface SessionEditorSelection {
 
 export type HostFileType = "file" | "dir" | "symlink" | "other"
 
-/** Projects + Sessions surface backing the `kaminide.sessions` API (Phase 3).
+/** Projects + Sessions surface backing the `kaminide.sessions` API.
  *  Delegates to the host's sessions store; the in-process change buses return a
  *  Disposable so the api layer can re-fire them as real vscode `Event<T>`. */
 export interface SessionsHost {
@@ -90,7 +90,7 @@ export interface ConfigInspect {
   workspaceValue?: unknown
 }
 
-/** Configuration surface backing `vscode.workspace.getConfiguration` (B2).
+/** Configuration surface backing `vscode.workspace.getConfiguration`.
  *  All keys are flat + dotted; section prefixing/sub-tree reconstruction is
  *  the vscode-api layer's job. Merge order: default ← global ← workspace. */
 export interface ConfigHost {
@@ -106,7 +106,7 @@ export interface ConfigHost {
   onDidChange(listener: (keys: readonly string[]) => void): () => void
 }
 
-/** Extension persistence (B9) backing ExtensionContext.globalState /
+/** Extension persistence backing ExtensionContext.globalState /
  *  workspaceState / secrets + the storage directories. All operations are
  *  per-extension (the caller passes its extId). */
 export interface StorageHost {
@@ -132,7 +132,7 @@ export interface StorageHost {
   storageDir(extId: string): string | null
 }
 
-/** One mirrored open document (B5) — content is the live, possibly-dirty
+/** One mirrored open document — content is the live, possibly-dirty
  *  editor buffer, not the on-disk file. */
 export interface HostDocument {
   editorVersion?: number
@@ -146,7 +146,7 @@ export interface HostDocument {
   content: string
 }
 
-/** One incremental content change (B5b), 0-based range. Mirrors vscode's
+/** One incremental content change, 0-based range. Mirrors vscode's
  *  TextDocumentContentChangeEvent minus the Range-class wrapping. */
 export interface HostDocChange {
   range: { startLine: number; startChar: number; endLine: number; endChar: number }
@@ -155,8 +155,8 @@ export interface HostDocChange {
   text: string
 }
 
-/** Open-document surface backing `vscode.workspace.textDocuments` (B5). Fed by
- *  the renderer's Monaco doc-sync; the host never reads disk for this. */
+/** Open-document surface backing `vscode.workspace.textDocuments`. Fed by
+ *  the renderer's document sync; the host never reads disk for this. */
 export interface DocumentHost {
   requestEditor?(method: string, payload: unknown): Promise<unknown>
   list(): readonly HostDocument[]
@@ -170,20 +170,20 @@ export interface DocumentHost {
   onDidSave(listener: (d: HostDocument) => void): () => void
 }
 
-/** A selection mirrored from the renderer (B5b-2a) — 0-based anchor + active. */
+/** A selection mirrored from the renderer — 0-based anchor + active. */
 export interface HostSelection {
   anchor: { line: number; character: number }
   active: { line: number; character: number }
 }
 
-/** One text replacement for `TextEditor.edit` (B5b-2b), 0-based range. An
+/** One text replacement for `TextEditor.edit`, 0-based range. An
  *  insert is a zero-width range; a delete is an empty `text`. */
 export interface HostTextEdit {
   range: { startLine: number; startChar: number; endLine: number; endChar: number }
   text: string
 }
 
-/** Subset of vscode DecorationRenderOptions we render (B5b-2c). String colors
+/** Subset of vscode DecorationRenderOptions we render. String colors
  *  only — ThemeColor objects are dropped (we have no theme-color table yet). */
 export interface DecorationRenderOptionsDto {
   isWholeLine?: boolean
@@ -209,8 +209,8 @@ export interface DecorationItemDto {
 }
 
 /** Active-editor + selection surface backing `window.activeTextEditor` /
- *  `onDidChangeTextEditorSelection` (B5b-2a). Fed by the renderer's Monaco.
- *  The write methods (B5b-2b/2c) reach the renderer's Monaco via host→renderer
+ *  `onDidChangeTextEditorSelection`. Fed by the renderer's editor.
+ *  The write methods reach the renderer's editor via host→renderer
  *  RPC and resolve once it has applied them. */
 export interface EditorHost {
   getActive(): string | null
@@ -227,7 +227,7 @@ export interface EditorHost {
   /** Open `uri` in the editor (backing `window.showTextDocument`); resolves
    *  once the model is loaded so the document mirror is populated. */
   showDocument(uri: string): Promise<void>
-  /** Apply a decoration type's ranges to `uri`'s Monaco model (B5b-2c).
+  /** Apply a decoration type's ranges to `uri`'s Monaco model.
    *  Replaces any previous set for the same (uri, key). */
   setDecorations(uri: string, key: string, options: DecorationRenderOptionsDto, items: readonly DecorationItemDto[]): void
   /** Drop a decoration type everywhere (its `dispose()`). */
@@ -244,20 +244,20 @@ export interface WorkspaceHost {
   /** The single open folder's absolute path, or null. Read live on each
    *  `workspace.workspaceFolders` access so it tracks Open Folder. */
   getFolderPath(): string | null
-  /** Notify on open-folder change → `onDidChangeWorkspaceFolders` (B1b). */
+  /** Notify on open-folder change → `onDidChangeWorkspaceFolders`. */
   onDidChangeFolder(listener: (path: string | null) => void): () => void
   fs: HostFs
-  /** Absolute paths of the files that match (B1b). The parent process lists and
+  /** Absolute paths of the files that match. The parent process lists and
    *  matches them: only the answer comes here. */
   findFiles(query: FileQuery): Promise<string[]>
   /** Which of these `workspaceContains:` patterns the open folder has. */
   containedPatterns(patterns: readonly string[]): Promise<string[]>
-  /** Subscribe to fs-event batches for `createFileSystemWatcher` (B1b). */
+  /** Subscribe to fs-event batches for `createFileSystemWatcher`. */
   watchFiles(listener: (events: readonly WatchEvent[]) => void): () => void
-  /** Configuration layers backing `getConfiguration` (B2). */
+  /** Configuration layers backing `getConfiguration`. */
   config: ConfigHost
-  /** Open-document mirror backing `textDocuments` (B5). */
+  /** Open-document mirror backing `textDocuments`. */
   documents: DocumentHost
-  /** Active-editor + selection mirror backing `window.activeTextEditor` (B5b). */
+  /** Active-editor + selection mirror backing `window.activeTextEditor`. */
   editors: EditorHost
 }

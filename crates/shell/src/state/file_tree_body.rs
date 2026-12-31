@@ -13,7 +13,7 @@ use gpui::{
 
 /// probe-регион панели: СВОЙ на слот. Брать имя слота нельзя — регионы
 /// `"sidebar"`/`"main"` уже заняты колонками, и дерево перетирало их
-/// прямоугольники (ревью компонентизации).
+/// прямоугольники.
 fn probe_id_of(slot: &'static str) -> &'static str {
     match slot {
         "sidebar" => "file-tree@sidebar",
@@ -47,7 +47,7 @@ impl RootView {
         crate::web::ensure_focus_handles(cx);
         self.sync_web_visibility();
         // Слоты, где тул дерева уже не активен, панель не держим: её подписка
-        // на стор дёргала бы перерисовку невидимого (ревью компонентизации).
+        // на стор дёргала бы перерисовку невидимого.
         let live: Vec<&'static str> = crate::activity::PanelSlot::ALL
             .iter()
             .filter(|slot| self.activity.state(**slot).active.as_deref() == Some("tree"))

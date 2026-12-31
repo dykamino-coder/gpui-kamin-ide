@@ -27,7 +27,7 @@ export const EXTHOST_ROLE_VALUE = "exthost"
 // ─── parent → child ────────────────────────────────────────────────
 /** Generic dispatch carrying every renderer-facing call routed to the child:
  *  ExtHost methods (snapshot/executeCommand/treeGetChildren/provideHover/…) AND
- *  the renderer's Monaco doc/editor sync (doc:open/change/close/save,
+ *  the renderer's document/editor sync (doc:open/change/close/save,
  *  editor:active/selections). One boundary, a method→handler map on the child. */
 export const CHILD_INVOKE = "exthost:invoke"
 /** Child signals it has booted + activated its extensions. */

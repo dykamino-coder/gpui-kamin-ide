@@ -29,7 +29,7 @@ export class Webviews {
   private seq = 0
   private readonly lifetime = randomUUID()
   private readonly panels = new Map<string, PanelControls>()
-  // B7b: registered `registerWebviewViewProvider` providers + the ids already
+  // registered `registerWebviewViewProvider` providers + the ids already
   // resolved (so a re-show doesn't re-run resolve).
   private readonly viewProviders = new Map<string, ViewRegistration>()
   private readonly resolvedViews = new Set<string>()

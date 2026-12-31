@@ -6,7 +6,7 @@
 //   - `loader-contributes.ts` — applying contributes to the registry
 //   - `activation-manager.ts` — WHEN each extension activates
 //
-// Flow (B3): `prepareAll` does a config-defaults pass, then `prepare`s every
+// Flow: `prepareAll` does a config-defaults pass, then `prepare`s every
 // extension (descriptor + facade + static contributions) WITHOUT running it,
 // then activates only startup-triggered ones; the rest stay queued in the
 // ActivationManager until their event fires (`onCommand:<id>`, …).
@@ -79,7 +79,7 @@ export class ExtensionLoader {
 
   constructor(private readonly opts: LoaderOptions) {
     this.activation = new ActivationManager(opts.statusBar)
-    // B3: a contributed command invoked before its extension is active fires
+    // a contributed command invoked before its extension is active fires
     // `onCommand:<id>`, which activates the owning extension (whose activate()
     // then registers the real handler the registry retries against).
     this.opts.registry.setMissingCommandResolver((id) => this.activation.fireEvent(`onCommand:${id}`))

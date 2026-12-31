@@ -1,4 +1,4 @@
-// kaminide.sessions registry (Phase 3). A single host-wide instance backs the
+// kaminide.sessions registry. A single host-wide instance backs the
 // `kaminide` virtual module's session/project surface: snapshot getters, typed
 // change events (re-fired from the in-process SessionsHost bus), and control
 // methods. Mirrors the Diagnostics registry + the editors.ts listener-bridge so

@@ -1,4 +1,4 @@
-// Decoration-type registry (B5b-2c). Keeps each type's render options keyed by
+// Decoration-type registry. Keeps each type's render options keyed by
 // a generated key so `TextEditorDecorationType` stays the d.ts-pure shape
 // `{ key, dispose }` — `setDecorations` looks options up here rather than off
 // the type object (which lets it work even with a foreign decoration type).
