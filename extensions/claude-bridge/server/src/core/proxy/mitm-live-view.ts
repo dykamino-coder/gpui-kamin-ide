@@ -25,6 +25,21 @@ export function requestingAgent(req: http.IncomingMessage): string | undefined {
   return (Array.isArray(header) ? header[0] : header) || undefined
 }
 
+/** Whether the CLI asks for itself: a title, the recap of a chat left alone, a
+ *  `/btw`. The CLI names the class of each request, and only the `main` one is
+ *  an answer of the chat; the summary of a compaction has its own marker. No row
+ *  is stored under the id of any other answer, so nothing would ever take its
+ *  live copy off the chat. Undefined: a CLI that does not name it. */
+export function isSideRequest(req: http.IncomingMessage): boolean | undefined {
+  const kind = requestClass(req)
+  return kind === undefined ? undefined : kind !== 'main' && kind !== 'compaction'
+}
+
+export function requestClass(req: http.IncomingMessage): string | undefined {
+  const header = req.headers['x-claude-code-request-class']
+  return (Array.isArray(header) ? header[0] : header) || undefined
+}
+
 export class LiveView {
   private readonly synth: EntrySynthesizer
   private readonly parser = new SseStreamParser()
@@ -40,12 +55,13 @@ export class LiveView {
     private readonly subagentId: string | undefined,
     compacting: boolean,
     private readonly rules = new Set<string>(),
+    side?: boolean,
   ) {
     this.synth = new EntrySynthesizer({
       ptySessionId: opts.ptySessionId,
       cliConversationId: opts.cliConversationId,
       mainModel: opts.mainModel,
-      ...(subagentId ? { markSidechain: true, subagentId } : {}),
+      ...(subagentId ? { markSidechain: true, subagentId } : { markSidechain: side }),
       callbacks: compacting ? compactionCallbacks(opts, subagentId) : answerCallbacks(opts),
     })
     this.tee.on('data', (chunk: Buffer) => this.observe(chunk))

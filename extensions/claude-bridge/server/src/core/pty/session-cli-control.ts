@@ -137,6 +137,11 @@ export class SessionCliControl {
       this.snapshot()
   }
 
+  /** The chat sent this text to the CLI that runs now. */
+  sent(text: string): boolean {
+    return !!this.submissions?.sent(text)
+  }
+
   busy(): boolean {
     return this.state.busy()
   }

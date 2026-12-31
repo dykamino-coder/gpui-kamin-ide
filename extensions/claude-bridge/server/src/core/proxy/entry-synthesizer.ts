@@ -76,7 +76,7 @@ export class EntrySynthesizer {
   private aborted = false
   private readonly cb: SynthCallbacks
   private readonly cliConversationId?: string
-  private readonly markSidechain: boolean
+  private readonly markSidechain?: boolean
   private readonly subagentId?: string
   private readonly mainModel?: string
 
@@ -84,6 +84,7 @@ export class EntrySynthesizer {
     ptySessionId: string
     cliConversationId?: string
     callbacks: SynthCallbacks
+    /** What the request itself says; undefined: judged by the answer. */
     markSidechain?: boolean
     /** The CLI's `x-claude-code-agent-id` when this request is a subagent's —
      *  makes `markSidechain` reliable (a teammate runs on a non-Haiku model that
@@ -97,7 +98,7 @@ export class EntrySynthesizer {
   }) {
     this.cliConversationId = opts.cliConversationId
     this.cb = opts.callbacks
-    this.markSidechain = !!opts.markSidechain
+    this.markSidechain = opts.markSidechain
     this.subagentId = opts.subagentId
     this.mainModel = opts.mainModel
   }
@@ -168,7 +169,7 @@ export class EntrySynthesizer {
 
   private onMessageStart(evt: Extract<AnthropicSseEvent, { type: 'message_start' }>): void {
     const msg = evt.message
-    // Side-quest detection. CLI side-quests (title generator, classifier,
+    // Side-quest detection for a CLI that does not name its requests. CLI side-quests (title generator, classifier,
     // sideQuery) run on HAIKU with short prompts; a real main turn runs on the
     // user's chosen model. Signals:
     //   • Haiku response while the user picked something heavier → side-quest.
@@ -187,7 +188,8 @@ export class EntrySynthesizer {
     const mainFam = (this.mainModel || '').toLowerCase()
     const isHaiku = respFam.includes('haiku')
     const userChoseHaiku = mainFam.includes('haiku')
-    const sidechain = this.markSidechain || (isHaiku && !userChoseHaiku) || (isHaiku && inputCtx > 0 && inputCtx < 3000)
+    const sidechain =
+      this.markSidechain ?? ((isHaiku && !userChoseHaiku) || (isHaiku && inputCtx > 0 && inputCtx < 3000))
     this.current = {
       type: 'assistant',
       uuid: `stream-${msg.id}`,
@@ -329,7 +331,7 @@ export class EntrySynthesizer {
         uuid: `stream-error-${randomUUID()}`,
         timestamp: new Date().toISOString(),
         parentUuid: null,
-        isSidechain: this.markSidechain,
+        isSidechain: !!this.markSidechain,
         model: 'unknown',
         message: {
           id: `msg_err_${randomUUID().slice(0, 12)}`,
