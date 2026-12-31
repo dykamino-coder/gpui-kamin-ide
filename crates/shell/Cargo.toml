@@ -80,6 +80,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_NetworkManagement_IpHelper", # владелец порта старой версии
   "Win32_Security", # CreateEventW для запуска с защитой профиля
+  "Win32_Security_Authorization", # учётная запись для закрытых файлов
   "Win32_Foundation",
   "Win32_System_IO",
   "Win32_System_JobObjects",         # общий Job: дети CEF умирают с главным
