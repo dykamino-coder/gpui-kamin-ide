@@ -47,6 +47,7 @@
     "./main/ipc/mcp": "./main/ipc/mcp.ts",
     "./main/ipc/monitors": "./main/ipc/monitors.ts",
     "./main/ipc/plugins": "./main/ipc/plugins.ts",
+    "./main/ipc/session-input": "./main/ipc/session-input.ts",
     "./main/ipc/sessions": "./main/ipc/sessions.ts",
     "./main/ipc/skills-agents": "./main/ipc/skills-agents.ts",
     "./main/ipc/sync": "./main/ipc/sync.ts",
