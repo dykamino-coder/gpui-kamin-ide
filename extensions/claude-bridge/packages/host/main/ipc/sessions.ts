@@ -3,6 +3,7 @@ import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
+import type { NativeDrafts } from './drafts'
 import { savedOpening } from '../config/saved-chat'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
@@ -26,6 +27,7 @@ export interface SessionsIpcContext {
   /** `tab:create` for the draft of a closed chat. */
   recover: RecoverChat
   claimedRestore?: (tabId: string, id: string) => void
+  getDrafts?: () => NativeDrafts | undefined
   forgetDeliverySessions?: () => void
 }
 

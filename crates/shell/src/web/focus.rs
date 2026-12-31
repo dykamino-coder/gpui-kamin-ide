@@ -78,6 +78,11 @@ pub(crate) fn blur_all() {
     }
 }
 
+/// No page has the keyboard.
+pub(crate) fn nobody() -> bool {
+    FOCUSED.lock().is_ok_and(|f| f.owner.is_none())
+}
+
 /// Клик мимо всех веб-вью: забрать у страницы фокус клавиатуры, иначе каретка
 /// в ней продолжает мигать и ловить ввод, когда пользователь ушёл в наш UI.
 pub(crate) fn blur_if_outside(x: f32, y: f32) {

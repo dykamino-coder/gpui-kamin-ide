@@ -88,7 +88,7 @@ impl RootView {
                     }
                     self.sync_editor_owner(cx);
                     self.switching_to = None;
-                    self.chat_stays_away();
+                    self.chat_before_again();
                     self.cover_target = None;
                     self.pending_view_resolve = false;
                 }

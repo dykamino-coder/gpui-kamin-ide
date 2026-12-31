@@ -31,13 +31,13 @@ fn chosen_first_even_at_the_end_then_refill_one_at_a_time() {
     zen.start_pages(now);
     assert!(!zen.waits_to_start(&view));
     assert!(zen.waits_to_start(&chat_view_of("a")));
-    zen.there.insert(view.clone());
+    zen.there.insert(view.clone(), (1, 1));
     zen.late.get_mut(&view).unwrap().veil(now, true, true);
     zen.start_pages(now);
     assert!(!zen.waits_to_start(&chat_view_of("a")));
     assert!(!zen.waits_to_start(&chat_view_of("c")));
     assert!(zen.waits_to_start(&chat_view_of("d")));
-    zen.there.insert(chat_view_of("b"));
+    zen.there.insert(chat_view_of("b"), (1, 1));
     zen.start_pages(now + FADE);
     assert!(!zen.waits_to_start(&chat_view_of("d")));
     assert!(zen.waits_to_start(&chat_view_of("e")));
@@ -76,7 +76,7 @@ fn an_offscreen_start_counts_until_it_answers() {
     zen.seen.pop();
     zen.start_pages(now);
     assert!(zen.waits_to_start(&chat_view_of("c")));
-    zen.there.insert(chat_view_of("f"));
+    zen.there.insert(chat_view_of("f"), (1, 1));
     zen.start_pages(now);
     assert!(!zen.waits_to_start(&chat_view_of("c")));
     assert!(zen.waits_to_start(&chat_view_of("d")));
@@ -117,12 +117,12 @@ fn scroll_with_45_chats_cannot_bypass_the_three_start_limit() {
     zen.typing = crate::host::webview_documents::chat_of(picked).map(str::to_string);
     zen.start_pages(now);
     assert!(zen.waits_to_start(picked));
-    zen.there.insert(top[0].clone());
+    zen.there.insert(top[0].clone(), (1, 1));
     zen.start_pages(now);
     assert!(!zen.waits_to_start(picked));
     assert!(zen.waits_to_start(&next[0]));
-    zen.there.extend(top);
-    zen.there.insert(picked.clone());
+    zen.there.extend(top.into_iter().map(|v| (v, (1, 1))));
+    zen.there.insert(picked.clone(), (1, 1));
     zen.start_pages(now);
     assert_eq!(next.iter().filter(|v| !zen.waits_to_start(v)).count(), 4);
 }
@@ -132,7 +132,8 @@ fn returning_to_a_suspended_view_needs_a_fresh_start() {
     let mut zen = Zen::default();
     let now = Instant::now();
     zen.scroll_pages(at(1552.0));
-    zen.there.extend(zen.seen.clone());
+    zen.there
+        .extend(zen.seen.clone().into_iter().map(|v| (v, (1, 1))));
     let warm = zen.seen[7].clone();
     zen.queue_visible(now, |v| {
         if v == warm {
@@ -143,7 +144,7 @@ fn returning_to_a_suspended_view_needs_a_fresh_start() {
     });
     zen.start_pages(now);
     assert_eq!(zen.there.len(), 1);
-    assert!(zen.there.contains(&warm));
+    assert!(zen.there.contains_key(&warm));
     assert_eq!(
         zen.seen.iter().filter(|id| !zen.waits_to_start(id)).count(),
         4

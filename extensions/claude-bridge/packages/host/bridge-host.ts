@@ -168,7 +168,7 @@ export class BridgeHost extends PageHost {
       return [...tabs.getDistinctCwds(), ...(cwd ? [cwd] : [])]
     }
     const shared = {
-      configStore, getTabManager, getUserCwd, getMainWindow: () => window,
+      configStore, getTabManager, getUserCwd, getMainWindow: () => window, getDrafts: () => this.drafts,
       forgetDeliverySessions: () => this.forgetDeliverySessions(),
       claimedRestore: (tabId: string, id: string) => {
         if (this.submissions?.keptDraft(tabId, id))

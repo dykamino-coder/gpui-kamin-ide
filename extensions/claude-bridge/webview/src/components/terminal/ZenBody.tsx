@@ -1,9 +1,10 @@
 //! Заголовок остаётся снаружи. Лента и поле сохраняют дерево, размеры и прокрутку.
 import type { ComponentChildren } from 'preact'
-import { useLayoutEffect, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { tabs } from '../../signals/tabs'
 import { onePage, pendingAttachments } from '../../signals/ui'
 import { ConsoleHistory } from './ConsoleHistory'
+import { useKeysOfLine } from './console-keys'
 import { useConsoleSession } from './console-session'
 import { noteConsolesMissed } from '../../signals/terminal-cold'
 import { useBridge } from '../../hooks/useBridge'
@@ -41,19 +42,27 @@ function CanvasBody({ tabId, feed, children }: Body) {
   // only the feed changes. Keep the same textarea, focus and IME composition.
   const track = (e: Event) => {
     const field = e.target
-    if (field instanceof HTMLTextAreaElement)
-      keep(field === document.activeElement || !!field.value)
+    if (!(field instanceof HTMLTextAreaElement)) return
+    const at = field === document.activeElement
+    // The page itself puts the caret into an empty field: nobody writes there yet.
+    keep(was => !!field.value || e.type === 'pointerdown' || (e.type === 'focusin' ? was : at && (was || e.type === 'input')))
   }
   const full = showConsole && live && ready && !log && !editing && !pendingAttachments.value.length
+  const body = useRef<HTMLDivElement>(null)
+  // Whoever turns to the console with nothing written means its line.
+  useLayoutEffect(() => {
+    if (showConsole) keep(!!body.current?.querySelector<HTMLTextAreaElement>('#prompt-input')?.value)
+  }, [showConsole])
+  useKeysOfLine(body, showConsole && live, full, log)
   return (
-    <div class={styles.body}>
+    <div ref={body} class={styles.body}>
       <div class={styles.feed} style={full ? 'position:static' : undefined}>
         <div class={styles.feed} inert={showConsole} style={showConsole ? 'visibility:hidden' : undefined}>{feed}</div>
         {showConsole && (live
           ? <Console key={tabId} tabId={tabId} onReady={setReady} />
           : <ConsoleHistory key={tabId} tabId={tabId} reason={reason} />)}
       </div>
-      <div style="display:contents" inert={full} onFocusIn={track} onFocusOut={track} onInputCapture={track}>
+      <div style="display:contents" inert={full} onFocusIn={track} onFocusOut={track} onInputCapture={track} onPointerDownCapture={track}>
         {children}
       </div>
     </div>

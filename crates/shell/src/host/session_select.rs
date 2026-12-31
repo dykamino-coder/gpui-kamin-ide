@@ -5,12 +5,10 @@
 //! always ends on the latest choice.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use serde_json::json;
 
 use crate::host_link::ShellEvent;
-use crate::web::held;
 
 #[derive(Debug, Default)]
 struct Queue {
@@ -84,38 +82,6 @@ fn send_all() {
             let _ = tx.try_send(ShellEvent::SessionSelectSettled(generation, answer));
         }
     }
-}
-
-/// The page may load its chat for long. After this it is not going to answer,
-/// and what is typed goes to it as it is.
-const PATIENCE: Duration = Duration::from_secs(180);
-
-/// Ask the Bridge until its page shows the chosen chat, then let in what was
-/// typed for it. It has to come after the answer to `setActive`: then every
-/// earlier choice has passed the Bridge and none can take the page away again.
-pub(crate) fn ask_page() {
-    let Some((choice, chat)) = held::to_ask() else {
-        return;
-    };
-    std::thread::spawn(move || {
-        let (began, mut pause) = (Instant::now(), Duration::from_millis(100));
-        while held::awaits(choice) {
-            if super::shown::shows_session(&chat) {
-                let Some(keys) = held::release(choice) else {
-                    return;
-                };
-                let ms = began.elapsed().as_millis();
-                crate::web::startup_log(format!("[keys] {keys} let into a chat after {ms} ms"));
-                return;
-            }
-            if began.elapsed() > PATIENCE && held::awaits(choice) {
-                held::leave();
-                return;
-            }
-            std::thread::sleep(pause);
-            pause = (pause * 2).min(Duration::from_secs(1));
-        }
-    });
 }
 
 /// The active session named by the host's answer to `setActive`.

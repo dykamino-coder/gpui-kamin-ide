@@ -59,6 +59,11 @@ pub(super) fn place(value: &Value) -> Option<&'static str> {
         crate::web::page_head::foot::set(view, high);
         return Some("ok");
     }
+    if let Some(number) = value["__kaminTakes"].as_u64() {
+        let document = value["document"].as_u64()?;
+        crate::web::held::answered(view, document, number, value["line"] == true);
+        return Some("ok");
+    }
     let event = if let Some(down) = value["__kaminWheel"].as_f64() {
         ZenEvent::Wheel(down.clamp(-2000.0, 2000.0) as f32)
     } else if value["__kaminShowConsoles"] == true && view.starts_with("claudeBridgeChat.") {
@@ -67,7 +72,8 @@ pub(super) fn place(value: &Value) -> Option<&'static str> {
         if !super::webview_state::accepts_document(view, value["document"].as_u64()?) {
             return Some("cancelled");
         }
-        ZenEvent::Stands(view.to_owned())
+        crate::web::held::nudge(view);
+        ZenEvent::Stands(view.to_owned(), value["document"].as_u64()?)
     } else {
         return None;
     };

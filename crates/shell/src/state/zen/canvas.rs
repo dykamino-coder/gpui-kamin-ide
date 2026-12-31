@@ -32,6 +32,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.zen_goes_on(window, cx);
+        self.zen.forget_dead_pages();
         let [_, _, w, h] = self.zen_area();
         let open = self.zen_open();
         let ids = open.iter().map(|session| session.id.clone()).collect();

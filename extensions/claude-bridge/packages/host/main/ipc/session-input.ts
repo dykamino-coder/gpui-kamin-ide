@@ -1,10 +1,12 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { PermissionDecision } from '../../shared/types'
+import { TypedText } from '../typed-text'
 import type { SessionsIpcContext } from './sessions'
 
 /** What a person sends into a chat: text, keys, a stop, and the answers to its cards. */
-export function registerSessionInputIpc(ctx: Pick<SessionsIpcContext, 'getTabManager' | 'claimedRestore'>): void {
+export function registerSessionInputIpc(ctx: Pick<SessionsIpcContext, 'getTabManager' | 'claimedRestore' | 'getDrafts'>): void {
   const tm = ctx.getTabManager
+  const typed = new TypedText(() => ctx.getDrafts?.())
   // ─── PTY / Terminal (per-tab) ──────────────────────
   ipcMain.on('session:interrupt', (_event: IpcMainEvent, tabId: string) => {
     tm()?.acts.interruptSession(tabId)
@@ -19,7 +21,9 @@ export function registerSessionInputIpc(ctx: Pick<SessionsIpcContext, 'getTabMan
   })
 
   ipcMain.on('pty-input', (_event: IpcMainEvent, tabId: string, data: string) => {
-    tm()?.acts.sendInput(tabId, data)
+    const tabs = tm()
+    // The connection may go before the page hears of it.
+    if (tabs && !tabs.acts.sendInput(tabId, data)) typed.notSent(tabId, data, () => !!tabs.getConnection(tabId))
   })
 
   ipcMain.on(
