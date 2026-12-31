@@ -52,6 +52,10 @@ impl RootView {
                 let starts = self.sessions.is_none();
                 if self.sessions.as_ref() != Some(&snap) {
                     self.sessions = Some(snap);
+                    if starts {
+                        // The mode stands from the beginning, nobody has switched it.
+                        self.zen.switch = Default::default();
+                    }
                     if starts && !self.zen_shown() {
                         self.keys_wait_for_active();
                     }

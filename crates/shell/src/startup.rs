@@ -3,9 +3,11 @@
 use crate::{actions, assets, theme_sync};
 
 mod ahead;
+mod events;
 mod gpu;
 pub(crate) mod waiting;
 pub use ahead::begin as begin_ahead;
+pub use events::{before_the_first_frame, before_the_window, take};
 pub use gpu::run;
 #[cfg(windows)]
 pub use gpu::window_adapter_luid;
@@ -40,6 +42,7 @@ fn instrumentation() -> gpui::InstrumentationConfig {
 #[allow(clippy::print_stdout, reason = "startup reports loaded icon fonts")]
 pub fn configure(cx: &mut gpui::App) {
     crate::interface_size::start();
+    crate::ui::icon::prepare_mark(cx);
     crate::shutdown::tell_what_was_not_saved();
     // Prefer ClearType. GPUI checks whether each target can blend LCD coverage.
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Subpixel);
@@ -122,6 +125,11 @@ pub fn configure(cx: &mut gpui::App) {
         };
         theme_sync::apply(kind, cx);
     }
+}
+
+/// Only the application owns the listener. Closing a test window must not
+/// retire the listener for other windows in the same process.
+pub fn on_exit(cx: &mut gpui::App) {
     // Закрытие главного окна закрывает и тосты: иначе цикл gpui ждал их.
     cx.on_window_closed(|cx, _| {
         if !cx

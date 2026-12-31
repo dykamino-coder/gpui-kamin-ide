@@ -40,52 +40,57 @@ impl RootView {
                 style_open: self.style_window,
                 tx: self.tx.clone(),
             },
-            match &self
-                .visible_list()
-                // Ноль открытых чипов → `SessionTabs` возвращает `null`
-                // целиком: ни стрипа, ни «+», ни спейсера
-                .filter(|snap| snap.sessions.iter().any(|s| s.open || s.pinned))
-            {
-                Some(snap) => Some({
-                    // What the slot had in the last frame, less its margins,
-                    // "+" and the place that moves the window.
-                    let slot_w = crate::probe::registry::bounds_of("tabs-slot")
-                        .map(|[_, _, w, _]| w - 16.0 - 38.0 - 24.0)
-                        .unwrap_or(viewport_w - 780.0);
-                    let tabs_w = if room.full() { slot_w } else { 0.0 };
-                    let tx = self.tx.clone();
-                    session_tabs(
-                        snap,
-                        &self.chip_order,
-                        self.chip_drag
-                            .as_ref()
-                            .filter(|d| d.started)
-                            .and_then(|d| d.over.as_deref()),
-                        // .dndDragging: перетаскиваемый чип гасится до .4
-                        self.chip_drag
-                            .as_ref()
-                            .filter(|d| d.started)
-                            .map(|d| d.src.as_str()),
-                        self.switching_to.as_deref(),
-                        tabs_w,
-                        self.tabs_overflow_open.is_some(),
-                        zen,
-                        self.session_select.store.waiting,
-                        {
-                            let tx = tx.clone();
-                            move |x, y| {
-                                let _ = tx.try_send(ShellEvent::ToggleTabsOverflow(x, y));
-                            }
-                        },
-                        &tx,
-                        p,
-                        window,
-                    )
-                }),
-                None => None,
-            },
+            self.tabs_row(p, room.full(), zen, cx),
             window,
         )
         .into_any_element()
+    }
+
+    fn tabs_row(
+        &self,
+        p: &'static Palette,
+        full: bool,
+        zen: bool,
+        cx: &gpui::Context<Self>,
+    ) -> Option<AnyElement> {
+        // No tabs and no "+" when no chat is open or pinned.
+        self.visible_list()?
+            .sessions
+            .iter()
+            .find(|s| s.open || s.pinned)?;
+        // Prepaint runs after render. Keep a handle instead of copying the
+        // layouts, open files and metadata of every chat on each frame.
+        let view = cx.entity();
+        let row = move |width: f32, window: &mut Window, cx: &gpui::App| {
+            let root = view.read(cx);
+            let Some(snapshot) = root.visible_list() else {
+                return gpui::div().into_any_element();
+            };
+            let drag = root.chip_drag.as_ref().filter(|d| d.started);
+            let tx = root.tx.clone();
+            session_tabs(
+                snapshot,
+                &root.chip_order,
+                drag.and_then(|d| d.over.as_deref()),
+                drag.map(|d| d.src.as_str()),
+                root.switching_to.as_deref(),
+                width,
+                root.tabs_overflow_open.is_some(),
+                zen,
+                root.session_select.store.waiting,
+                move |x, y| {
+                    let _ = tx.try_send(ShellEvent::ToggleTabsOverflow(x, y));
+                },
+                &root.tx,
+                p,
+                window,
+            )
+        };
+        Some(crate::ui::titlebar_content::tabs_row(
+            p,
+            self.tx.clone(),
+            full,
+            row,
+        ))
     }
 }

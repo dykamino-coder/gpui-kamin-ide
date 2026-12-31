@@ -16,6 +16,8 @@ mod window;
 mod words;
 
 pub(crate) use place::device;
+#[cfg(windows)]
+pub(crate) use window::focus_main;
 
 #[cfg(not(windows))]
 mod window {
@@ -78,8 +80,6 @@ impl Stage {
 /// What the program tells the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tell {
-    /// The window of the program is open and paints its first picture.
-    Opened,
     Changed,
     Over,
 }
@@ -123,20 +123,42 @@ pub(crate) fn settled() {
     }
 }
 
-/// The window of the program is open: the waiting one stays over it until its
-/// first picture is there, and cannot call the start off any more.
-pub(crate) fn opened(window: &mut gpui::Window) {
-    let waits = WAITS.lock().unwrap_or_else(PoisonError::into_inner);
-    if waits.is_none() {
-        return;
+/// A waiting window has default bounds until we own the profile. Raising
+/// it over the new window would leave parts of the empty surface exposed.
+#[cfg(windows)]
+pub(crate) fn opens() -> Option<gpui_windows::FirstFrame> {
+    if !window::shown() {
+        return None;
     }
-    window::tell(Tell::Opened);
-    // The second one begins when the first one is on the screen.
-    window.on_next_frame(|window, _| {
-        window.on_next_frame(|_, _| over());
-        window.refresh();
-    });
-    window.refresh();
+    Some(gpui_windows::FirstFrame::defer())
+}
+
+#[cfg(windows)]
+pub(crate) fn opened(first: gpui_windows::FirstFrame, cx: &gpui::AsyncApp) {
+    cx.spawn(async move |cx| {
+        let focus = super::focus();
+        until_visible(
+            || first.reveal(focus),
+            |delay| cx.background_executor().timer(delay),
+        )
+        .await;
+        over();
+    })
+    .detach();
+}
+
+/// A timeout cannot confirm a picture. Keep the independent notice through
+/// a blocked draw or a failed reveal and retry at a lower rate.
+#[cfg(any(windows, test))]
+async fn until_visible<F: Future<Output = ()>>(
+    mut reveal: impl FnMut() -> bool,
+    wait: impl Fn(Duration) -> F,
+) {
+    let mut delay = Duration::from_millis(8);
+    while !reveal() {
+        wait(delay).await;
+        delay = (delay * 2).min(Duration::from_millis(250));
+    }
 }
 
 pub(crate) fn over() {
@@ -150,6 +172,24 @@ pub(crate) fn over() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_notice_outlasts_a_slow_draw_and_a_failed_reveal() {
+        let elapsed = std::cell::Cell::new(Duration::ZERO);
+        let mut failed_once = false;
+        smol::block_on(until_visible(
+            || {
+                elapsed.get() >= Duration::from_secs(10)
+                    && std::mem::replace(&mut failed_once, true)
+            },
+            |delay| {
+                assert!(delay <= Duration::from_millis(250));
+                elapsed.set(elapsed.get() + delay);
+                std::future::ready(())
+            },
+        ));
+        assert!(failed_once && elapsed.get() >= Duration::from_millis(10_250));
+    }
 
     #[test]
     fn closing_the_notice_only_cancels_a_wait() {

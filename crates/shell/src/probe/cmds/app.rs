@@ -59,27 +59,8 @@ pub(crate) fn handle_app(cmd: &str, req: &Value) -> Option<Value> {
     }
 }
 
-/// Поднять и сфокусировать главное окно (второй запуск без папки = юзер
-/// просто ткнул ярлык — покажем существующее окно).
 #[cfg(windows)]
-fn focus_main_window() {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
-    };
-    let hwnd = crate::overlay::main_hwnd_isize();
-    // While the program starts there is no window yet, and it comes up in front.
-    if hwnd != 0 {
-        let hwnd = windows::Win32::Foundation::HWND(hwnd as *mut _);
-        // Safety: hwnd — наше главное окно; вызовы — стандартный
-        // restore+foreground, без разыменований.
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(hwnd);
-        }
-    }
-}
+use crate::startup::waiting::focus_main as focus_main_window;
 
 #[cfg(not(windows))]
 fn focus_main_window() {}
