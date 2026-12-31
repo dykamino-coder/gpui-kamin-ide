@@ -22,7 +22,7 @@ pub fn start_pump(cx: &mut gpui::App) {
             // Кадр окна — только если его заказали (`repaint_requested`).
             // Остальные побудки (`wake_pump`) окно не перерисовывают.
             let mut repaint = super::take_repaint_request();
-            let mut frames = super::page_frame::take_pending();
+            let (mut frames, first) = super::page_frame::take_pending();
             // Вытесненные текстуры освобождаем ЗДЕСЬ, между кадрами: внутри
             // отрисовки атлас трогать нельзя.
             cx.update(super::flush_retired);
@@ -31,15 +31,15 @@ pub fn start_pump(cx: &mut gpui::App) {
             // `window.rs:1386`) — замер показывал «переиграно вью 0» при
             // полностью размеченных компонентах. `notify` помечает грязным
             // только корень, а кэшированные панели переигрываются.
-            if repaint || !frames.is_empty() {
+            if !first && (repaint || !frames.is_empty()) {
                 // Общий ритм (`frame_rhythm`): фоновый кадр — на границе слота,
                 // заказы, пришедшие за ожидание, уходят этим же кадром.
                 let wait = rhythm::delay(super::gpu_mode::software_render());
                 if !wait.is_zero() {
-                    bg.timer(wait).await;
+                    super::page_frame::pause(bg.timer(wait)).await;
                     while wake_rx.try_recv().is_ok() {}
                     repaint |= super::take_repaint_request();
-                    frames.extend(super::page_frame::take_pending());
+                    frames.extend(super::page_frame::take_pending().0);
                 }
             }
             // Page frames of an unchanged tile are shown by presenting the
@@ -79,7 +79,7 @@ pub fn start_pump(cx: &mut gpui::App) {
             // Без видеокарты половина кадра дисплея — цена, которую машина не
             // тянет: кадр окна растеризует процессор, и заказы копятся быстрее,
             // чем WARP их отрабатывает (`gpu_mode.rs`).
-            bg.timer(super::gpu_mode::repaint_interval()).await;
+            super::page_frame::after_batch(bg.timer(super::gpu_mode::repaint_interval())).await;
         }
     })
     .detach();

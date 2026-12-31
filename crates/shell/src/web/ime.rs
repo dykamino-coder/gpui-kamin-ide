@@ -110,6 +110,7 @@ pub(crate) fn commit(id: &str, text: &str) {
     if text.is_empty() {
         return compose(id, "", None);
     }
+    super::page_frame::typed(id);
     let composed = with(id, |field| std::mem::take(&mut field.marked));
     if composed.is_none_or(|len| len == 0) {
         // Text without a composition: dead keys, the emoji panel.
