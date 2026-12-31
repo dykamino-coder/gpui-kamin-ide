@@ -237,7 +237,7 @@ describe('only the shown tab forwards its live transcript', () => {
     expect(muteB).toHaveBeenLastCalledWith(false)
   })
 
-  it('replays exactly the native switch missed in Zen, without stamping the following switch', () => {
+  it('replays a missed click in Zen and carries its number, never its session, to the next switch', () => {
     const send = vi.fn()
     const tabs = new TabManager({ isDestroyed: () => false, webContents: { send } } as never)
     const [a, b, c] = ['a', 'b', 'c'].map(() => tabs.createTab(config))
@@ -249,7 +249,15 @@ describe('only the shown tab forwards its live transcript', () => {
     catchUp({ getTabManager: () => tabs, catchUpSink: () => replay }, [], resyncParts(null))
     expect(replay).toHaveBeenCalledWith(...live)
     tabs.switchTab(a)
-    expect(tabs.activeSwitch()).not.toHaveProperty('receipt')
+    expect(tabs.activeSwitch().receipt).toEqual({ choice: 5 })
+    // A deferred activation was superseded before the tab could be paired.
+    tabs.selecting(undefined, 6, () => tabs.createTab(config))
+    const fresh = tabs.getActiveTabId()!
+    expect(tabs.activeSwitch()).toMatchObject({ tabId: fresh, receipt: { choice: 6 } })
+    tabs.closeTab(fresh, 'native')
+    expect(tabs.activeSwitch()).toMatchObject({ tabId: null, receipt: { choice: 6 } })
+    tabs.switchTab(c)
+    expect(tabs.activeSwitch().receipt).toEqual({ choice: 6 })
   })
 
   it('repeats the last switch with its own sequence number without switching', () => {

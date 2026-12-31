@@ -67,6 +67,28 @@ it("keeps the shell choice on the activation alone, including a retry", () => {
   off.dispose()
 })
 
+it("orders creation, deletion, closing and reopening after the last click, even with no recipient", () => {
+  const a = sessions.newSession()
+  const b = sessions.newSession()
+  const heard = vi.fn()
+  const off = sessions.onActiveSessionChange(heard)
+  try {
+    sessions.setActiveSession(a.id, "active-only", "again", 30)
+    const c = sessions.newNoFolderSession()
+    expect(heard).toHaveBeenLastCalledWith(expect.objectContaining({ id: c.id, shellThrough: 30 }))
+    sessions.deleteSession(c.id)
+    expect(heard).toHaveBeenLastCalledWith(expect.objectContaining({ id: sessions.getActiveSession()!.id, shellThrough: 30 }))
+    sessions.closeUnpinned()
+    sessions.setActiveSession(b.id, "active-only", "again", 31)
+    expect(heard).toHaveBeenLastCalledWith(null)
+    sessions.setActiveSession(a.id)
+    expect(heard).toHaveBeenLastCalledWith(expect.objectContaining({ id: a.id, shellThrough: 31 }))
+    expect(sessions.getActiveSession()).not.toHaveProperty("shellThrough")
+  } finally {
+    off.dispose()
+  }
+})
+
 it("a late choice or retry cannot reopen a closed chat or advance the decision", () => {
   const b = sessions.newSession()
   const a = sessions.newSession()

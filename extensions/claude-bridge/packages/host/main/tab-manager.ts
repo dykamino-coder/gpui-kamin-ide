@@ -260,7 +260,7 @@ export class TabManager {
     return this.open.snapshot()
   }
 
-  selecting(session: string, choice: number, show: () => void): void {
+  selecting(session: string | undefined, choice: number, show: () => void): void {
     this.open.selecting({ session, choice }, show)
   }
 

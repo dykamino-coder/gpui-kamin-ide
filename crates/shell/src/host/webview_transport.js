@@ -272,7 +272,7 @@
     delivered=e.sequence;
     if(V==='claudeBridgeChat'&&e.msg&&e.msg.channel==='tab:switched'){
       var args=e.msg.args;
-      selected=args&&args[3]?args:null;
+      selected=args&&args[3]&&args[3].session?args:null;
     }
     window.dispatchEvent(new MessageEvent('message',{data:e.msg}));ack(e,true);
   }

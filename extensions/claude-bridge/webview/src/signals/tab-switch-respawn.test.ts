@@ -68,6 +68,22 @@ it('accepts the choice made in Zen over a preview, but never over a still newer 
   expect(applyTabSwitch('d', 46, 2, { choice: 8 })).toBe(true)
 })
 
+it('settles a hidden preview on creation, without letting that replay outrank another click', async () => {
+  const { activeTabId, applyTabSwitch, previewChat, tabs, pendingPick } = await import('./tabs')
+  tabs.value = ['a', 'b', 'c', 'd'].map(id => ({ id, chatKey: id }) as never)
+  applyTabSwitch('a', 1, 2, { choice: 30 })
+  previewChat('b', 'native-b', 31)
+  expect(applyTabSwitch('c', 3, 2, { choice: 31 })).toBe(true)
+  expect(activeTabId.peek()).toBe('c')
+  expect(pendingPick.peek()).toBeNull()
+  expect(applyTabSwitch('b', 2, 2, { choice: 31 })).toBe(false)
+  previewChat('d', 'native-d', 32)
+  expect(applyTabSwitch('c', 3, 2, { choice: 31 })).toBe(false)
+  expect(activeTabId.peek()).toBe('d')
+  expect(applyTabSwitch(null, 5, 2, { choice: 32 })).toBe(true)
+  expect(activeTabId.peek()).toBeNull()
+})
+
 it('a refused cold pick restores the confirmed chat even if a warm preview preceded it', async () => {
   const { activeTabId, applyTabSwitch, previewChat, tabs, pendingPick } = await import('./tabs')
   tabs.value = ['a', 'b'].map(id => ({ id, chatKey: id }) as never)

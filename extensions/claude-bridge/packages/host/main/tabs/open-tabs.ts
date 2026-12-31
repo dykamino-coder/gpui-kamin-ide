@@ -5,7 +5,9 @@ import type { TabInfo } from '../../shared/types'
 import { hostOrder } from '../host-generation'
 import { tabInfo, type Tab } from './tab'
 
-type Selection = { session: string; choice: number }
+// seq orders decisions. choice is the last shell click they have processed.
+// Only the direct answer can acknowledge a painted native session.
+type Selection = { session?: string; choice: number }
 
 export class OpenTabs {
   nativeSessions?: ReadonlyMap<string, string>
@@ -103,8 +105,10 @@ export class OpenTabs {
 
   tellSwitched(tabId: string | null, request?: string): void {
     const seq = this.last.seq + 1
-    this.last = { tabId, seq, ...(this.selection && { receipt: this.selection }) }
-    const receipt = request ? { request } : this.selection
+    const through = this.last.receipt?.choice
+    const settled = this.selection ?? (through ? { choice: through } : undefined)
+    this.last = { tabId, seq, ...(settled && { receipt: settled }) }
+    const receipt = request ? { request } : settled
     emitPageEvent(this.window.webContents, 'tab:switched', tabId, seq, this.generation, ...(receipt ? [receipt] as const : []))
     this.announce()
   }

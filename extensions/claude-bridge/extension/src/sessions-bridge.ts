@@ -308,8 +308,9 @@ export class SessionsBridge {
   private onActive(s: KaminSession | undefined, userOpened = false): void {
     if (!s) return
     const show = () => {
-      const choice = (s as KaminSession & { shellChoice?: number }).shellChoice
-      if (choice && userOpened) this.host.getTabManager().selecting(s.id, choice, () => this.show(s, true))
+      const { shellChoice, shellThrough } = s as KaminSession & { shellChoice?: number; shellThrough?: number }
+      const choice = shellChoice ?? shellThrough
+      if (choice && userOpened) this.host.getTabManager().selecting(shellChoice ? s.id : undefined, choice, () => this.show(s, true))
       else this.show(s, userOpened)
     }
     if (!this.adoption.deferSelection(show)) show()

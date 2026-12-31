@@ -6,6 +6,9 @@ import { appendSession, nextOpen, projectFor } from "./session-records.js"
 import { ordered } from "./strip-action.js"
 
 let store: JsonStore<Persisted>
+// Through which shell click the current decision is ordered, even when
+// closing the last session left no session to carry the answer.
+let shellThrough: number | undefined
 const state = (): Persisted => store.get()
 export const strip = ordered(() => store)
 export const sessionsAvailable = (): boolean => store.available
@@ -17,6 +20,7 @@ const activeListeners = new Set<(session: KaminSession | null) => void>()
 export function initSessions(dataDir: string, bc: (channel: string, payload: unknown) => void): void {
   const source = loadSessions(dataDir)
   store = source
+  shellThrough = undefined
   broadcast = bc
   const start = (late: boolean) => {
     if (source !== store) return
@@ -66,7 +70,10 @@ function publish(activeChanged: boolean, choice?: number): void {
   if (activeChanged) {
     const active = getActiveSession()
     // Only the activation carries the shell click. Never persist it in a session.
-    const event = active && choice ? { ...active, shellChoice: choice } : active
+    if (choice) shellThrough = choice
+    const event = active && shellThrough
+      ? { ...active, ...(choice ? { shellChoice: choice } : { shellThrough }) }
+      : active
     for (const fn of activeListeners) fn(event)
   }
 }
