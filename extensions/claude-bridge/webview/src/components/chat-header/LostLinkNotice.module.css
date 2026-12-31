@@ -1,0 +1,5 @@
+.lost { flex-wrap: nowrap; border-color: var(--accent-yellow); }
+.lost > i { flex: none; color: var(--accent-yellow); }
+.lost strong { color: var(--text-primary); font-weight: 600; }
+/* Over the console: its size, and with it the screen of the CLI, stays. */
+.lost[data-place='console'] { position: absolute; inset: auto 14px 10px; z-index: 3; width: fit-content; max-width: none; margin: 0 auto; background: var(--bg-pop); }

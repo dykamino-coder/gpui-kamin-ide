@@ -1,6 +1,7 @@
 import { webSocketPort, type SessionSocket, type SocketListener } from '@kamin/bridge-client'
 import { readFrames, encodeFrame } from './socket-frame.js'
 import {
+  Liveness,
   ReconnectSchedule,
   SOCKET_OPEN_TIMEOUT_MS,
   readWireAnswer,
@@ -24,6 +25,9 @@ export interface BridgeSocketOptions extends ReplayOptions {
   url: string
   createSocket?: (url: string) => BridgeSocketLike
   onState?: (state: ConnectionState) => void
+  /** The open connection carries nothing now (true), or does again (false). Any
+   *  new state ends the silence too. A host of an older version cannot be asked. */
+  onSilent?: (silent: boolean) => void
   /** Keeps the host's logical file view across reloads of this document. */
   fileViewIdentity?: { get(): string | undefined; set(id: string): void }
   /** The host and this page do not speak one workspace wire: the socket is
@@ -31,7 +35,11 @@ export interface BridgeSocketOptions extends ReplayOptions {
   onWireRefused?: (refusal: WireRefusal) => void
 }
 export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 'onDisconnect'>> & {
+  /** Opens a connection. An open one that is silent is replaced, unless it is
+   *  heard again in a moment: the caller knows that the host can be reached. */
   connect(): void
+  /** Asks now whether the host still answers. */
+  check(): void
   dispose(): void
   /** Explicit sign-out discards this account's pending sends. */
   clearSubmissions(): void
@@ -42,6 +50,9 @@ export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 
    *  `bridge:reconnected` and reconcile what changed while it was away. */
   resume(): void
 }
+
+/** The host answers a new request: the open connection gets this long to be heard. */
+const REPLACE_AFTER_MS = 1_000
 
 /** Cookie-authenticated same-origin socket. Only opted-in identified submissions can be replayed. */
 export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket {
@@ -55,6 +66,8 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   const factory = webSocketPort(address => options.createSocket?.(address) ?? new WebSocket(address))
   let socket: SessionSocket | undefined
   const retry = new ReconnectSchedule()
+  const liveness = new Liveness()
+  let silent = false
   let deadline: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let suspended = false
@@ -75,6 +88,8 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   function clearDeadline(): void { clearTimeout(deadline); deadline = undefined }
   function release() {
     outbox?.stop()
+    liveness.stop()
+    silent = false
     const current = socket
     socket = undefined
     // A closing WebSocket may outlive the page and retain unfinished replies.
@@ -99,7 +114,20 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     if (stopped || suspended || socket) return
     if (retry.schedule(connect)) options.onState?.('offline')
   }
+  function watchSilence(): void {
+    liveness.start({
+      socket: () => socket ?? null,
+      ping() { try { post({ kind: 'send', channel: 'workspace:ping', args: [] }) } catch { /* the close path owns the failure */ } },
+      silent(now) { silent = now; options.onSilent?.(now) },
+      dead: () => socket?.terminate?.(),
+    })
+  }
+  /** What the network still holds of the old connection may take it long to send. */
+  function replace(quiet: SessionSocket): void {
+    setTimeout(() => { if (silent && socket === quiet) quiet.terminate?.() }, REPLACE_AFTER_MS)
+  }
   function connect(): void {
+    if (socket && silent) return replace(socket)
     if (stopped || suspended || socket) return
     retry.cancel()
     options.onState?.('connecting')
@@ -158,10 +186,12 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
         if (!wire.ok) return refuse(wire.refusal)
         admit((frame as { owner?: unknown }).owner)
         if (!active()) return
+        if ((frame as { pings?: unknown }).pings === true) watchSilence()
       } else if (f.kind === 'event' && f.channel === 'workspace:wire-refused') {
         const refusal = readWireRefusal(f.args?.[0])
         if (refusal) return refuse(refusal)
       }
+      if (f.kind === 'event' && f.channel === 'workspace:pong') return liveness.pong()
       if (f.kind === 'event' && f.channel === 'workspace:files-state' && typeof f.args?.[0]?.id === 'string') {
         options.fileViewIdentity?.set(f.args[0].id)
       }
@@ -180,6 +210,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
         if (!active()) return
         outbox?.progress()
         accept(raw.toString())
+        if (active()) liveness.heard()
       },
       unreadable() { if (active()) invalid() },
       alive() { /* the WHATWG socket reports no pings */ },
@@ -203,10 +234,12 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     socket.send(encoded.text)
     if (encoded.request?.kind === 'send') waiting.sent(encoded.request.channel, encoded.request.args)
     announced = encoded.announced
+    liveness.sent()
   }
 
   const api: BridgeSocket = {
     connect,
+    check: () => liveness.ask(),
     clearSubmissions: () => outbox?.clear(),
     postMessage(frame) {
       const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null

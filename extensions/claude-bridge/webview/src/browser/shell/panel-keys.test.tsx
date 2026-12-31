@@ -48,8 +48,9 @@ beforeEach(() => {
   host.sent.length = 0
   bridge.sendInput.mockClear()
 })
-afterEach(() => {
-  act(() => render(null, root))
+afterEach(async () => {
+  for (const { answer } of host.sent) answer(shellState.value)
+  await act(async () => render(null, root))
   root.remove()
   HTMLElement.prototype.focus = focus
   panelKeys.value = null

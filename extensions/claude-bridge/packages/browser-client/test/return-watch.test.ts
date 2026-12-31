@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
 import { createBridgeClient } from '../src/index'
-import { fakeHost, options } from './fake-host'
+import { WIRE } from '@kamin/bridge-client/protocol'
+import { event, fakeHost, options } from './fake-host'
 
 // A page that is looked at comes back seconds after its host, however long the
 // host was away; a page that nobody sees asks nothing.
@@ -15,7 +16,7 @@ const win = globalThis as unknown as EventTarget & { document?: unknown }
 const events = new EventTarget()
 
 beforeEach(async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
   page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
   Object.assign(globalThis, {
     document: page,
@@ -69,6 +70,52 @@ test('a visible page is back within seconds after a minute without the host', as
   const then = asked
   await pass(30_000)
   assert.equal(asked, then)
+})
+
+/** The host of this version; the network then carries nothing, and nothing closes. */
+function silence() {
+  host.sockets[0].push({ kind: 'event', channel: 'workspace:wire', args: [WIRE.workspace], pings: true })
+  host.sockets[0].push(event('workspace:pong'))
+}
+
+test('a connection that does not answer is replaced once the host answers a request', async () => {
+  silence()
+  up = false
+  await pass(20_000)
+  assert.equal(host.sockets.length, 1, 'the open connection may still come back')
+  assert.ok(asked > 0)
+  up = true
+  await pass(5_000)
+  assert.equal(host.sockets.length, 2)
+  assert.equal(client.connectionState, 'connected')
+})
+
+test('a connection that is heard again stays', async () => {
+  silence()
+  up = false
+  await pass(12_000)
+  up = true
+  host.sockets[0].push(event('workspace:pong'))
+  const then = asked
+  await pass(3_000)
+  assert.equal(host.sockets.length, 1)
+  assert.ok(asked <= then + 1)
+})
+
+test('a lost network is asked about at once', async () => {
+  silence()
+  await pass(1_000)
+  const pings = () => host.sockets[0].sent.filter(frame => frame.channel === 'workspace:ping').length
+  const before = pings()
+  events.dispatchEvent(new Event('offline'))
+  assert.equal(pings(), before + 1)
+})
+
+test('a host of an older version is never asked', async () => {
+  host.sockets[0].push({ kind: 'event', channel: 'workspace:wire', args: [WIRE.workspace] })
+  await pass(60_000)
+  assert.deepEqual(host.sockets[0].sent.filter(frame => frame.channel === 'workspace:ping'), [])
+  assert.equal(host.sockets.length, 1)
 })
 
 test('a hidden page asks nothing and is back at once when it is shown', async () => {

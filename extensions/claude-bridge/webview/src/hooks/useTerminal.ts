@@ -10,8 +10,8 @@ import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { consoleClipboard } from '../lib/clipboard'
 import { rememberWriter } from '../lib/chat-focus'
-import { keepConsoleKeys } from '../components/terminal/ConsoleKeys'
 import { askHost } from '../lib/page-shown'
+import { sendKeys } from '../lib/console-input'
 import { useBridge } from './useBridge'
 import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
 import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/terminal-cold'
@@ -139,7 +139,7 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     // Forward terminal input to server. The terminal also answers the CLI by itself.
     terminal.onData((data: string) => {
       if ((zen || logOnly) && (document.hidden || activeTabId.peek() !== tabId || (logOnly && data !== '\x03'))) return
-      askHost(() => bridge.sendInput(tabId, data))
+      sendKeys(bridge, tabId, data)
     })
 
     // Forward terminal resize to server
@@ -192,7 +192,6 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     }
 
     return () => {
-      if (activeTabId.peek() === tabId) keepConsoleKeys(container)
       snapshotDirty.dispose()
       snapshot?.detach() // close invalidates the owner before this cleanup
 

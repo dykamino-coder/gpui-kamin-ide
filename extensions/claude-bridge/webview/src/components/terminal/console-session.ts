@@ -3,17 +3,18 @@ import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../hooks/useBridge'
 import { askHost, canRead, onPageShown } from '../../lib/page-shown'
 import { waitingForSessionSlot } from '../../lib/session-admission'
-import { consoleCheck, workspaceOnline } from '../../signals/connection'
+import { consoleCheck } from '../../signals/connection'
 import { engineInfo } from '../../signals/agent'
 import { engineRefusal } from '../../signals/engine-refusal'
 import { tabHibernation } from '../../signals/ui'
 
 /** The canvas already limits Console to intersecting panels. A detached page or
- * a covered browser dock must not start an engine for a hidden chat. */
+ * a covered browser dock must not start an engine for a hidden chat. A lost
+ * connection hides nothing: the console asks again when it is back. */
 export function useConsoleShown(visible: boolean): boolean {
   const [shown, set] = useState(canRead)
   useLayoutEffect(() => onPageShown(() => set(true), () => set(false)), [])
-  return visible && shown && workspaceOnline.value
+  return visible && shown
 }
 
 /** Opening a console is an explicit request for a process, never a prompt.

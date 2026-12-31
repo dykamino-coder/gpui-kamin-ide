@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'preact/hooks'
 import { cliLinks } from '../../signals/cli-link'
 import { tabs } from '../../signals/tabs'
+import { lostLink } from '../../signals/lost-link'
 import styles from './LoopWarning.module.css'
 
 /** The Claude CLI does not answer Bridge: one state for as long as it lasts.
  *  What becomes of a message is what its queue does (cli-submissions.ts). */
 export function CliLinkNotice({ tabId }: { tabId: string }) {
-  const connected = tabs.value.find((t) => t.id === tabId)?.status === 'connected'
+  const connected = !lostLink.value && tabs.value.find((t) => t.id === tabId)?.status === 'connected'
   const link = connected ? cliLinks.value.get(tabId) : undefined
   const [, tick] = useState(0)
   const since = link?.since

@@ -1,6 +1,7 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { PermissionDecision } from '../../shared/types'
-import { TypedText, written, type ConsoleKeys } from '../typed-text'
+import { written } from '@kamin/bridge-contracts/typed-keys'
+import { TypedText, type ConsoleKeys } from '../typed-text'
 import type { SessionsIpcContext } from './sessions'
 
 /** What a person sends into a chat: text, keys, a stop, and the answers to its cards. */

@@ -6,6 +6,7 @@ import {
   BridgeSession,
   HEARTBEAT_DEAD_MS,
   HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_QUIET_MS,
   INVALID_TOKEN_NOTICE,
   type SubmissionUpdate,
   webSocketPort,
@@ -153,7 +154,7 @@ it('a busy stream is not probed; protocol pings serve a server that does not ans
     net.latest().frame({ type: 'session:activity' })
   }
   expect(net.latest().pings).toBe(0)
-  await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS)
+  await vi.advanceTimersByTimeAsync(HEARTBEAT_QUIET_MS)
   expect(net.latest().pings).toBe(1)
   const socket = net.latest()
   socket.pong()

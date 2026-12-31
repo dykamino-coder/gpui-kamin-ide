@@ -6,6 +6,7 @@ import { SubmissionBadge } from './SubmissionBadge'
 import { UserEntry } from './UserEntry'
 import { activeTabId } from '../../signals/tabs'
 import { receiveSubmission, submissions } from '../../signals/submissions'
+import { tabActivity } from '../../signals/ui'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 const action = vi.hoisted(() => vi.fn())
@@ -214,7 +215,8 @@ it('takes a place under the bubble only while the person can do something about 
   receiveSubmission('tab', { id: 'way', text: 'question', state: 'queued', actions: ['cancel'] })
   act(() => render(<SubmissionBadge entry={{ submissionId: 'way' } as JsonlEntryData} />, root))
   const passing = () => /passing/.test(root.querySelector('.submission-status')!.className)
-  expect(passing()).toBe(false)
+  // A free agent takes it at once: queued so far is only a step of the way.
+  expect(passing()).toBe(true)
   act(() => receiveSubmission('tab', { id: 'way', state: 'sending', warning: 'Waiting for the prompt.', actions: ['cancel'] }))
   expect(passing()).toBe(true)
   expect(root.textContent).toContain('Waiting for the prompt.')
@@ -222,4 +224,31 @@ it('takes a place under the bubble only while the person can do something about 
   expect(passing()).toBe(false)
   act(() => receiveSubmission('tab', { id: 'way', state: 'uncertain', actions: ['dismiss'] }))
   expect(passing()).toBe(false)
+})
+it('gives a queued message its place once it really waits', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  try {
+    const passing = () => /passing/.test(root.querySelector('.submission-status')!.className)
+    const show = (id: string) => {
+      act(() => render(null, root))
+      act(() => render(<SubmissionBadge entry={{ submissionId: id } as JsonlEntryData} />, root))
+    }
+    activeTabId.value = 'tab'
+    receiveSubmission('tab', { id: 'free', text: 'question', state: 'queued', actions: ['cancel'] })
+    show('free')
+    expect(passing()).toBe(true)
+    act(() => { vi.advanceTimersByTime(400) })
+    expect(passing()).toBe(false)
+    // Scrolled away and back: it waits as before.
+    show('free')
+    expect(passing()).toBe(false)
+    // Behind a running turn it is known to wait from the start.
+    tabActivity.value = new Map([['tab', { rawTitle: '', isWorking: true }]])
+    receiveSubmission('tab', { id: 'behind', text: 'next', state: 'queued', actions: ['cancel', 'push'] })
+    show('behind')
+    expect(passing()).toBe(false)
+  } finally {
+    tabActivity.value = new Map()
+    vi.useRealTimers()
+  }
 })

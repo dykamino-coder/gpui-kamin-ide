@@ -15,7 +15,7 @@ import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { LoadingCue } from '../common/LoadingCue'
 import { ConsoleHistory } from './ConsoleHistory'
-import { takeConsoleKeys } from './ConsoleKeys'
+import { keepConsoleKeys, takeConsoleKeys } from './ConsoleKeys'
 
 interface TerminalContainerProps {
   tabId: string
@@ -39,6 +39,11 @@ export function TerminalContainer({ tabId, active, fill = false, zen = false, on
 
   const line = active && hasOutput && !logOnly && !move
 
+  // Before the terminal leaves the page: a passive effect ends too late for that.
+  useLayoutEffect(() => {
+    const console = containerRef.current
+    return () => { if (console && activeTabId.peek() === tabId) keepConsoleKeys(console) }
+  }, [tabId])
   useLayoutEffect(() => { onReady?.(hasOutput) }, [hasOutput, onReady])
   useLayoutEffect(() => { if (line) takeConsoleKeys(() => terminalRef.current?.focus()) }, [line])
   useTerminalResize({ containerRef, terminalRef, fitAddonRef, tabId })

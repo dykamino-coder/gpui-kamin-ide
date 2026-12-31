@@ -20,6 +20,7 @@ import { ToolsUsagePanel } from '../components/tool-usage/ToolsUsagePanel'
 import { PlanList } from '../components/right-panel/PlanList'
 import { TodoList } from '../components/right-panel/TodoList'
 import { TerminalPanel } from '../components/terminal/TerminalPanel'
+import { LostLinkNotice } from '../components/chat-header/LostLinkNotice'
 import { ConsoleKeys } from '../components/terminal/ConsoleKeys'
 import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
@@ -65,7 +66,7 @@ export function ToolsRoot(): JSX.Element {
     const noTabs = tabs.value.length === 0
     return (
       <Fragment>
-        <div style="display:flex;flex-direction:column;height:100%;width:100%;box-sizing:border-box;background:var(--term-bg)">
+        <div style="position:relative;display:flex;flex-direction:column;height:100%;width:100%;box-sizing:border-box;background:var(--term-bg)">
           {noTabs ? (
             initializing.value ? (
               <RestoringContent console />
@@ -78,6 +79,7 @@ export function ToolsRoot(): JSX.Element {
             <TerminalPanel visible={true} showResizeHandle={false} fill={true} />
           )}
           {!noTabs && activeTabId.value && <ConsoleKeys tabId={activeTabId.value} />}
+          {!noTabs && <LostLinkNotice place="console" />}
         </div>
         <Tooltip />
         <ConfirmModalHost />

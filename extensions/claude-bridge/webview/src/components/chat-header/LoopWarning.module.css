@@ -3,7 +3,9 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  max-width: 800px;
+  /* As wide as the input under it, with the same gutters. */
+  width: calc(100% - 2 * var(--chat-pad-x));
+  max-width: var(--chat-max-width);
   margin: 4px auto;
   padding: 8px 12px;
   box-sizing: border-box;

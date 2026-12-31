@@ -101,6 +101,8 @@ interface BridgeEvents {
   'bridge:console-check': []
   /** The workspace wire both sides speak, answering the page's first frame. */
   'workspace:wire': [version: number]
+  /** The answer to workspace:ping. */
+  'workspace:pong': []
   /** The host cannot read the page's workspace wire; it closes the socket after this. */
   'workspace:wire-refused': [refusal: WireRefusal]
 }

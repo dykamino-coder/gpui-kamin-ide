@@ -36,6 +36,8 @@ export interface LinkHost<S extends SessionSocket, M extends { type: string } = 
   redial(): void
   /** The session was not confirmed in time; the socket is terminated after. */
   establishTimedOut?(failures: number): void
+  /** The server of the open socket does not answer (true), or is heard again (false). */
+  silent?(silent: boolean): void
   /** Each liveness tick of an open socket. */
   tick?(): void
 }
