@@ -56,6 +56,8 @@ pub(crate) struct Zen {
     reveal: Option<String>,
     /// The chat that gets the keyboard.
     typing: Option<String>,
+    /// This Enter has brought a chat on the screen, and is still down.
+    shown_by_enter: bool,
     /// Its page, and since when that is loaded.
     drawn: Option<(String, Instant)>,
     /// Only views still opening or fading into place.

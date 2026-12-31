@@ -8,19 +8,27 @@ use crate::host::webview_documents::{chat_of, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::{give_back_keys, held};
-use gpui::{Context, Keystroke, Window};
+use gpui::{Context, KeyDownEvent, Keystroke, Window};
 use kamin_metrics as m;
 
-/// A chat is written in this far above its bottom, in Console too.
-const LINE: f32 = 60.0;
+/// What the person writes stands this far above the bottom of a chat, from the
+/// buttons of the field up to its text. In Console the field is under the prompt.
+const FIELD: (f32, f32) = (60.0, 130.0);
+const PROMPT: (f32, f32) = (60.0, 215.0);
+
+/// It sends what is written. With Shift it is a new line of it.
+fn sends(stroke: &Keystroke) -> bool {
+    stroke.key == "enter" && !stroke.modifiers.shift
+}
 
 /// The key leaves text where it goes. A shortcut, an arrow or Enter does not.
 fn writes(stroke: &Keystroke) -> bool {
     let with = &stroke.modifiers;
     let text = stroke.key_char.as_deref();
     let alt_gr = with.control && with.alt && text.is_some();
+    let named = stroke.key == "space" || stroke.key == "enter" && with.shift;
     (alt_gr || !(with.control || with.alt || with.platform))
-        && (stroke.key == "space" || text.is_some_and(|text| !text.contains(char::is_control)))
+        && (named || text.is_some_and(|text| !text.contains(char::is_control)))
 }
 
 fn pastes(stroke: &Keystroke) -> bool {
@@ -35,9 +43,9 @@ fn pastes(stroke: &Keystroke) -> bool {
 
 impl Place {
     /// Whether the person sees what he writes in this chat.
-    fn shows_line(&self, at: f32, height: f32) -> bool {
-        let line = self.y + self.h - LINE;
-        line >= at && line <= at + height
+    fn shows_line(&self, at: f32, height: f32, (low, high): (f32, f32)) -> bool {
+        let end = self.y + self.h;
+        (end - high).max(self.y) >= at && end - low <= at + height
     }
 
     /// The scrolling that shows it: with the whole chat, if that has room.
@@ -58,31 +66,51 @@ impl RootView {
     /// Before anything in the window hears the key. True: nothing else has to.
     pub(crate) fn before_typing(
         &mut self,
-        stroke: &Keystroke,
+        event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let paste = pastes(stroke);
-        if !paste && !writes(stroke) {
+        let stroke = &event.keystroke;
+        // The Enter that has shown the chat is over when it is released.
+        self.zen.shown_by_enter &= event.is_held;
+        if self.zen.shown_by_enter {
+            return true;
+        }
+        let (paste, sends) = (pastes(stroke), sends(stroke));
+        if !(paste || sends || writes(stroke)) {
             return false;
         }
         let root = &self.focus_handle;
         let zen = self.zen_free();
         if root.contains_focused(window, cx) && !root.is_focused(window) {
             // Something on the screen has the keyboard: a page, a button.
-            let page = crate::web::modal::keyboard_view().filter(|_| zen);
-            if let Some(chat) = page.as_deref().and_then(chat_of) {
-                self.zen_shows_line(chat, cx);
-            }
-            return false;
+            let page = crate::web::modal::keyboard_view()
+                .filter(|view| zen && crate::web::has_window_focus(view, window));
+            let chat = page.as_deref().and_then(chat_of);
+            // Nobody sends what he does not see: this Enter only shows it.
+            let showed = chat.is_some_and(|chat| self.zen_shows_line(chat, cx));
+            self.zen.shown_by_enter = sends && showed;
+            return self.zen.shown_by_enter;
         }
         if !zen && !held::hears() {
+            return false;
+        }
+        if sends && !zen {
             return false;
         }
         // The page that had the keyboard is off the screen and hears nothing.
         give_back_keys(window, cx);
         if !zen {
             return false;
+        }
+        if sends {
+            let hidden = |chat: &String| self.zen_hides_line(chat).is_some();
+            let shows = !held::waits() && self.active_session().is_some_and(hidden);
+            if shows {
+                self.zen_calls();
+            }
+            self.zen.shown_by_enter = shows;
+            return shows;
         }
         self.zen_calls();
         if paste && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
@@ -132,23 +160,35 @@ impl RootView {
     fn zen_first_seen(&self) -> Option<String> {
         let (top, height) = (self.zen.scrolled(), self.zen.size.1);
         let stand = &self.zen.stand;
-        let line = stand.iter().find(|(_, at)| at.shows_line(top, height));
+        let line = stand
+            .iter()
+            .find(|(_, at)| at.shows_line(top, height, self.zen_line()));
         let seen = line.or_else(|| stand.iter().find(|(_, at)| at.y + at.h > top));
         seen.map(|(chat, _)| chat.clone())
     }
 
-    pub(super) fn zen_shows_line(&self, chat: &str, cx: &mut Context<Self>) {
+    fn zen_line(&self) -> (f32, f32) {
+        if self.zen.console { PROMPT } else { FIELD }
+    }
+
+    /// Where the chat stands, if what is written in it is off the screen.
+    fn zen_hides_line(&self, chat: &str) -> Option<Place> {
         let (top, height) = (self.zen.scrolled(), self.zen.size.1);
-        let mut stand = self.zen.stand.iter();
-        if let Some((_, place)) = stand.find(|(id, _)| id == chat)
-            && !place.shows_line(top, height)
-        {
-            self.zen.scroll_to(place.to_line(top, height, m::gap()));
-            cx.notify();
-        }
+        let (_, place) = self.zen.stand.iter().find(|(id, _)| id == chat)?;
+        (!place.shows_line(top, height, self.zen_line())).then_some(*place)
+    }
+
+    /// True: it was off the screen.
+    pub(super) fn zen_shows_line(&self, chat: &str, cx: &mut Context<Self>) -> bool {
+        let Some(place) = self.zen_hides_line(chat) else {
+            return false;
+        };
+        let (top, height) = (self.zen.scrolled(), self.zen.size.1);
+        self.zen.scroll_to(place.to_line(top, height, m::gap()));
+        cx.notify();
+        true
     }
 }
-
 #[cfg(test)]
 #[path = "writes_tests.rs"]
 mod tests;

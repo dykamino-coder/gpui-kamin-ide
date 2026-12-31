@@ -150,9 +150,7 @@ impl Render for RootView {
                 if this.page_key(&ev.keystroke.key, cx) {
                     return;
                 }
-                if this.picker_key(&ev.keystroke, cx)
-                    || this.before_typing(&ev.keystroke, window, cx)
-                {
+                if this.picker_key(&ev.keystroke, cx) || this.before_typing(ev, window, cx) {
                     cx.stop_propagation();
                     cx.notify();
                 }

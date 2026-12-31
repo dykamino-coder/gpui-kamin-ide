@@ -61,7 +61,12 @@ fn key(stroke: &str, text: Option<&str>) -> Keystroke {
 
 /// The key as the root of the window hears it.
 fn press(root: &mut RootView, stroke: &Keystroke, window: &mut Window, cx: &mut Context<RootView>) {
-    if !root.before_typing(stroke, window, cx) && root.focus_handle.is_focused(window) {
+    let event = KeyDownEvent {
+        keystroke: stroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    };
+    if !root.before_typing(&event, window, cx) && root.focus_handle.is_focused(window) {
         held::root_key(stroke);
     }
 }
@@ -103,27 +108,48 @@ fn the_first_letter_brings_the_active_chat_and_stands_in_it(cx: &mut TestAppCont
         assert_eq!(held::waiting(), "xy");
         assert_eq!(held::meant_for(), Some(chat_view_of("c")));
         assert_eq!(root.zen.typing.as_deref(), Some("c"));
-        assert!(at(2).shows_line(root.zen.scrolled(), 500.0));
+        assert!(at(2).shows_line(root.zen.scrolled(), 500.0, FIELD));
     });
 }
 
 #[gpui::test]
-fn a_shortcut_an_arrow_and_enter_leave_the_canvas_alone(cx: &mut TestAppContext) {
+fn a_shortcut_and_an_arrow_leave_the_canvas_alone(cx: &mut TestAppContext) {
     canvas(Some("c"), cx, |root, rx, window, cx| {
-        for stroke in [
-            "ctrl-b",
-            "alt-x",
-            "down",
-            "enter",
-            "tab",
-            "backspace",
-            "escape",
-        ] {
+        for stroke in ["ctrl-b", "alt-x", "down", "tab", "backspace", "escape"] {
             press(root, &key(stroke, None), window, cx);
         }
         drain(root, rx, cx);
         assert_eq!(root.zen.scrolled(), 0.0);
         assert!(root.zen.typing.is_none() && !held::waits());
+    });
+}
+
+/// The first Enter shows the chat, however long it is held. It sends nothing.
+#[gpui::test]
+fn an_enter_shows_the_chat_that_is_off_the_screen_and_is_over(cx: &mut TestAppContext) {
+    canvas(Some("c"), cx, |root, rx, window, cx| {
+        let mut enter = KeyDownEvent {
+            keystroke: key("enter", None),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        assert!(root.before_typing(&enter, window, cx));
+        drain(root, rx, cx);
+        assert!(at(2).shows_line(root.zen.scrolled(), 500.0, FIELD));
+        assert_eq!(held::waiting(), "", "nothing is left of it");
+        enter.is_held = true;
+        assert!(root.before_typing(&enter, window, cx), "still down");
+        enter.is_held = false;
+        assert!(
+            !root.before_typing(&enter, window, cx),
+            "the next one goes on"
+        );
+        root.zen.scroll_to(0.0);
+        enter.keystroke.modifiers.shift = true;
+        assert!(
+            !root.before_typing(&enter, window, cx),
+            "a new line is text"
+        );
     });
 }
 
@@ -135,17 +161,17 @@ fn a_paste_comes_whole_and_follows_what_was_typed(cx: &mut TestAppContext) {
         letter(root, "e", window, cx);
         drain(root, rx, cx);
         assert_eq!(held::waiting(), "sone\n\ttwoe");
-        assert!(at(1).shows_line(root.zen.scrolled(), 500.0));
+        assert!(at(1).shows_line(root.zen.scrolled(), 500.0, FIELD));
     });
 }
 
 #[gpui::test]
 fn a_chat_whose_line_is_on_the_screen_does_not_move(cx: &mut TestAppContext) {
     canvas(Some("a"), cx, |root, rx, window, cx| {
-        root.zen.scroll_to(400.0);
+        root.zen.scroll_to(300.0);
         letter(root, "x", window, cx);
         drain(root, rx, cx);
-        assert_eq!(root.zen.scrolled(), 400.0);
+        assert_eq!(root.zen.scrolled(), 300.0);
         assert_eq!(held::waiting(), "x");
     });
 }
@@ -180,7 +206,7 @@ fn text_without_a_key_brings_the_chat_too(cx: &mut TestAppContext) {
         dictate(root, "x");
         drain(root, rx, cx);
         assert_eq!(held::waiting(), "x");
-        assert!(at(2).shows_line(root.zen.scrolled(), 500.0));
+        assert!(at(2).shows_line(root.zen.scrolled(), 500.0, FIELD));
     });
 }
 
@@ -192,7 +218,7 @@ fn a_page_past_the_edge_that_hears_text_is_shown(cx: &mut TestAppContext) {
         root.apply(wrote("a"), cx);
         assert_eq!(root.zen.scrolled(), 0.0);
         root.apply(wrote("b"), cx);
-        assert!(at(1).shows_line(root.zen.scrolled(), 500.0));
+        assert!(at(1).shows_line(root.zen.scrolled(), 500.0, FIELD));
     });
 }
 
@@ -265,7 +291,7 @@ fn a_card_higher_than_the_window_shows_its_line() {
     let tall = Place { x, y, w, h };
     for from in [0.0, 100.0, 900.0] {
         let to = tall.to_line(from, 600.0, 8.0);
-        assert!(tall.shows_line(to, 600.0), "from {from} to {to}");
+        assert!(tall.shows_line(to, 600.0, PROMPT), "from {from} to {to}");
     }
     assert_eq!(
         at(2).to_line(0.0, 500.0, 8.0),
