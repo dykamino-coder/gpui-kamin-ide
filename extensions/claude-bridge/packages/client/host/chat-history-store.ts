@@ -215,6 +215,7 @@ export class ChatHistoryStore {
     if (!replay && this.mirrorHead) {
       // Queued work belongs to this cache even if the tab changes conversation.
       const held = this.cachedJsonlEntries
+      this.ensureMirror()
       void this.mirror?.append(entries, this.mirrorHead, () => held)
     }
     if (added.length) recordsAdded(this, added)

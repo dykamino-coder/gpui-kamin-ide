@@ -38,7 +38,7 @@ export function ensureMirror(this: ChatHistoryStore): void {
   const dir = transcriptStorage().cacheDirectory()
   // While held, the live session is NOT the stored conversation: mirroring it
   // under the stored id would corrupt that conversation's local copy.
-  if (!dir || !this.conversationId || this.mirror || this.identityHold) return
+  if (!dir || !this.conversationId || (this.mirror && !this.mirror.ended) || this.identityHold) return
   try {
     const root = transcriptStorage().join(dir, 'transcripts')
     transcriptStorage().makeDirectory(root)
