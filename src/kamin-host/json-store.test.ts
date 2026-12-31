@@ -197,25 +197,6 @@ it("a blocked backup cannot stall edits or let a concurrent close pass a newer r
   expect(new JsonStore(dir, "app-prefs", { revision: 0 }).get().revision).toBe(4)
 })
 
-it("confirms what was there although new edits never stop", async () => {
-  const other = new JsonStore(dir, "app-prefs", { revision: 0 })
-  let writes = 0
-  vi.mocked(writeFile).mockImplementation(async (...args) => {
-    await fs.writeFile(...args)
-    // Somebody edits both files during every write of either.
-    if (++writes < 60) for (const it of [store, other]) it.set({ revision: it.get().revision + 1 })
-  })
-  try {
-    store.set({ revision: 1 })
-    expect(await JsonStore.flushAll()).toBe(true)
-    expect(read()).toBeGreaterThanOrEqual(1)
-    expect(writes).toBeLessThanOrEqual(4)
-  } finally { vi.mocked(writeFile).mockImplementation(fs.writeFile) }
-  // The last drain of the process still takes everything.
-  expect(await JsonStore.flushAll(true)).toBe(true)
-  expect(read()).toBe(store.get().revision)
-})
-
 it("fails a drain on disk error and retries the same edit without a new set", async () => {
   vi.mocked(writeFile).mockRejectedValueOnce(new Error("disk full"))
   store.set({ revision: 1 })

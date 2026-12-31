@@ -133,10 +133,11 @@ export class JsonStore<T extends object> {
    * end, so it takes no more than the write in progress and the one after it. */
   private async settle(): Promise<boolean> {
     if (this.memoryOnly) return false
-    for (let turns = 0; this.turn || this.dirty;) {
-      const writing = this.flush()
-      if (!this.turn) { await writing; continue }
-      if (turns++ === 2) break
+    for (let turns = 0; turns < 2 && (this.turn || this.dirty); turns++) {
+      // The last write is just ending: the next one starts after it.
+      if (!this.turn) await this.writing
+      void this.flush()
+      if (!this.turn) return !this.dirty
       await this.turn
       if (this.warned) return false
     }
