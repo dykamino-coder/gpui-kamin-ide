@@ -2,7 +2,6 @@
 
 use super::picture::{self, CARD, Wear};
 use kamin_theme::Color;
-use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -66,7 +65,10 @@ impl Picture {
             ink,
             detail,
         } = *self;
-        let (title, text) = super::words(super::LEGACY.load(Ordering::Relaxed));
+        let (title, text) = super::STAGE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .words();
         unsafe {
             let _ = BitBlt(dc, 0, 0, w, h, Some(from), 0, 0, SRCCOPY);
             SetBkMode(dc, TRANSPARENT);
