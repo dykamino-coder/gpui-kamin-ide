@@ -16,6 +16,23 @@ function placeholder(parent: string) {
 const text = (text: string) => ({ type: 'text', text })
 const note = text('<system-reminder>context</system-reminder>')
 
+function writeAnswer(reader: (typeof wire.readers)[number], n: number) {
+  const send = (type: string, event: object) =>
+    reader.write(Buffer.from('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...event }) + '\n\n'))
+  send('message_start', {
+    message: {
+      id: 'msg_' + n,
+      role: 'assistant',
+      model: 'haiku',
+      content: [],
+      usage: { input_tokens: 2, cache_read_input_tokens: 60000 },
+    },
+  })
+  send('content_block_start', { index: 0, content_block: text('') })
+  for (const word of ['part ', String(n)])
+    send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: word } })
+}
+
 // The request precedes the journal flush. In a resumed chat even api-request
 // can precede the user row in the very same write.
 for (const permissionMode of ['plan', 'bypassPermissions']) {
@@ -66,20 +83,7 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
       }
       fs.appendFileSync(file, batch)
       publishSubmission(s, { id: 'sent-' + n, uuid, state: 'read', text: content, createdAt: sent })
-      const send = (type: string, event: object) =>
-        reader.write(Buffer.from('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...event }) + '\n\n'))
-      send('message_start', {
-        message: {
-          id: 'msg_' + n,
-          role: 'assistant',
-          model: 'haiku',
-          content: [],
-          usage: { input_tokens: 2, cache_read_input_tokens: 60000 },
-        },
-      })
-      send('content_block_start', { index: 0, content_block: text('') })
-      for (const word of ['part ', String(n)])
-        send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: word } })
+      writeAnswer(reader, n)
       expect(sentFrames.some((raw) => raw.includes('part '))).toBe(true)
       const stop = interruptedTurn(s, cuts === 1 ? 'app_closed' : 'chat_closed', true)!
       reader.abort('cancel', true)
@@ -111,3 +115,23 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
     expect(marks.map((m) => m.parentUuid)).toEqual(answers.map((_, i) => 'question-' + (i + 1)))
   })
 }
+
+it.each(['future', 'undated', 'intervening', 'repeated', 'other', 'reused uuid'])(
+  'declines an unproven late question (%s)',
+  async (mode) => {
+    const { file, s } = start()
+    s.streamProtocol = 1
+    const content = mode === 'repeated' ? 'prior' : 'wanted'
+    await upload(s, JSON.stringify({ messages: [{ role: 'user', content }] }))
+    const reader = wire.readers.shift()!
+    const timestamp =
+      mode === 'undated' ? undefined : new Date(Date.now() + (mode === 'future' ? 60_000 : -60_000)).toISOString()
+    if (mode === 'intervening') fs.appendFileSync(file, line(prompt('extra', 'q', 'between')))
+    const row = prompt(mode === 'reused uuid' ? 'q' : 'new', 'q', mode === 'other' ? 'other' : content)
+    fs.appendFileSync(file, line({ ...row, timestamp }))
+    writeAnswer(reader, 3)
+    interruptedTurn(s, 'chat_closed', true)!()
+    reader.abort('cancel', true)
+    expect(read(file + '.bridge-notices.jsonl')[0]).not.toHaveProperty('interruptedPreview')
+  },
+)

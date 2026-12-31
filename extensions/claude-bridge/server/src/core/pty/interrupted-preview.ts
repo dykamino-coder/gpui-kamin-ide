@@ -11,13 +11,10 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 const LIMIT = 16 * 1024 * 1024
 type Proof = { key: string; size: number; digest: string }
 const TAIL = 256 * 1024
-type Question = Proof & {
-  file: string
-  question: string
-  stamp: string
-  matches(message: unknown, retry?: boolean): boolean
-}
-export type Origin = Question | { reason: string }
+type Dispatch = Proof & { file: string; stamp: string; sentAt: number }
+type Refusal = { reason: string }
+type Question = Dispatch & { matches(text: string, retry?: boolean): boolean }
+export type Origin = Question | Refusal
 type Preview = NonNullable<ChatRow['interruptedPreview']>
 type Saved = JsonlEntry & { proof?: Proof; interruptedPreview?: Preview }
 
@@ -66,116 +63,132 @@ function userText(message: unknown): string | undefined {
   return text
 }
 
-// Freeze the part we read at dispatch. On shutdown the CLI will often have
-// appended attachments, accounting and mode changes to this same question.
-function currentQuestion(file: string, fd: number): Origin {
-  const stat = fs.fstatSync(fd, { bigint: true })
-  const size = Number(stat.size)
-  if (!size || size > LIMIT) return { reason: 'journal-size' }
-  const from = Math.max(0, size - TAIL)
-  const tail = readRange(fd, from, size)
-  if (tail.length !== size - from || tail.at(-1) !== 10) return { reason: 'unfinished-journal' }
-  let end = tail.length
-  while (end > 1) {
-    const start = tail.lastIndexOf(10, end - 2) + 1
-    if (!start && from) break
-    const line = tail.toString('utf8', start, end)
-    end = start
-    if (!line.trim()) continue
-    const row: ChatRow = JSON.parse(line)
-    if (row.type === 'assistant') return { reason: 'assistant-present' }
-    if (!isPromptRow(row)) continue
-    const text = userText(row.message)
-    if (row.type !== 'user' || !row.uuid || isInterruptUserEntry(row) || row.isSidechain || !text)
-      return { reason: 'unsupported-question' }
-    if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return { reason: 'journal-changing' }
-    const comparable = withoutReminders(text)
-    return {
-      file,
-      question: row.uuid,
-      key: identity(stat),
-      stamp: stamp(stat),
-      size,
-      digest: hash('sha256', tail),
-      matches(message, retry = false) {
-        const sent = userText(message)
-        if (!sent) return false
-        // Match the journal literally. For rejection only, also consider
-        // older questions that could be literal copies of a wrapped one.
-        return sent === text || withoutReminders(sent) === (retry ? comparable : text)
-      },
-    }
-  }
-  return { reason: 'no-question-in-tail' }
-}
-
-export function questionAtDispatch(session: PtySession): Origin {
+// A native request can leave before the CLI flushes its question. Pin
+// the file boundary now, never a guess based on the previous turn.
+export function questionAtDispatch(session: PtySession): Dispatch | Refusal {
+  const sentAt = Date.now()
   try {
     const file = session.jsonlWatcher?.getFilePath()
     if (!file) return { reason: 'no-journal' }
-    return withLog(file, (fd) => currentQuestion(file, fd))
+    return withLog(file, (fd) => {
+      const stat = fs.fstatSync(fd, { bigint: true })
+      const size = Number(stat.size)
+      if (size > LIMIT) return { reason: 'journal-size' }
+      const from = Math.max(0, size - TAIL)
+      const tail = readRange(fd, from, size)
+      if (tail.length !== size - from || (size && tail.at(-1) !== 10)) return { reason: 'unfinished-journal' }
+      return { file, sentAt, key: identity(stat), stamp: stamp(stat), size, digest: hash('sha256', tail) }
+    })
   } catch {
     return { reason: 'journal-unreadable' }
   }
 }
 
-export function bindRequest(origin: Origin, message: unknown): Origin {
-  return 'reason' in origin || origin.matches(message) ? origin : { reason: 'request-mismatch' }
+export function bindRequest(origin: Dispatch | Refusal, message: unknown): Origin {
+  if ('reason' in origin) return origin
+  const sent = userText(message)
+  if (!sent) return { reason: 'request-mismatch' }
+  const plain = withoutReminders(sent)
+  return {
+    ...origin,
+    matches(text, retry = false) {
+      // Only strip the outgoing wrapper. For rejection also consider
+      // literal copies of a wrapped question in earlier turns.
+      return sent === text || plain === text || (retry && plain === withoutReminders(text))
+    },
+  }
 }
 
-type Held = Question & Preview & { streamParent?: string | null }
+type Held = Question & Omit<Preview, 'question'> & { streamParent?: string | null }
 
-// The first new human prompt ends this turn. At shutdown it would mean
-// a stale stream; on replay it just bounds the search for an official reply.
-function checkTurn(bytes: Buffer, preview: Preview, held?: Held): string | undefined {
+function placeholder(row: ChatRow) {
+  if (row.message?.model !== '<synthetic>') return false
+  const content = row.message.content
+  const text =
+    typeof content === 'string'
+      ? content
+      : content?.length === 1 && content[0]?.type === 'text'
+        ? content[0].text
+        : undefined
+  return text?.trim() === 'No response requested.'
+}
+
+// Find one exact request in the journal, or locate the proven UUID on
+// replay. A newly flushed question must have existed when the call left.
+// Never step over another human question to find a match in the append.
+function checkTurn(bytes: Buffer, target: Preview | Held): { question: string } | string {
+  const held = 'matches' in target ? target : undefined
   const chain = new Set<string>()
+  const questions = new Set<string>()
+  let question: string | undefined
   let nextTurn = false
-  for (const line of bytes.toString('utf8').split('\n')) {
+  for (let start = 0, end; start < bytes.length; start = end) {
+    end = bytes.indexOf(10, start) + 1
+    const line = bytes.toString('utf8', start, end)
     if (!line.trim()) continue
     const row: ChatRow = JSON.parse(line)
     if (!row?.type) return 'invalid-row'
-    if (row.message?.id === preview.id) return 'answer-id-present'
-    if (row.uuid === preview.question) {
-      if (chain.size || !isPromptRow(row)) return 'invalid-question'
-      chain.add(row.uuid)
+    if (row.message?.id === target.id) return 'answer-id-present'
+    if (question && row.uuid === question) return 'invalid-question'
+    const prompt = isPromptRow(row)
+    if (prompt && row.uuid) {
+      if (questions.has(row.uuid)) return 'invalid-question'
+      questions.add(row.uuid)
+    }
+    if (!question) {
+      if ('question' in target) {
+        if (row.uuid !== target.question) continue
+      } else {
+        const text = row.type === 'user' && userText(row.message)
+        if (!text || !target.matches(text)) {
+          if (text && target.matches(text, true)) return 'ambiguous-question'
+          if (start >= target.size && prompt) return 'new-question'
+          continue
+        }
+        if (start >= target.size && !(Date.parse(row.timestamp ?? '') < target.sentAt)) return 'late-question'
+      }
+      if (!prompt || !row.uuid || row.type !== 'user' || row.isSidechain || isInterruptUserEntry(row))
+        return 'invalid-question'
+      question = row.uuid
+      chain.add(question)
       continue
     }
-    // An old retry of an identical question would also match the request.
-    if (held && row.type === 'user' && held.matches(row.message, true)) return 'ambiguous-question'
-    if (!chain.size || nextTurn) continue
-    if (isPromptRow(row)) {
+    if (nextTurn) continue
+    if (prompt) {
       if (held) return 'new-question'
       nextTurn = true
-    } else if (row.type === 'assistant') return 'assistant-present'
+    } else if (row.type === 'assistant' && !placeholder(row)) return 'assistant-present'
     else if (held && row.uuid && !offChain(row)) {
       if (!row.parentUuid || !chain.has(row.parentUuid) || chain.has(row.uuid)) return 'unrelated-row'
       chain.add(row.uuid)
     }
   }
-  if (!chain.size) return 'missing-question'
+  if (!question) return 'request-mismatch'
   if (held?.streamParent && !chain.has(held.streamParent)) return 'unrelated-stream'
+  return { question }
 }
 
 // At shutdown prove that the read tail is intact and seal the whole prefix.
 // Later turns can follow that prefix, but an official answer id wins anywhere.
-function verify(file: string, preview: Preview, expected: Held | Proof): Proof | string {
+function verify(file: string, target: Held | Preview, saved?: Proof): { question: string; proof: Proof } | string {
   try {
     return withLog(file, (fd) => {
       const stat = fs.fstatSync(fd, { bigint: true })
       const key = identity(stat)
       const end = Number(stat.size)
-      const held = 'matches' in expected && typeof expected.matches === 'function' ? expected : undefined
+      const held = 'matches' in target ? target : undefined
+      const expected = saved ?? held!
       const { size } = expected
-      if (!size || size > end || end > LIMIT || !preview.id) return 'journal-or-preview-size'
+      if ((!held && !size) || size > end || end > LIMIT || !target.id) return 'journal-or-preview-size'
       if (key !== expected.key || (held && end === size && stamp(stat) !== held.stamp)) return 'journal-changed'
       const bytes = readRange(fd, 0, end)
       if (bytes.length !== end || bytes.at(-1) !== 10 || !isUtf8(bytes)) return 'unfinished-journal'
       const start = held ? Math.max(0, size - TAIL) : 0
       if (hash('sha256', bytes.subarray(start, size)) !== expected.digest) return 'journal-rewritten'
-      const refusal = checkTurn(bytes, preview, held)
-      if (refusal) return refusal
+      const turn = checkTurn(bytes, target)
+      if (typeof turn === 'string') return turn
       if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return 'journal-changing'
-      return held ? { key, size: end, digest: hash('sha256', bytes) } : expected
+      return { ...turn, proof: saved ?? { key, size: end, digest: hash('sha256', bytes) } }
     })
   } catch {
     return 'journal-unreadable'
@@ -189,11 +202,10 @@ export function declineWords(sessionId: string, reason: string): undefined {
 export function saveWords(file: string, sessionId: string, held?: Held) {
   if (!held) return
   if (held.file !== file) return declineWords(sessionId, 'journal-switched')
-  const { question, text, id, engine } = held
-  const interruptedPreview = { question, text, id, engine }
-  const proof = verify(file, interruptedPreview, held)
-  if (typeof proof === 'string') return declineWords(sessionId, proof)
-  return { proof, interruptedPreview }
+  const result = verify(file, held)
+  if (typeof result === 'string') return declineWords(sessionId, result)
+  const { text, id, engine } = held
+  return { proof: result.proof, interruptedPreview: { question: result.question, text, id, engine } }
 }
 
 export function displayedNotice(file: string, saved: Saved): JsonlEntry {
