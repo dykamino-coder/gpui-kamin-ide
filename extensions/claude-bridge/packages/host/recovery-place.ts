@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DraftNotice } from './draft-recovery.js'
+import { within } from '@kamin/bridge-contracts/within'
 
 /** A disk or a share that does not answer this long is taken as not connected. */
 const ANSWER_MS = 5_000
@@ -14,9 +15,7 @@ async function look(folder: string): Promise<'there' | 'gone' | 'away'> {
     catch (error) { return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '') ? 'gone' : 'away' }
   }
   const answer = stat(folder).then(async found => found === 'gone' && await stat(path.parse(folder).root) !== 'there' ? 'away' : found)
-  let timer: NodeJS.Timeout | undefined
-  const silence = new Promise<'away'>(resolve => { timer = setTimeout(resolve, ANSWER_MS, 'away').unref() })
-  try { return await Promise.race([answer, silence]) } finally { clearTimeout(timer) }
+  return within(answer, ANSWER_MS, 'away')
 }
 
 /** The chat's own folder while it exists or may come back, else the open project. */

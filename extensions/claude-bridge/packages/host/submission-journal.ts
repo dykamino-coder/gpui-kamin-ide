@@ -8,6 +8,7 @@ import { durable, observation, owner, Reservations } from './submission-lifetime
 import { deliveryKey, type Delivery, type DurableSubmission, type SubmissionStorage } from './submission-state.js'
 import type { Address, Target } from './submission-address.js'
 import { SubmissionWindow, type Held, type SentDraft, type Receipt, type WindowLimits } from './submission-window.js'
+import { within } from '@kamin/bridge-contracts/within'
 
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
@@ -197,15 +198,13 @@ export class SubmissionJournal {
    * final ledger update caused by returning a message. */
   async drain(timeout: number) {
     const end = performance.now() + timeout
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const deadline = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeout) })
     const flush = async () => {
       const first = this.flush()
       if (!await flushStateWrites(Math.max(0, end - performance.now())) || await first === false) return false
       // Nothing left to write is a finished save.
       return performance.now() < end && await this.flush() !== false
     }
-    try { return await Promise.race([flush(), deadline]) } finally { clearTimeout(timer) }
+    return within(flush(), timeout, false)
   }
 
   flush() {

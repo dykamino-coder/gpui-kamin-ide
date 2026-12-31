@@ -1,8 +1,9 @@
 import type { RegisteredHook } from './types'
 import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
+import { within } from '@kamin/bridge-contracts/within'
 
-const { setTimeout, clearTimeout } = registeredTimers('core.hooks.start-context')
+const timers = registeredTimers('core.hooks.start-context')
 
 /** Don't extend a short command's wait to cover local transport and output drain. */
 export function startDeadline(hooks?: readonly RegisteredHook[]) {
@@ -14,17 +15,7 @@ export function startDeadline(hooks?: readonly RegisteredHook[]) {
 export async function waitForStart<T>(work: Promise<T>, deadline: number): Promise<T | undefined> {
   const left = deadline - Date.now()
   if (left <= 0) return Promise.race([work, undefined])
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      work,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(resolve, left)
-      }),
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
+  return within(work, left, undefined, timers)
 }
 
 interface Start {

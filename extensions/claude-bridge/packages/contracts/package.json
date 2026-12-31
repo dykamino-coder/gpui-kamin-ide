@@ -123,6 +123,7 @@
     "./voice": "./voice.ts",
     "./workspace-draft": "./workspace-draft.ts",
     "./wire-versions": "./wire-versions.ts",
+    "./within": "./within.ts",
     "./workspace-protocol": "./workspace-protocol.ts",
     "./workspace-shell": "./workspace-shell.ts",
     "./auto-compact": "./auto-compact.ts",

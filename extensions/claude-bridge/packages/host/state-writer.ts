@@ -3,6 +3,7 @@ import { retryHeld } from '@kamin/bridge-client/node'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
+import { within } from '@kamin/bridge-contracts/within'
 
 type Write = () => Promise<void>
 interface Job {
@@ -52,18 +53,15 @@ async function drain(key: string, jobs: Job[]): Promise<void> {
 }
 
 export async function flushStateWrites(timeout = 8000): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeout) })
-  try {
-    while (queues.size) {
-      const pending = [...active.values(), ...Array.from(queues.values(), jobs => jobs.at(-1)?.done)]
-      if (!await Promise.race([Promise.allSettled(pending), deadline])) {
-        console.warn('[bridge] Timed out waiting for state writes')
-        return false
-      }
+  const end = performance.now() + timeout
+  while (queues.size) {
+    const pending = [...active.values(), ...Array.from(queues.values(), jobs => jobs.at(-1)?.done)]
+    if (!await within(Promise.allSettled(pending), end - performance.now(), null)) {
+      console.warn('[bridge] Timed out waiting for state writes')
+      return false
     }
-    return true
-  } finally { clearTimeout(timer) }
+  }
+  return true
 }
 
 export async function syncParent(file: string): Promise<void> {
