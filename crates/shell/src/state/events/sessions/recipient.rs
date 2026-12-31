@@ -26,7 +26,21 @@ impl RootView {
         self.offer_unsent();
     }
 
+    pub(crate) fn copy_unsent(&mut self, write: impl FnOnce(&str) -> bool) {
+        if !held::copy_uncopied(write) {
+            self.unsent_notice("Could not copy the text. Try again.");
+        } else if held::preview().is_some() {
+            self.offer_unsent();
+        } else {
+            self.dismiss_toast(Toast::UNSENT_ID.into());
+        }
+    }
+
     pub(crate) fn offer_unsent(&mut self) {
+        self.unsent_notice("Copy it before closing this window.");
+    }
+
+    fn unsent_notice(&mut self, action: &str) {
         let Some(preview) = held::preview() else {
             return;
         };
@@ -35,7 +49,7 @@ impl RootView {
             sticky: true,
             severity: "warning".into(),
             title: Some("Your text was not sent".into()),
-            message: format!("No chat was open for this text.\nCopy it before closing this window.\n\"{preview}\""),
+            message: format!("No chat was open for this text.\n{action}\n\"{preview}\""),
             actions: vec!["Copy text".into()],
             ..Default::default()
         });

@@ -175,7 +175,7 @@ fn a_refused_recipient_during_quit_offers_copy_and_one_warning(cx: &mut gpui::Te
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].body.contains("lose text"));
     assert_eq!(warnings[0].default_button(), "modal-cancel");
-    assert_eq!(held::take_uncopied().as_deref(), Some("my last line"));
+    assert!(held::copy_uncopied(|text| text == "my last line"));
 }
 
 #[gpui::test]

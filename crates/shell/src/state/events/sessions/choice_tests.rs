@@ -142,16 +142,24 @@ fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContex
                 .iter()
                 .all(|log| !log.buffer.contains("private words"))
         );
-        root.apply_overlays(
-            ShellEvent::ToastAction(toast.id.clone(), "Copy text".into()),
-            cx,
-        );
-        assert_eq!(
-            cx.read_from_clipboard()
-                .and_then(|item| item.text())
-                .as_deref(),
-            Some("private words")
-        );
+        root.copy_unsent(|_| false);
+        let notice = root.toasts.last().unwrap();
+        assert!(notice.sticky && notice.message.contains("Could not copy"));
+        assert!(notice.message.contains("private words"));
+        assert_eq!(notice.actions, ["Copy text"]);
+        assert!(!held::unsaved().is_empty());
+        root.copy_unsent(|text| {
+            assert_eq!(text, "private words");
+            let next = held::await_recipient();
+            held::type_in("", "another line");
+            held::recipient(next, None);
+            true
+        });
+        let notice = root.toasts.last().unwrap();
+        assert!(notice.message.contains("another line"));
+        assert!(!notice.message.contains("private words"));
+        assert!(!held::unsaved().is_empty());
+        root.copy_unsent(|text| text == "another line");
         assert!(held::unsaved().is_empty());
         assert!(held::drafts().is_empty());
     });

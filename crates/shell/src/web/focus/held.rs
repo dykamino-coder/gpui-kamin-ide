@@ -29,7 +29,7 @@ mod parts;
 mod recipient;
 mod rules;
 mod window;
-pub(crate) use recipient::{await_recipient, preview, recipient, take_uncopied};
+pub(crate) use recipient::{await_recipient, copy_uncopied, preview, recipient};
 
 pub(crate) use super::nobody;
 #[cfg(test)]

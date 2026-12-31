@@ -30,9 +30,22 @@ pub(crate) fn recipient(number: u64, chat: Option<&str>) {
     errands::settle();
 }
 
-pub(crate) fn take_uncopied() -> Option<String> {
+/// Only the UI retires text. A worker may append another line during the write.
+pub(crate) fn copy_uncopied(write: impl FnOnce(&str) -> bool) -> bool {
+    let text = state().uncopied.clone();
+    if text.is_empty() {
+        return true;
+    }
+    if !write(&text) {
+        return false;
+    }
     let mut state = state();
-    (!state.uncopied.is_empty()).then(|| std::mem::take(&mut state.uncopied))
+    let remaining = &mut state.uncopied;
+    if let Some(rest) = remaining.strip_prefix(&text) {
+        let copied = text.len() + usize::from(rest.starts_with('\n'));
+        remaining.drain(..copied);
+    }
+    true
 }
 
 pub(crate) fn preview() -> Option<String> {

@@ -34,7 +34,7 @@ fn quit_waits_for_both_the_recipient_and_the_draft_acknowledgement() {
 
 #[test]
 fn no_recipient_keeps_the_whole_line_until_it_is_copied() {
-    use super::{await_recipient, preview, recipient, take_uncopied, unsaved};
+    use super::{await_recipient, copy_uncopied, preview, recipient, unsaved};
     let n = await_recipient();
     let text = "a".repeat(90);
     type_in("", &text);
@@ -42,7 +42,7 @@ fn no_recipient_keeps_the_whole_line_until_it_is_copied() {
     recipient(n, None);
     assert!(!unsaved().is_empty());
     assert!(preview().unwrap().ends_with("..."));
-    assert_eq!(take_uncopied(), Some(text));
+    assert!(copy_uncopied(|value| value == text));
     assert!(unsaved().is_empty());
 }
 
