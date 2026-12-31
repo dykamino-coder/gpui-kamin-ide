@@ -69,4 +69,5 @@ export function writeAnswer(reader: (typeof wire.readers)[number], n: number) {
   send('content_block_start', { index: 0, content_block: text('') })
   for (const word of ['part ', String(n)])
     send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: word } })
+  return send
 }
