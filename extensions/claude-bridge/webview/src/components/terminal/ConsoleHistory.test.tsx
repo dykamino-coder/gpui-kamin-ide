@@ -30,3 +30,10 @@ it('does not call a chat empty before its rows are here', () => {
   expect(root.textContent).toContain('Starting the console…')
   expect(root.textContent).not.toMatch(/no .*messages/i)
 })
+
+it('tells the time of the person, not of the server', () => {
+  const at = new Date(2027, 0, 1, 0, 33, 43)
+  appendJsonlEntries('t', [{ ...user('a', 'Hello'), timestamp: at.toISOString() }] as never)
+  act(() => render(<ConsoleHistory tabId="t" />, root))
+  expect(root.textContent).toContain('00:33:43')
+})
