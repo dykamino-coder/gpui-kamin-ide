@@ -77,6 +77,7 @@ export class SessionsBridge {
   }
 
   install(): void {
+    this.host.getTabManager().nativeSessions = this.pairs.sessions
     this.followTabs()
     this.followSessions()
     this.onIpc('chat:resume', (event) => {
@@ -190,6 +191,7 @@ export class SessionsBridge {
       return tabs.get(native) ?? null
     })
     const respawned = recovery.restore(kaminide.sessions.all, kaminide.sessions.active)
+    if (respawned) this.publishPairs()
     this.subs.push({ dispose: tm.onDidChangeTabs(() => recovery.save()) })
     return respawned
   }
@@ -236,6 +238,7 @@ export class SessionsBridge {
    *  tab — resumes the conversation fresh from the session's stored metadata. */
   private forgetTab(tabId: string, closed = false): void {
     this.pairs.forget(tabId)
+    this.publishPairs()
     this.indicators.forget(tabId, closed)
     this.lastChoice.delete(tabId)
   }
@@ -281,11 +284,24 @@ export class SessionsBridge {
 
   private bind(kaminId: string, tabId: string): void {
     this.pairs.bind(kaminId, tabId)
+    this.publishPairs()
     this.onBound?.(kaminId, tabId)
     this.recovery?.save()
     this.drafts()?.bound(tabId)
     rememberChatKey(kaminId, this.host.getTabManager().getTab(tabId))
     this.rememberChoice(tabId)
+  }
+
+  // Tab creation announces the tab before it is paired. Publish the final
+  // bindings once, even when a group of chats is restored together.
+  private publishing = false
+  private publishPairs(): void {
+    if (this.publishing) return
+    this.publishing = true
+    queueMicrotask(() => {
+      this.publishing = false
+      if (!this.disposed) this.host.getTabManager().notifyTabListChanged?.()
+    })
   }
 
   /** Keep the chat's model and effort on its session when they change. */

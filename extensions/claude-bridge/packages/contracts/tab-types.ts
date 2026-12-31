@@ -10,6 +10,8 @@ import type { ConnectionConfig } from './connection-types.js'
 export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dontAsk' | 'bypassPermissions'
 
 export interface TabInfo extends PermissionState {
+  /** Session in the program's strip, independent of the tab and CLI session. */
+  nativeSessionId?: string
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
   manuallyDisconnected?: boolean
