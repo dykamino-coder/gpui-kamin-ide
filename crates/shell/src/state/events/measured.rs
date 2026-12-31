@@ -2,11 +2,8 @@
 //! A chat click, a wheel tick or a keystroke alone proves no visible change.
 
 use crate::events::{EdEvent, ShellEvent};
-use crate::measurements::{self, Action};
+use crate::measurements::{self, Action, Start};
 use crate::root::RootView;
-use std::time::Instant;
-
-pub(super) struct Start(Action, Instant);
 
 fn sheet(event: &ShellEvent) -> Option<Action> {
     Some(match event {
@@ -37,14 +34,19 @@ fn is_open(kind: Action, root: &RootView) -> bool {
 
 pub(super) fn start(event: &ShellEvent, root: &RootView) -> Option<Start> {
     let kind = sheet(event)?;
-    (!is_open(kind, root)).then(|| Start(kind, Instant::now()))
+    Start::request(kind, is_open(kind, root))
 }
 
-impl Start {
-    pub(super) fn observe(self, root: &RootView) {
-        if is_open(self.0, root) {
-            measurements::begin_at(self.0, self.1);
-        }
+impl RootView {
+    pub(in crate::state) fn retain_opening(&self) {
+        measurements::retain(|kind| is_open(kind, self));
+    }
+}
+
+pub(super) fn finish(root: &RootView, action: Option<Start>) {
+    root.retain_opening();
+    if let Some(start) = action {
+        start.finish(|kind| is_open(kind, root));
     }
 }
 

@@ -1,9 +1,11 @@
 //! Manual testing on this computer. A UI-thread observer of actions already
 //! handled by the shell and frames already submitted to Windows. No polling.
 
+mod opening;
 mod series;
 mod storage;
 
+pub(crate) use opening::{Start, retain};
 pub(crate) use series::{Action, Reading};
 use series::{Book, Series};
 use std::cell::RefCell;
@@ -17,6 +19,7 @@ thread_local! {
 #[derive(Default)]
 struct Session {
     series: Series,
+    interval: u64,
     stamp: Option<u64>,
     other: Book,
     cleared: bool,
@@ -117,7 +120,7 @@ fn visibility(set: impl FnOnce(&mut Pause)) {
         if let Some(s) = slot {
             set(&mut s.pause);
             if s.pause.blocked() {
-                s.series.cancel();
+                s.cancel();
             }
         }
     });
@@ -133,27 +136,18 @@ fn submitted(status: gpui_windows::Presentation) {
         match status {
             Presentation::Occluded => {
                 s.pause.occluded = true;
-                s.series.cancel();
+                s.cancel();
             }
             Presentation::Queued(marker) => {
                 s.pause.occluded = false;
-                if marker != 0 {
+                if marker != 0 && gpui_windows::presentation_interval() != Some(s.interval) {
+                    s.cancel();
+                } else if marker != 0 {
                     s.changed |=
                         s.series
                             .submitted(marker, || s.opening.as_ref()?.position(), Instant::now);
                 }
             }
-        }
-    });
-}
-
-pub(crate) fn begin_at(kind: Action, at: Instant) {
-    LOCAL.with_borrow_mut(|slot| {
-        if let Some(s) = slot
-            && !s.pause.blocked()
-        {
-            s.opening = None;
-            s.begin(kind, at);
         }
     });
 }
@@ -215,10 +209,9 @@ pub(crate) fn report() -> Option<Rc<Report>> {
 pub(crate) fn clear() {
     LOCAL.with_borrow_mut(|slot| {
         if let Some(s) = slot {
-            s.series.cancel();
+            s.cancel();
             s.series.book = Book::default();
             s.other = Book::default();
-            s.opening = None;
             s.snapshot = None;
             s.changed = false;
             s.cleared = true;

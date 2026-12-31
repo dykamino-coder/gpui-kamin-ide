@@ -4,7 +4,11 @@ use super::*;
 use crate::ui::motion::bloom::Bloom;
 use gpui_windows::Presentation::{Occluded, Queued};
 
+#[path = "opening_tests.rs"]
+mod lifecycle;
+
 fn install() {
+    gpui_windows::observe_presentations(71, submitted);
     LOCAL.replace(Some(Session {
         stamp: Some(5),
         ..Session::default()
@@ -12,7 +16,9 @@ fn install() {
 }
 
 fn tools() -> u64 {
-    begin_at(Action::Tools, Instant::now());
+    Start::request(Action::Tools, false)
+        .unwrap()
+        .finish(|_| true);
     LOCAL.with_borrow(|slot| slot.as_ref().unwrap().series.marker("tool-picker").unwrap())
 }
 
@@ -21,7 +27,9 @@ fn a_quick_restore_does_not_count_even_when_no_frame_was_submitted_while_hidden(
     install();
     let first = tools();
     visibility(|p| p.hidden = true);
-    begin_at(Action::Command, Instant::now());
+    Start::request(Action::Command, false)
+        .unwrap()
+        .finish(|_| true);
     visibility(|p| p.hidden = false);
     submitted(Queued(first));
     LOCAL.with_borrow(|slot| {
@@ -35,7 +43,9 @@ fn a_quick_restore_does_not_count_even_when_no_frame_was_submitted_while_hidden(
     visibility(|p| p.inactive = true);
     visibility(|p| p.asleep = false);
     submitted(Queued(next));
-    begin_at(Action::Tools, Instant::now());
+    Start::request(Action::Tools, false)
+        .unwrap()
+        .finish(|_| true);
     assert!(report().unwrap().covered);
     visibility(|p| p.inactive = false);
     LOCAL.with_borrow(|slot| {

@@ -85,6 +85,10 @@ impl Series {
             .map(|_| self.serial)
     }
 
+    pub fn pending(&self) -> Option<Action> {
+        Some(self.active.as_ref()?.kind)
+    }
+
     pub fn cancel(&mut self) {
         self.active = None;
     }

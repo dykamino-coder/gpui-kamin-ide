@@ -5,7 +5,7 @@
 use crate::actions::{
     CloseOverlay, ToggleFindInFiles, TogglePalette, ToggleQuickOpen, ToggleWorkspaceSymbols,
 };
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use gpui::Context;
 
@@ -18,13 +18,7 @@ impl RootView {
         E: gpui::InteractiveElement,
     {
         root.on_action(cx.listener(|this, _: &TogglePalette, _, cx| {
-            this.palette_open = !this.palette_open;
-            if this.palette_open {
-                host_link::request_commands(this.tx.clone());
-            } else {
-                this.palette_input = None;
-                this.palette_sub = None;
-            }
+            this.apply(ShellEvent::TogglePalette, cx);
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleQuickOpen, _, cx| {
@@ -179,6 +173,7 @@ impl RootView {
                 // Как Enter: фокус возвращается строке, а не мёртвому инпуту.
                 this.leave_rename(&id);
             }
+            this.retain_opening();
             cx.notify();
         }))
     }

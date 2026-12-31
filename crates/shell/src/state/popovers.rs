@@ -119,6 +119,7 @@ impl RootView {
             self.tool_tab_menu = None;
             self.tool_menu_sub = false;
         }
+        self.retain_opening();
     }
 }
 

@@ -81,8 +81,8 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        // KaminIDE patch: a message that holds the window thread is named.
-        // `DefWindowProc` is left out: it runs the loop of a moved window.
+        // KaminIDE patch: latch interruptions before synchronous drawing. Time our handler only.
+        crate::presentation::notice(handle.0 as isize, msg, wparam.0);
         let hold = gpui::foreground_hold::hold("message", msg, None);
         let handled = match msg {
             // `DefWindowProc` answers `MA_NOACTIVATE` for a left click on `HTCAPTION`.

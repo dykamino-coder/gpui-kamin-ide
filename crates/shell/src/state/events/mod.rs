@@ -35,9 +35,7 @@ impl crate::root::RootView {
         let needs_frame = self.needs_event_frame(&event);
         let action = measured::start(&event, self);
         self.dispatch(event, cx);
-        if let Some(action) = action {
-            action.observe(self);
-        }
+        measured::finish(self, action);
         self.checkpoint_if_changed(cx);
         needs_frame
     }
