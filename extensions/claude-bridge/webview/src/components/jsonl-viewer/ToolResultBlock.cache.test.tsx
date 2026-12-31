@@ -4,10 +4,24 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { buildToolResultMap } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
+import { ToolResultUserEntry } from './AssistantEntry'
 import { ToolResultBlock } from './ToolResultBlock'
 
 const root = document.createElement('div')
 afterEach(() => act(() => render(null, root)))
+
+it('shortens the stop instructions even when the tool call is outside the loaded page', () => {
+  const text = 'The tool was stopped while running, not refused before it ran. No permission prompt was involved.'
+  const entry = { type: 'user', message: { content: [
+    { type: 'tool_result', tool_use_id: 'stopped', is_error: true, content: text },
+    { type: 'text', text },
+  ] } } as JsonlEntryData
+  act(() => render(<ToolResultUserEntry entry={entry} />, root))
+  expect(root.textContent).not.toContain('permission prompt')
+  expect(root.textContent).toContain('Stopped while it ran.')
+  act(() => render(<ToolResultBlock block={{ type: 'tool_result', content: text }} opened />, root))
+  expect(root.textContent).toBe(text)
+})
 
 describe('tool results through the shared history cache', () => {
   it.each([

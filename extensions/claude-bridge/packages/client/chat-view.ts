@@ -8,6 +8,7 @@ export type { ChatBlock, ChatRow, ChatRowMessage, MessageUsage } from './view/ch
 // A segment of the chat as its rows, kept while nothing but live text changes.
 export { RenderModels, archiveModel, type RenderModel } from './view/render-model.js'
 export { displayRows, type DisplayRows, type TurnBoundaryContext } from './view/display-rows.js'
+export { unfinishedCall, stoppedCallNotice } from './view/unfinished-calls.js'
 export { buildToolResultMap, foldToolResultsInto, resultChars, ToolResults, type PrependedSince, type ToolResult, type ToolResultMap } from './view/tool-results.js'
 export {
   entryIsVisible, groupChatSegment, isApiErrorEntry, isInterruptUserEntry, isSkippedUserEntry,
