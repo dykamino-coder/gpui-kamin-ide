@@ -7,7 +7,7 @@ import { clearRefillDebt, getJsonlEntries, tabNeedsRefill } from '../../signals/
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
-import { completedReplays, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
+import { completedReplays, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setPartialHistory, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON, UNREAD_HISTORY_REASON } from '../../signals/tab-load'
 import { takeStartReplay } from '../../lib/start-state'
 import { firstScreenShown } from '../../lib/first-screen'
 
@@ -38,11 +38,17 @@ export function useJsonlReplay(
           markOpen(tabId, 'replay-progress')
           setReplayProgress(tabId, Math.min(99, Math.floor((p.sent / p.total) * 100)))
         }
+        if (status?.historyPartial || status?.replayComplete || status?.historyOffline || status?.compacted) setPartialHistory(tabId, status.historyPartial)
         if (status?.historyOffline) {
+          const { historyPartial } = status
+          const shown = getJsonlEntries(tabId).length > 0
+          // Asked again: the loading state stays until the answer.
+          if (historyPartial === 'reading' && !shown) return
           // The host says the history is on the server and this chat is offline:
           // stop waiting for a replay that only comes after it connects, and let
           // the viewer offer that act. The composer stays usable (typing connects).
-          failTabLoad(tabId, OFFLINE_HISTORY_REASON)
+          if (historyPartial && shown) clearTabLoad(tabId)
+          else failTabLoad(tabId, historyPartial ? UNREAD_HISTORY_REASON : OFFLINE_HISTORY_REASON)
           setReplayingTab((previous) => (previous === tabId ? null : previous))
           setReplayProgress(tabId, null)
           if (tabId === activeTabId.value) {

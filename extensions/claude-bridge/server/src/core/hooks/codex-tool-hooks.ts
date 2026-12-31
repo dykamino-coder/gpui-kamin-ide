@@ -22,6 +22,7 @@ import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { noticeStoppedCall } from './stopped-call-notice'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli, toolNames } from './tool-names'
 import { relayCondition } from './hook-condition'
+import { declarationsOf, onlyRemoved, takenAway } from './removed-hooks'
 import type { HookInputPayload, RegisteredHook } from './types'
 import {
   applyPostDecision,
@@ -37,7 +38,8 @@ export const HOOK_SYNC_ERROR =
 const events = TOOL_HOOK_EVENTS
 type ToolEvent = (typeof events)[number]
 
-const snapshots = new WeakMap<PtySession, string | null>()
+/** One object for as long as hooks are only taken away: calls compare the object. */
+const snapshots = new WeakMap<PtySession, { signature: string }>()
 // A live chat which has used the project snapshot must not fall back to a
 // different project's legacy index when an older client reconnects.
 const scopedSessions = new WeakSet<PtySession>()
@@ -86,11 +88,19 @@ export function registerCodexToolHooks(session: PtySession, incomingProtocol?: n
       ),
     )
     .digest('hex')
-  if (snapshots.get(session) === signature) return
-  snapshots.set(session, signature)
+  const snapshot = snapshots.get(session)
+  if (snapshot?.signature === signature) return
   // Only Codex's own declarations: a leaving engine under the same session
   // ID keeps its registrations until its SessionEnd settles.
-  removeSessionHooks(session.id, (hook) => hook.codexToolHook === true && !hook.antigravityHook)
+  const own = (hook: RegisteredHook) => hook.codexToolHook === true && !hook.antigravityHook
+  const gone = snapshot && onlyRemoved(listSession(session.id).filter(own), declarationsOf(selected))
+  if (gone) {
+    snapshot.signature = signature
+    removeSessionHooks(session.id, (hook) => gone.has(hook))
+    return
+  }
+  snapshots.set(session, { signature })
+  removeSessionHooks(session.id, own)
   const registered = registerSessionHooks(session.id, selected.hooks, (m) => selected.sourceByMatcher.get(m)!)
   for (const hook of registered.values()) {
     hook.codexToolHook = true
@@ -121,13 +131,8 @@ export type HookAsk = (
 
 export function codexToolCall(session: PtySession, tool: string, input: Record<string, unknown>) {
   if (session.engine !== 'codex') return
-  const signature = snapshots.get(session)
-  if (signature === null)
-    return {
-      mustFinishInline: true,
-      before: async () => HOOK_SYNC_ERROR,
-      after: async (_result: unknown) => hookToolError(HOOK_SYNC_ERROR),
-    }
+  const snapshot = snapshots.get(session)
+  const sameHooks = () => snapshots.get(session) === snapshot
   const cliName = BRIDGE_TOOL_PREFIX + tool
   const hooks = listSession(session.id).flatMap((h) => {
     if (!events.some((event) => event === h.event) || !registeredBy(session, h)) return []
@@ -144,7 +149,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
     let current = input // a later hook sees the arguments an earlier one gave
     for (const { h, toolName } of hooks) {
       // The client already ran this post hook on the result before sending it (client-post-hooks).
-      if (h.event !== event) continue
+      if (h.event !== event || (sameHooks() && takenAway(h))) continue
       const applies = matchesCondition(h, current)
       if (!h.blockedReason && applies === false) continue
       if (event !== 'PreToolUse' && takeClientRan(session.id, h.id, tool, current)) continue
@@ -164,8 +169,8 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
         else {
           const result = await callHook(session.id, h.id, payload, () => session.ws ?? null, session.tokenId, context)
           const decision = parseHookDecision(event, result)
-          if (snapshots.get(session) !== signature)
-            reason = 'hook configuration changed during execution; retry the call'
+          if (!sameHooks()) reason = 'hook configuration changed during execution; retry the call'
+          else if (decision.failed && takenAway(h)) continue
           else if (decision.failed) {
             reason = decision.failed
             noticeStoppedCall(session, h, result)
@@ -216,8 +221,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
         const refused = await ask(tool, input, decision.reason)
         if (refused) return refusal('PreToolUse', refused)
         // The card can stay open for long: the approval is for the hooks it was asked under.
-        if (snapshots.get(session) !== signature)
-          return refusal('PreToolUse', 'hook configuration changed during execution; retry the call')
+        if (!sameHooks()) return refusal('PreToolUse', 'hook configuration changed during execution; retry the call')
       }
       preContext = decision.additionalContext
     },

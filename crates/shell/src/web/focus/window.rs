@@ -18,6 +18,14 @@ pub(crate) fn give_back_keys(window: &mut Window, cx: &mut App) {
     }
 }
 
+/// A press beside the pages took the keyboard from the page that still has the
+/// focus of the window. It was no reason to: the page goes on where it was.
+pub(crate) fn keep_page_keys(window: &Window) {
+    if let Some(view) = crate::web::element::view_with_focus(window) {
+        super::focus_view(&view);
+    }
+}
+
 /// Hears the text that comes without a key while nothing on the screen has the
 /// keyboard: the window has it, or a page that has left the screen.
 /// `calls`: what nobody hears is for the active chat all the same.

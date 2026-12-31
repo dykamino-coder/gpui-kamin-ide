@@ -1,19 +1,30 @@
-.place {
+.place,
+.stays {
   position: sticky;
   bottom: var(--space-3);
   z-index: 5;
   display: flex;
   justify-content: center;
   align-items: flex-end;
-  height: 0;
   pointer-events: none;
 }
 
+.place {
+  height: 0;
+}
+
 .note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--ring-soft);
   border-radius: var(--radius-md);
   background: var(--bg-pop);
   color: var(--text-secondary);
   font-size: var(--fs-sm);
+}
+
+.note button {
+  pointer-events: auto;
 }

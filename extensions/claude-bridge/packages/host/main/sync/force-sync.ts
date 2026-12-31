@@ -24,10 +24,12 @@ export async function forceSync(ctx: ForceSyncContext): Promise<ForceSyncResult>
   if (!user.ok) return { ok: false, error: user.error ?? 'User sync failed' }
 
   const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))]
+  // A folder that cannot be uploaded does not keep the others at what they were.
+  let failed: ForceSyncResult | undefined
   for (const projectPath of projectPaths) {
     const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath, { force: true })
-    if (!project.ok) return { ok: false, error: project.error ?? 'Project sync failed', projectPath }
+    if (!project.ok) failed ??= { ok: false, error: project.error ?? 'Project sync failed', projectPath }
   }
 
-  return { ok: true, projectPath: projectPaths[0] ?? null }
+  return failed ?? { ok: true, projectPath: projectPaths[0] ?? null }
 }

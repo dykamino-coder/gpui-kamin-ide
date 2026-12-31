@@ -155,5 +155,7 @@ export function tabHistory<S extends TabSocket>(tab: TabSession<S>): ChatHistory
     todos: () => tab.todos,
     sendRaw: (msg) => tab.core.sendRaw(msg),
     replayHandoff: () => tab.core.desk.handoff.replay(),
+    askStored: (request) => tab.stored.ask(request),
+    partial: () => tab.stored.partial,
   })
 }

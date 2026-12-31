@@ -78,6 +78,7 @@ it('counts only the system events that an opened fold can show', () => {
     ...['api-request', 'mode', 'last-prompt', 'a-new-kind-of-telemetry'].map((type) => ({ type })),
     { type: 'user', uuid: 'r', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } },
     { type: 'attachment', uuid: 'n', attachment: { type: 'total_tokens_reminder', text: '<total_tokens>9 tokens left</total_tokens>' } },
+    { type: 'attachment', uuid: 'd', attachment: { type: 'thinking_drop', model: 'm', thinkingBlocksSent: 1 } },
     { type: 'attachment', uuid: 'h', attachment: { type: 'hook_cancelled' } },
   ] as ChatRow[]
   const model = new RenderModels().get('count', rows, [{ from: 0, to: rows.length }], 0, 1)

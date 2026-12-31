@@ -69,6 +69,7 @@ const sleepActions: Readonly<Record<string, SleepAction>> = {
   'engine:models': 'pass',
   'session:delete-data': 'pass',
   // Read from the file (transcript-reader.ts), without an engine.
+  'history:read': 'pass',
   'jsonl:segment-request': 'pass',
   'jsonl:download-request': 'pass',
 }

@@ -34,6 +34,7 @@ import { handleSessionSwitchEngine } from './session-ws-switch-handlers'
 import { handleJsonlSyncRequest, handleJsonlSubagentSelect } from './session-ws-history-handlers'
 import { handleJsonlDownloadRequest } from './session-ws-download-handlers'
 import { handleJsonlSegmentRequest } from './session-ws-segment-handlers'
+import { handleHistoryRead } from './session-ws-history-read'
 import { handleClientWsMessage } from './session-ws-policy'
 import { getSession } from './session-manager'
 import { refuseWire } from './session-wire-version'
@@ -79,6 +80,7 @@ const handlers: Handlers = {
   'session:delete-data': handleSessionDeleteData,
   'mcp:register-external-tools': handleMcpRegisterExternalTools,
   'mcp:register-external-content': handleMcpRegisterExternalContent,
+  'history:read': handleHistoryRead,
   'jsonl:sync-request': handleJsonlSyncRequest,
   'jsonl:subagent-select': handleJsonlSubagentSelect,
   'jsonl:download-request': handleJsonlDownloadRequest,
@@ -89,7 +91,8 @@ export async function dispatchSocketMessage(ctx: SocketContext, msg: ClientToSer
   const handler = Object.hasOwn(handlers, msg.type)
     ? (handlers[msg.type] as ((ctx: SocketContext, msg: ClientToServerMsg) => Promise<void>) | undefined)
     : undefined
-  if ((msg.type === 'session:create' || msg.type === 'session:resume') && refuseWire(ctx.ws, msg.wire)) return
+  const opens = msg.type === 'session:create' || msg.type === 'session:resume' || msg.type === 'history:read'
+  if (opens && refuseWire(ctx.ws, msg.wire)) return
   if (handler) return handler(ctx, msg)
   handleClientWsMessage(ctx.ws, msg, ctx.authenticatedSessionId ? getSession(ctx.authenticatedSessionId) : undefined)
 }

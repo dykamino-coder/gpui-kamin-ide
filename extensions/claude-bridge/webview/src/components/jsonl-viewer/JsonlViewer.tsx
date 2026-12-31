@@ -222,7 +222,7 @@ export function JsonlViewer(): JSX.Element {
             <ImageProgress tabId={currentTabId} />
             <CompactionProgress tabId={currentTabId} />
             <div aria-hidden="true" class={styles.tail} />
-            {liveSegment && <MissedRows tabId={currentTabId} />}
+            {liveSegment && <MissedRows tabId={currentTabId} onRetry={(tab) => bridge.requestJsonlReplay(tab)} />}
           </FeedFrame>
         </div>
       </ArchiveEdge.Provider>

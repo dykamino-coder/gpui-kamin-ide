@@ -1,6 +1,7 @@
 //! Элемент страницы владеет строками своих обработчиков до удаления из дерева GPUI.
 use super::drag::AcceptDrag as _;
 pub(crate) use super::element_registry::has_window_focus;
+pub(super) use super::element_registry::view_with_focus;
 use super::element_registry::*;
 pub use super::element_registry::{ensure_focus_handles, focus_mounted_view};
 pub(crate) use super::element_registry::{

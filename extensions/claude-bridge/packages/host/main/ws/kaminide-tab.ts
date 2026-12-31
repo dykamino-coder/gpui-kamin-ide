@@ -19,6 +19,7 @@ import { hostGeneration, hostOrder } from '../host-generation'
 import { PermissionManager } from '../mcp/permission-manager'
 import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell-background-panel'
 import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
+import { pluginTakenAway } from '../plugins/enabled'
 import { refreshComponents } from '../sync/sync-client'
 import { resolveWorkingDirectory } from '../utils/working-directory'
 import { ClientCommands } from './client-commands'
@@ -34,8 +35,25 @@ type Skills = Parameters<typeof sessionHelpCard>[1]
 /** What this host's tabs tell it, and what it supplies to them. */
 export type TabHooks = LibraryTabHooks<ConnectionManager>
 
-/** Run a server's hook command here with the full PATH and environment. */
+/** A server's hook command. An open chat, or a call under way, may still ask for one of a
+ *  plugin the person has taken away: that hook is nobody's now and says nothing. */
 async function runHook(msg: any, cwd: string | undefined, tabId: string): Promise<HookResult> {
+  const nobodys = () => !!msg.pluginId && pluginTakenAway(msg.pluginId, cwd)
+  if (nobodys()) return SAID_NOTHING
+  try {
+    const result = await runOwnHook(msg, cwd, tabId)
+    // Its files may have gone under it. What it refused before that stays refused.
+    return result.outcome === 'error' && result.exitCode !== 2 && nobodys() ? SAID_NOTHING : result
+  } catch (error) {
+    if (nobodys()) return SAID_NOTHING
+    throw error
+  }
+}
+
+const SAID_NOTHING: HookResult = { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
+
+/** Run it here with the full PATH and environment. */
+async function runOwnHook(msg: any, cwd: string | undefined, tabId: string): Promise<HookResult> {
   let verifiedPluginRoot: string | undefined
   if (msg.codexToolHook) {
     const { verifyCodexToolHook } = await import('../hooks/verify-codex-tool-hook')
@@ -44,7 +62,7 @@ async function runHook(msg: any, cwd: string | undefined, tabId: string): Promis
   }
   const { handleMonitorTriggerCommand } = await import('../plugin-monitors')
   if (await handleMonitorTriggerCommand(tabId, String(msg.command ?? ''), msg.payload ?? {}, msg.pluginId))
-    return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }
+    return SAID_NOTHING
   if (msg.pluginId && !verifiedPluginRoot) {
     const { verifyPluginCommand } = await import('../hooks/verify-codex-tool-hook')
     verifiedPluginRoot = await verifyPluginCommand(msg, cwd)

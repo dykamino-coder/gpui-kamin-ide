@@ -11,7 +11,7 @@ import { bridgeMetaFor } from './agent-session'
 import type { BridgeHost } from './bridge-host'
 import { ChatAdoption } from './chat-adoption'
 import { deleteNativeSession } from './delete-native-session'
-import { sessionDraftChats } from './native-draft-chats'
+import { draftsBeside, sessionDraftChats } from './native-draft-chats'
 import { NewChats } from './new-chats'
 import { NativeRespawnState } from './native-respawn-state'
 import { chatKeyOf, nativeSessionRecord, rememberChatKey } from './native-session-record'
@@ -265,15 +265,15 @@ export class SessionsBridge {
   /** A session has got another tab. */
   onBound: ((sessionId: string, tabId: string) => void) | undefined
 
-  private bind(kaminId: string, tabId: string): void {
+  /** `from`: the session that had the tab. */
+  private bind(kaminId: string, tabId: string, from?: string): void {
     this.pairs.bind(kaminId, tabId)
     this.onBound?.(kaminId, tabId)
     this.recovery?.save()
-    this.drafts()?.bound(tabId)
+    this.drafts()?.bound(tabId, draftsBeside(this.pairs.tabs, kaminId, from))
     rememberChatKey(kaminId, this.host.getTabManager().getTab(tabId))
     this.rememberChoice(tabId)
   }
-
 
   /** Keep the chat's model and effort on its session when they change. */
   private rememberChoice(tabId: string): void {
@@ -339,11 +339,11 @@ export class SessionsBridge {
     const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { toRead: userOpened, ...(beside ? { background: true, dormant: true } : {}) })
     // Legacy rows can share a conversation. A deduplicated resume returns
     // its existing tab without switching to it.
-    const reused = this.pairs.sessions.has(tabId)
-    if (reused && beside) return // only the person's choice moves a chat
-    if (reused) this.forgetTab(tabId, true)
-    this.bind(s.id, tabId)
-    if (!reused && !beside) return
+    const holder = this.pairs.sessions.get(tabId)
+    if (holder && beside) return // only the person's choice moves a chat
+    if (holder) this.forgetTab(tabId, true)
+    this.bind(s.id, tabId, holder)
+    if (!holder && !beside) return
     if (userOpened) tm.attachDormant(tabId, true)
     if (!beside) tm.switchTab(tabId)
   }

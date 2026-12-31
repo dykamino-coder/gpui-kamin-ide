@@ -7,6 +7,7 @@ export type {
   SessionDrawnFrame,
   SessionEndFrame,
   SessionResumeFrame,
+  HistoryReadFrame,
   SessionConfigReadyFrame,
   SessionChangeEffortFrame,
   SessionChangeModelFrame,

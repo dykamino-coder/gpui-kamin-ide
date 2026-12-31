@@ -87,6 +87,8 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   onNotRunning: ((tabId: string) => void) | null = null
   /** The host still holds a message of this chat, or waits to hear what became of one: it must connect. */
   messageWaits?: (tabId: string) => boolean
+  /** The person disconnected this chat: it is shown, and gets no session before they act in it. */
+  staysDisconnected?: (tabId: string) => boolean
   /** Transcript rows of a tab off screen: no page is sent them, the host still learns from them. */
   withheldRows?: (tabId: string, rows: readonly SentRecord[]) => void
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null

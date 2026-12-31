@@ -43,7 +43,8 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       // resume — a real mirror was measured at 460MB for a ~20k-entry session,
       // and the disk churn of rewriting megabytes on every boot-time warm-pool
       // resume was a big part of the extension host's startup stall.
-      const cur = this.cursor?.pos ?? 0
+      // An instance that starts goes on from what the one before it wrote.
+      const cur = (await this.readCursor())?.pos ?? 0
       const sorted = lines
         .filter(({ r }) => r._pos! >= cur)
         .sort((a, b) => a.r._pos! - b.r._pos!)

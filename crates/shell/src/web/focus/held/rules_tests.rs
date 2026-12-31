@@ -61,10 +61,10 @@ fn only_text_reaches_the_chosen_chat_and_no_key_is_carried_out_later() {
     let mut state = State::new();
     begin(&mut state, PAGE, "a");
     typed(&mut state, "!x<y^!");
-    assert_eq!(comes(&mut state), "y");
+    assert_eq!(comes(&mut state), "y\n");
     begin(&mut state, PAGE, "b");
     typed(&mut state, "one!two!");
-    assert_eq!(comes(&mut state), "one\ntwo");
+    assert_eq!(comes(&mut state), "one\ntwo\n");
 }
 
 #[test]

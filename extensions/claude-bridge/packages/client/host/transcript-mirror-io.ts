@@ -167,6 +167,9 @@ export class TranscriptMirrorIO {
     })
   }
 
+  /** A session of the chat ended with it: the next one writes with an instance of its own. */
+  get ended(): boolean { return this.closed }
+
   /** Final: after the writes accepted before it, flush the cursor and end the
    *  stream. Nothing is written by this instance afterwards. */
   close(): Promise<void> {

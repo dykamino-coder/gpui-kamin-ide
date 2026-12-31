@@ -15,5 +15,8 @@ export function consoleTail(tabs: PageTabs, id: unknown, send: (frame: ReturnTyp
   if (rows.length) return deliver(rows)
   void tab.replayFromMirror(80, (channel, _, entries) => {
     if (channel === 'jsonl-entries' && Array.isArray(entries)) deliver(entries)
+  }).then((given) => {
+    // The rows of the server came first: they are held here, and the local copy is not read.
+    if (!given) deliver(tab.getChatEntries(80))
   }).catch(() => { /* An unavailable local mirror does not prevent opening the console. */ })
 }

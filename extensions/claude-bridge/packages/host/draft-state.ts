@@ -10,6 +10,7 @@ import { replaceFile, syncParent } from './state-writer.js'
 import { draftTransaction, DraftManifests, encodeDraft } from './draft-files.js'
 import { DraftMoves, DraftSizes, isActive, removeUnusedManifests, setAside } from './draft-files.js'
 import { emptyDraft, MAX_DRAFT_BYTES, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import { sameDraft } from './kept-message.js'
 import { workspaceScope } from './workspace-credentials.js'
 
 const MAX_STORE = 32 * 1024 * 1024
@@ -194,7 +195,7 @@ export class WorkspaceDrafts {
     })))
   }
   /** A move keeps the revision unless both names have drafts. Then the
-   * typed text wins and the new revision supersedes both drafts. */
+   * new revision supersedes both, and what was written in either stays. */
   async move(from: string, to: string) {
     if (!idValid(from) || !idValid(to)) throw new Error('Invalid draft session')
     const arriving = this.arriving.get(from)
@@ -209,7 +210,7 @@ export class WorkspaceDrafts {
     const target = this.states[to]
     const typed = isActive(source.value)
     const state = target
-      ? { revision: Math.max(source.revision, target.revision) + 1, value: typed ? source.value : target.value,
+      ? { revision: Math.max(source.revision, target.revision) + 1, value: await this.joined(target.value, source.value),
         returned: source.returned ?? target.returned, notice: (typed ? source : target).notice }
       : source
     if (!Number.isSafeInteger(state.revision)) throw new Error('Draft revision exhausted')
@@ -219,6 +220,15 @@ export class WorkspaceDrafts {
     await this.drop(from)
     await this.moves.finish(from)
     return target ? this.wire(state, true) : undefined
+  }
+  private async joined(before: WorkspaceDraft, typed: WorkspaceDraft): Promise<WorkspaceDraft> {
+    if (!isActive(before) || sameDraft(before, typed)) return typed
+    if (!isActive(typed)) return before
+    const next = { text: [before.text, typed.text].filter(Boolean).join('\n'), attachments: [...before.attachments, ...typed.attachments] }
+    await this.files.prepare(next.attachments)
+    // Both stay where they are, and the typed one is shown.
+    if (this.bytes(next) > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
+    return next
   }
   private forget(id: string) { delete this.states[id]; this.sizes.delete(id) }
   private async drop(id: string) {

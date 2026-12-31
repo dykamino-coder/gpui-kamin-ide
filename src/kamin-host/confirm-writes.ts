@@ -39,16 +39,24 @@ export function trackWrite<T>(start: () => Promise<T>): Promise<T> {
   return work
 }
 
+/** A live save covers what was written before it, and the store mutations of the
+ * producers it has waited for: one more pass. Later writes are not its business,
+ * or it would never end while chats wake up. Only a closing process waits for silence. */
 export async function drainWrites(start: () => Promise<boolean>[], closing = false, final = false): Promise<boolean> {
   const refused = failures
   let saved = true
   let pass: number
+  let again = true
   do {
     pass = revision
     const pending = [...producers].map(async work => { await work; return true })
     if (!await confirmWrites([...pending, ...start()], closing) || failures !== refused) {
       if (!closing) return false
       saved = false
+    }
+    if (!closing) {
+      if (!again || !pending.length) break
+      again = false
     }
   } while (revision !== pass)
   // Seal in this same microtask, before returning the final RPC answer.

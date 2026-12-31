@@ -50,8 +50,9 @@ export interface NativeDrafts {
   prune(): void | Promise<void>
   /** Files drafts by the owner's chats from now on. */
   useChats(chats: DraftChats): void
-  /** The tab now belongs to its chat: a draft typed before that moves with it. */
-  bound(tabId: string): void
+  /** The tab now belongs to its chat: a draft typed before that moves with it. `beside`:
+   *  other chats that name the same conversation. It has one draft, where its tab is. */
+  bound(tabId: string, beside?: readonly string[]): void
   /** History reopened a recoverable workspace chat under a new tab id. */
   refile?(from: string, to: string): void | Promise<void>
   /** Every frame the host sends its views: a refused message goes back into
@@ -191,17 +192,21 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     useChats: (next) => {
       chats = next
     },
-    bound: (tabId) => {
+    bound: (tabId, beside = []) => {
       const moving = guard('file a draft under its chat', async () => {
         const target = chats.key(tabId)
         let moved
         try {
-          moved = await drafts().move(tabId, target)
+          // All begin now: a page that reads the draft next gets what is on its way.
+          moved = (await Promise.all([tabId, ...beside].map(from => drafts().move(from, target)))).filter(Boolean).at(-1)
         } catch (error) {
           ctx.notice?.(tabId, 'Could not transfer the saved draft. Keep this chat open and check storage.')
           throw error
         }
-        if (moved && target === chats.key(tabId)) ctx.published(tabId, moved)
+        if (target !== chats.key(tabId)) return
+        if (moved) ctx.published(tabId, moved)
+        // The pages of this tab may still hold the draft of the chat that had it.
+        else if (beside.length && drafts().get(target).revision) ctx.published(tabId, drafts().get(target))
       })
       const notify = () => { for (const listener of boundListeners) guard('bind a chat', () => listener(tabId)) }
       if (moving && busy(tabId)) void moving.then(notify)

@@ -122,17 +122,14 @@ impl RootView {
                 self.set_zen(on, cx);
             }
             ZenEvent::Console(console) => {
-                if !self.zen_shown() {
+                if !self.zen_shown() || self.zen.console == console {
                     return;
                 }
-                let new = self.zen.console != console;
                 self.zen.console = console;
                 if let Some(chat) = self.active_session().cloned() {
                     let view = chat_view_of(&chat);
-                    if new {
-                        crate::web::page_head::mode(&view, console);
-                        crate::web::page_head::switched_writer(&view, console);
-                    }
+                    crate::web::page_head::mode(&view, console);
+                    crate::web::page_head::switched_writer(&view, console);
                     if self.zen_hides_line(&chat).is_none() {
                         // The line of the new view is still to come. What is
                         // typed meanwhile waits for it.
@@ -144,9 +141,7 @@ impl RootView {
                         self.pending_keyboard_view = Some(view);
                     }
                 }
-                if new {
-                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
-                }
+                crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
                 cx.notify();
             }
             ZenEvent::Pick(id) => {

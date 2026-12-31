@@ -3178,10 +3178,9 @@ function selectPluginNamespaceWinners(plugins2, explicitlyEnabledKeys) {
   }
   return winners.sort((a, b) => a.key.localeCompare(b.key));
 }
-async function listEnabledInstalledPlugins(workspace6, catalog) {
-  const installedMap = installedPluginPaths(workspace6);
+function switchesIn(cwd) {
   const enabled = pluginSwitches();
-  const project = workspace6?.cwd ? projectClaudeDir(workspace6.cwd) : null;
+  const project = cwd ? projectClaudeDir(cwd) : null;
   if (project) {
     for (const file of ["settings.json", "settings.local.json"]) {
       const overrides = readPluginJson(import_path11.default.join(project, file))?.enabledPlugins;
@@ -3191,6 +3190,19 @@ async function listEnabledInstalledPlugins(workspace6, catalog) {
       }
     }
   }
+  return enabled;
+}
+function pluginTakenAway(id, cwd) {
+  if (switchesIn(cwd).get(id) === false) return true;
+  const list2 = readPluginJson(bridgeHome().installedPlugins);
+  if ((list2?.version ?? 2) !== 2 || !list2?.plugins || typeof list2.plugins !== "object" || Array.isArray(list2.plugins)) return false;
+  if (!Object.hasOwn(list2.plugins, id)) return true;
+  const rows3 = installedPluginRows()[id];
+  return !!rows3?.every((row2) => row2.installPath) && !installFor(rows3, cwd);
+}
+async function listEnabledInstalledPlugins(workspace6, catalog) {
+  const installedMap = installedPluginPaths(workspace6);
+  const enabled = switchesIn(workspace6?.cwd);
   const signal = catalog instanceof PluginScan ? catalog.signal : void 0;
   const rows3 = await catalogRows([...installedMap], async ([key2, installPath]) => {
     signal?.throwIfAborted();
@@ -61509,6 +61521,7 @@ function disposeTab(tab, opts) {
   core.desk.returnHeld(CLOSED_WARNING);
   if (core.handoffWait) core.handoff.end([], false);
   tab.commands.dispose();
+  tab.stored.close();
   tab.disconnect(opts);
   core.handoffWait = void 0;
   tab.history.clearJsonlCache();
@@ -61566,6 +61579,7 @@ function disconnectTab(tab, asked3) {
   if (opts.endSession) link.attempt = 0;
   if (retryingSync) tab.enterState({ status: "disconnected" });
   else tab.setState({ status: "disconnected" });
+  if (opts.endSession) tab.stored.sessionEnded();
 }
 function failTabSession(tab, error, awaitClosed, engineRefusal) {
   const { link, ws } = tab;
@@ -61654,6 +61668,8 @@ var TabHooks = class {
   onNotRunning = null;
   /** The host still holds a message of this chat, or waits to hear what became of one: it must connect. */
   messageWaits;
+  /** The person disconnected this chat: it is shown, and gets no session before they act in it. */
+  staysDisconnected;
   /** Transcript rows of a tab off screen: no page is sent them, the host still learns from them. */
   withheldRows;
   onActivity = null;
@@ -61820,167 +61836,9 @@ var OpenTurn = class {
   }
 };
 
-// ../packages/client/host/tab-core-host.ts
+// ../packages/client/host/stored-history.ts
 init_page_events();
-
-// ../packages/client/composer/draft.ts
-var emptyDraft = () => ({ text: "", attachments: [] });
-function draftOf(value2) {
-  if (!value2 || typeof value2 !== "object") return void 0;
-  const { text: text8, attachments } = value2;
-  if (typeof text8 !== "string") return void 0;
-  const kept2 = [];
-  const paths2 = /* @__PURE__ */ new Set();
-  const unrestored = [];
-  for (const item2 of Array.isArray(attachments) ? attachments : []) {
-    if (!validAttachment(item2)) {
-      unrestored.push(attachmentLabel(item2));
-      continue;
-    }
-    const { path: path146, name, ext, dataUri } = item2;
-    if (paths2.has(path146)) continue;
-    paths2.add(path146);
-    kept2.push({ path: path146, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
-  }
-  return { draft: { text: text8, attachments: kept2 }, unrestored };
-}
-function validAttachment(item2) {
-  const { path: path146, name, ext, dataUri } = item2 && typeof item2 === "object" ? item2 : {};
-  return typeof path146 === "string" && !!path146 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
-}
-function attachmentLabel(item2) {
-  const { name, path: path146 } = item2 && typeof item2 === "object" ? item2 : {};
-  if (typeof name === "string" && name) return name;
-  if (typeof path146 === "string" && path146) return path146.split(/[\\/]/).pop() || path146;
-  return "an attachment";
-}
-function unrestoredNotice(unrestored) {
-  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
-}
-var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
-var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
-function hasImageDataPrefix(value2) {
-  return typeof value2 === "string" && value2.startsWith("data:image/");
-}
-
-// ../packages/client/composer/attachment-formats.ts
-var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
-var formats = new Map(Object.entries({
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  avif: "image/avif",
-  bmp: "image/bmp"
-}));
-var imageExtensions = [...formats.keys()];
-function imageMime(file) {
-  const dot = file.lastIndexOf(".");
-  if (dot <= Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1) return;
-  return formats.get(file.slice(dot + 1).toLowerCase());
-}
-function imageFileName(name, mime) {
-  if (imageMime(name) === mime) return name;
-  const extension = imageExtensions.find((ext) => formats.get(ext) === mime);
-  if (!extension) return name;
-  const dot = name.lastIndexOf(".");
-  return (dot > 0 ? name.slice(0, dot) : name) + "." + extension;
-}
-function clipboardImageName(mime) {
-  if (typeof mime !== "string") throw new Error("Invalid clipboard image type");
-  const name = imageFileName("pasted-image", mime.toLowerCase());
-  if (!imageMime(name)) throw new Error("Unsupported clipboard image type");
-  return name;
-}
-
-// ../packages/client/host/tab-core-host.ts
-init_resume_not_found();
-function tabCoreHost(tab) {
-  const { tabId, connection, history } = tab;
-  const { notices: notices2 } = tab.ports;
-  const views = tab.window.webContents;
-  const leavingConversation = () => {
-    tab.engine.unsentEffort = void 0;
-    tab.engine.unsentPick = tab.engine.sentPick = null;
-  };
-  return {
-    label: `tab ${tabId}`,
-    endpoint: () => sessionEndpoint(tab.config.serverUrl),
-    connect: () => tab.core.connect(),
-    disposed: () => tab.disposed,
-    sessionId: () => connection.state.sessionId,
-    authenticated: () => connection.authenticated,
-    connecting: () => tab.setState({ status: "connecting", transportFailure: connection.state.transportFailure }),
-    // Its close, or the retry itself, follows: the views see a chat that reconnects.
-    socketError: (error) => tab.setState({ ...socketError(error), status: "connecting" }),
-    opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
-    start: (sock) => void tab.start.begin(sock),
-    dispatch: (msg) => tab.dispatchMessage(msg),
-    socketClosed: () => (tab.start.hooks.cancel(!tab.link.intentional), tab.turn.dropped(), history.download.dispose()),
-    disconnected: () => tab.setState({ status: "disconnected" }),
-    peerClosed: (code, reason2) => {
-      if (code === SESSION_TAKEN_CLOSE_CODE) {
-        tab.elicitations.taken();
-        tab.tools.mcp.taken();
-      }
-      tab.enterState(peerClosedState(code, reason2, connection.state));
-    },
-    retrying: (plan) => tab.setState(retryingState(plan, connection.state)),
-    mayRedial: () => !!tab.config.token,
-    terminal: terminalClose,
-    tick: () => tab.tools.mcp.announce(),
-    showHeld: (error, code) => tab.setState({
-      status: "error",
-      error,
-      closeCode: code ?? connection.state.closeCode,
-      engineRefusal: code === void 0 ? connection.state.engineRefusal : void 0
-    }),
-    showParked: (identityHeld) => tab.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
-    showNotFound: () => tab.setState({ status: "error", resumeNotFound: true, error: RESUME_NOT_FOUND }),
-    // An explicit way out instead of silently rebinding the tab (resume-notice.ts).
-    offerChoice: (reason2) => notices2.offerChoice(tabId, reason2, {
-      startNew: () => tab.core.chooseNewConversation(),
-      retry: () => tab.core.retryStoredConversation()
-    }),
-    closeChoice: () => notices2.closeChoice(tabId),
-    leavingConversation,
-    conversationReset: (kind) => {
-      if (kind === "not-found") {
-        if (history.mirror) void history.mirror.close();
-        history.mirror = null;
-        history.mirrorHead = null;
-        return;
-      }
-      tab.renewTodos();
-      history.resetForNewConversation();
-      if (kind === "started-new") {
-        tab.tabHooks.onConversationId?.(tabId, null);
-        emitPageEvent(views, "bridge:console-reset", tabId);
-        return;
-      }
-      leavingConversation();
-    },
-    adopted: () => history.ensureMirror(),
-    switchedConversation: (id, continues) => tab.tabHooks.onConversationId?.(tabId, id, continues),
-    detached: (id) => tab.tabHooks.onDetachedConversation?.(tabId, id),
-    disconnect: (opts) => tab.disconnect(opts),
-    rebinding: () => {
-      tab.hibernating = false;
-    },
-    desk: {
-      emit: (update2) => emitPageEvent(views, "session:submission", tabId, update2),
-      keep: (id, text8, drafts) => tab.restores.note(
-        id,
-        drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text8, attachments: [] }, unrestored: [] }
-      ),
-      resubmit: (text8, id, original) => void tab.submitText(text8, id, original),
-      closed: () => tab.disposed,
-      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN && !tab.start.hooks.pending
-    }
-  };
-}
+init_wire_versions();
 
 // ../packages/client/session/stopped-turn.ts
 init_conversation_records();
@@ -62110,6 +61968,323 @@ function events(tab) {
     handleMcpCall: (msg) => tools.call(msg),
     handleHookExecute: (msg) => {
       void tools.hook(msg, (reply) => tab.send(reply));
+    }
+  };
+}
+
+// ../packages/client/host/stored-history.ts
+var FIRST_SCREEN_MS = 700;
+var SILENCE_MS = 8e3;
+var IDLE_MS2 = 6e4;
+var UNSEEN = {
+  window: { webContents: { send: () => {
+  } } },
+  batcher: { queueMain() {
+  }, flushMain() {
+  }, queueSubagent() {
+  }, flushSubagent() {
+  }, replaceMain() {
+  } }
+};
+var StoredHistory = class {
+  constructor(tab) {
+    this.tab = tab;
+  }
+  tab;
+  /** The pages show less than the server may hold. */
+  partial;
+  socket = null;
+  reading;
+  stop;
+  /** All of it was read since the chat has no session. */
+  whole = false;
+  /** A page shows rows of the chat: what comes now is added to them. */
+  given = false;
+  /** Before a page is given what this computer holds of the chat: what to wait for, if anything. */
+  first() {
+    return this.whole || !this.due() ? void 0 : this.beforeFirst();
+  }
+  async beforeFirst() {
+    const reading = this.read();
+    if (this.given) return;
+    if (await this.tab.history.getMirrorCursor()) {
+      let timer;
+      await Promise.race([reading, new Promise((resolve3) => {
+        timer = setTimeout(resolve3, FIRST_SCREEN_MS);
+      })]);
+      clearTimeout(timer);
+    } else await reading;
+    this.given = true;
+  }
+  /** The session ended: its last rows and the reason of the stop are on the server. */
+  sessionEnded() {
+    if (this.due()) void this.read();
+  }
+  /** A page of the chat this computer does not hold; false: it cannot be asked now. */
+  async ask(request2) {
+    if (!this.due() || !await this.read() || this.socket?.readyState !== SOCKET_OPEN) return false;
+    writeFrame(this.socket, request2);
+    return true;
+  }
+  /** The chat gets a session of its own, or goes. */
+  close() {
+    this.stop?.();
+    this.whole = false;
+    this.partial = void 0;
+  }
+  due() {
+    const { tab } = this;
+    return !tab.disposed && !tab.ws && !!tab.config.token && !!tab.identity.conversationId && !tab.identity.hold && tab.tabHooks.staysDisconnected?.(tab.tabId) === true;
+  }
+  read() {
+    return this.reading ??= this.open();
+  }
+  async open() {
+    const { history, identity: identity3, config, ports } = this.tab;
+    const conversationId = identity3.conversationId;
+    const cold = history.cachedJsonlEntries.length === 0;
+    this.given ||= !cold;
+    if (this.partial) this.say("reading");
+    let left = false;
+    this.stop = () => {
+      left = true;
+      this.reading = void 0;
+    };
+    const cursor = await history.getMirrorCursor();
+    if (left) return false;
+    return new Promise((resolve3) => {
+      const held2 = [];
+      let read = false;
+      let timer;
+      let socket = null;
+      const end = () => {
+        if (left) return;
+        left = true;
+        clearTimeout(timer);
+        this.socket = null;
+        this.reading = this.stop = void 0;
+        socket?.release?.();
+        socket?.close();
+        resolve3(false);
+      };
+      const failed2 = () => {
+        if (left) return;
+        end();
+        if (!read && !this.whole && this.due()) this.say("unread");
+      };
+      const wait2 = () => {
+        clearTimeout(timer);
+        timer = setTimeout(read ? end : failed2, read ? IDLE_MS2 : SILENCE_MS);
+      };
+      this.stop = end;
+      wait2();
+      try {
+        socket = ports.socket(sessionEndpoint(config.serverUrl), {
+          open: () => {
+            if (left || !socket) return;
+            writeFrame(socket, { type: "history:read", wire: WIRE.session, token: config.token, conversationId, history: historyStart(cursor, cold) });
+          },
+          message: (raw) => void readFrame(raw, (msg) => {
+            if (left) return;
+            wait2();
+            if (msg.type === "session:error" || msg.type === "session:resume-not-found") return failed2();
+            if (!READ.has(msg.type)) return;
+            if (read) return this.take(msg);
+            if (msg.type !== "jsonl:status" && msg.type !== "jsonl:entries") return this.take(msg);
+            held2.push(msg);
+            if (msg.type !== "jsonl:status" || !historyStatus(msg).replayComplete) return;
+            read = this.whole = true;
+            this.partial = void 0;
+            wait2();
+            for (const frame of held2.splice(0)) this.take(frame, !this.given);
+            resolve3(true);
+          }),
+          alive: () => {
+          },
+          close: failed2,
+          error: failed2
+        });
+        if (left) socket.close();
+        else this.socket = socket;
+      } catch {
+        failed2();
+      }
+    });
+  }
+  take(msg, unseen = false) {
+    const ctx = createHandlerCtx(tabFrameHost(this.tab, msg));
+    handleTabFrame(msg, unseen ? { ...ctx, ...UNSEEN } : ctx);
+  }
+  say(partial) {
+    this.partial = partial;
+    const { window: window12, tabId } = this.tab;
+    if (this.given && !window12.isDestroyed())
+      emitPageEvent(window12.webContents, "jsonl-status", tabId, { status: "offline", historyOffline: true, historyPartial: partial });
+  }
+};
+var READ = /* @__PURE__ */ new Set(["jsonl:status", "jsonl:entries", "jsonl:segment-response", "session:cost"]);
+
+// ../packages/client/host/tab-core-host.ts
+init_page_events();
+
+// ../packages/client/composer/draft.ts
+var emptyDraft = () => ({ text: "", attachments: [] });
+function draftOf(value2) {
+  if (!value2 || typeof value2 !== "object") return void 0;
+  const { text: text8, attachments } = value2;
+  if (typeof text8 !== "string") return void 0;
+  const kept2 = [];
+  const paths2 = /* @__PURE__ */ new Set();
+  const unrestored = [];
+  for (const item2 of Array.isArray(attachments) ? attachments : []) {
+    if (!validAttachment(item2)) {
+      unrestored.push(attachmentLabel(item2));
+      continue;
+    }
+    const { path: path146, name, ext, dataUri } = item2;
+    if (paths2.has(path146)) continue;
+    paths2.add(path146);
+    kept2.push({ path: path146, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+  }
+  return { draft: { text: text8, attachments: kept2 }, unrestored };
+}
+function validAttachment(item2) {
+  const { path: path146, name, ext, dataUri } = item2 && typeof item2 === "object" ? item2 : {};
+  return typeof path146 === "string" && !!path146 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
+}
+function attachmentLabel(item2) {
+  const { name, path: path146 } = item2 && typeof item2 === "object" ? item2 : {};
+  if (typeof name === "string" && name) return name;
+  if (typeof path146 === "string" && path146) return path146.split(/[\\/]/).pop() || path146;
+  return "an attachment";
+}
+function unrestoredNotice(unrestored) {
+  return `Not returned to the draft: ${unrestored.join(", ")} (incomplete file reference; attach it again).`;
+}
+var MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+var formatBytes = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+function hasImageDataPrefix(value2) {
+  return typeof value2 === "string" && value2.startsWith("data:image/");
+}
+
+// ../packages/client/composer/attachment-formats.ts
+var MAX_REOPEN_IMAGE_BYTES = 16 * 1024 * 1024;
+var formats = new Map(Object.entries({
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+  bmp: "image/bmp"
+}));
+var imageExtensions = [...formats.keys()];
+function imageMime(file) {
+  const dot = file.lastIndexOf(".");
+  if (dot <= Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1) return;
+  return formats.get(file.slice(dot + 1).toLowerCase());
+}
+function imageFileName(name, mime) {
+  if (imageMime(name) === mime) return name;
+  const extension = imageExtensions.find((ext) => formats.get(ext) === mime);
+  if (!extension) return name;
+  const dot = name.lastIndexOf(".");
+  return (dot > 0 ? name.slice(0, dot) : name) + "." + extension;
+}
+function clipboardImageName(mime) {
+  if (typeof mime !== "string") throw new Error("Invalid clipboard image type");
+  const name = imageFileName("pasted-image", mime.toLowerCase());
+  if (!imageMime(name)) throw new Error("Unsupported clipboard image type");
+  return name;
+}
+
+// ../packages/client/host/tab-core-host.ts
+init_resume_not_found();
+function tabCoreHost(tab) {
+  const { tabId, connection, history } = tab;
+  const { notices: notices2 } = tab.ports;
+  const views = tab.window.webContents;
+  const leavingConversation = () => {
+    tab.engine.unsentEffort = void 0;
+    tab.engine.unsentPick = tab.engine.sentPick = null;
+  };
+  return {
+    label: `tab ${tabId}`,
+    endpoint: () => sessionEndpoint(tab.config.serverUrl),
+    connect: () => tab.core.connect(),
+    disposed: () => tab.disposed,
+    sessionId: () => connection.state.sessionId,
+    authenticated: () => connection.authenticated,
+    connecting: () => {
+      tab.stored.close();
+      tab.setState({ status: "connecting", transportFailure: connection.state.transportFailure });
+    },
+    // Its close, or the retry itself, follows: the views see a chat that reconnects.
+    socketError: (error) => tab.setState({ ...socketError(error), status: "connecting" }),
+    opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
+    start: (sock) => void tab.start.begin(sock),
+    dispatch: (msg) => tab.dispatchMessage(msg),
+    socketClosed: () => (tab.start.hooks.cancel(!tab.link.intentional), tab.turn.dropped(), history.download.dispose()),
+    disconnected: () => tab.setState({ status: "disconnected" }),
+    peerClosed: (code, reason2) => {
+      if (code === SESSION_TAKEN_CLOSE_CODE) {
+        tab.elicitations.taken();
+        tab.tools.mcp.taken();
+      }
+      tab.enterState(peerClosedState(code, reason2, connection.state));
+    },
+    retrying: (plan) => tab.setState(retryingState(plan, connection.state)),
+    mayRedial: () => !!tab.config.token,
+    terminal: terminalClose,
+    tick: () => tab.tools.mcp.announce(),
+    showHeld: (error, code) => tab.setState({
+      status: "error",
+      error,
+      closeCode: code ?? connection.state.closeCode,
+      engineRefusal: code === void 0 ? connection.state.engineRefusal : void 0
+    }),
+    showParked: (identityHeld) => tab.setState({ status: "error", resumeNotFound: identityHeld, error: "Resume keeps failing \u2014 choose Retry or Start new conversation" }),
+    showNotFound: () => tab.setState({ status: "error", resumeNotFound: true, error: RESUME_NOT_FOUND }),
+    // An explicit way out instead of silently rebinding the tab (resume-notice.ts).
+    offerChoice: (reason2) => notices2.offerChoice(tabId, reason2, {
+      startNew: () => tab.core.chooseNewConversation(),
+      retry: () => tab.core.retryStoredConversation()
+    }),
+    closeChoice: () => notices2.closeChoice(tabId),
+    leavingConversation,
+    conversationReset: (kind) => {
+      if (kind === "not-found") {
+        if (history.mirror) void history.mirror.close();
+        history.mirror = null;
+        history.mirrorHead = null;
+        return;
+      }
+      tab.renewTodos();
+      history.resetForNewConversation();
+      if (kind === "started-new") {
+        tab.tabHooks.onConversationId?.(tabId, null);
+        emitPageEvent(views, "bridge:console-reset", tabId);
+        return;
+      }
+      leavingConversation();
+    },
+    adopted: () => history.ensureMirror(),
+    switchedConversation: (id, continues) => tab.tabHooks.onConversationId?.(tabId, id, continues),
+    detached: (id) => tab.tabHooks.onDetachedConversation?.(tabId, id),
+    disconnect: (opts) => tab.disconnect(opts),
+    rebinding: () => {
+      tab.hibernating = false;
+    },
+    desk: {
+      emit: (update2) => emitPageEvent(views, "session:submission", tabId, update2),
+      keep: (id, text8, drafts) => tab.restores.note(
+        id,
+        drafts.map((draft2) => draftOf(draft2)).find(Boolean) ?? { draft: { text: text8, attachments: [] }, unrestored: [] }
+      ),
+      resubmit: (text8, id, original) => void tab.submitText(text8, id, original),
+      closed: () => tab.disposed,
+      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN && !tab.start.hooks.pending
     }
   };
 }
@@ -62967,6 +63142,10 @@ var TranscriptMirrorIO = class {
       this.error = void 0;
     });
   }
+  /** A session of the chat ended with it: the next one writes with an instance of its own. */
+  get ended() {
+    return this.closed;
+  }
   /** Final: after the writes accepted before it, flush the cursor and end the
    *  stream. Nothing is written by this instance afterwards. */
   close() {
@@ -63038,7 +63217,7 @@ var TranscriptMirror = class extends TranscriptMirrorIO {
   }
   /** False when a hole kept some of them out. */
   async appendNow(lines2, head3) {
-    const cur = this.cursor?.pos ?? 0;
+    const cur = (await this.readCursor())?.pos ?? 0;
     const sorted = lines2.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
     const fresh = [];
     let end = cur;
@@ -63142,7 +63321,7 @@ function memoryReaches(copyEnd) {
 }
 function ensureMirror() {
   const dir = transcriptStorage().cacheDirectory();
-  if (!dir || !this.conversationId || this.mirror || this.identityHold) return;
+  if (!dir || !this.conversationId || this.mirror && !this.mirror.ended || this.identityHold) return;
   try {
     const root = transcriptStorage().join(dir, "transcripts");
     transcriptStorage().makeDirectory(root);
@@ -63185,7 +63364,9 @@ async function loadOlderPage(beforePos, count, range) {
   } catch (error) {
     console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (this.disposed || this.mirror !== mirror || this.conversationId !== conversation) return;
+  const kept2 = () => !this.disposed && this.mirror === mirror && this.conversationId === conversation;
+  if (!kept2()) return;
+  if (!records2.length && beforePos > 0 && (await this.host.askStored?.(olderPageRequest(beforePos, range)) || !kept2())) return;
   emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, {
     beforePos,
     records: records2,
@@ -63385,6 +63566,10 @@ function unreadHistory(store5, streams) {
     return status !== "authenticated" || store5.emptyBeforeFirstTurn(streams) ? { status: "watching", replayComplete: true } : void 0;
   return status === "disconnected" ? { status: "offline", historyOffline: true } : void 0;
 }
+function partialNote(store5) {
+  const partial = store5.host.partial?.();
+  return partial ? { historyPartial: partial } : {};
+}
 function getViewSnapshot(maxRecords = 200) {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords));
   const streams = this.streams.snapshot();
@@ -63398,7 +63583,7 @@ function getViewSnapshot(maxRecords = 200) {
       entries: slot.entries.slice(-count)
     })),
     boundaries: this.lastSegmentIndex,
-    status: { ...this.cachedJsonlStatus ?? unsaid, historyId: this.historyId }
+    status: { ...this.cachedJsonlStatus ?? unsaid, historyId: this.historyId, ...partialNote(this) }
   };
 }
 function replayJsonlToRenderer(opts = {}) {
@@ -63411,7 +63596,8 @@ function replayJsonlToRenderer(opts = {}) {
   };
   if (!this.cachedJsonlStatus && this.cachedJsonlEntries.length === 0) {
     const known2 = unreadHistory(this, this.streams.snapshot().length);
-    if (known2 && !(known2.historyOffline && opts.mirrorPainted)) send("jsonl-status", this.tabId, known2);
+    const note = partialNote(this);
+    if (known2 && (!known2.historyOffline || !opts.mirrorPainted || note.historyPartial)) send("jsonl-status", this.tabId, { ...known2, ...note });
     if (this.state.status === "authenticated") replayStreams();
     return;
   }
@@ -63443,13 +63629,15 @@ function replayJsonlToRenderer(opts = {}) {
       send("jsonl-status", this.tabId, {
         ...this.cachedJsonlStatus,
         historyId: this.historyId,
+        ...partialNote(this),
         ...indexed && { earlierPrompts: indexed.prompts },
         ...!indexed && toReplay !== held2 && { noUsageBefore: toReplay[0]._pos }
       });
     } else if (this.state.status !== "authenticated") {
       send("jsonl-status", this.tabId, {
         status: "watching",
-        replayComplete: true
+        replayComplete: true,
+        ...partialNote(this)
       });
     }
     replayStreams();
@@ -63729,7 +63917,9 @@ var ChatHistoryStore = class {
     emitPageEvent(this.window.webContents, "jsonl:boundaries-result", this.tabId, index2);
   }
   loadSegment(fromTs, toTs) {
-    this.host.sendRaw(segmentRequest(fromTs, toTs));
+    const request2 = segmentRequest(fromTs, toTs);
+    if (this.ws || !this.host.askStored) this.host.sendRaw(request2);
+    else void this.host.askStored(request2);
   }
   selectSubagent(agentId) {
     this.selectedSubagent = agentId;
@@ -63760,6 +63950,7 @@ var ChatHistoryStore = class {
     }
     if (!replay && this.mirrorHead) {
       const held2 = this.cachedJsonlEntries;
+      this.ensureMirror();
       void this.mirror?.append(entries4, this.mirrorHead, () => held2);
     }
     if (added.length) recordsAdded(this, added);
@@ -63971,7 +64162,9 @@ function tabHistory(tab) {
     socket: () => tab.ws,
     todos: () => tab.todos,
     sendRaw: (msg) => tab.core.sendRaw(msg),
-    replayHandoff: () => tab.core.desk.handoff.replay()
+    replayHandoff: () => tab.core.desk.handoff.replay(),
+    askStored: (request2) => tab.stored.ask(request2),
+    partial: () => tab.stored.partial
   });
 }
 
@@ -64387,6 +64580,7 @@ var TabSession = class {
     this.permissions = tabPermissions(this, permission, selection2, conversationId !== void 0);
     this.engine = tabEngine(this);
     this.history = tabHistory(this);
+    this.stored = new StoredHistory(this);
     this.commands = ports.commands(tabId, tabEventPublisher(views, tabId), () => this.tools.reporter.changed());
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry));
     this.idle = new SessionIdleTracker((rawTitle, status) => {
@@ -64406,6 +64600,8 @@ var TabSession = class {
   start;
   tools;
   history;
+  /** The history of the chat while the person keeps it disconnected. */
+  stored;
   engine;
   permissions;
   commands;
@@ -64831,7 +65027,9 @@ var SessionTab = class {
     this.session.engine.setDefaultEngine(engine);
   }
   // ── History ─────────────────────────────────────────────
-  replayFromMirror(maxRecords, to) {
+  async replayFromMirror(maxRecords, to) {
+    const first = this.session.stored.first();
+    if (first) await first;
     return this.session.history.replayFromMirror(maxRecords, to);
   }
   get wasShown() {
@@ -65927,11 +66125,12 @@ async function forceSync(ctx) {
   const user2 = await syncUserData(cfg.serverUrl, cfg.token, { force: true });
   if (!user2.ok) return { ok: false, error: user2.error ?? "User sync failed" };
   const projectPaths = [...new Set(ctx.getProjectPaths().filter(Boolean))];
+  let failed2;
   for (const projectPath of projectPaths) {
     const project = await syncProjectData(cfg.serverUrl, cfg.token, projectPath, { force: true });
-    if (!project.ok) return { ok: false, error: project.error ?? "Project sync failed", projectPath };
+    if (!project.ok) failed2 ??= { ok: false, error: project.error ?? "Project sync failed", projectPath };
   }
-  return { ok: true, projectPath: projectPaths[0] ?? null };
+  return failed2 ?? { ok: true, projectPath: projectPaths[0] ?? null };
 }
 
 // ../packages/host/main/sync/review-upload.ts
@@ -76371,6 +76570,7 @@ async function stopBackgroundShellForOwner(tabId, owner3, id) {
 
 // ../packages/host/main/ws/kaminide-tab.ts
 init_toast_window();
+init_enabled();
 init_working_directory();
 
 // ../packages/host/shared/commands.ts
@@ -76461,6 +76661,18 @@ function relayToTab(tabId, question, signal) {
 
 // ../packages/host/main/ws/kaminide-tab.ts
 async function runHook(msg, cwd, tabId) {
+  const nobodys = () => !!msg.pluginId && pluginTakenAway(msg.pluginId, cwd);
+  if (nobodys()) return SAID_NOTHING;
+  try {
+    const result = await runOwnHook(msg, cwd, tabId);
+    return result.outcome === "error" && result.exitCode !== 2 && nobodys() ? SAID_NOTHING : result;
+  } catch (error) {
+    if (nobodys()) return SAID_NOTHING;
+    throw error;
+  }
+}
+var SAID_NOTHING = { stdout: "", stderr: "", exitCode: 0, outcome: "success", durationMs: 0 };
+async function runOwnHook(msg, cwd, tabId) {
   let verifiedPluginRoot;
   if (msg.codexToolHook) {
     const { verifyCodexToolHook: verifyCodexToolHook2 } = await Promise.resolve().then(() => (init_verify_codex_tool_hook(), verify_codex_tool_hook_exports));
@@ -76469,7 +76681,7 @@ async function runHook(msg, cwd, tabId) {
   }
   const { handleMonitorTriggerCommand: handleMonitorTriggerCommand2 } = await Promise.resolve().then(() => (init_plugin_monitors(), plugin_monitors_exports));
   if (await handleMonitorTriggerCommand2(tabId, String(msg.command ?? ""), msg.payload ?? {}, msg.pluginId))
-    return { stdout: "", stderr: "", exitCode: 0, outcome: "success", durationMs: 0 };
+    return SAID_NOTHING;
   if (msg.pluginId && !verifiedPluginRoot) {
     const { verifyPluginCommand: verifyPluginCommand2 } = await Promise.resolve().then(() => (init_verify_codex_tool_hook(), verify_codex_tool_hook_exports));
     verifiedPluginRoot = await verifyPluginCommand2(msg, cwd);
@@ -76982,6 +77194,7 @@ var TabManager = class {
     this.open = new OpenTabs(window12);
     this.acts = new TabActs(this.open);
     this.questions = new TabQuestions(this.open);
+    this.hooks.staysDisconnected = (tabId) => this.open.byId.get(tabId)?.waits === "manual";
     this.hooks.onNotRunning = (tabId) => {
       const tab = this.open.byId.get(tabId);
       if (tab && tab.waits !== "manual") tab.waits = "dormant";
@@ -77470,6 +77683,34 @@ function removeUnusedManifests(manifests, drafts, used, now = Date.now()) {
   }
 }
 
+// ../packages/host/kept-message.ts
+init_submission_contract();
+function keptMessage(id, value2, why, reason2 = NEWER_INPUT, size = "") {
+  return {
+    id,
+    state: "cancelled",
+    rejected: true,
+    cancelable: false,
+    kept: { bytes: Buffer.byteLength(value2.text), preview: value2.text.slice(0, KEPT_PREVIEW_CHARS), files: value2.attachments.length },
+    warning: [whyRefused(why), waits(reason2), size].filter(Boolean).join(" ")
+  };
+}
+var sameDraft = (a, b) => a.text === b.text && JSON.stringify(a.attachments.map(({ path: path146 }) => path146)) === JSON.stringify(b.attachments.map(({ path: path146 }) => path146));
+function whyRefused(warning) {
+  if (typeof warning !== "string" || !warning) return "";
+  return warning.replace(/^Returned to your input: /, "Not sent: ").replace(/[^.!?…]$/, "$&.");
+}
+function waits(reason2) {
+  if (reason2 === NEWER_INPUT) return "";
+  return `The input could not take it: ${reason2.replace(/[^.!?…]$/, "$&.")} Clear or shorten the input first.`;
+}
+function notWritten(error) {
+  const { code } = Object(error);
+  if (code === "ENOSPC") return "the disk is full.";
+  if (code) return `its file could not be written (${code}).`;
+  return error instanceof Error ? error.message : String(error);
+}
+
 // ../packages/host/draft-state.ts
 var MAX_STORE2 = 32 * 1024 * 1024;
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
@@ -77676,7 +77917,7 @@ var WorkspaceDrafts = class {
     })));
   }
   /** A move keeps the revision unless both names have drafts. Then the
-   * typed text wins and the new revision supersedes both drafts. */
+   * new revision supersedes both, and what was written in either stays. */
   async move(from, to) {
     if (!idValid(from) || !idValid(to)) throw new Error("Invalid draft session");
     const arriving = this.arriving.get(from);
@@ -77695,7 +77936,7 @@ var WorkspaceDrafts = class {
     const typed = isActive(source.value);
     const state = target ? {
       revision: Math.max(source.revision, target.revision) + 1,
-      value: typed ? source.value : target.value,
+      value: await this.joined(target.value, source.value),
       returned: source.returned ?? target.returned,
       notice: (typed ? source : target).notice
     } : source;
@@ -77706,6 +77947,14 @@ var WorkspaceDrafts = class {
     await this.drop(from);
     await this.moves.finish(from);
     return target ? this.wire(state, true) : void 0;
+  }
+  async joined(before, typed) {
+    if (!isActive(before) || sameDraft(before, typed)) return typed;
+    if (!isActive(typed)) return before;
+    const next = { text: [before.text, typed.text].filter(Boolean).join("\n"), attachments: [...before.attachments, ...typed.attachments] };
+    await this.files.prepare(next.attachments);
+    if (this.bytes(next) > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE2);
+    return next;
   }
   forget(id) {
     delete this.states[id];
@@ -77744,34 +77993,6 @@ var WorkspaceDrafts = class {
 
 // ../packages/host/refusal-restores.ts
 init_submission_contract();
-
-// ../packages/host/kept-message.ts
-init_submission_contract();
-function keptMessage(id, value2, why, reason2 = NEWER_INPUT, size = "") {
-  return {
-    id,
-    state: "cancelled",
-    rejected: true,
-    cancelable: false,
-    kept: { bytes: Buffer.byteLength(value2.text), preview: value2.text.slice(0, KEPT_PREVIEW_CHARS), files: value2.attachments.length },
-    warning: [whyRefused(why), waits(reason2), size].filter(Boolean).join(" ")
-  };
-}
-var sameDraft = (a, b) => a.text === b.text && JSON.stringify(a.attachments.map(({ path: path146 }) => path146)) === JSON.stringify(b.attachments.map(({ path: path146 }) => path146));
-function whyRefused(warning) {
-  if (typeof warning !== "string" || !warning) return "";
-  return warning.replace(/^Returned to your input: /, "Not sent: ").replace(/[^.!?…]$/, "$&.");
-}
-function waits(reason2) {
-  if (reason2 === NEWER_INPUT) return "";
-  return `The input could not take it: ${reason2.replace(/[^.!?…]$/, "$&.")} Clear or shorten the input first.`;
-}
-function notWritten(error) {
-  const { code } = Object(error);
-  if (code === "ENOSPC") return "the disk is full.";
-  if (code) return `its file could not be written (${code}).`;
-  return error instanceof Error ? error.message : String(error);
-}
 
 // ../packages/host/returned-over.ts
 var ReturnedOverDrafts = class {
@@ -78197,17 +78418,19 @@ function registerDraftsIPC(ctx) {
     useChats: (next) => {
       chats3 = next;
     },
-    bound: (tabId) => {
+    bound: (tabId, beside = []) => {
       const moving = guard("file a draft under its chat", async () => {
         const target = chats3.key(tabId);
         let moved2;
         try {
-          moved2 = await drafts().move(tabId, target);
+          moved2 = (await Promise.all([tabId, ...beside].map((from) => drafts().move(from, target)))).filter(Boolean).at(-1);
         } catch (error) {
           ctx.notice?.(tabId, "Could not transfer the saved draft. Keep this chat open and check storage.");
           throw error;
         }
-        if (moved2 && target === chats3.key(tabId)) ctx.published(tabId, moved2);
+        if (target !== chats3.key(tabId)) return;
+        if (moved2) ctx.published(tabId, moved2);
+        else if (beside.length && drafts().get(target).revision) ctx.published(tabId, drafts().get(target));
       });
       const notify = () => {
         for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
@@ -80519,6 +80742,8 @@ function consoleTail(tabs2, id, send) {
   if (rows3.length) return deliver2(rows3);
   void tab.replayFromMirror(80, (channel, _, entries4) => {
     if (channel === "jsonl-entries" && Array.isArray(entries4)) deliver2(entries4);
+  }).then((given3) => {
+    if (!given3) deliver2(tab.getChatEntries(80));
   }).catch(() => {
   });
 }
@@ -82313,12 +82538,11 @@ var PluginRuntime = class {
     void stopMonitorsForTab(tabId);
     void pluginLspManager.stopTab(tabId);
   }
-  /** A plugin was installed, changed or removed. */
+  /** A plugin was installed, changed or removed. Its hooks go up with each project
+   *  too, so a chat that is open learns of it only from the upload of its folder. */
   reload = async () => {
     if (this.disposed) return;
-    const { serverUrl, token } = this.config.get() ?? {};
-    resetSyncTimers();
-    if (serverUrl && token) await syncUserData(serverUrl, token);
+    await forceSync({ configStore: this.config, getProjectPaths: () => this.tabs.getDistinctCwds() });
     await this.restart();
   };
   /** Starts anew what runs from plugins here, without an upload. */
@@ -86409,6 +86633,12 @@ async function deleteNativeSession(host, kaminSessionId, tabId, forgetTab) {
 var import_crypto11 = require("crypto");
 var kaminide4 = __toESM(require("kaminide"), 1);
 var sessionDraftKey = (sessionId) => `session-${(0, import_crypto11.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
+function draftsBeside(tabs2, sessionId, from) {
+  const { all: all2 } = kaminide4.sessions;
+  const conversation = (session) => readBridgeMeta(session?.metadata)?.conversationId;
+  const shared3 = conversation(all2.find(({ id }) => id === sessionId));
+  return all2.filter((session) => !tabs2.has(session.id) && (session.id === from || shared3 && conversation(session) === shared3)).map(({ id }) => sessionDraftKey(id));
+}
 function sessionDraftChats({ sessions: tabToSession, left }, tm) {
   return {
     showed: (tabId) => {
@@ -87239,11 +87469,12 @@ var SessionsBridge = class {
   }
   /** A session has got another tab. */
   onBound;
-  bind(kaminId, tabId) {
+  /** `from`: the session that had the tab. */
+  bind(kaminId, tabId, from) {
     this.pairs.bind(kaminId, tabId);
     this.onBound?.(kaminId, tabId);
     this.recovery?.save();
-    this.drafts()?.bound(tabId);
+    this.drafts()?.bound(tabId, draftsBeside(this.pairs.tabs, kaminId, from));
     rememberChatKey(kaminId, this.host.getTabManager().getTab(tabId));
     this.rememberChoice(tabId);
   }
@@ -87305,11 +87536,11 @@ var SessionsBridge = class {
     const tm = this.host.getTabManager();
     const record7 = { ...nativeSessionRecord(s), ...this.newChats.choice(s) };
     const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record7, { toRead: userOpened, ...beside ? { background: true, dormant: true } : {} });
-    const reused = this.pairs.sessions.has(tabId);
-    if (reused && beside) return;
-    if (reused) this.forgetTab(tabId, true);
-    this.bind(s.id, tabId);
-    if (!reused && !beside) return;
+    const holder = this.pairs.sessions.get(tabId);
+    if (holder && beside) return;
+    if (holder) this.forgetTab(tabId, true);
+    this.bind(s.id, tabId, holder);
+    if (!holder && !beside) return;
     if (userOpened) tm.attachDormant(tabId, true);
     if (!beside) tm.switchTab(tabId);
   }
